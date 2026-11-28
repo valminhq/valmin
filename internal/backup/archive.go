@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -27,9 +28,12 @@ import (
 
 // Result describes one finished archive.
 type Result struct {
-	Path      string
-	SHA256    string
-	SizeBytes int64
+	Path   string
+	SHA256 string
+	// ContentsSHA256 hashes each entry's name, size and bytes, leaving out times, modes and
+	// owners, so two archives that restore the same files share it.
+	ContentsSHA256 string
+	SizeBytes      int64
 	// Entries is the count of regular files written, so a caller can refuse an archive that
 	// captured nothing (02 §4.4 step 5's "verify the archive lists a .db and .fwl").
 	Entries int
@@ -73,12 +77,13 @@ func archive(worldsDir, dest string, live bool) (Result, error) {
 		}
 	}()
 
-	hash := sha256.New()
+	file := sha256.New()
 	counter := &countingWriter{}
-	gz := gzip.NewWriter(io.MultiWriter(f, hash, counter))
+	gz := gzip.NewWriter(io.MultiWriter(f, file, counter))
 	tw := tar.NewWriter(gz)
+	contents := sha256.New()
 
-	entries, err := WriteTree(tw, worldsDir, "", archivable, live)
+	entries, err := writeTree(digestingWriter{Writer: tw, hash: contents}, worldsDir, "", archivable, live)
 	if err != nil {
 		return Result{}, err
 	}
@@ -105,9 +110,42 @@ func archive(worldsDir, dest string, live bool) (Result, error) {
 	}
 
 	return Result{
-		Path: dest, SHA256: hex.EncodeToString(hash.Sum(nil)),
-		SizeBytes: counter.n, Entries: entries,
+		Path: dest, SHA256: hex.EncodeToString(file.Sum(nil)),
+		ContentsSHA256: hex.EncodeToString(contents.Sum(nil)), SizeBytes: counter.n, Entries: entries,
 	}, nil
+}
+
+// entryWriter is what a tree walk writes its entries to: a tar.Writer, or a digestingWriter
+// around one.
+type entryWriter interface {
+	WriteHeader(hdr *tar.Header) error
+	io.Writer
+}
+
+// digestingWriter writes entries to a tar.Writer and folds each one's name, size and bytes into
+// hash, but none of its times, modes or owners.
+type digestingWriter struct {
+	*tar.Writer
+	hash hash.Hash
+}
+
+// WriteHeader hashes hdr's name and size, then writes hdr.
+func (d digestingWriter) WriteHeader(hdr *tar.Header) error {
+	_, _ = fmt.Fprintf(d.hash, "%s\x00%d\x00", hdr.Name, hdr.Size)
+	if err := d.Writer.WriteHeader(hdr); err != nil {
+		return fmt.Errorf("write tar header: %w", err)
+	}
+	return nil
+}
+
+// Write writes p to the current entry and hashes what was written.
+func (d digestingWriter) Write(p []byte) (int, error) {
+	n, err := d.Writer.Write(p)
+	_, _ = d.hash.Write(p[:n])
+	if err != nil {
+		return n, fmt.Errorf("write tar entry: %w", err)
+	}
+	return n, nil
 }
 
 // WriteTree walks root and writes every regular file and directory that keep accepts into tw,
@@ -117,6 +155,11 @@ func archive(worldsDir, dest string, live bool) (Result, error) {
 // tree (B5). Every read goes through an os.Root, so a path the game swaps for a symlink while
 // the copy runs can't make the panel read a file outside the tree. live is as ArchiveLive.
 func WriteTree(tw *tar.Writer, root, prefix string, keep func(rel string) bool, live bool) (int, error) {
+	return writeTree(tw, root, prefix, keep, live)
+}
+
+// writeTree is WriteTree over any entryWriter.
+func writeTree(tw entryWriter, root, prefix string, keep func(rel string) bool, live bool) (int, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return 0, fmt.Errorf("archive %s: %w", root, err)
@@ -131,7 +174,7 @@ func WriteTree(tw *tar.Writer, root, prefix string, keep func(rel string) bool, 
 
 // treeWriter is one WriteTree walk.
 type treeWriter struct {
-	tw      *tar.Writer
+	tw      entryWriter
 	dir     *os.Root
 	prefix  string
 	keep    func(rel string) bool
@@ -243,7 +286,7 @@ func (c *countingWriter) Write(p []byte) (int, error) { c.n += int64(len(p)); re
 // writeEntry writes one header, named name, and the file body when there is one. It returns the
 // number of files written: 0 for a directory, or for a file that is no longer a regular file
 // when opened. A live copy also skips a file that vanished; a cold one fails on it.
-func writeEntry(tw *tar.Writer, dir *os.Root, rel, name string, fi os.FileInfo, live bool) (int, error) {
+func writeEntry(tw entryWriter, dir *os.Root, rel, name string, fi os.FileInfo, live bool) (int, error) {
 	hdr, err := tar.FileInfoHeader(fi, "")
 	if err != nil {
 		return 0, fmt.Errorf("header for %s: %w", rel, err)

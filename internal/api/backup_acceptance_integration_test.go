@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -29,6 +30,7 @@ func TestScheduledBackupsRetainColdArchivesAcrossHotCopies(t *testing.T) {
 	clock := &scheduler.Scheduler{DB: db, Enqueue: schedulesOf(rt).Enqueue}
 	var cold []store.Backup
 	for run := range 4 {
+		playWorldFor(t, db, id, strconv.Itoa(run))
 		clock.Tick(t.Context(), now.Add(time.Duration(run)*24*time.Hour))
 		rows := jobRowsForScheduleOn(t, db, id, scheduleID)
 		if len(rows) != run+1 {

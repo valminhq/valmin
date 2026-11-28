@@ -22,6 +22,8 @@ type Handle struct {
 	lastWriteP  int
 	lastWriteM  string
 	log         *cappedLog
+	// afterFinish runs once the job's Finish transaction has committed.
+	afterFinish []func(context.Context)
 
 	// cancelWake is closed, once, when Engine.Cancel flags the job.
 	cancelWake chan struct{}
@@ -30,6 +32,26 @@ type Handle struct {
 
 func newHandle(e *Engine, jobID string) *Handle {
 	return &Handle{engine: e, jobID: jobID, log: newCappedLog(e.cfg.LogCap), cancelWake: make(chan struct{})}
+}
+
+// AfterFinish registers fn to run once the job's Finish transaction has committed, whatever its
+// status, before the outcome's own AfterFinish. It never runs when that transaction fails, and
+// like the outcome's it is never load-bearing.
+func (h *Handle) AfterFinish(fn func(context.Context)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.afterFinish = append(h.afterFinish, fn)
+}
+
+// finished runs, in order, what AfterFinish registered.
+func (h *Handle) finished(ctx context.Context) {
+	h.mu.Lock()
+	fns := h.afterFinish
+	h.afterFinish = nil
+	h.mu.Unlock()
+	for _, fn := range fns {
+		fn(ctx)
+	}
 }
 
 // Progress records pct/message, publishes it to job.{id} in memory (12 §7), and writes the

@@ -327,6 +327,11 @@
 		<span class="text-xs text-muted-foreground">
 			{note} · {formatBytes(archive.size_bytes)} · {archive.trigger.replaceAll('_', ' ')}
 		</span>
+		{#if archive.confirmed_at}
+			<span class="text-xs text-muted-foreground" data-testid="recovery-point-unchanged">
+				World unchanged as of {when(archive.confirmed_at)} · {backupAge(archive.confirmed_at, now)}
+			</span>
+		{/if}
 	</div>
 {/snippet}
 
@@ -575,6 +580,11 @@
 											{#if modsLine(archive)}
 												<span class="text-xs text-muted-foreground" data-testid="backup-mods"
 													>{modsLine(archive)}</span
+												>
+											{/if}
+											{#if archive.confirmed_at}
+												<span class="text-xs text-muted-foreground" data-testid="backup-unchanged"
+													>World unchanged as of {when(archive.confirmed_at)}</span
 												>
 											{/if}
 										</div>

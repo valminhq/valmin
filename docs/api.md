@@ -429,7 +429,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/operation/resume`        | Continue an interrupted operation; returns a job.                     |
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
 | `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
-| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes` and `world_attention`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind is taken. |
+| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes` and `world_attention`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
 | `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server; returns a job. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
@@ -1553,7 +1553,8 @@ headline, linking to the same page. A rule's message is the embed's description,
 embed then has no fields.
 
 `stale_backup` opens when a backup schedule has fired `stale_factor` times (2 by default),
-counted on its own clock and days, since the last consistent archive; a hot copy does not count. On a server with
+counted on its own clock and days, since a consistent archive was last taken or found still
+holding the world (`confirmed_at`); a hot copy does not count. On a server with
 `backup_on_restart`, its restart schedule counts too, while its latest restart succeeded. A failed
 restart raises `job_failed` instead. A schedule that only stops the server does not count.
 
@@ -1573,9 +1574,10 @@ follows either way. It is
 `Count` and `Mods` (`Name 1.2.0 → 1.3.0`), and resolves once none are pending. It is evaluated
 only for servers an enabled `mod_updates` rule covers, so without a rule it never appears.
 
-`backup_attention` opens when a server's newest archive other than a snapshot was flagged by
-the [world check](operations.md#world-check), and resolves when a newer archive passes or the
-flagged one is acknowledged. In the backup catalog, `world_bytes` is the size of the world
+`backup_attention` opens when a server's newest archive other than a snapshot, counting an
+archive from its `confirmed_at`, was flagged by the [world check](operations.md#world-check),
+and resolves when a newer archive passes, an archive that passed is found still holding the
+world, or the flagged one is acknowledged. In the backup catalog, `world_bytes` is the size of the world
 inside the archive (`null` when never measured) and `world_attention` is a list of
 `{code, message}` findings, empty when there are none. The codes are `world_shrunk`,
 `db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing` and
@@ -1588,6 +1590,13 @@ retention and makes deleting it `409 invalid_state`; `linked_setups` lists those
 read. `matching_setups` lists, newest first,
 the saved setups holding the mods the archive was taken with, as `{id, name}`, for a caller who
 may see setups (`setups.manage` or `mods.manage`) and is absent otherwise.
+`confirmed_at` is when a later backup or snapshot found the server's world holding exactly
+this archive's files, by name and content, and kept this archive instead of recording a new
+one; `null` until one did. Such a job writes no catalog entry and removes its own file; a
+backup job's `message` says the world is unchanged since that backup. Only a consistent archive
+is kept, only in place of a consistent one, and only while its file still matches its `sha256`;
+a backup the world check checks keeps only an archive that was checked, and a snapshot keeps any
+consistent one.
 
 Each rule sends its own message: a destination named by rules of different kinds, such as
 `job_failed` and `backup_failed`, gets one from each. A destination named by several rules of

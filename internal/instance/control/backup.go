@@ -89,18 +89,12 @@ func (b *Backupper) Run(run *BackupRun) jobs.Runner {
 		}
 
 		jh.Progress(ctx, 90, "pruning old archives")
-		pruned, err := (&Pruner{DB: b.DB}).Select(ctx, inst, row)
-		if err != nil {
-			// The archive is written and verified; failing the job now would discard a good
-			// backup over housekeeping. Say so and succeed.
-			jh.Log("could not prune old archives: " + err.Error())
-		}
-		logPruned(jh, pruned)
+		held, pruned := b.retention(ctx, jh, inst, row)
 
-		jh.Progress(ctx, 100, backupMessage(consistent, len(pruned)))
+		jh.Progress(ctx, 100, backupMessage(consistent, held, len(pruned)))
 		return jobs.Outcome{
 			Status:   jobs.StatusSucceeded,
-			OnFinish: finishBackup(inst.ID, quiescing, row, pruned),
+			OnFinish: finishBackup(jh, inst.ID, quiescing, row, held, pruned),
 			// Files are removed only after their catalogue rows commit. The chained start of
 			// 12 §2.3 follows that cleanup after the lock is released (12 §9.3).
 			AfterFinish: chainAfterFinish((&Pruner{DB: b.DB}).Cleanup(inst.ID, pruned), resume),
@@ -220,8 +214,8 @@ func (b *Backupper) archiveAndVerify(
 	}
 	row := &store.Backup{
 		ID: backupID, InstanceID: inst.ID, Path: res.Path,
-		SizeBytes: res.SizeBytes, SHA256: res.SHA256, WorldName: inst.WorldName,
-		Trigger: trigger, Consistent: consistent,
+		SizeBytes: res.SizeBytes, SHA256: res.SHA256, ContentsSHA256: res.ContentsSHA256,
+		WorldName: inst.WorldName, Trigger: trigger, Consistent: consistent,
 	}
 	// A snapshot is the copy taken of the world about to be changed. A world worth going back to
 	// is often one that would fail verification, so a snapshot is kept as it was copied.
@@ -250,6 +244,25 @@ func (b *Backupper) archiveAndVerify(
 	}
 	row.WorldBytes, row.WorldAttention = &found.WorldBytes, attention
 	return row, nil
+}
+
+// retention returns the backup heldArchive finds already holding row's files, which the finish
+// keeps instead of row, or else the archives retention removes once row is recorded, naming them
+// on jh. A selection that fails prunes nothing.
+func (b *Backupper) retention(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, row *store.Backup,
+) (*store.Backup, []backup.Entry) {
+	if held := heldArchive(ctx, jh, b.DB, row); held != nil {
+		return held, nil
+	}
+	pruned, err := (&Pruner{DB: b.DB}).Select(ctx, inst, row)
+	if err != nil {
+		// The archive is written and verified; failing the job now would discard a good backup
+		// over housekeeping. Say so and succeed.
+		jh.Log("could not prune old archives: " + err.Error())
+	}
+	logPruned(jh, pruned)
+	return nil, pruned
 }
 
 // shrinkage compares a world of worldBytes with the last archive of it that passed the world
@@ -292,16 +305,23 @@ func chainAfterFinish(callbacks ...func(context.Context)) func(context.Context) 
 	}
 }
 
-// finishBackup writes the new catalogue row and removes the pruned ones, alongside the state
-// flip, in the job's own Finish transaction (12 §6).
+// finishBackup writes the new catalogue row, or keeps held as keepHeld does, and removes the
+// pruned rows, alongside the state flip, in the job's own Finish transaction. A kept backup adds
+// no row, so nothing is pruned for it.
 func finishBackup(
-	instanceID string, quiescing bool, row *store.Backup, pruned []backup.Entry,
+	jh *jobs.Handle, instanceID string, quiescing bool, row, held *store.Backup, pruned []backup.Entry,
 ) func(context.Context, *sql.Tx) error {
+	written := row.ID
+	record := keepHeld(jh, row, held)
 	return func(ctx context.Context, tx *sql.Tx) error {
-		if err := store.TxCreateBackup(ctx, tx, row); err != nil {
+		if err := record(ctx, tx); err != nil {
 			return fmt.Errorf("record backup for instance %s: %w", instanceID, err)
 		}
-		for _, a := range pruned {
+		doomed := pruned
+		if row.ID != written {
+			doomed = nil
+		}
+		for _, a := range doomed {
 			if err := store.TxDeleteBackup(ctx, tx, instanceID, a.ID); err != nil {
 				if errors.Is(err, store.ErrBackupProtected) {
 					continue
@@ -357,8 +377,13 @@ func (b *Backupper) resumeAfterBackup(
 	}
 }
 
-// backupMessage is a finished backup job's progress line, with how many archives retention removed.
-func backupMessage(consistent bool, pruned int) string {
+// backupMessage is a finished backup job's progress line: the backup kept when held already holds
+// the world, or how many archives retention removed.
+func backupMessage(consistent bool, held *store.Backup, pruned int) string {
+	if held != nil {
+		return "Backup complete: the world is unchanged since the backup taken " +
+			held.CreatedAt.UTC().Format(time.RFC3339) + ", which is kept"
+	}
 	msg := "Backup complete"
 	if !consistent {
 		msg = "Hot copy complete (taken while the server was running, so it is best-effort)"
@@ -446,12 +471,8 @@ func (b *Backupper) archiveAfterStop(
 		return nil, nil
 	}
 	pruner := &Pruner{DB: b.DB}
-	pruned, err := pruner.Select(ctx, inst, row)
-	if err != nil {
-		jh.Log("could not prune old archives: " + err.Error())
-	}
-	logPruned(jh, pruned)
-	record := finishBackup(inst.ID, false, row, pruned)
+	held, pruned := b.retention(ctx, jh, inst, row)
+	record := finishBackup(jh, inst.ID, false, row, held, pruned)
 	var unrecorded atomic.Bool
 	finish = func(ctx context.Context, tx *sql.Tx) error { return recordArchive(ctx, tx, record, &unrecorded) }
 	cleanup = func(ctx context.Context) {

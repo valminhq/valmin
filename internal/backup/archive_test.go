@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // worldsFixture lays out a stopped instance's worlds tree the way the game leaves it
@@ -355,6 +356,62 @@ func TestALiveArchiveToleratesFilesChangingUnderIt(t *testing.T) {
 				t.Errorf("archived %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestArchiveContentsHashNamesTheFilesNotTheirMetadata asserts two archives of a tree share a
+// contents hash when only times and modes changed, as a restore changes them, and differ when a
+// byte or a name changed.
+func TestArchiveContentsHashNamesTheFilesNotTheirMetadata(t *testing.T) {
+	t.Parallel()
+	root := worldsFixture(t)
+	dest := t.TempDir()
+	archiveOf := func(name string) Result {
+		t.Helper()
+		res, err := Archive(root, filepath.Join(dest, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	first := archiveOf("first.tar.gz")
+	if first.ContentsSHA256 == "" {
+		t.Fatal("archive records no contents hash")
+	}
+
+	later := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, rel := range []string{"worlds_local/Dedicated.db", "worlds_local", "."} {
+		if err := os.Chtimes(filepath.Join(root, rel), later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(filepath.Join(root, "adminlist.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	touched := archiveOf("touched.tar.gz")
+	if touched.SHA256 == first.SHA256 {
+		t.Fatal("archive hash unchanged after times and modes changed")
+	}
+	if touched.ContentsSHA256 != first.ContentsSHA256 {
+		t.Errorf("contents hash after times and modes changed = %s, want %s",
+			touched.ContentsSHA256, first.ContentsSHA256)
+	}
+
+	fwl := filepath.Join(root, "worlds_local", "Dedicated.fwl")
+	if err := os.WriteFile(fwl, []byte("fwl header byteS"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if got := archiveOf("byte.tar.gz").ContentsSHA256; got == first.ContentsSHA256 {
+		t.Error("contents hash unchanged after a byte changed")
+	}
+	if err := os.WriteFile(fwl, []byte("fwl header bytes"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "adminlist.txt"), filepath.Join(root, "bannedlist.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got := archiveOf("renamed.tar.gz").ContentsSHA256; got == first.ContentsSHA256 {
+		t.Error("contents hash unchanged after a file was renamed")
 	}
 }
 

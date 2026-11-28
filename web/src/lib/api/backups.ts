@@ -18,6 +18,9 @@ export interface Backup {
 	 * must never be presented as the safe one (B12). */
 	consistent: boolean;
 	created_at: string;
+	/** When a later backup found the world unchanged and kept this one instead; null until one
+	 * did. */
+	confirmed_at?: string | null;
 	filename: string;
 	/** True when retention would remove this archive on its next run. The daemon decides it
 	 * over the whole catalogue — a count kept here would be a second copy of one policy. */

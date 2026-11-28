@@ -82,7 +82,7 @@ func (r *Restorer) Run(inst *store.Instance, b *store.Backup) jobs.Runner {
 		// delete the very archive this job is about to read (02 §4.4). The snapshot asks
 		// Docker rather than the state column whether the server is down.
 		jh.Progress(ctx, 15, "backing up the world already there")
-		taken, err := r.Worlds.Snapshot(ctx, inst, store.TriggerPreRestore)
+		taken, err := r.Worlds.Snapshot(ctx, jh, inst, store.TriggerPreRestore)
 		if err != nil {
 			return fail(failureCode(err), fmt.Errorf("could not back up the current world: %w", err))
 		}

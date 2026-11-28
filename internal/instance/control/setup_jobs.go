@@ -225,10 +225,11 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 		if err != nil {
 			return jobs.Failed(errcode.Internal, err)
 		}
-		backupID, archived, err := s.setupWorldBackup(ctx, jh, inst, payload)
+		backupID, world, err := s.setupWorldBackup(ctx, jh, inst, payload)
 		if err != nil {
 			return jobs.Outcome{Status: jobs.StatusFailed, ErrorCode: archiveFailureCode(err), Error: err.Error()}
 		}
+		archived := keepArchive(ctx, jh, s.DB, world)
 		row := &store.SavedSetup{
 			ID: payload.SetupID, InstanceID: inst.ID, Name: payload.Name,
 			CreatedBy: requestedBy, GameBuildID: deref(inst.GameBuildID),
@@ -238,6 +239,7 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 		}
 		jh.Progress(ctx, 100, "setup saved")
 		out := jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: func(ctx context.Context, tx *sql.Tx) error {
+			row.BackupID = keptID(world, row.BackupID)
 			return store.TxSaveSetup(ctx, tx, row, refs)
 		}}
 		return out.PrependFinish(archived)
@@ -245,12 +247,12 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 }
 
 // setupWorldBackup returns the backup a setup save links: the one payload names, or with
-// BackUpWorld a verified backup of the world taken now to its planned archive, with the finish
-// step that records it. A server whose selected world has no file yet gets no backup, which the
-// job log says; a backup that cannot be taken or does not verify fails the save.
+// BackUpWorld a verified backup of the world taken now to its planned archive, returned as world
+// for the finish to record. A server whose selected world has no file yet gets no backup, which
+// the job log says; a backup that cannot be taken or does not verify fails the save.
 func (s *SetupJobs) setupWorldBackup(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, payload *SetupJobPayload,
-) (backupID string, record func(context.Context, *sql.Tx) error, err error) {
+) (backupID string, world *store.Backup, err error) {
 	if !payload.BackUpWorld {
 		return payload.BackupID, nil, nil
 	}
@@ -270,12 +272,16 @@ func (s *SetupJobs) setupWorldBackup(
 	if err != nil {
 		return "", nil, fmt.Errorf("back up the world: %w", err)
 	}
-	return row.ID, func(ctx context.Context, tx *sql.Tx) error {
-		if err := store.TxCreateBackup(ctx, tx, row); err != nil {
-			return fmt.Errorf("record the world backup: %w", err)
-		}
-		return nil
-	}, nil
+	return row.ID, row, nil
+}
+
+// keptID is the ID of the backup kept for world once the finish has recorded it, or id when the
+// save took no world backup.
+func keptID(world *store.Backup, id string) string {
+	if world == nil {
+		return id
+	}
+	return world.ID
 }
 
 // hasSavedWorld reports whether inst's selected world has a file in worlds_local, its .db or its

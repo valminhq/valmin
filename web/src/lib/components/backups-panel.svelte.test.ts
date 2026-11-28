@@ -434,6 +434,18 @@ describe('the backups panel', () => {
 		]);
 	});
 
+	it('says when a backup was found still holding the world', async () => {
+		await open([actions.backupsList], {
+			archives: [
+				backup({ id: 'kept', confirmed_at: '2026-09-21T12:00:00Z' }),
+				backup({ id: 'plain' })
+			]
+		});
+		expect(screen.getAllByTestId('backup-unchanged')).toHaveLength(1);
+		expect(screen.getByTestId('backup-unchanged').textContent).toMatch(/^World unchanged as of /);
+		expect(screen.getByTestId('recovery-point-unchanged')).toBeTruthy();
+	});
+
 	it('warns before restoring a world played with other mods and offers the matching setup', async () => {
 		await open([actions.backupsList, actions.backupsRestore], {
 			archives: [
