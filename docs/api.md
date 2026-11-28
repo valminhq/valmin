@@ -852,8 +852,9 @@ code applies at most 1,000 packages.
 
 ### Server definitions
 
-`GET /instances/{id}/manifest` exports a server definition. Each entry in its `mods`
-array has `full_name`, `source`, `version`, and `side`. `source` is the registry the
+`GET /instances/{id}/manifest` exports a server definition. It needs `instance.settings`,
+`mods.list` and `config.edit`, since its config files can hold credentials. Each entry in
+its `mods` array has `full_name`, `source`, `version`, and `side`. `source` is the registry the
 installed files came from. `POST /instances/manifest/preview` checks a definition, and
 `POST /instances/import` creates a server from one. On import, a mod that names a
 `source` installs from that registry only, and the preview reports it as unavailable if
@@ -1290,7 +1291,8 @@ settings in file order:
           "range": null,
           "options": null,
           "widget": "toggle",
-          "step": 0
+          "step": 0,
+          "secret": false
         }
       ]
     }
@@ -1301,6 +1303,14 @@ settings in file order:
 Values are JSON booleans and numbers where the setting's declared type says so, and
 strings otherwise. `range` holds `min` and `max` for a bounded number, and `options` the
 choices of a fixed set. A type the panel does not recognise comes through as a string.
+
+A caller without `config.edit` gets no credentials: a setting whose section or key name
+contains `password`, `passwd`, `secret`, `token`, `apikey`, `api_key`, `webhook` or
+`credential`, or whose text value looks like a URL, a Discord bot token or a key of 32 or
+more characters, comes back with `"current": null` and `"secret": true`. Every setting of
+the RCON plugin's file and of a file at the installation root is withheld the same way.
+`default` is always sent. The same applies to `/original`, `/previous` and
+`/history/{rev}`, and such a read carries no `ETag`.
 
 `PATCH /api/v1/instances/{id}/configs/{file}` needs `config.edit` and takes
 `{"Section.Key": value}` pairs. Every value is validated before any is written, so one

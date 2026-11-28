@@ -63,7 +63,7 @@ describe('server navigation', () => {
 	});
 
 	it('keeps Compare out of the primary tabs even for a member who may compare', () => {
-		state.allowed = [actions.settings, actions.modsList, actions.configRead];
+		state.allowed = [actions.settings, actions.modsList, actions.configEdit];
 		const { body } = render(ServerNav, { props: { id: 'server-a' } });
 		expect(body).not.toContain('/compare');
 		expect(body).not.toContain('Compare');

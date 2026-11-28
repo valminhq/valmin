@@ -58,7 +58,8 @@ every server gets its own copy.
 **Sharing and people**
 
 - Invite people with a single-use link and give each person viewer or operator access
-  per server, with optional extra permissions.
+  per server, with optional extra permissions. Passwords, tokens and webhooks in mod
+  configs stay hidden from anyone who cannot edit them.
 - Let members sign in through your SSO gateway (Authelia, Authentik, oauth2-proxy) behind
   Caddy, with no second password.
 - Share a server's setup as a template file or a short code that any Valmin panel can

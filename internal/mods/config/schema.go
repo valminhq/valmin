@@ -55,6 +55,24 @@ type SchemaItem struct {
 	Widget      string       `json:"widget"`
 	// Step is the increment a numeric control moves by, or 0 for a continuous one.
 	Step float64 `json:"step"`
+	// Secret is set when Redact withheld the value: Current is then null.
+	Secret bool `json:"secret"`
+}
+
+// Redact withholds every value that reads as a credential, by its section and key name or by
+// its shape, or every value in the file when wholeFile is set. Defaults are kept: they come
+// from the mod.
+func (s *Schema) Redact(wholeFile bool) {
+	for i := range s.Sections {
+		section := &s.Sections[i]
+		for j := range section.Settings {
+			item := &section.Settings[j]
+			value, isText := item.Current.(string)
+			if wholeFile || SecretKey(section.Name+"."+item.Key) || isText && SuspiciousValue(value) {
+				item.Current, item.Secret = nil, true
+			}
+		}
+	}
 }
 
 type SchemaRange struct {

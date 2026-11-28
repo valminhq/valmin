@@ -74,9 +74,10 @@ export function serverSections(allowed: readonly string[]): ServerSection[] {
 		.map(({ segment, label }) => ({ segment, label }));
 }
 
-/** Whether the held actions reach the comparison, which reads a server's settings, mods and configuration. */
+/** Whether the held actions reach the comparison, which reads a server's settings, mods and
+ * whole configuration files, so it needs `config.edit` rather than `config.read`. */
 export function canCompare(allowed: readonly string[]): boolean {
-	return [actions.settings, actions.modsList, actions.configRead].every((action) =>
+	return [actions.settings, actions.modsList, actions.configEdit].every((action) =>
 		allowed.includes(action)
 	);
 }

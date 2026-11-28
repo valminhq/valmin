@@ -179,7 +179,7 @@ func TestSchemaMarshalsToTheDocumentedShape(t *testing.T) {
 	const want = `{"key":"DamageMultiplier","type":"Single",` +
 		`"description":"How much damage enemies deal, as a multiplier.",` +
 		`"default":1,"current":1.5,"range":{"min":0,"max":10},"options":null,` +
-		`"widget":"slider","step":0.1}`
+		`"widget":"slider","step":0.1,"secret":false}`
 	if string(raw) != want {
 		t.Errorf("marshalled to\n %s\nwant\n %s", raw, want)
 	}
@@ -345,4 +345,48 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// TestRedactWithholdsCredentials asserts which values Redact withholds, by key name, by value
+// shape or for the whole file, and that defaults survive.
+func TestRedactWithholdsCredentials(t *testing.T) {
+	tests := []struct {
+		name      string
+		section   string
+		key       string
+		current   any
+		wholeFile bool
+		secret    bool
+	}{
+		{"a plain setting", "General", "RaidSize", 4.0, false, false},
+		{"a plain key in a secret section", "Admin Password", "Value", "hunter2", false, true},
+		{"a plain text setting", "General", "Mode", "Hard", false, false},
+		{"a password key", "General", "RconPassword", "hunter2", false, true},
+		{"a webhook key", "General", "DiscordWebhook", "", false, true},
+		{"a URL under a plain name", "General", "Target", "https://example.com/hook", false, true},
+		{"a long key under a plain name", "General", "Value", strings.Repeat("a1", 20), false, true},
+		{"a boolean under a plain name", "General", "Enabled", true, false, false},
+		{"any setting of a whole file", "General", "RaidSize", 4.0, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := Schema{Sections: []SchemaSection{{Name: tt.section, Settings: []SchemaItem{
+				{Key: tt.key, Default: "d", Current: tt.current},
+			}}}}
+			s.Redact(tt.wholeFile)
+			got := s.Sections[0].Settings[0]
+			if got.Secret != tt.secret {
+				t.Errorf("Redact(%s = %v) secret = %v, want %v", tt.key, tt.current, got.Secret, tt.secret)
+			}
+			if tt.secret && got.Current != nil {
+				t.Errorf("Redact(%s) current = %v, want nil", tt.key, got.Current)
+			}
+			if !tt.secret && got.Current != tt.current {
+				t.Errorf("Redact(%s) current = %v, want %v", tt.key, got.Current, tt.current)
+			}
+			if got.Default != "d" {
+				t.Errorf("Redact(%s) default = %v, want kept", tt.key, got.Default)
+			}
+		})
+	}
 }
