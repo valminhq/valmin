@@ -185,6 +185,30 @@ export const caches = {
 	prune: () => api.post<Job>('/admin/cache/prune')
 };
 
+/**
+ * What a deleted server left on disk. `name` and `deleted_at` come from the audit log and are
+ * empty or null when it holds no deletion of that server.
+ */
+export interface Leftover {
+	instance_id: string;
+	name: string;
+	deleted_at: string | null;
+	worlds: string[];
+	worlds_bytes: number;
+	backups: number;
+	backups_bytes: number;
+	size_bytes: number;
+}
+
+export const leftovers = {
+	/** Data directories and backup archives no server claims, largest first. */
+	list: (signal?: AbortSignal) =>
+		api.get<Page<Leftover>>('/admin/leftovers', signal).then((p) => p.items),
+	/** Removes one deleted server's worlds and backup archives for good. */
+	remove: (instanceId: string) =>
+		api.del<void>(`/admin/leftovers/${encodeURIComponent(instanceId)}`)
+};
+
 /** One diagnosed fact. `status` and `source` are closed sets the backend owns. */
 export interface DiagnosticCheck {
 	id: string;

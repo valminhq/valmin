@@ -551,7 +551,7 @@ These routes are for administrators only.
 returns a job. It removes the container, the game installation with its mods and
 configuration, the logs and the server's record. The world files and backup archives
 stay in the data root unless the request adds `keep_worlds=false`, which removes them
-too.
+too. Kept data is listed and removed through [`/admin/leftovers`](#cache).
 
 `POST /api/v1/instances/{id}/clone` with `{"name": "Copy of Friends"}` copies a stopped
 server: world, game build, mods, configuration files, launch settings and password. The
@@ -1931,7 +1931,7 @@ Every route needs `panel.settings`; an account without it gets `404`.
 
 ## Cache
 
-Both routes need `panel.settings`; an account without it gets `404`. What counts as in use
+These routes need `panel.settings`; an account without it gets `404`. What counts as in use
 is described in [Reclaim cache space](operations.md#reclaim-cache-space).
 
 - `GET /api/v1/admin/cache` lists the cached mod archives, game builds, saved setup files
@@ -1979,6 +1979,23 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   "grace_seconds": 3600
 }
 ```
+
+What deleted servers left on disk is listed beside the cache, and is never part of a prune:
+
+- `GET /api/v1/admin/leftovers` lists, in one page and largest first, each directory under
+  `instances/` or `backups/` that no server claims. Each item has `instance_id`, `name`
+  and `deleted_at` (taken from the audit entry of the delete, `""` and `null` when there is
+  none), `worlds` (the world names in its data directory), `worlds_bytes`, `backups` (the
+  number of finished archives), `backups_bytes` and `size_bytes`, the total. A server that
+  is being deleted still has its record and is not listed, and neither is the data
+  directory of a container Valmin created that no server claims. A directory the panel
+  cannot read, or one that is a symbolic link, is left out and logged as a warning. Telling that container's data apart needs
+  Docker, so both routes answer `500` while Docker is unreachable.
+- `DELETE /api/v1/admin/leftovers/{instance_id}` removes that server's data directory and
+  backup directory and answers `204`. The id is matched against the listing, so a live
+  server, an unclaimed container's data and an unknown id answer `404`. Copies on a remote
+  backup destination are not touched. It is written to the audit log as
+  `leftovers.delete`, filed under the deleted server.
 
 ## Change your password
 

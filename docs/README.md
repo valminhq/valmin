@@ -77,6 +77,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Back up the whole panel or upgrade it           | [Back up the whole installation](operations.md#back-up-the-whole-installation)             |
 | Move the panel to a new host                    | [Move to a new host](operations.md#move-to-a-new-host)                                     |
 | Free disk space taken by old builds and mods    | [Reclaim cache space](operations.md#reclaim-cache-space)                                   |
+| Free disk space a deleted server left behind    | [Delete what a deleted server left](operations.md#delete-what-a-deleted-server-left)       |
 | Set my time zone, theme or change my password   | [Your account](usage.md#your-account)                                                      |
 
 ## Integrate or contribute
