@@ -26,6 +26,7 @@
 	import OperationNotice from '#lib/components/operation-notice.svelte';
 	import RestartNotice from '#lib/components/restart-notice.svelte';
 	import MaintenanceNotice from '#lib/components/maintenance-notice.svelte';
+	import BackupScheduleNotice from '#lib/components/backup-schedule-notice.svelte';
 	import ConnectionSummary from '#lib/components/connection-summary.svelte';
 	import ConsoleView from '#lib/components/console-view.svelte';
 	import StartupDiagnosis from '#lib/components/startup-diagnosis.svelte';
@@ -247,6 +248,8 @@
 		<RestartNotice instance={inst} canRestart={session.allowed(id).includes(actions.restart)} />
 
 		<MaintenanceNotice instanceId={inst.id} />
+
+		<BackupScheduleNotice instance={inst} />
 
 		<!--
 			An available update is a property of the instance, not a state it is in (`12 §2.5`):
