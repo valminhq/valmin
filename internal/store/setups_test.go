@@ -375,10 +375,10 @@ func TestARestoreWithoutSettingsKeepsThem(t *testing.T) {
 	}
 }
 
-// TestSetupWorldBackupsFitTheSetupsMods asserts a setup's world backups are its instance's
-// backups taken under the same mods, consistent or not, plus the one it links, newest first; and
-// that the setup list counts them and the backup list names the setup.
-func TestSetupWorldBackupsFitTheSetupsMods(t *testing.T) {
+// TestSetupWorldBackupsListEveryBackup asserts a setup's world backups are every backup of its
+// instance, newest first; that the setup list counts those taken under the same mods, consistent
+// or not, plus the one it links; and that the backup list names the setup.
+func TestSetupWorldBackupsListEveryBackup(t *testing.T) {
 	t.Parallel()
 	db := open(t)
 	seedInstance(t, db, "server-a", 28000)
@@ -421,16 +421,16 @@ func TestSetupWorldBackupsFitTheSetupsMods(t *testing.T) {
 	for _, b := range got {
 		ids = append(ids, b.ID)
 	}
-	if want := []string{"same-hot", "same-cold", "linked"}; !reflect.DeepEqual(ids, want) {
+	if want := []string{"unrecorded", "different", "same-hot", "same-cold", "linked"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("SetupWorldBackups = %v, want %v", ids, want)
 	}
 	list, err := db.ListSetups(t.Context(), "server-a")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("ListSetups = %+v, %v", list, err)
 	}
-	if list[0].WorldBackups != 3 || !list[0].WorldBackupsNewest.Equal(got[0].CreatedAt) {
+	if list[0].WorldBackups != 3 || !list[0].WorldBackupsNewest.Equal(got[2].CreatedAt) {
 		t.Errorf("listed world backups = %d, newest %v, want 3, newest %v",
-			list[0].WorldBackups, list[0].WorldBackupsNewest, got[0].CreatedAt)
+			list[0].WorldBackups, list[0].WorldBackupsNewest, got[2].CreatedAt)
 	}
 	matches, err := db.BackupSetupMatches(t.Context(), "server-a")
 	if err != nil {

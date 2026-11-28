@@ -979,10 +979,12 @@ mod's name, version and enabled state, not its registry, client tag, lock or con
 not the game build. A backup fits a setup when it was taken with exactly the mods the setup holds, or when the setup
 links it. Each setup has `world_backups_count`, how many backups fit it, and
 `world_backups_newest_at`, when the newest of them was taken (`null` for none). Reading a setup
-and its preview add `world_backups`, those backups newest first, each with `id`, `world_name`,
-`created_at`, `consistent`, `available` (the archive is on disk), `size_bytes`, `trigger` and
-`linked` (the backup the setup links). Best-effort backups are included. Backups taken before
-backups recorded their mods fit only the setup that links them.
+and its preview add `world_backups`, every backup of the server newest first, fitting or not,
+each with `id`, `world_name`, `created_at`, `consistent`, `available` (the archive is on disk),
+`size_bytes`, `trigger`, `linked` (the backup the setup links) and `mods_match`: `true` when it
+fits, `false` when its world was played with other mods, left out when the backup or the setup
+recorded no mods. Best-effort backups are included. Backups taken before backups recorded their mods fit
+only the setup that links them.
 `created_by` is the username of whoever saved the setup or made the change an automatic one
 comes before, `null` for the panel's own change or a deleted account. `config_tree` is
 `false` for a setup saved before setups held the whole config tree: it holds only the `.cfg`
@@ -1021,8 +1023,9 @@ starts the server.
 
 `POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`,
 not cancellable): it stops the server if it runs, restores the setup, restores the world
-backup the setup links with `{"world":true}` or any of its `world_backups` with
-`{"world_backup_id":"BACKUP_ID"}`, and starts the server again with
+backup the setup links with `{"world":true}` or any of its `world_backups`, whatever its
+`mods_match`, with `{"world_backup_id":"BACKUP_ID"}`, recording that backup's mods as those the
+world was played with, and starts the server again with
 `{"start":true}`. `{"mods_only":true}` restores mods and config files and keeps the current
 launch and backup settings, which it then leaves as they are; a caller without
 `setups.manage` always gets it. `GET …/preview?mods_only=true` checks such a rollback, leaving

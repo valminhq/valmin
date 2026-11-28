@@ -5,7 +5,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
+	import { warningBox } from '#lib/tone.js';
 	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import { backups, type Backup } from '#lib/api/backups.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -98,7 +98,7 @@
 	);
 	/** How many world backups the rollback lists before "Show more". */
 	const worldsShown = 5;
-	/** The backups the rollback can restore: taken with the setup's mods, and the linked one. */
+	/** The backups the rollback can restore: every backup of the server. */
 	const worldBackups = $derived(preview?.setup.world_backups ?? []);
 	const shownWorlds = $derived(allWorlds ? worldBackups : worldBackups.slice(0, worldsShown));
 	/** The chosen world backup, when the rollback can restore it. */
@@ -114,7 +114,8 @@
 			(canManage && restoreSettings ? ', and its launch and backup settings,' : '') +
 			' with the saved setup, after saving the current setup as an automatic one, so the rollback can be undone.' +
 			(withWorld && chosenWorld
-				? ` It also replaces the current world with the backup taken ${when(chosenWorld.created_at)}, after archiving it. Everything played since then is lost.`
+				? ` It also replaces the current world with the backup taken ${when(chosenWorld.created_at)}, after archiving it. Everything played since then is lost.` +
+					(chosenWorld.mods_match === false ? ' That world was played with other mods.' : '')
 				: ' World files are unchanged.') +
 			(running ? ' The server is stopped first.' : '') +
 			' Valmin rolls the setup back if it fails to apply.'
@@ -353,7 +354,7 @@
 		Save exact mod versions and every configuration file, then compare and roll back to them later.
 		Rolling back, and each mod install, removal and update unless an administrator turned it off,
 		saves the current setup first, so the change can be undone. A rollback can also restore, in the
-		same step, any world backup taken with the setup's mods.
+		same step, any world backup of this server, and says when that world was played with other mods.
 	</PageHeader>
 
 	{#if !canSee}
@@ -394,9 +395,9 @@
 								{worldChoice === linkNext
 									? 'The world backup the next mod update takes is linked, if the mods are still the same then. Installing a new mod, removing one or disabling one before then leaves the setup without one.'
 									: 'Only consistent backups of this server taken with the mods installed now are listed.'}
-								A rollback can restore any backup taken with the setup's mods; the one kept here is never
-								removed by retention until the setup is deleted, so it adds to disk use. Keeping a backup
-								does not restore the world.
+								A rollback can restore any backup of this server; the one kept here is never removed by
+								retention until the setup is deleted, so it adds to disk use. Keeping a backup does not
+								restore the world.
 							</p>
 							<Problem error={backupFailure} />
 							{#if backupCursor}
@@ -570,14 +571,13 @@
 								{/if}
 								{#if worldBackups.length === 0}
 									<p class="text-sm text-muted-foreground">
-										No backup on disk was taken with exactly these mods, so the world stays as it
-										is.
+										This server has no world backup, so the world stays as it is.
 									</p>
 								{:else if !canRestoreWorld}
 									<p class="text-sm text-muted-foreground">
-										{worldBackups.length}
-										{worldBackups.length === 1 ? 'backup was' : 'backups were'} taken with these mods.
-										Restoring one needs the right to restore backups.
+										This server has {worldBackups.length} world
+										{worldBackups.length === 1 ? 'backup' : 'backups'}. Restoring one needs the
+										right to restore backups.
 									</p>
 								{:else}
 									<fieldset class="grid gap-2" data-testid="rollback-world">
@@ -627,6 +627,9 @@
 															· {formatBytes(world.size_bytes)}{/if}
 														{#if world.linked}<Badge variant="outline">Kept with this setup</Badge
 															>{/if}
+														{#if world.mods_match === false}<Badge variant="secondary"
+																>Played with other mods</Badge
+															>{/if}
 														{#if !world.consistent}<Badge variant="secondary">Best-effort</Badge
 															>{/if}
 														{#if world.available === false}<Badge variant="destructive"
@@ -645,16 +648,21 @@
 												>Show {worldBackups.length - shownWorlds.length} more</Button
 											>
 										{/if}
-										<p class="text-xs text-muted-foreground">
-											{chosenWorld
-												? `Play after ${when(chosenWorld.created_at)} is lost. The current world is archived first.`
-												: 'Only backups taken with exactly these mods are listed. Others are on the'}
-											{#if !chosenWorld}
-												<a class="underline" href={resolve('/instances/[id]/backups', { id })}
-													>Backups</a
-												> page.
+										{#if chosenWorld}
+											<p class="text-xs text-muted-foreground">
+												Play after {when(chosenWorld.created_at)} is lost. The current world is archived
+												first.
+											</p>
+											{#if chosenWorld.mods_match === false}
+												<p
+													class={['rounded-md border p-3 text-sm', warningBox]}
+													data-testid="rollback-world-mods-warning"
+												>
+													This world was played with other mods than this setup holds, so it would
+													start with mods it was not played with.
+												</p>
 											{/if}
-										</p>
+										{/if}
 									</fieldset>
 								{/if}
 								{#if preview.problems.length > 0}

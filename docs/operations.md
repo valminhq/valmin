@@ -229,12 +229,12 @@ world restore brought back. After a world import, a restore of a backup that rec
 deleting the selected world, the installed mods count as the world's, as they do when Valmin
 starts for a server whose world's mods were never recorded. A clone takes its source's. Until
 one of these has happened, as on a new server that has not started yet, its backups record no
-mods. A rollback to a setup can restore any backup on disk taken with exactly the
-setup's mods, so a server that ran for weeks on one mod set can go back to its newest world
-rather than the one kept with the setup. Only the kept backup is outside retention; the other
-matching backups are removed by retention like any other, so set retention to keep as far back
-as you may want to go. Backups taken before backups recorded their mods match only the setup that
-keeps them.
+mods. A rollback to a setup can restore any backup of the server on disk, so a server that ran
+for weeks on one mod set can go back to its newest world rather than the one kept with the
+setup. A backup whose world was played with other mods than the setup's is marked so, and
+choosing it warns that the world would start with mods it was not played with. Only the kept
+backup is outside retention; the others are removed by retention like any other, so set
+retention to keep as far back as you may want to go.
 
 A setup saved with **The backup the next mod update takes**, the default, waits for the
 pre-update snapshot the next mod update or setup restore takes, and is linked to it. That

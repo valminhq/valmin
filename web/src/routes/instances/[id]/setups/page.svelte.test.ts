@@ -533,7 +533,7 @@ describe('Saved setups', () => {
 		);
 	});
 
-	it('keeps the current world unless a backup taken with the setup mods is chosen', async () => {
+	it('keeps the current world unless a backup is chosen, and warns of one played with other mods', async () => {
 		session.permissions = permissions('inst-a', [actions.setupsManage, actions.backupsRestore]);
 		const worlds = Array.from({ length: 7 }, (_, i) => ({
 			id: `bk-${i}`,
@@ -542,7 +542,8 @@ describe('Saved setups', () => {
 			consistent: i !== 1,
 			available: true,
 			trigger: 'scheduled',
-			linked: i === 3
+			linked: i === 3,
+			mods_match: i !== 2
 		}));
 		serve({ result: preview({ setup: { ...saved, world_backups: worlds } }) });
 		await open();
@@ -556,11 +557,15 @@ describe('Saved setups', () => {
 		expect(within(group).getAllByRole('radio')).toHaveLength(6);
 		expect(within(group).getByText('Best-effort')).toBeTruthy();
 		expect(within(group).getByText('Kept with this setup')).toBeTruthy();
+		expect(within(group).getAllByText('Played with other mods')).toHaveLength(1);
 		await fireEvent.click(within(group).getByRole('button', { name: 'Show 2 more' }));
 		const radios = within(group).getAllByRole('radio');
 		expect(radios).toHaveLength(8);
 		await fireEvent.click(radios[2]);
 		expect(within(group).getByText(/Play after .* is lost/)).toBeTruthy();
+		expect(within(group).queryByTestId('rollback-world-mods-warning')).toBeNull();
+		await fireEvent.click(radios[3]);
+		expect(within(group).getByTestId('rollback-world-mods-warning')).toBeTruthy();
 	});
 
 	it('opens the setup and world backup a link names', async () => {
