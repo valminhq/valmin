@@ -194,6 +194,13 @@ If the schedule cannot be added, the server is still created and the progress sa
 schedule under **Maintenance**. A schedule on a server that has not started yet skips its runs
 until the server has a world.
 
+A server with no enabled schedule that backs it up shows **No automatic backups** on its overview
+to people who may back it up. A backup schedule counts, as does a sequence with a backup step,
+and, when **Back up on restarts and automatic stops** is on, a restart schedule or a sequence that
+stops or restarts the server. **Back up every day at 04:00** adds a daily backup at 04:00 in your
+time zone that waits until no players are connected, and the notice goes away. An update test's
+copy never shows it.
+
 ### Create a server from a template
 
 Choose **New from template** on the server list to build a server from a shared
