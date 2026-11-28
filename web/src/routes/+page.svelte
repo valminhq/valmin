@@ -208,7 +208,7 @@
 					{orphaned.length}
 					{orphaned.length === 1 ? 'container is' : 'containers are'} not claimed by any server
 				</Alert.Title>
-				<Alert.Description>
+				<Alert.Description class="[&_p:not(:last-child)]:mb-0">
 					<div class="grid gap-2">
 						<p>
 							Valmin created these containers, but their server settings are missing from the panel.

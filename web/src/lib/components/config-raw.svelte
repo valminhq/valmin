@@ -141,7 +141,7 @@
 		<Alert.Root variant="destructive">
 			<TriangleAlert />
 			<Alert.Title>Nothing was saved</Alert.Title>
-			<Alert.Description class="grid gap-3">
+			<Alert.Description class="grid gap-3 [&_p:not(:last-child)]:mb-0">
 				<p>
 					The file changed after you opened it. Review the saved version below. Discard your edits
 					to use that version, or overwrite the saved file with your edits.
