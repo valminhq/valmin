@@ -227,7 +227,9 @@ Every backup records the managed mods its world was last played with: each mod's
 and enabled state, as installed when the server last started, or as recorded by the backup a
 world restore brought back. After a world import, a restore of a backup that recorded no mods, or
 deleting the selected world, the installed mods count as the world's, as they do when Valmin
-starts for a server whose world's mods were never recorded. A clone takes its source's. A rollback to a setup can restore any backup on disk taken with exactly the
+starts for a server whose world's mods were never recorded. A clone takes its source's. Until
+one of these has happened, as on a new server that has not started yet, its backups record no
+mods. A rollback to a setup can restore any backup on disk taken with exactly the
 setup's mods, so a server that ran for weeks on one mod set can go back to its newest world
 rather than the one kept with the setup. Only the kept backup is outside retention; the other
 matching backups are removed by retention like any other, so set retention to keep as far back

@@ -141,6 +141,7 @@ func (h *Instances) listBackups(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
+	h.markWorldMods(r.Context(), u, inst.ID, rows, list.Items)
 	JSON(w, r, http.StatusOK, list)
 }
 
@@ -157,18 +158,10 @@ func (h *Instances) backupList(
 	for _, a := range retention.Now {
 		doomed[a.ID] = true
 	}
-	current, err := h.ctl.SetupState.ModsFingerprint(ctx, inst.ID)
-	if err != nil {
-		return nil, fmt.Errorf("mods of instance %s: %w", inst.ID, err)
-	}
 	views := make([]backupView, 0, len(rows))
 	for i := range rows {
 		v := toBackupView(&rows[i])
 		v.PrunesNext = doomed[v.ID]
-		if rows[i].ModsFingerprint != "" {
-			match := rows[i].ModsFingerprint == current
-			v.ModsMatchCurrent = &match
-		}
 		views = append(views, v)
 	}
 	consistent, err := h.removals(ctx, inst.ID, retention.AfterConsistent)
@@ -187,7 +180,7 @@ func (h *Instances) backupList(
 }
 
 // markSetupLinks marks each archive in views that a saved setup links and, for a caller who may
-// see setups, names those setups and the ones holding the mods it was taken under.
+// see setups, names those setups.
 func (h *Instances) markSetupLinks(ctx context.Context, u *store.User, instanceID string, views []backupView) error {
 	links, err := h.DB.BackupSetupLinks(ctx, instanceID)
 	if err != nil {
@@ -199,15 +192,42 @@ func (h *Instances) markSetupLinks(ctx context.Context, u *store.User, instanceI
 	if !h.canSeeSetups(ctx, u, instanceID) {
 		return nil
 	}
-	matches, err := h.DB.BackupSetupMatches(ctx, instanceID)
-	if err != nil {
-		return err
-	}
 	for i := range views {
 		views[i].LinkedSetups = setupLinkViews(links[views[i].ID])
-		views[i].MatchingSetups = setupLinkViews(matches[views[i].ID])
 	}
 	return nil
+}
+
+// markWorldMods marks whether each archive in views, rendered from the row at the same index in
+// rows, was taken under the mods installed now and, for a caller who may see setups, names the
+// setups holding its mods. Neither is needed to list backups, so a failure is logged and leaves
+// the one it affects unset.
+func (h *Instances) markWorldMods(
+	ctx context.Context, u *store.User, instanceID string, rows []store.Backup, views []backupView,
+) {
+	if current, err := h.ctl.SetupState.ModsFingerprint(ctx, instanceID); err != nil {
+		slog.WarnContext(ctx, "backups listed without comparing their mods with the installed ones",
+			slog.String("instance_id", instanceID), slog.Any("error", err))
+	} else {
+		for i := range views {
+			if rows[i].ModsFingerprint != "" {
+				match := rows[i].ModsFingerprint == current
+				views[i].ModsMatchCurrent = &match
+			}
+		}
+	}
+	if !h.canSeeSetups(ctx, u, instanceID) {
+		return
+	}
+	matches, err := h.DB.BackupSetupMatches(ctx, instanceID)
+	if err != nil {
+		slog.WarnContext(ctx, "backups listed without the setups holding their mods",
+			slog.String("instance_id", instanceID), slog.Any("error", err))
+		return
+	}
+	for i := range views {
+		views[i].MatchingSetups = setupLinkViews(matches[views[i].ID])
+	}
 }
 
 // setupLinkViews renders setups as setupLinkViews, nil for none.

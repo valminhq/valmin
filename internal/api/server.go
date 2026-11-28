@@ -98,7 +98,7 @@ func (s *Server) Recover(ctx context.Context) error {
 			slog.Any("error", err))
 	}
 	if err := control.BackfillWorldMods(ctx, s.instances.DB); err != nil {
-		slog.WarnContext(ctx, "archives fall back to the installed mods for worlds whose mods are unknown",
+		slog.WarnContext(ctx, "archives of worlds whose mods are unknown record no mods",
 			slog.Any("error", err))
 	}
 	return nil
