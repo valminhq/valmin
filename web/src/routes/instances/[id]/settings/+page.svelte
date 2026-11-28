@@ -85,12 +85,12 @@
 
 	const allowed = $derived(session.allowed(id));
 	const canEdit = $derived(allowed.includes(actions.settings));
-	// The manifest is settings plus mods plus config, so the button appears only for someone
-	// who holds all three — the same conjunction the daemon checks.
+	// The manifest is settings plus mods plus whole config files, so the button appears only
+	// for someone who holds all three; the same conjunction the daemon checks.
 	const canExportManifest = $derived(
 		allowed.includes(actions.settings) &&
 			allowed.includes(actions.modsList) &&
-			allowed.includes(actions.configRead)
+			allowed.includes(actions.configEdit)
 	);
 	const canEditLimits = $derived(allowed.includes(actions.limits));
 	const canClone = $derived(allowed.includes(actions.clone));

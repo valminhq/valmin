@@ -109,19 +109,20 @@ describe('serverSections', () => {
 	});
 
 	it('never lists Compare as a tab', () => {
-		const held = [actions.settings, actions.modsList, actions.configRead];
+		const held = [actions.settings, actions.modsList, actions.configEdit];
 		expect(serverSections(held).map((section) => section.segment)).not.toContain('compare');
 	});
 });
 
 describe('canCompare', () => {
 	it.each([
-		{ held: [actions.settings, actions.modsList, actions.configRead], can: true },
-		{ held: [actions.modsList, actions.configRead], can: false },
-		{ held: [actions.settings, actions.configRead], can: false },
+		{ held: [actions.settings, actions.modsList, actions.configEdit], can: true },
+		{ held: [actions.settings, actions.modsList, actions.configRead], can: false },
+		{ held: [actions.modsList, actions.configEdit], can: false },
+		{ held: [actions.settings, actions.configEdit], can: false },
 		{ held: [actions.settings, actions.modsList], can: false },
 		{ held: [], can: false }
-	])('needs settings, mods and configuration reads ($held)', ({ held, can }) => {
+	])('needs settings, mods and configuration edits ($held)', ({ held, can }) => {
 		expect(canCompare(held)).toBe(can);
 	});
 });
@@ -132,6 +133,7 @@ describe('switchServerPath', () => {
 		actions.backupsCreate,
 		actions.modsList,
 		actions.configRead,
+		actions.configEdit,
 		actions.playersManage,
 		actions.grantsManage,
 		actions.settings

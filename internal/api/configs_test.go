@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/valminhq/valmin/internal/command"
 	"github.com/valminhq/valmin/internal/instance/control"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
 	"github.com/valminhq/valmin/internal/store"
@@ -1179,5 +1181,92 @@ func TestConfigListMarksAFileAModUpdateReplaced(t *testing.T) {
 	if len(view.Items) != 1 || view.Items[0].Replaced == nil ||
 		view.Items[0].Replaced.Mod != "Ns-Example" || view.Items[0].Replaced.Version != "2.0.0" {
 		t.Errorf("items = %+v, want the file marked as replaced by Ns-Example 2.0.0", view.Items)
+	}
+}
+
+// TestConfigReadsWithholdCredentialsFromNonEditors asserts a reader without config.edit gets no
+// credential from the typed reads, kept versions included, and that an editor gets every value.
+func TestConfigReadsWithholdCredentialsFromNonEditors(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, member := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	path := seedConfigFile(t, rt)
+	dir := filepath.Dir(path)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path, "[General]\nRaidSize = 4\nDiscordWebhook = hook\nTarget = https://example.com/x\n")
+	write(filepath.Join(dir, command.ConfigFile), "[rcon]\nport = 2458\n")
+	write(filepath.Join(filepath.Dir(filepath.Dir(dir)), "Example_BotToken.cfg"), "Prefix = !\n")
+	seedExampleMod(t, db)
+	// A write leaves the file as found in history and behind /original.
+	if rec := as(rt, admin, httptest.NewRequest(http.MethodPatch, configURL("/"+seededConfigFile),
+		jsonBody(t, map[string]any{"General.RaidSize": "5"}))); rec.Code != http.StatusOK {
+		t.Fatalf("patch = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	revs := readHistory(t, rt, admin)
+	file := "/" + seededConfigFile
+	urls := map[string]map[string]bool{
+		file:               {"RaidSize": false, "DiscordWebhook": true, "Target": true},
+		file + "/original": {"RaidSize": false, "DiscordWebhook": true, "Target": true},
+		file + "/history/" + revs[len(revs)-1].ID: {"RaidSize": false, "DiscordWebhook": true, "Target": true},
+		"/" + command.ConfigFile:                  {"port": true},
+		"/Example_BotToken.cfg":                   {"Prefix": true},
+	}
+
+	withheld := func(u *store.User, url string) map[string]bool {
+		t.Helper()
+		rec := as(rt, u, httptest.NewRequest(http.MethodGet, configURL(url), http.NoBody))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200 (%s)", url, rec.Code, rec.Body)
+		}
+		var body struct {
+			Sections []struct {
+				Settings []struct {
+					Key     string `json:"key"`
+					Current any    `json:"current"`
+					Secret  bool   `json:"secret"`
+				} `json:"settings"`
+			} `json:"sections"`
+		}
+		decodeInto(t, rec, &body)
+		out := map[string]bool{}
+		for _, s := range body.Sections {
+			for _, item := range s.Settings {
+				if item.Secret != (item.Current == nil) {
+					t.Errorf("GET %s: %s secret = %v with current %v", url, item.Key, item.Secret, item.Current)
+				}
+				out[item.Key] = item.Secret
+			}
+		}
+		return out
+	}
+
+	for url, want := range urls {
+		if got := withheld(member, url); !maps.Equal(got, want) {
+			t.Errorf("viewer GET %s withheld %v, want %v", url, got, want)
+		}
+	}
+	etag := func() string {
+		return as(rt, member, httptest.NewRequest(http.MethodGet, configURL(file), http.NoBody)).Header().Get("ETag")
+	}
+	if got := etag(); got != "" {
+		t.Errorf("viewer ETag = %q, want none: it would confirm a guessed value", got)
+	}
+	seed(t, db, `UPDATE instance_grants SET perms = '["config.edit"]'
+		WHERE user_id = 'u-member' AND instance_id = 'inst-a'`)
+	if etag() == "" {
+		t.Error("editor read carries no ETag")
+	}
+	for url, want := range urls {
+		for key := range want {
+			want[key] = false
+		}
+		if got := withheld(member, url); !maps.Equal(got, want) {
+			t.Errorf("editor GET %s withheld %v, want nothing", url, got)
+		}
 	}
 }

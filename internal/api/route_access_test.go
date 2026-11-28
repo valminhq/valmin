@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // Access tiers in the route tables. Any other value is a space-separated list of instance
-// actions, each of which on its own lets a viewer through.
+// actions, each of which on its own lets a viewer through; actions joined by "+" do so only
+// granted together.
 const (
 	accessView   = "view"   // the viewer base set
 	accessMember = "member" // any signed-in user
@@ -70,9 +72,9 @@ var instanceRouteAccess = map[string]string{
 	"DELETE /api/v1/instances/{id}/grants/{user_id}":              accessHidden,
 	"GET /api/v1/instances/{id}/jobs":                             accessView,
 	"GET /api/v1/instances/{id}/logs":                             accessView,
-	"GET /api/v1/instances/{id}/manifest":                         "instance.settings",
-	"GET /api/v1/instances/{id}/manifest/code":                    "instance.settings",
-	"GET /api/v1/instances/{id}/manifest/files":                   "instance.settings",
+	"GET /api/v1/instances/{id}/manifest":                         "instance.settings+config.edit",
+	"GET /api/v1/instances/{id}/manifest/code":                    "instance.settings+config.edit",
+	"GET /api/v1/instances/{id}/manifest/files":                   "instance.settings+config.edit",
 	"GET /api/v1/instances/{id}/mods":                             accessView,
 	"POST /api/v1/instances/{id}/mods":                            "mods.manage",
 	"GET /api/v1/instances/{id}/mods/export":                      accessView,
@@ -323,9 +325,24 @@ func TestEveryInstanceRouteAuthorizesItsInstance(t *testing.T) {
 				return
 			}
 			for action := range strings.FieldsSeq(access) {
-				rec := grantedAs(t, "viewer", `["`+action+`"]`, method, target("inst-a"))
-				if rec.Code == http.StatusForbidden {
+				parts := strings.Split(action, "+")
+				if rec := grantedAs(
+					t,
+					"viewer",
+					permsJSON(parts),
+					method,
+					target("inst-a"),
+				); rec.Code == http.StatusForbidden {
 					t.Errorf("viewer granted %s = 403 %s, want it let through", action, rec.Body)
+				}
+				if len(parts) == 1 {
+					continue
+				}
+				// Actions needed together: leaving out any one of them is refused.
+				for i := range parts {
+					short := slices.Delete(slices.Clone(parts), i, i+1)
+					rec := grantedAs(t, "viewer", permsJSON(short), method, target("inst-a"))
+					wantRefused(t, "viewer granted "+strings.Join(short, "+"), rec, http.StatusForbidden, "forbidden")
 				}
 			}
 		})
@@ -380,6 +397,11 @@ func routeAccessRequest(method, target string) *http.Request {
 	r := httptest.NewRequest(method, target, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	return r
+}
+
+// permsJSON is a grant's perms column holding the given actions.
+func permsJSON(actions []string) string {
+	return `["` + strings.Join(actions, `","`) + `"]`
 }
 
 // grantedAs sends the request as a member whose grant on inst-a has the given role and perms,

@@ -10,9 +10,10 @@
 	/**
 	 * One setting, rendered as the control the daemon chose.
 	 *
-	 * The branch below is on `widget` alone; nothing here reads `type` or a value's shape to
-	 * decide what to draw (F2). An unknown widget name falls through to text, so a newer daemon
-	 * can add one without a setting disappearing from the form.
+	 * The branch below is on `widget` alone, after `secret`, which the daemon sets when it withheld
+	 * the value; nothing here reads `type` or a value's shape to decide what to draw. An unknown
+	 * widget name falls through to text, so a newer daemon can add one without a setting
+	 * disappearing from the form.
 	 */
 	let {
 		setting,
@@ -55,7 +56,9 @@
 
 	/** Compared against the file rather than the pending edit, so a row the edit has already put
 	 * back still shows that the versions differ. */
-	const moved = $derived(reference !== undefined && String(reference) !== String(setting.current));
+	const moved = $derived(
+		!setting.secret && reference !== undefined && String(reference) !== String(setting.current)
+	);
 
 	/** A multi-value setting is one string holding several options (`03 §9`), split for the
 	 * checkboxes and rejoined in the daemon's option order so the line is stable. */
@@ -96,7 +99,10 @@
 	</div>
 
 	<div class="grid justify-items-start gap-1 sm:w-64 sm:justify-items-end">
-		{#if setting.widget === widgets.toggle}
+		{#if setting.secret}
+			<!-- The daemon withheld the value; there is nothing to show, reset or compare. -->
+			<span {id} class="text-sm text-muted-foreground">Hidden</span>
+		{:else if setting.widget === widgets.toggle}
 			<Switch
 				{...fieldAttributes}
 				{id}
@@ -176,7 +182,7 @@
 			/>
 		{/if}
 
-		{#if hasDefault && !atDefault && !disabled}
+		{#if hasDefault && !atDefault && !disabled && !setting.secret}
 			<button
 				type="button"
 				class="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"

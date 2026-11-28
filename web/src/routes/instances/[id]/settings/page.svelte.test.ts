@@ -472,7 +472,7 @@ describe('managing the server', () => {
 			});
 		});
 		const requests = () => daemon.requests('GET', '/instances/inst-a/manifest/code');
-		await open([actions.view, actions.settings, actions.modsList, actions.configRead]);
+		await open([actions.view, actions.settings, actions.modsList, actions.configEdit]);
 
 		await click(screen.getByRole('button', { name: 'Create template code' }));
 		expect(await screen.findByText(/look like a\s+webhook, a token or a key/)).toBeTruthy();
@@ -492,6 +492,12 @@ describe('managing the server', () => {
 		expect(screen.getByText(/1 config file left out/)).toBeTruthy();
 	});
 
+	it('offers no template export to a member who cannot edit mod settings', async () => {
+		await open([actions.view, actions.settings, actions.modsList, actions.configRead]);
+
+		expect(screen.queryByRole('button', { name: 'Create template code' })).toBeNull();
+	});
+
 	it('lists the changed config files templates leave out, with the reason', async () => {
 		daemon.on('GET', '/instances/inst-a/manifest/files', () =>
 			Response.json({
@@ -499,7 +505,7 @@ describe('managing the server', () => {
 				left_out: [{ file: 'Other.cfg', reason: 'changed outside the panel' }]
 			})
 		);
-		await open([actions.view, actions.settings, actions.modsList, actions.configRead]);
+		await open([actions.view, actions.settings, actions.modsList, actions.configEdit]);
 		expect(await screen.findByText('1 changed config file is not included')).toBeTruthy();
 		expect(screen.getByText(/changed outside the panel/)).toBeTruthy();
 	});

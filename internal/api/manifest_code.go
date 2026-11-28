@@ -69,7 +69,7 @@ func (h *Instances) exportManifestCode(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	for _, action := range []authz.Action{authz.InstanceSettings, authz.ModsList, authz.ConfigRead} {
+	for _, action := range []authz.Action{authz.InstanceSettings, authz.ModsList, authz.ConfigEdit} {
 		if !h.Authz.Can(r.Context(), u, action, id) {
 			apierr.Write(w, r, apierr.New(errcode.Forbidden))
 			return

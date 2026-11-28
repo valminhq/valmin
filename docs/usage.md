@@ -392,9 +392,9 @@ so scrolling far enough that the selected rows leave the screen drops the select
 The **Console** on a server's overview shows its live log. To send commands, install
 the `Tristan-ValheimRcon` mod from **Mods**. Valmin configures it in
 `BepInEx/config/org.tristan.rcon.cfg` with port `2455` and a random password, unless
-the file already sets them. Anyone who can read the server's mod configuration can read
-that password in the file. A cloned server gets a password of its own. The RCON port is
-not published on the host.
+the file already sets them. Only members who can edit the server's mod configuration can
+read that password in the file; to others the whole file shows as **Hidden**. A cloned
+server gets a password of its own. The RCON port is not published on the host.
 
 Start the server, type a command under the console, and choose **Send**. The reply
 appears only in your console. Limits:
@@ -991,6 +991,11 @@ list for a fixed set of choices. On a wide screen, the section list on the left 
 to a section, and **Filter settings** narrows the form to matching settings. A setting
 changed from its default offers **Reset to default**.
 
+A member without `config.edit` sees the form read-only, with credentials shown as
+**Hidden**: settings named like a password, token, secret, API key or webhook, values that
+look like a URL, a bot token or a long key, and every setting of the RCON plugin's file and
+of a **Server root** file. Hidden settings are left out of comparisons.
+
 When you are done, choose **Review changes**. The dialog lists every changed setting
 with its old and new value, and nothing is written until you confirm. The rest of the
 file is left as it was, comments included, and the version before the save is kept in the
@@ -1178,8 +1183,9 @@ what matches. Expand a configuration file to see its changed lines. Lines marked
 from the server you opened the page on, and lines marked + come from the other server.
 
 Comparing changes nothing on either server. It needs `instance.settings`,
-`mods.list`, and `config.read` on both servers. The header link appears only on servers
-where you hold all three, and the list offers only servers where you hold all three.
+`mods.list`, and `config.edit` on both servers, since it shows changed config lines. The
+header link appears only on servers where you hold all three, and the list offers only
+servers where you hold all three.
 The page address names the other server, so you can share a comparison as a link.
 
 ## Save and restore a setup
@@ -1270,7 +1276,8 @@ package references and its link to the backup. More detail is in
 ## Share a server as a template
 
 A template recreates a server's setup on any Valmin panel. Both forms are under
-**Share as a template** on the server's **Settings** page.
+**Share as a template** on the server's **Settings** page, for a member holding
+`instance.settings`, `mods.list` and `config.edit`.
 
 **Download template file** saves the launch settings, the mods at their installed
 versions and, whole, every config file changed in the panel's config editor or by a setup
@@ -1363,13 +1370,13 @@ On each server, a member's grant has a base access and optional extra capabiliti
 
 | Base access  | Allows                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Viewer**   | See the server, its console, resource use, backups, mods and configuration.                                                    |
+| **Viewer**   | See the server, its console, resource use, backups, mods and configuration, with passwords, tokens and webhooks hidden.        |
 | **Operator** | Everything a viewer can, plus start, stop, restart, make and download backups, manage player lists, and send console commands. |
 
 | Extra capability       | Allows                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------- |
 | `mods.manage`          | Install, update and remove mods (third-party code), and roll mods and configs back to a setup.    |
-| `config.edit`          | Change mod settings through the settings form.                                                    |
+| `config.edit`          | Change mod settings, see the credentials they hold, and share or compare the server's setup.      |
 | `config.raw`           | Write mod configuration files as raw text, and everything `config.edit` allows.                   |
 | `backups.restore`      | Replace the live world from a backup, delete backups, and set how many are kept.                  |
 | `world.import`         | Upload a world and replace the live one.                                                          |

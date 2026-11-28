@@ -31,6 +31,7 @@ function setting(overrides: Partial<ConfigSetting> = {}): ConfigSetting {
 		options: null,
 		widget: 'number',
 		step: 0.1,
+		secret: false,
 		...overrides
 	};
 }
@@ -156,6 +157,26 @@ describe('the config editor', () => {
 		expect(screen.getByText('You can read these settings but not change them.')).toBeTruthy();
 		expect((screen.getByLabelText('Speed') as HTMLInputElement).disabled).toBe(true);
 		expect(screen.queryByRole('button', { name: 'Raw text' })).toBeNull();
+	});
+
+	it('shows a withheld value as hidden and leaves it out of the comparison', async () => {
+		const webhook = setting({
+			key: 'Webhook',
+			type: 'String',
+			widget: 'text',
+			default: '',
+			current: null,
+			secret: true
+		});
+		await open([actions.configRead], { read: schema([setting(), webhook]) });
+
+		expect(screen.getByText(/passwords, tokens or webhooks are hidden/)).toBeTruthy();
+		expect(screen.getByText('Hidden')).toBeTruthy();
+		expect(screen.queryByLabelText('Webhook')?.tagName).not.toBe('INPUT');
+		const select = screen.getByLabelText('Compare with') as HTMLSelectElement;
+		select.value = 'defaults';
+		await fireEvent.change(select);
+		expect(await screen.findByText("Nothing differs from the mod's defaults.")).toBeTruthy();
 	});
 
 	it('offers the raw editor only to a holder of config.raw', async () => {

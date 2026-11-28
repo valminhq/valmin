@@ -73,6 +73,10 @@
 		compare === 'defaults' ? defaultsOf(schema) : compared ? valuesOf(compared) : {}
 	);
 	const comparing = $derived(compare === 'defaults' ? schema !== null : compared !== null);
+	/** Whether the daemon withheld any value because this member cannot edit the file. */
+	const withheld = $derived(
+		schema?.sections.some((section) => section.settings.some((s) => s.secret)) ?? false
+	);
 
 	/** Settings whose value in the reference differs from the file. Compared against the file
 	 * rather than the pending edits, so the list does not shift while the operator types. Keys
@@ -237,11 +241,14 @@
 		return values;
 	}
 
+	/** Each setting's value, keyed like the form. A withheld value is left out, so it is never
+	 * compared, listed as a difference or sent back. */
 	function valuesOf(read: ConfigSchema): Record<string, ConfigValue> {
 		const values: Record<string, ConfigValue> = {};
 		for (const section of read.sections) {
-			for (const setting of section.settings)
-				values[fieldOf(section.name, setting.key)] = setting.current;
+			for (const setting of section.settings) {
+				if (setting.current !== null) values[fieldOf(section.name, setting.key)] = setting.current;
+			}
 		}
 		return values;
 	}
@@ -430,7 +437,11 @@
 			sooner.
 		</p>
 	{:else if !canWrite && !loading}
-		<p class="text-sm text-muted-foreground">You can read these settings but not change them.</p>
+		<p class="text-sm text-muted-foreground">
+			You can read these settings but not change them.{#if withheld}
+				Values that look like passwords, tokens or webhooks are hidden; seeing them needs permission
+				to change settings.{/if}
+		</p>
 	{/if}
 
 	{#if instance}

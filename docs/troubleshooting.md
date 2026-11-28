@@ -521,3 +521,15 @@ is refused:
   `[1. Rcon]` and that the game network check on
   [Diagnostics](#check-the-diagnostics-page) passes. The daemon log entry with the
   error's request ID names the cause.
+
+## A setting shows Hidden, or sharing and comparing are missing
+
+A member without `config.edit` on a server sees credentials in mod settings as **Hidden**:
+settings named like a password, token, secret, API key or webhook, values that look like a
+URL, a bot token or a long key, and every setting of the RCON plugin's file and of
+**Server root** files. A harmless URL, such as a mod's update address, is hidden as well.
+
+**Share as a template** on **Settings** and **Compare with another server** need
+`instance.settings`, `mods.list` and `config.edit`, on both servers for a comparison. An
+administrator grants `config.edit` on the server's **Panel access** page; see
+[give access on a server](usage.md#give-access-on-a-server).

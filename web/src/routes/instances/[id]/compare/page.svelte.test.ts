@@ -20,7 +20,7 @@ vi.mock('$app/state', () => app);
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-const full = [actions.view, actions.settings, actions.modsList, actions.configRead];
+const full = [actions.view, actions.settings, actions.modsList, actions.configEdit];
 
 function grants(held: Record<string, string[]>): MyPermissions {
 	return {
@@ -165,11 +165,13 @@ afterEach(() => {
 });
 
 describe('the compare screen', () => {
-	it('says what it needs when this server lacks settings, mods or configuration access', async () => {
+	it('says what it needs when this server lacks settings, mods or mod setting edits', async () => {
 		await open('inst-b', { held: grants({ 'inst-a': [actions.view, actions.settings] }) });
 
 		expect(
-			screen.getByText('Comparing needs settings, mods and configuration access on this server.')
+			screen.getByText(
+				"Comparing needs access to this server's settings and mods, and permission to change its mod settings."
+			)
 		).toBeTruthy();
 		expect(screen.queryByLabelText('Compare with')).toBeNull();
 		expect(daemon.requests('GET', '/instances/inst-b/manifest')).toHaveLength(0);
@@ -181,9 +183,7 @@ describe('the compare screen', () => {
 		});
 
 		expect(
-			screen.getByText(
-				'Comparing needs settings, mods and configuration access on the other server too.'
-			)
+			screen.getByText('Comparing needs the same access on the other server too.')
 		).toBeTruthy();
 		expect(daemon.requests('GET', '/instances/inst-a/manifest')).toHaveLength(0);
 		expect(daemon.requests('GET', '/instances/inst-b/manifest')).toHaveLength(0);
