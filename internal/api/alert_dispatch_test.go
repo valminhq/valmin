@@ -97,8 +97,9 @@ func TestQuietHoursHoldAlertsRatherThanDropThem(t *testing.T) {
 }
 
 // TestStaleBackupsCountOnlyTheArchivesACadenceOwes asserts a hot copy never stands in for a
-// scheduled backup, and that a restart schedule on a server that archives on restart is a
-// backup cadence while its restarts run, and owes nothing while they are skipped.
+// scheduled backup, that a restart schedule on a server that archives on restart is a backup
+// cadence while its restarts run, and owes nothing while they are skipped, and that a server
+// that has never run owes nothing.
 func TestStaleBackupsCountOnlyTheArchivesACadenceOwes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -107,18 +108,23 @@ func TestStaleBackupsCountOnlyTheArchivesACadenceOwes(t *testing.T) {
 		onRestart   bool
 		lastRestart string
 		archive     string
+		noWorld     bool
 		want        bool
 	}{
-		{"a recent hot copy under a backup schedule", jobs.KindBackup, false, "", "hot", true},
-		{"a recent archive under a backup schedule", jobs.KindBackup, false, "", "consistent", false},
-		{"a restart that ran and archived nothing", jobs.KindRestart, true, "succeeded", "", true},
-		{"a restart that ran and archived", jobs.KindRestart, true, "succeeded", "consistent", false},
-		{"a restart skipped because the server is stopped", jobs.KindRestart, true, "cancelled", "", false},
-		{"a restart schedule that archives nothing", jobs.KindRestart, false, "succeeded", "", false},
+		{"a recent hot copy under a backup schedule", jobs.KindBackup, false, "", "hot", false, true},
+		{"a recent archive under a backup schedule", jobs.KindBackup, false, "", "consistent", false, false},
+		{"a backup schedule on a server that has never run", jobs.KindBackup, false, "", "", true, false},
+		{"a restart that ran and archived nothing", jobs.KindRestart, true, "succeeded", "", false, true},
+		{"a restart that ran and archived", jobs.KindRestart, true, "succeeded", "consistent", false, false},
+		{"a restart skipped because the server is stopped", jobs.KindRestart, true, "cancelled", "", false, false},
+		{"a restart schedule that archives nothing", jobs.KindRestart, false, "succeeded", "", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rt, db, _, _ := provisionWorld(t)
 			inst := seedStoppedInstance(t, db, "cadence")
+			if !tc.noWorld {
+				seedWorldOnDiskFor(t, db, inst.ID)
+			}
 			seed(t, db, `UPDATE instances SET backup_on_restart = ? WHERE id = ?`, tc.onRestart, inst.ID)
 			now := time.Now().UTC()
 			seed(t, db, `INSERT INTO scheduled_jobs

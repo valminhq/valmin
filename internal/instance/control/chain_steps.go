@@ -27,13 +27,17 @@ type StepOrigin struct {
 var errSatisfied = errors.New("nothing to do")
 
 // SubmitStep submits the job a lifecycle step (backup, stop, start, restart or game update)
-// runs as. It returns errSatisfied when the instance is already where the step leads, and
-// errWrongState when the instance cannot take the step from its state.
+// runs as. It returns errSatisfied when the instance is already where the step leads,
+// errStepSkipped or ErrNoWorld when there is nothing for the step to do, and errWrongState when
+// the instance cannot take the step from its state.
 func (c *Chainer) SubmitStep(
 	ctx context.Context, inst *store.Instance, step *ChainStep, origin StepOrigin,
 ) (*store.Job, error) {
 	switch step.Type {
 	case StepBackup:
+		if err := backupHasWorld(inst); err != nil {
+			return nil, err
+		}
 		return c.Backupper.Submit(ctx, &BackupSubmission{
 			Instance: inst, ContainerID: deref(inst.ContainerID), Mode: BackupQuiesced,
 			RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Trigger: step.Trigger,
@@ -50,6 +54,19 @@ func (c *Chainer) SubmitStep(
 	default:
 		return nil, fmt.Errorf("no job for chain step %q", step.Type)
 	}
+}
+
+// backupHasWorld returns ErrNoWorld for a stopped server whose savedir holds nothing but player
+// lists. A running server's backup stops it first, which writes its world. Any other file, even
+// what is left of a broken world, is left to the backup job, as is a savedir that cannot be read.
+func backupHasWorld(inst *store.Instance) error {
+	if instance.State(inst.State) != instance.StateStopped {
+		return nil
+	}
+	if found, err := instance.HasWorldFiles(inst.DataDir); err == nil && !found {
+		return ErrNoWorld
+	}
+	return nil
 }
 
 // submitStop stops a running server. A stopped one satisfies the step. A stop a schedule fires
@@ -129,10 +146,16 @@ func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmiss
 	if err != nil {
 		return err
 	}
+	if restartsAServerStoppedAllAlong(in, step, inst) {
+		return fmt.Errorf("%w: the server is not running", errStepSkipped)
+	}
 	job, err := c.SubmitStep(ctx, inst, step, origin)
 	if errors.Is(err, errSatisfied) {
 		jh.Log(strings.TrimPrefix(err.Error(), errSatisfied.Error()+": "))
 		return nil
+	}
+	if errors.Is(err, ErrNoWorld) {
+		return fmt.Errorf("%w: %w", errStepSkipped, err)
 	}
 	if err != nil {
 		return err
@@ -144,6 +167,15 @@ func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmiss
 		return c.awaitState(ctx, jh, inst.ID, instance.StateRunning)
 	}
 	return nil
+}
+
+// restartsAServerStoppedAllAlong reports whether step is a schedule's restart of a server that is
+// stopped now and was stopped when the chain began. A server an earlier step stopped, or a chain
+// a person started, fails the restart instead.
+func restartsAServerStoppedAllAlong(in *ChainSubmission, step *ChainStep, inst *store.Instance) bool {
+	return step.Type == StepRestart && in.ScheduleID != "" &&
+		instance.State(in.Instance.State) == instance.StateStopped &&
+		instance.State(inst.State) == instance.StateStopped
 }
 
 // sendCommand sends one console command, retrying while the server's RCON listener comes up.
