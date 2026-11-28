@@ -20,6 +20,9 @@ func templateArchive(t *testing.T) []byte {
 	t.Helper()
 	code, err := sharecode.Encode(&sharecode.Template{
 		Name: "QoL", Mods: []control.ManifestMod{{FullName: "Azumatt-AzuCraftyBoxes", Version: "1.5.3"}},
+		Launch: control.ManifestLaunch{
+			BackupKeepCold: new(2), BackupKeepHot: new(5), BackupOnRestart: new(false),
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

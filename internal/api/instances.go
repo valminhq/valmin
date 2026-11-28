@@ -462,19 +462,17 @@ func mergeBackupPolicy(current *store.Instance, body *patchInstanceRequest) stor
 
 // addBackupPolicyViolations rejects a negative retention count.
 func addBackupPolicyViolations(val *apierr.Validation, body *patchInstanceRequest) {
-	for _, f := range []struct {
-		field string
-		value *int
-	}{
-		{"backup_keep_cold", body.BackupKeepCold},
-		{"backup_keep_hot", body.BackupKeepHot},
-		{"remote_keep_cold", body.RemoteKeepCold},
-		{"remote_keep_hot", body.RemoteKeepHot},
-		{"remote_keep_snapshots", body.RemoteKeepSnapshots},
-	} {
-		if f.value != nil && *f.value < 0 {
-			val.Add(f.field, apierr.FieldOutOfRange, "Keep a whole number of backups, or 0 to keep every one.")
-		}
+	addKeepCountViolation(val, "backup_keep_cold", body.BackupKeepCold)
+	addKeepCountViolation(val, "backup_keep_hot", body.BackupKeepHot)
+	addKeepCountViolation(val, "remote_keep_cold", body.RemoteKeepCold)
+	addKeepCountViolation(val, "remote_keep_hot", body.RemoteKeepHot)
+	addKeepCountViolation(val, "remote_keep_snapshots", body.RemoteKeepSnapshots)
+}
+
+// addKeepCountViolation rejects a retention count below 0. An unset count is not checked.
+func addKeepCountViolation(val *apierr.Validation, field string, count *int) {
+	if count != nil && *count < 0 {
+		val.Add(field, apierr.FieldOutOfRange, "Keep a whole number of backups, or 0 to keep every one.")
 	}
 }
 

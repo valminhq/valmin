@@ -50,6 +50,9 @@ func code(t *testing.T) string {
 	c, err := sharecode.Encode(&sharecode.Template{
 		Name: "QoL server",
 		Mods: []control.ManifestMod{{FullName: "Azumatt-AzuCraftyBoxes", Version: "1.5.3"}},
+		Launch: control.ManifestLaunch{
+			BackupKeepCold: new(2), BackupKeepHot: new(5), BackupOnRestart: new(false),
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

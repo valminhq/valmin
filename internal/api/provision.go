@@ -48,6 +48,30 @@ type createInstanceRequest struct {
 	// required by a password branch and accepted for no other.
 	GameBranch         string `json:"game_branch,omitempty"`
 	GameBranchPassword string `json:"game_branch_password,omitempty"`
+	backupPolicyRequest
+}
+
+// backupPolicyRequest is the backup policy a create or an import may set, named as PATCH names
+// it. A field left out keeps the panel's default, or the imported definition's value.
+type backupPolicyRequest struct {
+	BackupKeepCold  *int  `json:"backup_keep_cold,omitempty"`
+	BackupKeepHot   *int  `json:"backup_keep_hot,omitempty"`
+	BackupOnRestart *bool `json:"backup_on_restart,omitempty"`
+}
+
+// validate rejects a negative retention count.
+func (b *backupPolicyRequest) validate(val *apierr.Validation) {
+	addKeepCountViolation(val, "backup_keep_cold", b.BackupKeepCold)
+	addKeepCountViolation(val, "backup_keep_hot", b.BackupKeepHot)
+}
+
+// orManifest fills each field b leaves out from the definition's launch settings. A field
+// neither sets keeps the panel's default.
+func (b backupPolicyRequest) orManifest(launch *control.ManifestLaunch) backupPolicyRequest {
+	b.BackupKeepCold = cmp.Or(b.BackupKeepCold, launch.BackupKeepCold)
+	b.BackupKeepHot = cmp.Or(b.BackupKeepHot, launch.BackupKeepHot)
+	b.BackupOnRestart = cmp.Or(b.BackupOnRestart, launch.BackupOnRestart)
+	return b
 }
 
 // create is POST /instances (04 §3): admin-only, returns 202 and a provision job, never the
@@ -100,6 +124,7 @@ func (h *Instances) createInstance(
 	checkModifiers(&val, body.Modifiers)
 	validateModRequests(&val, body.Mods)
 	validateSeed(&val, body.Seed)
+	body.validate(&val)
 	branchErr := h.validateBranch(r.Context(), &val, body.GameBranch, body.GameBranchPassword)
 	if err := cmp.Or(branchErr, val.Err()); err != nil {
 		apierr.Write(w, r, err)
@@ -302,6 +327,8 @@ func (h *Instances) createInstanceRow(
 			Preset: body.Preset, Modifiers: modifiers, ExtraArgs: body.ExtraArgs,
 			MemLimitMB: memLimitMB, CPULimit: body.CPULimit,
 			GameBranch: body.GameBranch, GameBranchPassword: branchEnvelope,
+			BackupKeepCold: body.BackupKeepCold, BackupKeepHot: body.BackupKeepHot,
+			BackupOnRestart: body.BackupOnRestart,
 		})
 	})
 	if err != nil {

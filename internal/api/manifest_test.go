@@ -15,6 +15,7 @@ import (
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/mods/manager"
+	"github.com/valminhq/valmin/internal/sharecode"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -115,7 +116,7 @@ func TestManifestExportCarriesTheDefinition(t *testing.T) {
 	want := control.ManifestLaunch{
 		ServerName: "Ashlands", WorldName: "ashlands", Public: true, Crossplay: true,
 		Preset: "hard", Modifiers: map[string]string{"combat": "hard"}, ExtraArgs: "-foo",
-		MemLimitMB: 6144, BackupKeepCold: 5, BackupKeepHot: 3, BackupOnRestart: true,
+		MemLimitMB: 6144, BackupKeepCold: new(5), BackupKeepHot: new(3), BackupOnRestart: new(true),
 	}
 	got := m.Instance
 	cpu := got.CPULimit
@@ -354,6 +355,106 @@ func TestManifestImportProvisionsAFreshIdentity(t *testing.T) {
 	}
 	if after.Name != source.Name || after.BasePort != source.BasePort || after.State != source.State {
 		t.Errorf("the import altered the source instance: %+v", after)
+	}
+}
+
+// TestManifestImportKeepsTheBackupSettings asserts an import applies the definition's backup
+// retention and backup on restart, unless the request sets its own, and keeps the panel's
+// defaults for a definition that carries none.
+func TestManifestImportKeepsTheBackupSettings(t *testing.T) {
+	t.Parallel()
+	code, err := sharecode.Encode(&sharecode.Template{
+		Name: "shared",
+		Launch: control.ManifestLaunch{
+			ServerName: "My Server", WorldName: "MyWorld", MemLimitMB: 4096,
+			BackupKeepCold: new(4), BackupKeepHot: new(6), BackupOnRestart: new(true),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name              string
+		body              map[string]any
+		manifest          bool
+		withoutPolicy     bool
+		wantCold, wantHot int
+		wantOnRestart     bool
+	}{
+		{name: "manifest", manifest: true, wantCold: 5, wantHot: 3, wantOnRestart: true},
+		{name: "manifest without a policy", manifest: true, withoutPolicy: true, wantCold: 2, wantHot: 5},
+		{name: "code", body: map[string]any{"code": code}, wantCold: 4, wantHot: 6, wantOnRestart: true},
+		{
+			name: "request overrides the code",
+			body: map[string]any{
+				"code": code, "backup_keep_cold": 9, "backup_keep_hot": 1, "backup_on_restart": false,
+			},
+			wantCold: 9, wantHot: 1, wantOnRestart: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, admin, source := manifestWorld(t)
+			body := tc.body
+			if tc.manifest {
+				rec := getManifest(t, rt, admin, source.ID)
+				var m map[string]any
+				if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+					t.Fatal(err)
+				}
+				m["mods"] = []any{}
+				if tc.withoutPolicy {
+					launch := m["instance"].(map[string]any)
+					delete(launch, "backup_keep_cold")
+					delete(launch, "backup_keep_hot")
+					delete(launch, "backup_on_restart")
+				}
+				body = map[string]any{"manifest": m}
+			}
+			body["name"], body["password"] = "destination", "hunter2"
+
+			rec := postImport(t, rt, admin, body)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("import status = %d, want 202 (%s)", rec.Code, rec.Body)
+			}
+			dest := instanceNamed(t, db, "destination")
+			if dest.BackupKeepCold != tc.wantCold || dest.BackupKeepHot != tc.wantHot ||
+				dest.BackupOnRestart != tc.wantOnRestart {
+				t.Errorf("backup settings = %d/%d/%v, want %d/%d/%v",
+					dest.BackupKeepCold, dest.BackupKeepHot, dest.BackupOnRestart,
+					tc.wantCold, tc.wantHot, tc.wantOnRestart)
+			}
+		})
+	}
+}
+
+// TestManifestPreviewReportsANegativeBackupCount asserts the preview names a negative retention
+// count in the definition, which the import then refuses.
+func TestManifestPreviewReportsANegativeBackupCount(t *testing.T) {
+	t.Parallel()
+	rt, _, admin, source := manifestWorld(t)
+	var m map[string]any
+	if err := json.Unmarshal(getManifest(t, rt, admin, source.ID).Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["mods"] = []any{}
+	m["instance"].(map[string]any)["backup_keep_cold"] = -1
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/manifest/preview",
+		jsonBody(t, map[string]any{"manifest": m})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	var preview manifestPreview
+	decodeInto(t, rec, &preview)
+	if len(preview.Problems) != 1 || preview.Problems[0].Field != "instance.backup_keep_cold" {
+		t.Errorf("problems = %+v, want one on instance.backup_keep_cold", preview.Problems)
+	}
+
+	rec = postImport(t, rt, admin, map[string]any{"manifest": m, "name": "destination", "password": "hunter2"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("import status = %d, want 422 (%s)", rec.Code, rec.Body)
 	}
 }
 

@@ -2,7 +2,8 @@ package control
 
 import "github.com/valminhq/valmin/internal/store"
 
-// ManifestLaunch is the portable part of an instance definition.
+// ManifestLaunch is the portable part of an instance definition. The backup fields are nil in
+// a definition that carries no backup policy, such as one read from a mod manager profile.
 type ManifestLaunch struct {
 	ServerName      string            `json:"server_name"`
 	WorldName       string            `json:"world_name"`
@@ -13,9 +14,9 @@ type ManifestLaunch struct {
 	ExtraArgs       string            `json:"extra_args,omitempty"`
 	MemLimitMB      int               `json:"mem_limit_mb"`
 	CPULimit        *float64          `json:"cpu_limit"`
-	BackupKeepCold  int               `json:"backup_keep_cold"`
-	BackupKeepHot   int               `json:"backup_keep_hot"`
-	BackupOnRestart bool              `json:"backup_on_restart"`
+	BackupKeepCold  *int              `json:"backup_keep_cold,omitempty"`
+	BackupKeepHot   *int              `json:"backup_keep_hot,omitempty"`
+	BackupOnRestart *bool             `json:"backup_on_restart,omitempty"`
 }
 
 // ManifestMod is one pinned package in a portable definition. Source is the registry the files

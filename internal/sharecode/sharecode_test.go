@@ -23,7 +23,7 @@ func fixture() *Template {
 			ServerName: "Viking Friends", WorldName: "Midgard", Public: true, Crossplay: true,
 			Preset: "hard", Modifiers: map[string]string{"combat": "hard", "raids": "none"},
 			ExtraArgs: "-saveinterval 600", MemLimitMB: 8192, CPULimit: &cpu,
-			BackupKeepCold: 10, BackupKeepHot: 5, BackupOnRestart: true,
+			BackupKeepCold: new(10), BackupKeepHot: new(5), BackupOnRestart: new(true),
 		},
 		Mods: []control.ManifestMod{
 			{
@@ -46,12 +46,16 @@ func fixture() *Template {
 	}
 }
 
-// TestRoundTrip asserts a template survives Encode then Decode.
+// TestRoundTrip asserts a template survives Encode then Decode. A decoded code always carries a
+// backup policy, so the sparse cases set the zero one.
 func TestRoundTrip(t *testing.T) {
+	zeroPolicy := control.ManifestLaunch{
+		BackupKeepCold: new(0), BackupKeepHot: new(0), BackupOnRestart: new(false),
+	}
 	cases := map[string]*Template{
 		"everything set": fixture(),
-		"nothing set":    {},
-		"mods only": {Mods: []control.ManifestMod{
+		"nothing set":    {Launch: zeroPolicy},
+		"mods only": {Launch: zeroPolicy, Mods: []control.ManifestMod{
 			{FullName: "A-B", Version: "1.0.0", Source: "thunderstore"},
 		}},
 	}
@@ -163,10 +167,21 @@ func TestEncodeRejects(t *testing.T) {
 	}
 	for name, tmpl := range cases {
 		t.Run(name, func(t *testing.T) {
+			// A policy, so each case is refused for its own reason.
+			tmpl.Launch.BackupKeepCold, tmpl.Launch.BackupKeepHot = new(2), new(5)
+			tmpl.Launch.BackupOnRestart = new(false)
 			if _, err := Encode(tmpl); err == nil {
 				t.Error("Encode accepted it")
 			}
 		})
+	}
+}
+
+// TestEncodeRejectsATemplateWithoutABackupPolicy asserts a code is never written without one,
+// since a code without it reads back as keeping every backup.
+func TestEncodeRejectsATemplateWithoutABackupPolicy(t *testing.T) {
+	if _, err := Encode(&Template{Name: "profile"}); err == nil {
+		t.Error("Encode accepted a template with no backup policy")
 	}
 }
 

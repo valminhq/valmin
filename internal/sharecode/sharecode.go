@@ -253,9 +253,13 @@ func encodeHeader(t *Template) (string, error) {
 	if l.CPULimit != nil {
 		v.Set("cpu", strconv.FormatFloat(*l.CPULimit, 'g', -1, 64))
 	}
-	number("bc", l.BackupKeepCold)
-	number("bh", l.BackupKeepHot)
-	flag("br", l.BackupOnRestart)
+	// A code without bc reads back as 0, keep every backup, so it never leaves the policy out.
+	if l.BackupKeepCold == nil || l.BackupKeepHot == nil || l.BackupOnRestart == nil {
+		return "", errors.New("the template has no backup policy")
+	}
+	number("bc", *l.BackupKeepCold)
+	number("bh", *l.BackupKeepHot)
+	flag("br", *l.BackupOnRestart)
 	return v.Encode(), nil
 }
 
@@ -269,11 +273,12 @@ func decodeHeader(line string) (*Template, error) {
 	}
 	h := headerReader{v: v}
 	t := &Template{Name: v.Get("n")}
+	// A code is made from a server, which always has a backup policy, so an absent count is 0.
 	t.Launch = control.ManifestLaunch{
 		ServerName: v.Get("s"), WorldName: v.Get("w"), Preset: v.Get("r"), ExtraArgs: v.Get("a"),
-		Public: h.flag("p"), Crossplay: h.flag("x"), BackupOnRestart: h.flag("br"),
-		MemLimitMB: h.number("mem"), BackupKeepCold: h.number("bc"), BackupKeepHot: h.number("bh"),
-		CPULimit: h.cpu(),
+		Public: h.flag("p"), Crossplay: h.flag("x"), BackupOnRestart: new(h.flag("br")),
+		MemLimitMB: h.number("mem"), BackupKeepCold: new(h.number("bc")),
+		BackupKeepHot: new(h.number("bh")), CPULimit: h.cpu(),
 	}
 	if h.err != nil {
 		return nil, h.err
