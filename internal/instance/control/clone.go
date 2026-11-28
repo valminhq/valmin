@@ -73,7 +73,13 @@ func (c *Cloner) executeClone(ctx context.Context, jh *jobs.Handle, run *CloneRu
 	if out != nil {
 		return *out
 	}
-	worldMods := modsFingerprintOf(ctx, c.DB, run.Source)
+	worldMods := ""
+	if worldPresent {
+		var err error
+		if worldMods, err = c.DB.WorldModsFingerprint(ctx, run.Source.ID); err != nil {
+			return cloneFailed(run.Destination.ID, err)
+		}
+	}
 	containerID, buildID, err := c.createCloneContainer(ctx, jh, run)
 	if err != nil {
 		return cloneFailed(run.Destination.ID, err)
@@ -236,7 +242,6 @@ func finishClone(
 			ID: run.ArchiveID, InstanceID: run.Destination.ID, Path: archiveResult.Path,
 			SizeBytes: archiveResult.SizeBytes, SHA256: archiveResult.SHA256,
 			WorldName: run.Source.WorldName, Trigger: store.TriggerManual, Consistent: !run.liveSource(),
-			ModsFingerprint: worldMods,
 		}); err != nil {
 			return fmt.Errorf("catalogue clone seed backup: %w", err)
 		}

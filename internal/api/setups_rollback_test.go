@@ -121,6 +121,9 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 	t.Parallel()
 	rt, db, admin, _, dataDir := rollbackWorld(t, "stopped")
 	seedWorldOnDisk(t, db)
+	if err := control.BackfillWorldMods(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(worldsDirOfID(t, db, "inst-a"), "worlds_local", "marker.txt")
 	taken := make([]string, 0, 2)
 	for _, content := range []string{"older", "newer"} {
@@ -134,8 +137,12 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 	}
 	if err := db.CreateBackup(t.Context(), &store.Backup{
 		ID: "other-mods", InstanceID: "inst-a", Path: marker, SHA256: "hash", WorldName: "World",
-		Trigger: store.TriggerManual, Consistent: true, ModsFingerprint: "other",
+		Trigger: store.TriggerManual, Consistent: true,
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer.ExecContext(t.Context(),
+		`UPDATE backups SET mods_fingerprint = 'other' WHERE id = 'other-mods'`); err != nil {
 		t.Fatal(err)
 	}
 	saved := setupTestSave(t, rt, db, admin, "no world linked")
@@ -166,9 +173,9 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 		WHERE instance_id = 'inst-a' AND trigger = ?`, store.TriggerPreRestore).Scan(&replaced); err != nil {
 		t.Fatal(err)
 	}
-	if replaced != control.ModsFingerprint(nil) {
-		t.Errorf("the replaced world records mods %q, want those it was played with, none (%q)",
-			replaced, control.ModsFingerprint(nil))
+	if replaced != saved.ModsFingerprint {
+		t.Errorf("the replaced world records mods %q, want those recorded for it, the setup's %q",
+			replaced, saved.ModsFingerprint)
 	}
 	if got, err := db.WorldModsFingerprint(t.Context(), "inst-a"); err != nil || got != saved.ModsFingerprint {
 		t.Errorf(

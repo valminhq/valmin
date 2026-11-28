@@ -154,3 +154,34 @@ func TestFlaggedLatestIsTheNewestArchiveOnly(t *testing.T) {
 		t.Errorf("FlaggedLatest = %+v, %v, want nothing once a newer archive passed", got, err)
 	}
 }
+
+// TestCreateBackupRecordsTheWorldsMods asserts a new backup records the mods its instance's world
+// was last played with, none when those are unknown, whatever the caller set on the row.
+func TestCreateBackupRecordsTheWorldsMods(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedInstance(t, db, "i1", 2456)
+	unknown := &Backup{
+		ID: "unknown", InstanceID: "i1", Path: "/srv/unknown.tar.gz", SHA256: "abc",
+		WorldName: "Builders", Trigger: TriggerManual, ModsFingerprint: "ignored",
+	}
+	if err := db.CreateBackup(t.Context(), unknown); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db.Writer, `UPDATE instances SET world_mods_fingerprint = 'played' WHERE id = 'i1'`)
+	played := *unknown
+	played.ID, played.Path = "played", "/srv/played.tar.gz"
+	if err := db.CreateBackup(t.Context(), &played); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]string{"unknown": "", "played": "played"} {
+		b, err := db.BackupByID(t.Context(), "i1", id)
+		if err != nil || b == nil {
+			t.Fatalf("BackupByID(%s) = %+v, %v", id, b, err)
+		}
+		if b.ModsFingerprint != want {
+			t.Errorf("backup %s records mods %q, want %q", id, b.ModsFingerprint, want)
+		}
+	}
+}

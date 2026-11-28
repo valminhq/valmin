@@ -30,7 +30,7 @@ type Backup struct {
 	// passed, was acknowledged, or was never checked.
 	WorldAttention []backup.Attention `json:"world_attention"`
 	// ModsFingerprint hashes the managed mods the archived world was last played with. Empty when
-	// they were never recorded.
+	// they were never recorded. Read back only: a new row takes its instance's world mods.
 	ModsFingerprint string `json:"-"`
 }
 
@@ -58,9 +58,11 @@ const snapshotTriggers = `('pre_update','pre_restore','pre_import')`
 const insertBackup = `
 	INSERT INTO backups (id, instance_id, path, size_bytes, sha256, world_name, trigger, consistent,
 		world_bytes, world_attention, mods_fingerprint, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		(SELECT world_mods_fingerprint FROM instances WHERE id = ?), ?)`
 
-// CreateBackup records a finished archive.
+// CreateBackup records a finished archive, with the mods its instance's world was last played
+// with.
 func (db *DB) CreateBackup(ctx context.Context, b *Backup) error {
 	tx, err := db.Writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -90,7 +92,7 @@ func createBackup(ctx context.Context, ex execer, b *Backup) error {
 	}
 	if _, err := ex.ExecContext(ctx, insertBackup,
 		b.ID, b.InstanceID, b.Path, b.SizeBytes, b.SHA256, b.WorldName, b.Trigger, b.Consistent,
-		b.WorldBytes, attention, nullIfEmpty(b.ModsFingerprint), Now(),
+		b.WorldBytes, attention, b.InstanceID, Now(),
 	); err != nil {
 		return fmt.Errorf("record backup for instance %s: %w", b.InstanceID, err)
 	}
@@ -162,9 +164,9 @@ func TxSetWorldMods(ctx context.Context, tx *sql.Tx, instanceID, fingerprint str
 	return nil
 }
 
-// TxSetUnknownWorldMods records fingerprint as the mods instanceID's world was last played with
+// txSetUnknownWorldMods records fingerprint as the mods instanceID's world was last played with
 // when they are unknown, and leaves them as they are otherwise.
-func TxSetUnknownWorldMods(ctx context.Context, tx *sql.Tx, instanceID, fingerprint string) error {
+func txSetUnknownWorldMods(ctx context.Context, tx *sql.Tx, instanceID, fingerprint string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE instances SET world_mods_fingerprint = ?
 		WHERE id = ? AND world_mods_fingerprint IS NULL`, nullIfEmpty(fingerprint), instanceID); err != nil {
 		return fmt.Errorf("record the world mods of instance %s: %w", instanceID, err)
@@ -198,7 +200,7 @@ func (db *DB) InstancesWithoutWorldMods(ctx context.Context) ([]string, error) {
 func (db *DB) SetUnknownWorldMods(ctx context.Context, fingerprints map[string]string) error {
 	return db.inTx(ctx, "record world mods", func(tx *sql.Tx) error {
 		for id, fingerprint := range fingerprints {
-			if err := TxSetUnknownWorldMods(ctx, tx, id, fingerprint); err != nil {
+			if err := txSetUnknownWorldMods(ctx, tx, id, fingerprint); err != nil {
 				return err
 			}
 		}

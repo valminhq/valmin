@@ -383,21 +383,27 @@ func TestSetupWorldBackupsFitTheSetupsMods(t *testing.T) {
 	db := open(t)
 	seedInstance(t, db, "server-a", 28000)
 	seedInstance(t, db, "server-b", 28010)
-	for i, b := range []Backup{
-		{ID: "linked", InstanceID: "server-a", ModsFingerprint: "other", Consistent: true},
-		{ID: "same-cold", InstanceID: "server-a", ModsFingerprint: "mods"},
-		{ID: "same-hot", InstanceID: "server-a", ModsFingerprint: "mods"},
-		{ID: "different", InstanceID: "server-a", ModsFingerprint: "other"},
-		{ID: "unrecorded", InstanceID: "server-a"},
-		{ID: "foreign", InstanceID: "server-b", ModsFingerprint: "mods"},
+	for i, b := range []struct {
+		id, instance, worldMods string
+	}{
+		{"linked", "server-a", "other"},
+		{"same-cold", "server-a", "mods"},
+		{"same-hot", "server-a", "mods"},
+		{"different", "server-a", "other"},
+		{"unrecorded", "server-a", ""},
+		{"foreign", "server-b", "mods"},
 	} {
-		b.Path, b.SHA256, b.WorldName, b.Trigger = "/tmp/"+b.ID, "hash", "World", TriggerManual
-		b.Consistent = b.Consistent || b.ID == "same-cold"
-		if err := db.CreateBackup(t.Context(), &b); err != nil {
-			t.Fatalf("CreateBackup(%s): %v", b.ID, err)
+		exec(t, db.Writer, `UPDATE instances SET world_mods_fingerprint = NULLIF(?, '') WHERE id = ?`,
+			b.worldMods, b.instance)
+		row := Backup{
+			ID: b.id, InstanceID: b.instance, Path: "/tmp/" + b.id, SHA256: "hash", WorldName: "World",
+			Trigger: TriggerManual, Consistent: b.id == "linked" || b.id == "same-cold",
+		}
+		if err := db.CreateBackup(t.Context(), &row); err != nil {
+			t.Fatalf("CreateBackup(%s): %v", b.id, err)
 		}
 		exec(t, db.Writer, `UPDATE backups SET created_at = ? WHERE id = ?`,
-			FormatTime(time.Date(2026, 1, 1, i, 0, 0, 0, time.UTC)), b.ID)
+			FormatTime(time.Date(2026, 1, 1, i, 0, 0, 0, time.UTC)), b.id)
 	}
 	setup := &SavedSetup{
 		ID: "setup", InstanceID: "server-a", Name: "setup", SnapshotJSON: "{}",

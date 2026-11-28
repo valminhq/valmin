@@ -972,7 +972,9 @@ setup's `mods` and `configs_digest`, but not its `configs`.
 Every backup records the managed mods its world was last played with: those installed when the
 server last started, or, after a world restore, those the restored backup recorded. After a world
 import, a restore of a backup that recorded no mods, or deleting the selected world, the installed
-mods count as the world's; a clone takes its source's. It records each
+mods count as the world's, as they do at daemon startup for a server whose world's mods were
+never recorded; a clone takes its source's. Until one of these has happened, as on a new server
+that has not started yet, its backups record no mods. It records each
 mod's name, version and enabled state, not its registry, client tag, lock or config files, and
 not the game build. A backup fits a setup when it was taken with exactly the mods the setup holds, or when the setup
 links it. Each setup has `world_backups_count`, how many backups fit it, and
@@ -1579,7 +1581,8 @@ inside the archive (`null` when never measured) and `world_attention` is a list 
 retention and makes deleting it `409 invalid_state`; `linked_setups` lists those setups as
 `{id, name}` for a caller with `setups.manage` and is absent otherwise.
 `mods_match_current` is `true` when the archive's world was played with the mods installed now,
-`false` when with other mods, and `null` when it recorded none. `matching_setups` lists, newest first,
+`false` when with other mods, and `null` when it recorded none or the installed mods could not be
+read. `matching_setups` lists, newest first,
 the saved setups holding the mods the archive was taken with, as `{id, name}`, for a caller who
 may see setups (`setups.manage` or `mods.manage`) and is absent otherwise.
 

@@ -117,6 +117,9 @@ func TestAPreUpdateBackupRecordsTheModsBeforeTheChange(t *testing.T) {
 	alreadyModded(t, db)
 	installOK(t, rt, admin, "Ns-Only", "1.0.0")
 	giveWorld(t, dataDir)
+	if err := control.BackfillWorldMods(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 
 	installOK(t, rt, admin, "Ns-Only", "2.0.0")
 
