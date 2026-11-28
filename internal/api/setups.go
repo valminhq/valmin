@@ -60,6 +60,9 @@ type setupBackupView struct {
 	Trigger    string    `json:"trigger,omitempty"`
 	// Linked marks, in world_backups, the backup the setup links.
 	Linked bool `json:"linked,omitempty"`
+	// ModsMatch, in world_backups, is whether the world was played with the setup's mods: true for
+	// the linked backup, null when the backup or the setup recorded no mods.
+	ModsMatch *bool `json:"mods_match,omitempty"`
 }
 
 type setupDetailView struct {
@@ -82,7 +85,8 @@ type setupDetailView struct {
 	// under its mods, and the linked one. WorldBackupsNewestAt is the newest one's time.
 	WorldBackupsCount    int        `json:"world_backups_count"`
 	WorldBackupsNewestAt *time.Time `json:"world_backups_newest_at"`
-	// WorldBackups lists those backups newest first. The setup list leaves it out.
+	// WorldBackups lists every backup of the server newest first, each saying whether it was
+	// played with the setup's mods. The setup list leaves it out.
 	WorldBackups []setupBackupView `json:"world_backups,omitempty"`
 	// ConfigTree is false for a setup saved before setups held the whole config tree, which
 	// restores only top-level .cfg files.
@@ -363,8 +367,8 @@ func (h *Instances) setupDetailWithWorlds(
 	return view, err
 }
 
-// setupWorldBackups lists the backups a rollback to row can restore, newest first: those taken
-// under its mods, and the one it links.
+// setupWorldBackups lists the backups a rollback to row can restore, newest first: every backup
+// of its server, marked with whether its world was played with row's mods.
 func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup) ([]setupBackupView, error) {
 	rows, err := h.DB.SetupWorldBackups(ctx, row)
 	if err != nil {
@@ -380,9 +384,21 @@ func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup
 		out = append(out, setupBackupView{
 			ID: b.ID, WorldName: b.WorldName, CreatedAt: b.CreatedAt, Consistent: b.Consistent,
 			Available: available, SizeBytes: b.SizeBytes, Trigger: b.Trigger, Linked: b.ID == row.BackupID,
+			ModsMatch: worldModsMatch(b, row),
 		})
 	}
 	return out, nil
+}
+
+// worldModsMatch is whether b's world was played with setup's mods: true when setup links it, nil
+// when either recorded no mods.
+func worldModsMatch(b *store.Backup, setup *store.SavedSetup) *bool {
+	match := b.ID == setup.BackupID
+	if !match && (b.ModsFingerprint == "" || setup.ModsFingerprint == "") {
+		return nil
+	}
+	match = match || b.ModsFingerprint == setup.ModsFingerprint
+	return &match
 }
 
 func setupBackupAvailable(dataRoot, path string) (bool, error) {

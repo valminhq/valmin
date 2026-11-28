@@ -1197,7 +1197,7 @@ with this setup**, choose one of:
 - **Back up the world now**, on a stopped server, to take a backup during the save and link it.
 - **None**, or one consistent world backup from this server taken with the mods installed now.
 
-A rollback can restore any backup taken with the setup's mods, not only the one kept with it.
+A rollback can restore any world backup of the server, not only the one kept with it.
 The kept backup is the one that is sure to be there: it stays outside retention and cannot be deleted while a setup links to it;
 **Backups** marks it **Kept for setup**. Saving a running server reads its config files as they
 are at that moment. If a mod rewrites one while the setup is saved, the save fails and asks
@@ -1241,16 +1241,16 @@ for the same mods-only rollback.
 
 Two options come with a rollback:
 
-- **World**, shown when backups were taken with exactly the setup's mods and you may restore
-  backups. **Keep the current world** is chosen at first. Below it are those backups, newest
-  first and five at a time (**Show more** lists the rest), each with its date, age, reason and
-  size: **Kept with this setup** marks the kept one and **Best-effort** one copied while the
-  server ran. Choosing a backup replaces the current world with it after archiving the current
-  one, so everything played since that backup is lost, and asks you to type the server name.
+- **World**, shown when the server has world backups and you may restore backups. **Keep the
+  current world** is chosen at first. Below it are the server's backups, newest first and five
+  at a time (**Show more** lists the rest), each with its date, age, reason and size: **Kept
+  with this setup** marks the kept one and **Best-effort** one copied while the server ran.
   Every backup records the mods its world was played with (their names, versions and enabled
-  states), so a world left from before a mods-only rollback is not offered for the restored
-  setup, and backups taken before Valmin recorded mods are not listed unless kept with the
-  setup. The setup is restored first, so a setup that cannot be applied leaves the world alone.
+  states), and **Played with other mods** marks one whose mods differ from the setup's, such as
+  a world left from before a mods-only rollback. Choosing one says so again: its world would
+  start with mods it was not played with. Choosing a backup replaces the current world with it
+  after archiving the current one, so everything played since that backup is lost, and asks you
+  to type the server name. The setup is restored first, so a setup that cannot be applied leaves the world alone.
   If the world restore fails, the setup stays restored and the server shows **This server needs
   a check**.
 - **Start the server again when done**, on a running server and for those who may start it.

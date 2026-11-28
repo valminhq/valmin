@@ -14,6 +14,9 @@ export interface LinkedWorldBackup {
 	trigger?: string;
 	/** In `world_backups`, marks the backup the setup links. */
 	linked?: boolean;
+	/** In `world_backups`, whether the world was played with the setup's mods; absent when the
+	 * backup or the setup recorded none. */
+	mods_match?: boolean;
 }
 
 export interface SavedSetup {
@@ -30,7 +33,8 @@ export interface SavedSetup {
 	world_backups_count?: number;
 	/** When the newest of them was taken; null when there is none. */
 	world_backups_newest_at?: string | null;
-	/** Those backups, newest first. The setup list leaves them out. */
+	/** Every backup a rollback can restore: all of the server's, newest first. The setup list
+	 * leaves them out. */
 	world_backups?: LinkedWorldBackup[];
 	/** False for a setup saved before setups held the whole config tree: it restores only
 	 * the `.cfg` files directly in `BepInEx/config`. */

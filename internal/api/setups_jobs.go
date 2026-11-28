@@ -294,8 +294,8 @@ func (h *Instances) deleteSetup(w http.ResponseWriter, r *http.Request) {
 type setupRollbackRequest struct {
 	// World restores the world backup the setup links after the setup.
 	World bool `json:"world,omitempty"`
-	// WorldBackupID restores this backup after the setup in place of the linked one. It must
-	// have been taken under the setup's mods, or be the linked one.
+	// WorldBackupID restores this backup after the setup in place of the linked one. It must be
+	// one of the setup's world backups: any backup of the server still on disk.
 	WorldBackupID string `json:"world_backup_id,omitempty"`
 	// Start starts the server once everything is restored.
 	Start bool `json:"start,omitempty"`

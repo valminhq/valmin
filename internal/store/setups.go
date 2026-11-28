@@ -540,13 +540,11 @@ func (db *DB) BackupSetupMatches(ctx context.Context, instanceID string) (map[st
 	return matches, nil
 }
 
-// SetupWorldBackups returns the backups that fit setup: those of its instance taken under the
-// mods it holds, and the one it links, newest first.
+// SetupWorldBackups returns the backups a rollback to setup can restore: every backup of its
+// instance, whatever mods it was played with, newest first.
 func (db *DB) SetupWorldBackups(ctx context.Context, setup *SavedSetup) ([]Backup, error) {
 	rows, err := db.Reader.QueryContext(ctx, `SELECT `+backupColumns+` FROM backups
-		WHERE instance_id = ? AND (id = ? OR (mods_fingerprint IS NOT NULL AND mods_fingerprint = ?))
-		ORDER BY created_at DESC, id DESC`,
-		setup.InstanceID, setup.BackupID, setup.ModsFingerprint)
+		WHERE instance_id = ? ORDER BY created_at DESC, id DESC`, setup.InstanceID)
 	if err != nil {
 		return nil, fmt.Errorf("list the world backups of setup %s: %w", setup.ID, err)
 	}

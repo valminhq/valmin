@@ -31,7 +31,7 @@ type RollbackPayload struct {
 	// World restores a world backup after the setup: WorldBackupID, or the one the setup links
 	// when that is empty.
 	World bool `json:"world,omitempty"`
-	// WorldBackupID is the backup World restores, one taken under the setup's mods.
+	// WorldBackupID is the backup World restores, any of the server's.
 	WorldBackupID string `json:"world_backup_id,omitempty"`
 	// Start starts the server once everything is restored.
 	Start bool `json:"start,omitempty"`

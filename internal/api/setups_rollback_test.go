@@ -114,9 +114,10 @@ func TestRollbackRestoresTheSetupAndItsWorld(t *testing.T) {
 	}
 }
 
-// TestRollbackRestoresAChosenWorldBackup asserts a setup's world backups are the backups taken
-// under its mods, that a rollback restores the one it names, and that it refuses one taken under
-// other mods.
+// TestRollbackRestoresAChosenWorldBackup asserts a setup lists every world backup of its server,
+// marking those played with other mods, counts only those taken under its mods, and that a
+// rollback restores the one it names, other mods included, recording that backup's mods for the
+// world.
 func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 	t.Parallel()
 	rt, db, admin, _, dataDir := rollbackWorld(t, "stopped")
@@ -150,13 +151,19 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 		t.Errorf("listed world backups = %d, want 2", saved.WorldBackups)
 	}
 	preview := setupTestPreview(t, rt, admin, saved.ID)
-	if len(preview.Setup.WorldBackups) != 2 || preview.Setup.WorldBackups[0].ID != taken[1] ||
-		preview.Setup.WorldBackups[1].ID != taken[0] || !preview.Setup.WorldBackups[1].Available {
-		t.Fatalf("world backups = %+v, want %v newest first and available", preview.Setup.WorldBackups, taken)
+	worlds := preview.Setup.WorldBackups
+	if len(worlds) != 3 || worlds[0].ID != "other-mods" || worlds[1].ID != taken[1] ||
+		worlds[2].ID != taken[0] || !worlds[2].Available {
+		t.Fatalf("world backups = %+v, want other-mods then %v newest first and available", worlds, taken)
 	}
-	rec := rollback(t, rt, admin, saved.ID, "", map[string]any{"world_backup_id": "other-mods"})
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("rollback to a backup of other mods = %d %s, want 422", rec.Code, rec.Body)
+	for i, want := range []bool{false, true, true} {
+		if worlds[i].ModsMatch == nil || *worlds[i].ModsMatch != want {
+			t.Errorf("world backup %s mods_match = %v, want %v", worlds[i].ID, worlds[i].ModsMatch, want)
+		}
+	}
+	if _, err := db.Writer.ExecContext(t.Context(),
+		`UPDATE backups SET mods_fingerprint = 'other' WHERE id = ?`, taken[0]); err != nil {
+		t.Fatal(err)
 	}
 	removeSetupMod(t, db, dataDir)
 
@@ -177,13 +184,8 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 		t.Errorf("the replaced world records mods %q, want those recorded for it, the setup's %q",
 			replaced, saved.ModsFingerprint)
 	}
-	if got, err := db.WorldModsFingerprint(t.Context(), "inst-a"); err != nil || got != saved.ModsFingerprint {
-		t.Errorf(
-			"world mods after the rollback = %q, %v, want the restored backup's %q",
-			got,
-			err,
-			saved.ModsFingerprint,
-		)
+	if got, err := db.WorldModsFingerprint(t.Context(), "inst-a"); err != nil || got != "other" {
+		t.Errorf("world mods after the rollback = %q, %v, want the restored backup's \"other\"", got, err)
 	}
 }
 
