@@ -143,17 +143,18 @@ func (s *Scanner) snapshot(ctx context.Context) (*alerts.Snapshot, alerts.Resolv
 		LatestTerminalJobs: latest,
 		CleanSignals:       clean,
 		RunningJobs:        running,
-		BackupSchedules:    backupCadences(ctx, schedules, instances, latest, lastBackups, now),
-		LastBackups:        lastBackups,
-		FlaggedBackups:     flagged,
-		Incidents:          incidents,
-		FailedMods:         s.failedMods(ctx, instances, latest),
-		ModUpdates:         s.modUpdates(ctx, rules, instances),
-		InstalledBuilds:    instance.InstalledBuilds(instances),
-		BranchBuilds:       observedBuild.BranchBuilds(),
-		FreeBytes:          free,
-		AlarmBytes:         s.AlarmFloor(instances),
-		Now:                now,
+		BackupSchedules: backupCadences(ctx, schedules, instances, latest, lastBackups,
+			worldless(ctx, instances, lastBackups), now),
+		LastBackups:     lastBackups,
+		FlaggedBackups:  flagged,
+		Incidents:       incidents,
+		FailedMods:      s.failedMods(ctx, instances, latest),
+		ModUpdates:      s.modUpdates(ctx, rules, instances),
+		InstalledBuilds: instance.InstalledBuilds(instances),
+		BranchBuilds:    observedBuild.BranchBuilds(),
+		FreeBytes:       free,
+		AlarmBytes:      s.AlarmFloor(instances),
+		Now:             now,
 	}, alerts.RuleResolver(rules), nil
 }
 
@@ -256,17 +257,18 @@ func covered(rules []store.AlertRule, kind alerts.Kind, instanceID string) bool 
 // backupCadences reduces each enabled schedule that takes archives to the interval the
 // staleness rule needs: a backup schedule, or a restart schedule on an instance that archives
 // on restart and whose latest restart ran. A restart is skipped while the server is stopped,
-// and a skipped restart owes no archive. An expression this build cannot parse is skipped, as
-// the clock itself skips it.
+// and a skipped restart owes no archive; nor does any schedule of an instance in worldless,
+// whose backups are skipped. An expression this build cannot parse is skipped, as the clock
+// itself skips it.
 func backupCadences(
 	ctx context.Context, schedules []store.Schedule, instances []store.Instance,
-	latest []store.Job, lastBackups map[string]time.Time, now time.Time,
+	latest []store.Job, lastBackups map[string]time.Time, worldless map[string]bool, now time.Time,
 ) []alerts.BackupSchedule {
 	archivesOnRestart := archivingRestarts(instances, latest)
 	out := make([]alerts.BackupSchedule, 0, len(schedules))
 	for i := range schedules {
 		sc := &schedules[i]
-		if !sc.Enabled || sc.InstanceID == nil {
+		if !sc.Enabled || sc.InstanceID == nil || worldless[*sc.InstanceID] {
 			continue
 		}
 		archives := sc.Kind == jobs.KindBackup.String() ||
@@ -287,6 +289,30 @@ func backupCadences(
 		out = append(out, alerts.BackupSchedule{
 			InstanceID: *sc.InstanceID, Interval: every, LastRunAt: sc.LastRunAt, Missed: missed,
 		})
+	}
+	return out
+}
+
+// worldless is the set of stopped instances that have never been backed up and whose savedir
+// holds nothing but player lists, as before a server's first start; their scheduled backups are
+// skipped. A savedir that cannot be read counts as holding the world, so its schedules are still
+// watched.
+func worldless(
+	ctx context.Context, instances []store.Instance, lastBackups map[string]time.Time,
+) map[string]bool {
+	out := map[string]bool{}
+	for i := range instances {
+		inst := &instances[i]
+		if _, backedUp := lastBackups[inst.ID]; backedUp || inst.State != string(instance.StateStopped) {
+			continue
+		}
+		found, err := instance.HasWorldFiles(inst.DataDir)
+		if err != nil {
+			slog.WarnContext(ctx, "look for a world to back up",
+				slog.String("instance_id", inst.ID), slog.Any("error", err))
+			continue
+		}
+		out[inst.ID] = !found
 	}
 	return out
 }

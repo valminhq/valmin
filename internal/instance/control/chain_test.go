@@ -288,6 +288,105 @@ func TestChainSkipsWhatAStoppedServerCannotDo(t *testing.T) {
 	}
 }
 
+// TestChainRestartOfAStoppedServer asserts a schedule's restart step leaves a server that was
+// stopped all along stopped and the chain goes on, while a person's chain, or one whose own step
+// stopped the server, fails there as before.
+func TestChainRestartOfAStoppedServer(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		scheduleID string
+		from       instance.State
+		steps      []ChainStep
+		want       string
+	}{
+		{
+			name: "scheduled", scheduleID: "sc-1", from: instance.StateStopped,
+			steps: []ChainStep{{Type: StepRestart}}, want: jobs.StatusSucceeded,
+		},
+		{
+			name: "by a person", from: instance.StateStopped,
+			steps: []ChainStep{{Type: StepRestart}}, want: jobs.StatusFailed,
+		},
+		{
+			name: "scheduled, after its own stop", scheduleID: "sc-1", from: instance.StateRunning,
+			steps: []ChainStep{{Type: StepStop}, {Type: StepRestart}}, want: jobs.StatusFailed,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := chainWorld(t, tc.from)
+			if tc.scheduleID != "" {
+				seed(t, w.db, `INSERT INTO scheduled_jobs (id, instance_id, kind, cron, payload, enabled)
+					VALUES (?, ?, 'chain', '0 4 * * *', '{}', TRUE)`, tc.scheduleID, seededInstanceID)
+			}
+			inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runs := w.fake.Runs()
+			job, err := w.c.Chainer.Submit(t.Context(), &ChainSubmission{
+				Instance: inst, Steps: tc.steps, ScheduleID: tc.scheduleID, Kind: jobs.KindChain,
+				Payload: ChainPayload{Steps: tc.steps},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := awaitJob(t, w, job.ID)
+
+			if got.Status != tc.want {
+				t.Fatalf("chain status = %s (%v), want %s", got.Status, deref(got.Error), tc.want)
+			}
+			if tc.want == jobs.StatusSucceeded &&
+				!strings.Contains(deref(got.Log), "step 1 skipped: the server is not running") {
+				t.Errorf("log %q does not say the restart was skipped", deref(got.Log))
+			}
+			if w.fake.Runs() != runs || instanceState(t, w) != instance.StateStopped {
+				t.Error("the restart step started a stopped server")
+			}
+		})
+	}
+}
+
+// TestChainBacksUpAStoppedServerOnlyWithAWorld asserts a backup step on a stopped server whose
+// save directory is empty is skipped without a job, and one with a world is archived.
+func TestChainBacksUpAStoppedServerOnlyWithAWorld(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		world       bool
+		wantSkipped bool
+	}{
+		{name: "no world yet", wantSkipped: true},
+		{name: "a world", world: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := chainWorld(t, instance.StateStopped)
+			if tc.world {
+				seedWorldFiles(t, w)
+			}
+
+			job, err := submitChain(t, w, ChainStep{Type: StepBackup})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := awaitJob(t, w, job.ID)
+
+			if got.Status != jobs.StatusSucceeded {
+				t.Fatalf("chain status = %s (%v), want succeeded", got.Status, deref(got.Error))
+			}
+			skipped := strings.Contains(deref(got.Log), "step 1 skipped: "+ErrNoWorld.Error())
+			if skipped != tc.wantSkipped {
+				t.Errorf("skipped = %v, want %v (log %q)", skipped, tc.wantSkipped, deref(got.Log))
+			}
+			backups, err := w.db.ListBackups(t.Context(), seededInstanceID, "", "", 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(backups) == 0) != tc.wantSkipped {
+				t.Errorf("%d backups recorded, want one only with a world", len(backups))
+			}
+		})
+	}
+}
+
 // TestChainSkipsACommandAServerCannotTake asserts a command refused because the container is not
 // running is skipped, so a crashed server does not stop the steps after it.
 func TestChainSkipsACommandAServerCannotTake(t *testing.T) {

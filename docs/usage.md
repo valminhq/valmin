@@ -1787,7 +1787,9 @@ allows `/start`. With several linked servers, pick one from the suggestions.
   needs an RCON mod on the server; without one the wait still applies. With `wait:0` the
   server restarts or stops at once. The wait shows under Operations in the panel, where you can
   cancel it.
-- `/backup` backs up the server's world. A stopped server is backed up at once. A running
+- `/backup` backs up the server's world. A stopped server is backed up at once, unless its save
+  folder holds nothing but its player lists, as before its first start, when the bot says it has
+  no world. A running
   server stops for the backup and starts again, so players are warned and waited for first,
   as with `/restart`, and `wait` works the same way.
 - `/update test` tries updates on a copy of the server, as

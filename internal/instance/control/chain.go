@@ -194,6 +194,8 @@ func (s ChainStep) String() string {
 var (
 	errWrongState    = errors.New("the server is not in a state this step can run from")
 	errCommandFailed = errors.New("the command was not delivered")
+	// ErrNoWorld is a backup of a stopped server whose save directory holds no files.
+	ErrNoWorld = errors.New("the server has no world on disk, so there is nothing to back up")
 )
 
 // childJobError is a step's job ending without success.

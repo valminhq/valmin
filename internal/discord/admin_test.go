@@ -176,6 +176,10 @@ func TestAdminCommandsRefuseWhatTheServerCannotDo(t *testing.T) {
 			&store.JobConflict{JobID: "j"}, "busy with another task",
 		},
 		{
+			"back up a server with no world", slash("backup", opt("server", "Alpha")),
+			control.ErrNoWorld, "**Alpha** has no world on disk",
+		},
+		{
 			"discard with no copy",
 			slash("update", sub("discard", opt("server", "Bravo"))),
 			nil,

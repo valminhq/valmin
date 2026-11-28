@@ -3,9 +3,13 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -102,6 +106,7 @@ func TestRunNowRefusals(t *testing.T) {
 		seedStaleJob(t, w.db, "world_import", "", `{"staging_dir":""}`)
 	}
 	modded := func(t *testing.T, w backupWorld, _ string) { makeModded(t, w.db) }
+	noWorld := func(t *testing.T, w backupWorld, _ string) { removeWorldFromDisk(t, w.db) }
 
 	cases := []struct {
 		name, state, kind string
@@ -116,6 +121,15 @@ func TestRunNowRefusals(t *testing.T) {
 		{"a run held for players", "running", "restart", hold, false, http.StatusConflict, "invalid_state"},
 		{"a state the kind cannot run from", "stopped", "restart", nil, false, http.StatusConflict, "invalid_state"},
 		{"a server busy with another job", "stopped", "backup", lock, false, http.StatusConflict, "job_in_progress"},
+		{
+			"a backup of a server with no world",
+			"stopped",
+			"backup",
+			noWorld,
+			false,
+			http.StatusConflict,
+			"invalid_state",
+		},
 		{
 			"a game update of a modded server",
 			"stopped",
@@ -154,5 +168,38 @@ func TestRunNowRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// removeWorldFromDisk empties the seeded instance's save directory, as on a server that has
+// never run.
+func removeWorldFromDisk(t *testing.T, db *store.DB) {
+	t.Helper()
+	inst, err := db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil || inst == nil {
+		t.Fatalf("read instance: %v", err)
+	}
+	if err := os.RemoveAll(instance.WorldsDir(inst.DataDir)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAScheduledBackupSkipsAServerWithNoWorld asserts a tick against a stopped server with an
+// empty save directory records a skip saying why and submits no backup.
+func TestAScheduledBackupSkipsAServerWithNoWorld(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	removeWorldFromDisk(t, w.db)
+	id := seededInstanceID
+	scheduleID := seedScheduleRow(t, w.db, "backup", &id, time.Now().UTC().Add(-time.Minute))
+
+	(&scheduler.Scheduler{DB: w.db, Enqueue: schedulesOf(w.rt).Enqueue}).Tick(t.Context(), time.Now().UTC())
+
+	rows := jobRowsForSchedule(t, w.db, scheduleID)
+	if len(rows) != 1 || rows[0].Status != "cancelled" {
+		t.Fatalf("the tick produced %+v, want one recorded skip", rows)
+	}
+	if got := deref(rows[0].Error); !strings.Contains(got, "skipped: the server has no world on disk") {
+		t.Errorf("skip reason = %q, want it to say the server has no world on disk", got)
 	}
 }

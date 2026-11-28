@@ -57,7 +57,7 @@ func (h *Worlds) Snapshot(
 // fail verification. The archive is still recorded consistent, which is 02 §4.4's claim about
 // a stopped server rather than about the bytes.
 func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger string) (*store.Backup, error) {
-	empty, err := holdsNoFiles(instance.WorldsDir(inst.DataDir))
+	empty, err := instance.SavesEmpty(inst.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("inspect the worlds of %s: %w", inst.ID, err)
 	}
@@ -163,29 +163,6 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup) func(context.Context, *s
 		row.ID = kept
 		return nil
 	}
-}
-
-// holdsNoFiles reports whether dir is missing or has no file anywhere below it, which an
-// archive would capture as nothing.
-func holdsNoFiles(dir string) (bool, error) {
-	empty := true
-	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() {
-			empty = false
-			return fs.SkipAll
-		}
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("walk %s: %w", dir, err)
-	}
-	return empty, nil
 }
 
 // archiveStoppedWorlds archives inst's worlds/ to dest, checking before and after the copy

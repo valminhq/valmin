@@ -391,7 +391,11 @@ Each step runs as the job it normally is and appears in the job history. The nex
 starts when the previous one has finished, and the sequence stops at the first step that
 fails; the sequence then shows as **Failed**, and the server stays as that step left it.
 Stopping a stopped server, or starting a running one, counts as done. A step the server
-cannot take, such as a command or a wait on a stopped server, is skipped; the job's last line
+cannot take, such as a command or a wait on a stopped server, is skipped, and so is a backup of
+a stopped server whose save folder holds nothing but its player lists, as before its first start.
+On a scheduled run, including **Run now**, a restart is skipped too when the server was stopped
+as the sequence began and is still stopped; a sequence that began with the server running fails
+at a restart its own steps left stopped. The job's last line
 then says how many steps were skipped, and its log says which and why. Backing up a
 running server stops it for the backup and starts it again before the next step. A game
 update needs a stopped server, so put **Stop the server** before it. A sequence with an
@@ -430,7 +434,11 @@ that updates the server also sends **Server updated**.
 **Skipped and failed runs** lists the scheduled runs, among the last 50, that did not
 complete. A run is **Skipped** when the server is busy with another task or is in a state
 the task cannot run from. A scheduled game update on a modded server is always skipped,
-because the update needs a person to confirm it. A **Failed** run started and did not
+because the update needs a person to confirm it. A scheduled backup of a stopped server whose
+save folder holds nothing but its player lists, as before its first start, is skipped with **the
+server has no world on disk**, and **Run now** says the same. A stopped server that has never
+been backed up raises no stale-backup alert while it has no world; one with backups whose world
+has gone still does. A **Failed** run started and did not
 finish. A **Cancelled** run was cancelled by a person, or stopped when Valmin shut down.
 Skipped and failed runs show the reason under them.
 

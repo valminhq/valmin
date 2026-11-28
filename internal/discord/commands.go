@@ -372,6 +372,12 @@ func submitRefusal(ctx context.Context, err error, instanceID, subject, past str
 	if errors.As(err, &conflict) {
 		return reply{subject + " is busy with another task. Try again in a few minutes.", true}
 	}
+	if errors.Is(err, control.ErrNoWorld) {
+		return reply{
+			subject + " has no world on disk, so there is nothing to back up. A new server writes its world when it first starts.",
+			true,
+		}
+	}
 	slog.WarnContext(ctx, "discord job not submitted", slog.String("instance_id", instanceID), slog.Any("error", err))
 	return reply{fmt.Sprintf("%s could not be %s.", subject, past), true}
 }
