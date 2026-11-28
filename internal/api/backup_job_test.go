@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,16 @@ func waitUntilRunning(t *testing.T, db *store.DB) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("state = %q, want running", got)
+}
+
+// playWorld changes the seeded instance's world on disk as a game save would, so the next archive
+// holds files no earlier one does.
+func playWorld(t *testing.T, db *store.DB, save string) {
+	t.Helper()
+	path := filepath.Join(worldsDirOf(t, db), "worlds_local", "played.txt")
+	if err := os.WriteFile(path, []byte(save), 0o664); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func archiveFiles(t *testing.T, rt *Server) []string {
@@ -266,6 +277,68 @@ func TestBackupRefusesAnArchiveThatDoesNotVerify(t *testing.T) {
 	}
 }
 
+// TestABackupOfAnUnchangedWorldKeepsTheOneHoldingIt asserts a backup of a world an earlier backup
+// already holds records no new archive and leaves no second file, says so, marks the earlier one
+// current, and keeps it from retention, while a backup of a changed world is recorded.
+func TestABackupOfAnUnchangedWorldKeepsTheOneHoldingIt(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	rt, db, admin := w.rt, w.db, w.admin
+	seed(t, db, `UPDATE instances SET backup_keep_cold = 1 WHERE id = 'inst-a'`)
+	first := takeBackup(t, rt, admin)
+
+	final := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID)
+
+	if final.Status != "succeeded" || final.Message == nil || !strings.Contains(*final.Message, "unchanged") {
+		t.Fatalf("backup job = %+v, want succeeded saying the world is unchanged", final)
+	}
+	if page := listBackupsAs(t, rt, admin, ""); len(page.Items) != 1 || page.Items[0]["id"] != first {
+		t.Fatalf("catalogue = %+v, want only the first backup", page.Items)
+	}
+	if files := archiveFiles(t, rt); len(files) != 1 {
+		t.Errorf("backups/ holds %v, want the first archive only", files)
+	}
+	if b, err := db.BackupByID(t.Context(), "inst-a", first); err != nil || b == nil || b.ConfirmedAt == nil {
+		t.Errorf("first backup = %+v, %v, want it marked current", b, err)
+	}
+
+	playWorld(t, db, "played")
+	if final := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID); final.Status != "succeeded" {
+		t.Fatalf("backup job = %+v", final)
+	}
+	if page := listBackupsAs(t, rt, admin, ""); len(page.Items) != 1 || page.Items[0]["id"] == first {
+		t.Errorf("catalogue = %+v, want the changed world's backup in place of the first", page.Items)
+	}
+}
+
+// TestABackupRecordsTheWorldWhenTheMatchingArchiveIsDamaged asserts a backup of an unchanged
+// world is recorded, not discarded, when the earlier backup holding it no longer has its archive
+// on disk as recorded.
+func TestABackupRecordsTheWorldWhenTheMatchingArchiveIsDamaged(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	rt, db, admin := w.rt, w.db, w.admin
+	first := takeBackup(t, rt, admin)
+	b, err := db.BackupByID(t.Context(), "inst-a", first)
+	if err != nil || b == nil {
+		t.Fatalf("BackupByID(first) = %+v, %v", b, err)
+	}
+	if err := os.WriteFile(b.Path, []byte("damaged"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	if final := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID); final.Status != "succeeded" {
+		t.Fatalf("backup job = %+v", final)
+	}
+
+	if page := listBackupsAs(t, rt, admin, ""); len(page.Items) != 2 {
+		t.Errorf("catalogue has %d archives, want the damaged one and a new one", len(page.Items))
+	}
+	if files := archiveFiles(t, rt); len(files) != 2 {
+		t.Errorf("backups/ holds %v, want both archives", files)
+	}
+}
+
 // Asserts repeated backups are trimmed to keep_cold, files and rows together. The cross-class
 // property — that hot copies cannot evict a cold archive — is TestPruneNeverLetsHotCopies-
 // EvictAColdArchive in internal/backup.
@@ -275,7 +348,8 @@ func TestBackupPrunesToTheColdRetentionCount(t *testing.T) {
 	rt, db, admin := w.rt, w.db, w.admin
 	seed(t, db, `UPDATE instances SET backup_keep_cold = 2, backup_keep_hot = 1 WHERE id = 'inst-a'`)
 
-	for range 4 {
+	for i := range 4 {
+		playWorld(t, db, strconv.Itoa(i))
 		stub := postBackup(t, rt, admin, "")
 		if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
 			t.Fatalf("backup job = %+v", final)
@@ -359,6 +433,32 @@ func TestPruneCountsSafetySnapshotsApartFromBackups(t *testing.T) {
 		if marked, _ := item["prunes_next"].(bool); marked != want[id] {
 			t.Errorf("%s prunes_next = %v, want %v", id, marked, want[id])
 		}
+	}
+}
+
+// TestPruneRanksAKeptBackupByWhenItWasLastCurrent asserts retention counts a backup a later
+// archive found still current from that moment, so it outlasts newer backups of worlds since
+// replaced.
+func TestPruneRanksAKeptBackupByWhenItWasLastCurrent(t *testing.T) {
+	t.Parallel()
+	_, db, root, _, _ := backupsWorld(t)
+	seed(t, db, `UPDATE instances SET backup_keep_cold = 2 WHERE id = ?`, seededInstanceID)
+	now := time.Now().UTC()
+	seedArchive(t, db, root, "b-restored", store.TriggerManual, true, now.Add(-3*time.Hour))
+	seedArchive(t, db, root, "b-older", store.TriggerManual, true, now.Add(-2*time.Hour))
+	seedArchive(t, db, root, "b-newer", store.TriggerManual, true, now.Add(-time.Hour))
+	seed(t, db, `UPDATE backups SET confirmed_at = ? WHERE id = 'b-restored'`, store.FormatTime(now))
+	inst, err := db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil || inst == nil {
+		t.Fatalf("load instance: row=%v err=%v", inst, err)
+	}
+
+	doomed, err := (&control.Pruner{DB: db}).Select(t.Context(), inst, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doomed) != 1 || doomed[0].ID != "b-older" {
+		t.Errorf("prune selected %+v, want only b-older", doomed)
 	}
 }
 

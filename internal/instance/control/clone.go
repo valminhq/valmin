@@ -241,7 +241,8 @@ func finishClone(
 		if err := store.TxCreateBackup(ctx, tx, &store.Backup{
 			ID: run.ArchiveID, InstanceID: run.Destination.ID, Path: archiveResult.Path,
 			SizeBytes: archiveResult.SizeBytes, SHA256: archiveResult.SHA256,
-			WorldName: run.Source.WorldName, Trigger: store.TriggerManual, Consistent: !run.liveSource(),
+			ContentsSHA256: archiveResult.ContentsSHA256, WorldName: run.Source.WorldName,
+			Trigger: store.TriggerManual, Consistent: !run.liveSource(),
 		}); err != nil {
 			return fmt.Errorf("catalogue clone seed backup: %w", err)
 		}

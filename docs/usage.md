@@ -234,6 +234,8 @@ unfinished; the overview shows how to resume it.
 If **Back up on restarts and automatic stops** is on under [backup settings](operations.md#backup-settings),
 every restart, including a scheduled one, makes a consistent backup between the stop
 and the start. Auto-stops and stops a schedule runs back up too; a stop you make by hand does not.
+A backup that finds the world unchanged since an earlier one keeps that one instead
+([one backup per world](operations.md#back-up-or-restore-a-world)).
 
 ### Restart notices
 
@@ -788,7 +790,9 @@ modpacks, and the mods a modpack manages are left out. After
 you confirm, one job backs up the world and saves the current setup, then updates the
 whole set. If any package fails, the job rolls back every package and keeps the backup. The
 backup appears on the **Backups** page as a pre-update backup, and the setup on **Saved
-setups** as an automatic one (see [Undo a mod update](#undo-a-mod-update)).
+setups** as an automatic one (see [Undo a mod update](#undo-a-mod-update)). When an earlier
+backup already holds the same world, as after a backup with no play since or a second update
+in a row, that backup is kept and linked to the setup instead.
 
 On a running server, **Update when stopped** queues the updates instead. Once the server
 stops, or when you restart it, they run as one update the same way: one backup of the
@@ -1602,7 +1606,7 @@ Select **Add rule** and choose the event:
 | Problems               | **Mods failed to load**               | The server's last start could not load some of its mods.             |
 | Maintenance            | **Update available**                  | A new game build is available.                                       |
 | Maintenance            | **Restart required**                  | A change is waiting for a restart.                                   |
-| Maintenance            | **Backups stale**                     | Scheduled backups are not producing archives.                        |
+| Maintenance            | **Backups stale**                     | Scheduled backups are neither producing archives nor finding the world unchanged since one. |
 | Maintenance            | **Mod updates**                       | Newer versions of a server's mods are available. Only checked while such a rule exists. |
 | Maintenance            | **Update test finished**              | An [update test on a copy](#test-an-update-on-a-copy) ended: how its mods loaded, and whether the updates are being applied. |
 | Maintenance            | **Low disk**                          | The host is running out of disk space. Administration page only.     |

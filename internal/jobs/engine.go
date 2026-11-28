@@ -428,6 +428,7 @@ func (e *Engine) run(parent context.Context, jobID string, instanceID *string, r
 	}
 	e.broker.publish(jobID, Event{JobID: jobID, Status: outcome.Status, Progress: progress})
 	e.announced(finishCtx, instanceID)
+	h.finished(finishCtx)
 	if outcome.AfterFinish != nil {
 		outcome.AfterFinish(finishCtx)
 	}

@@ -503,9 +503,9 @@ func (s *SetupJobs) saveBeforeRestore(
 			return nil, nil, err
 		}
 		if world != nil {
-			link := s.linkPending(ctx, jh, plan.Instance, world.ID)
-			archived = joinFinish(recordSnapshot(world), link)
-			before.worldID, before.linked = world.ID, link != nil
+			link := s.linkPending(ctx, jh, plan.Instance, world)
+			archived = joinFinish(keepArchive(ctx, jh, s.DB, world), link)
+			before.world, before.linked = world, link != nil
 		}
 	}
 	jh.Progress(ctx, 60, "saving the current setup")

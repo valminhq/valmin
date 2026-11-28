@@ -97,6 +97,7 @@ func TestRollbackRestoresTheSetupAndItsWorld(t *testing.T) {
 		t.Fatalf("setups = %+v, %v, want one linked to a world backup", rows, err)
 	}
 	removeSetupMod(t, db, dataDir)
+	playWorld(t, db, "played since the setup")
 
 	job := rollbackJob(t, rt, admin, rows[0].ID, map[string]any{"world": true})
 
@@ -107,10 +108,13 @@ func TestRollbackRestoresTheSetupAndItsWorld(t *testing.T) {
 	if got := instAState(t, db); got != "stopped" {
 		t.Errorf("state = %q, want stopped", got)
 	}
-	var restores int
+	// The setup restore archives the world before its mods change, and the world restore keeps
+	// that archive rather than writing a second copy.
+	var snapshots int
 	if err := db.Reader.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM backups
-		WHERE instance_id = 'inst-a' AND trigger = ?`, store.TriggerPreRestore).Scan(&restores); err != nil || restores != 1 {
-		t.Errorf("pre_restore snapshots = %d, %v, want the world restore's one", restores, err)
+		WHERE instance_id = 'inst-a' AND trigger IN (?, ?)`,
+		store.TriggerPreUpdate, store.TriggerPreRestore).Scan(&snapshots); err != nil || snapshots != 1 {
+		t.Errorf("snapshots of the replaced world = %d, %v, want one", snapshots, err)
 	}
 }
 
@@ -166,6 +170,9 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	removeSetupMod(t, db, dataDir)
+	if err := os.WriteFile(marker, []byte("current"), 0o664); err != nil {
+		t.Fatal(err)
+	}
 
 	job := rollbackJob(t, rt, admin, saved.ID, map[string]any{"world_backup_id": taken[0]})
 
@@ -177,7 +184,8 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 	}
 	var replaced string
 	if err := db.Reader.QueryRowContext(t.Context(), `SELECT mods_fingerprint FROM backups
-		WHERE instance_id = 'inst-a' AND trigger = ?`, store.TriggerPreRestore).Scan(&replaced); err != nil {
+		WHERE instance_id = 'inst-a' AND trigger IN (?, ?)`,
+		store.TriggerPreUpdate, store.TriggerPreRestore).Scan(&replaced); err != nil {
 		t.Fatal(err)
 	}
 	if replaced != saved.ModsFingerprint {

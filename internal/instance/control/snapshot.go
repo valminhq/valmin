@@ -2,16 +2,21 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -25,18 +30,19 @@ type Worlds struct {
 	DB *store.DB
 }
 
-// Snapshot archives an instance's worlds/ under trigger and returns the OnFinish that
-// records it, so the catalogue row lands in the job's own Finish transaction from data already
-// in memory (12 §6) — and never before the archive file itself exists. A nil callback means
-// there was nothing to archive. snapshotRow says what it guarantees.
+// Snapshot archives an instance's worlds/ under trigger and returns the OnFinish that records
+// it, so the catalogue row lands in the job's own Finish transaction from data already in memory,
+// and never before the archive file itself exists. A backup already holding the same world is
+// kept instead, as keepArchive does. A nil callback means there was nothing to archive.
+// snapshotRow says what it guarantees.
 func (h *Worlds) Snapshot(
-	ctx context.Context, inst *store.Instance, trigger string,
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, trigger string,
 ) (func(context.Context, *sql.Tx) error, error) {
 	row, err := h.snapshotRow(ctx, inst, trigger)
 	if err != nil || row == nil {
 		return nil, err
 	}
-	return recordSnapshot(row), nil
+	return keepArchive(ctx, jh, h.DB, row), nil
 }
 
 // snapshotRow archives an instance's worlds/ under trigger and returns the catalogue row to
@@ -69,19 +75,92 @@ func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger 
 	}
 	return &store.Backup{
 		ID: backupID, InstanceID: inst.ID, Path: res.Path,
-		SizeBytes: res.SizeBytes, SHA256: res.SHA256, WorldName: inst.WorldName,
-		Trigger: trigger,
+		SizeBytes: res.SizeBytes, SHA256: res.SHA256, ContentsSHA256: res.ContentsSHA256,
+		WorldName: inst.WorldName, Trigger: trigger,
 		// ArchiveStoppedWorlds saw the server down on both sides of the copy.
 		Consistent: true,
 	}, nil
 }
 
-// recordSnapshot is the finish step that catalogues a snapshot row.
-func recordSnapshot(row *store.Backup) func(context.Context, *sql.Tx) error {
+// keepArchive returns the finish step that records row, or keeps the backup heldArchive finds
+// already holding its files, as keepHeld does. A nil row has no step.
+func keepArchive(
+	ctx context.Context, jh *jobs.Handle, db *store.DB, row *store.Backup,
+) func(context.Context, *sql.Tx) error {
+	if row == nil {
+		return nil
+	}
+	return keepHeld(jh, row, heldArchive(ctx, jh, db, row))
+}
+
+// heldArchive returns the backup of row's instance that already holds row's files and whose own
+// archive is on disk with the bytes it was catalogued with, naming it on jh. It returns nil when
+// there is none, when that archive is missing or changed, or when either cannot be read, so that
+// row is recorded.
+func heldArchive(ctx context.Context, jh *jobs.Handle, db *store.DB, row *store.Backup) *store.Backup {
+	held, err := db.BackupHoldingWorld(ctx, row)
+	if err != nil {
+		jh.Log("could not look for a backup already holding this world: " + err.Error())
+		return nil
+	}
+	if held == nil {
+		return nil
+	}
+	taken := held.CreatedAt.UTC().Format(time.RFC3339)
+	if err := checkArchive(held); err != nil {
+		jh.Log("the backup taken " + taken + " holds the same world, but " + err.Error() +
+			", so this archive is recorded")
+		return nil
+	}
+	jh.Log("the world is unchanged since the backup taken " + taken + ", which is kept instead of this archive")
+	return held
+}
+
+// checkArchive confirms b's archive is on disk with the bytes its catalogue row records.
+func checkArchive(b *store.Backup) error {
+	// b.Path comes from the catalogue, which only the panel writes.
+	f, err := os.Open(b.Path)
+	if err != nil {
+		return fmt.Errorf("its archive cannot be read: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return fmt.Errorf("its archive cannot be read: %w", err)
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != b.SHA256 {
+		return errors.New("its archive no longer matches what was recorded")
+	}
+	return nil
+}
+
+// keepHeld returns the finish step that records row, or keeps held when it is not nil and still
+// catalogued, and leaves row.ID naming whichever holds the world for the steps after it. The
+// archive row names is removed once the finish has committed, when it was not recorded.
+func keepHeld(jh *jobs.Handle, row, held *store.Backup) func(context.Context, *sql.Tx) error {
+	heldID := ""
+	if held != nil {
+		heldID = held.ID
+	}
+	written, path := row.ID, row.Path
+	jh.AfterFinish(func(ctx context.Context) {
+		if row.ID == written {
+			return
+		}
+		// path is panel-built from data.root, the instance id and the archive's own id.
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.WarnContext(ctx, "could not remove an archive of a world already backed up",
+				slog.String("instance_id", row.InstanceID), slog.Any("error", err))
+		}
+	})
 	return func(ctx context.Context, tx *sql.Tx) error {
-		if err := store.TxCreateBackup(ctx, tx, row); err != nil {
+		archive := *row
+		archive.ID = written
+		kept, err := store.TxRecordArchive(ctx, tx, &archive, heldID)
+		if err != nil {
 			return fmt.Errorf("record the %s backup: %w", row.Trigger, err)
 		}
+		row.ID = kept
 		return nil
 	}
 }
