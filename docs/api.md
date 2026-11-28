@@ -214,12 +214,15 @@ are. It needs what editing the schedule needs, and is entered in the audit log a
 
 A schedule holding a run for players, a panel schedule (`update_check`, `prune`,
 `alert_scan`), a server in a state the kind cannot run from, and a `game_update` (or a chain
-with one) on a modded server are `409 invalid_state`. So is an `update_test` with nothing
+with one) on a modded server are `409 invalid_state`. So is a `backup` of a stopped server whose
+save directory holds nothing but its player lists, as before its first start. So is an `update_test` with nothing
 pending, or on a server that already has a copy, answered as `POST /instances/{id}/update-test`
 answers it. A `backup`, `restart` or `game_update`
 schedule on a server busy with another job, and a chain while another chain runs on the
-server, are `409 job_in_progress`. Otherwise a chain is accepted and, as on its time, fails at
-the first step the server cannot take.
+server, are `409 job_in_progress`. Otherwise a chain is accepted and runs as on its time: a
+`command` or `wait_for` step on a stopped server, a `backup` of a stopped server with no world on
+disk, and a `restart` of a server that was stopped when the chain began are skipped, and the
+chain fails at the first step that fails.
 
 ### Read the scheduler timezone
 
@@ -1574,7 +1577,9 @@ embed then has no fields.
 counted on its own clock and days, since a consistent archive was last taken or found still
 holding the world (`confirmed_at`); a hot copy does not count. On a server with
 `backup_on_restart`, its restart schedule counts too, while its latest restart succeeded. A failed
-restart raises `job_failed` instead. A schedule that only stops the server does not count.
+restart raises `job_failed` instead. A schedule that only stops the server does not count, and
+neither does any schedule of a stopped server that has never been backed up and whose save
+directory holds nothing but its player lists, since its scheduled backups are skipped.
 
 `instance_error` carries the observer's `reason` when the server was parked for something it
 saw, such as `container was killed by the out-of-memory killer; the world may be damaged`, and

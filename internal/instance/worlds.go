@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,52 @@ const worldFileMode = 0o664
 // WorldsDir is the instance's savedir root — bound at /opt/valheim/worlds and passed as
 // -savedir (08 §5). Every world file and all three of 03 §4's player lists live under it.
 func WorldsDir(dataDir string) string { return filepath.Join(dataDir, "worlds") }
+
+// SavesEmpty reports whether the instance's save directory is missing or holds no file anywhere
+// below it, as on a server that has never run. An archive of it would capture nothing.
+func SavesEmpty(dataDir string) (bool, error) {
+	found, err := savesHoldFile(dataDir, func(string) bool { return true })
+	return !found, err
+}
+
+// HasWorldFiles reports whether the instance's save directory holds any file other than the
+// player lists the panel writes at its root, so a world, or what is left of one, may be there.
+func HasWorldFiles(dataDir string) (bool, error) {
+	return savesHoldFile(dataDir, func(rel string) bool {
+		return !slices.Contains([]PlayerList{AdminList, BannedList, PermittedList}, PlayerList(rel))
+	})
+}
+
+// savesHoldFile reports whether the save directory holds a file whose slash-separated path
+// below it counts. A missing directory holds none.
+func savesHoldFile(dataDir string, counts func(rel string) bool) (bool, error) {
+	root := WorldsDir(dataDir)
+	found := false
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return fmt.Errorf("locate %s: %w", path, err)
+		}
+		if counts(filepath.ToSlash(rel)) {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("walk %s: %w", root, err)
+	}
+	return found, nil
+}
 
 // ErrOutsideWorlds reports a name that would resolve outside the instance's worlds/.
 var ErrOutsideWorlds = errors.New("path escapes the instance's worlds directory")

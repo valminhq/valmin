@@ -311,3 +311,41 @@ func repoRoot(t *testing.T) string {
 		dir = parent
 	}
 }
+
+// TestHasWorldFiles asserts only the panel's player lists leave a save directory without a
+// world, and any other file, even the game's fallback saves alone, counts as one.
+func TestHasWorldFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{name: "no directory", want: false},
+		{name: "player lists only", files: []string{"adminlist.txt", "bannedlist.txt"}, want: false},
+		{name: "a world", files: []string{"worlds_local/World.db", "worlds_local/World.fwl"}, want: true},
+		{name: "fallback saves only", files: []string{"worlds_local/World.db.old"}, want: true},
+		{name: "a player list name below the root", files: []string{"worlds_local/adminlist.txt"}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dataDir := t.TempDir()
+			for _, rel := range tc.files {
+				path := filepath.Join(WorldsDir(dataDir), filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := HasWorldFiles(dataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("HasWorldFiles(%v) = %v, want %v", tc.files, got, tc.want)
+			}
+		})
+	}
+}

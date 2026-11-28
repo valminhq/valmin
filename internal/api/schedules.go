@@ -840,6 +840,12 @@ func (s *Schedules) run(w http.ResponseWriter, r *http.Request) {
 			"A schedule never updates a server with mods installed. Update it by hand, where you can confirm it."))
 		return
 	}
+	if errors.Is(err, control.ErrNoWorld) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
+			"This server has no world on disk, so there is nothing to back up. A new server writes its world when it first starts."),
+		)
+		return
+	}
 	if err != nil {
 		writeUpdateTestError(w, r, err)
 		return
