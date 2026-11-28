@@ -20,6 +20,16 @@ export interface ManifestLaunch {
 	backup_on_restart?: boolean;
 }
 
+/** What `POST /instances/import` takes beside the definition. */
+export interface ImportOptions {
+	name: string;
+	password: string;
+	start: boolean;
+	backup_keep_cold?: number;
+	backup_keep_hot?: number;
+	backup_on_restart?: boolean;
+}
+
 export interface ManifestMod {
 	full_name: string;
 	source?: string;
@@ -137,13 +147,10 @@ export const manifest = {
 	/** The same capabilities as `export`. */
 	files: (id: string) => api.get<TemplateFiles>(`/instances/${id}/manifest/files`),
 	preview: (from: ManifestSource) => api.post<ManifestPreview>('/instances/manifest/preview', from),
-	/** Returns a job, never the instance (ADR-028). Name and password are supplied here, never
-	 * read from the file. */
-	import: (from: ManifestSource, name: string, password: string, start: boolean) =>
-		api.post<Job>('/instances/import', {
-			...from,
-			name,
-			password,
-			start_after_provision: start
-		})
+	/** Returns a job, never the instance. Name and password are supplied here, never read from
+	 * the file; a backup field given here replaces the definition's. */
+	import: (from: ManifestSource, options: ImportOptions) => {
+		const { start, ...rest } = options;
+		return api.post<Job>('/instances/import', { ...from, ...rest, start_after_provision: start });
+	}
 };

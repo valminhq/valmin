@@ -7,6 +7,7 @@
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { actions, type GameOptions, instances } from '#lib/api/instances.js';
+	import { dailyBackup, schedules } from '#lib/api/schedules.js';
 	import {
 		manifest,
 		templates,
@@ -30,6 +31,7 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import Field, { focusFirstInvalid } from '#lib/components/field.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import AutoBackup, { autoBackupReady } from '#lib/components/auto-backup.svelte';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { warningText } from '#lib/tone.js';
@@ -47,6 +49,17 @@
 	let name = $state('');
 	let password = $state('');
 	let startAfter = $state(false);
+	let autoBackup = $state(true);
+	let backupAt = $state('04:00');
+	let backupKeep = $state<number | null>(7);
+	let backupOnRestart = $state(true);
+	let backupFailure = $state<unknown>(null);
+	let provisionFailed = $state(false);
+	/** The new server, once its creation has finished. */
+	let finishedId = $state<string | null>(null);
+	/** The schedule request, so leaving waits for its answer. */
+	let backupSetup: Promise<void> = Promise.resolve();
+	const backupOk = $derived(!autoBackup || autoBackupReady(backupAt, backupKeep));
 
 	let catalogue = $state<TemplateCatalogue | null>(null);
 	let catalogueFailure = $state<unknown>(null);
@@ -67,7 +80,8 @@
 			preview !== null &&
 			blocking.length === 0 &&
 			name.trim() !== '' &&
-			password.length >= minPassword
+			password.length >= minPassword &&
+			backupOk
 	);
 
 	$effect(() => {
@@ -143,6 +157,10 @@
 		try {
 			const [read] = await Promise.all([manifest.preview(next), instanceList.load()]);
 			preview = read;
+			// The card starts from what the template keeps; one that carries no policy, such as a
+			// mod manager profile, starts from the panel's own suggestion.
+			backupKeep = read.instance.backup_keep_cold ?? 7;
+			backupOnRestart = read.instance.backup_on_restart ?? true;
 			if (!name) name = unusedName(read.name ?? '');
 		} catch (err) {
 			failure = err;
@@ -166,12 +184,31 @@
 		busy = true;
 		failure = null;
 		try {
-			job = await manifest.import(from, name.trim(), password, startAfter);
+			job = await manifest.import(from, {
+				name: name.trim(),
+				password,
+				start: startAfter,
+				...(autoBackup && backupKeep !== null
+					? { backup_keep_cold: backupKeep, backup_on_restart: backupOnRestart }
+					: {})
+			});
+			if (autoBackup) backupSetup = addDailyBackup(job.instance_id);
 		} catch (err) {
 			failure = err;
 			void tick().then(() => focusFirstInvalid());
 		} finally {
 			busy = false;
+		}
+	}
+
+	/** Adds the new server's daily backup schedule. The server exists either way, so a refusal
+	 * is shown beside the progress rather than stopping it. */
+	async function addDailyBackup(id: string | null | undefined) {
+		try {
+			if (!id) throw new Error('the import job names no server');
+			await schedules.create(dailyBackup(id, backupAt));
+		} catch (err) {
+			backupFailure = err;
 		}
 	}
 
@@ -185,16 +222,26 @@
 				? [`a server password of at least ${minPassword} characters`]
 				: [])
 		];
-		return missing.length > 0 ? `Still needed: ${missing.join(' and ')}.` : '';
+		if (missing.length > 0) return `Still needed: ${missing.join(' and ')}.`;
+		return backupOk ? '' : 'Fix the fields marked above.';
 	});
 
 	// A chosen template or a typed name is lost on leaving; once submitted the daemon owns it.
 	unsaved(() => job === null && (from !== null || name !== '' || password !== ''));
 
 	async function finished(finishedJob: Job) {
-		if (finishedJob.status !== 'succeeded') return;
+		if (finishedJob.status !== 'succeeded') {
+			provisionFailed = true;
+			return;
+		}
+		const id = finishedJob.instance_id ?? job?.instance_id ?? null;
+		// A schedule that could not be added is said here rather than lost to the redirect.
+		await backupSetup;
+		if (backupFailure) {
+			finishedId = id;
+			return;
+		}
 		await instanceList.load();
-		const id = finishedJob.instance_id;
 		await goto(id ? resolve('/instances/[id]', { id }) : resolve('/'));
 	}
 </script>
@@ -216,6 +263,25 @@
 			<Card.Content class="grid gap-4">
 				<JobProgress jobId={job.job_id} onfinish={finished} />
 				<Problem error={failure} />
+				{#if backupFailure && !provisionFailed}
+					<div class="grid gap-2 border-t pt-4" data-testid="backup-failed">
+						<p class="text-sm font-medium">Daily backup</p>
+						<p class="text-sm text-muted-foreground">
+							The daily backup could not be added. Add it under Maintenance.
+						</p>
+						<Problem error={backupFailure} />
+						{#if finishedId}
+							<Button
+								variant="outline"
+								size="sm"
+								class="justify-self-start"
+								href={resolve('/instances/[id]', { id: finishedId })}
+							>
+								Go to {name}
+							</Button>
+						{/if}
+					</div>
+				{/if}
 				{#if fileError}<p class="text-sm text-destructive" role="alert">{fileError}</p>{/if}
 			</Card.Content>
 		</Card.Root>
@@ -472,6 +538,14 @@
 					</div>
 				</Card.Content>
 			</Card.Root>
+
+			<AutoBackup
+				bind:on={autoBackup}
+				bind:atTime={backupAt}
+				bind:keep={backupKeep}
+				bind:onRestart={backupOnRestart}
+				error={apiError?.field('backup_keep_cold')}
+			/>
 
 			<div class="flex flex-wrap items-center gap-3">
 				<Button disabled={!ready || busy} onclick={submit}>
