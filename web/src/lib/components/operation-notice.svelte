@@ -97,7 +97,7 @@
 		<Alert.Title>
 			{interrupted ? 'Setup did not finish' : 'Setting this server up'}
 		</Alert.Title>
-		<Alert.Description>
+		<Alert.Description class="[&_p:not(:last-child)]:mb-0">
 			<div class="grid gap-3">
 				<p>
 					{#if interrupted && noInstall}

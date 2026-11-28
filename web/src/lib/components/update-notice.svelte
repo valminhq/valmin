@@ -94,7 +94,7 @@
 						Branch {branch} has a different game build
 					{/if}
 				</Alert.Title>
-				<Alert.Description>
+				<Alert.Description class="[&_p:not(:last-child)]:mb-0">
 					<div class="grid gap-3">
 						{#if available}
 							<p>
