@@ -65,6 +65,7 @@
 	let withSecrets = $state<string[]>([]);
 	let coding = $state(false);
 	let deleteOpen = $state(false);
+	let deleteData = $state(false);
 
 	let panelName = $state('');
 	let serverName = $state('');
@@ -362,11 +363,16 @@
 		}
 	}
 
-	/** Deletes the server, keeping its worlds on disk, and returns to the server list. */
+	$effect(() => {
+		if (!deleteOpen) deleteData = false;
+	});
+
+	/** Deletes the server, keeping its worlds and backups on disk unless asked not to, and returns
+	 * to the server list. */
 	async function remove() {
 		failure = null;
 		try {
-			await instances.remove(id, true);
+			await instances.remove(id, !deleteData);
 			await goto(resolve('/'));
 		} catch (err) {
 			failure = err;
@@ -959,7 +965,7 @@
 							<div class="grid gap-1">
 								<p class="text-sm font-medium">Delete this server</p>
 								<p class="text-sm text-muted-foreground">
-									Removes the container and this server's settings. Its worlds stay on disk.
+									Removes the container and this server's settings. Its worlds can stay on disk.
 								</p>
 							</div>
 							<Button
@@ -981,9 +987,16 @@
 				name={instance.name}
 				title="Delete {instance.name}?"
 				confirmLabel="Delete server"
-				description="The container and this server's settings are removed. Its worlds and backup archives stay on disk. Another server can import a world from these archives under Backups, Import from a backup; the worlds themselves are listed nowhere, so copy out what you want to keep."
+				description={deleteData
+					? "The container, this server's settings, its worlds and its backup archives are removed for good. Copies on a remote backup destination are not touched."
+					: "The container and this server's settings are removed. Its worlds and backup archives stay on disk, listed under Cache, Deleted servers, where you can delete them later. Another server can import a world from these archives under Backups, Import from a backup."}
 				onconfirm={remove}
-			/>
+			>
+				<div class="flex items-center gap-3">
+					<Switch id="delete-data" bind:checked={deleteData} />
+					<Label for="delete-data">Also delete its worlds and backup archives</Label>
+				</div>
+			</DestructiveConfirm>
 		{/if}
 	{/if}
 </div>

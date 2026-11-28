@@ -1,7 +1,14 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageWide } from '#lib/layout.js';
-	import { caches, type CacheEntry, type CacheInventory, type CacheKind } from '#lib/api/admin.js';
+	import {
+		caches,
+		leftovers,
+		type CacheEntry,
+		type CacheInventory,
+		type CacheKind,
+		type Leftover
+	} from '#lib/api/admin.js';
 	import { actions } from '#lib/api/instances.js';
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { formatBytes } from '#lib/format.js';
@@ -15,6 +22,7 @@
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import Eraser from '@lucide/svelte/icons/eraser';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 
 	const KIND_LABELS: Record<CacheKind, string> = {
 		mod_archive: 'Mod archives',
@@ -29,6 +37,9 @@
 	let jobId = $state<string | null>(null);
 	let running = $state(false);
 	let failure = $state<unknown>(null);
+	let deleted = $state<Leftover[]>([]);
+	let removing = $state<Leftover | null>(null);
+	let removeOpen = $state(false);
 
 	// Rendered from allowed_actions, never from a role name. The daemon answers 404 to a caller
 	// without it, so hiding the page's controls matches what the endpoint reports.
@@ -46,12 +57,47 @@
 			.sort((a, b) => b.reclaimable_bytes - a.reclaimable_bytes || b.size_bytes - a.size_bytes)
 	);
 
+	// Each half lands on its own, so a leftover scan that fails (Docker unreachable) still shows
+	// the cache, and clears rows that may already be gone.
 	async function load() {
+		await Promise.all([
+			caches.inventory().then((v) => (inventory = v)),
+			leftovers.list().then(
+				(v) => (deleted = v),
+				(err: unknown) => {
+					deleted = [];
+					throw err;
+				}
+			)
+		]).catch((err: unknown) => (failure = err));
+	}
+
+	/** What deleting a leftover removes: its data directory, naming the worlds and archives it
+	 * holds. */
+	function removedParts(l: Leftover): string {
+		const worlds = l.worlds.length === 1 ? 'its world' : 'its worlds';
+		const parts = [
+			l.worlds.length > 0 ? `its data directory with ${worlds}` : 'its data directory'
+		];
+		if (l.backups > 0)
+			parts.push(l.backups === 1 ? '1 backup archive' : `${l.backups} backup archives`);
+		return parts.join(' and ');
+	}
+
+	/** The name to type back before a leftover goes: the server's, or its id when unrecorded. */
+	function leftoverName(l: Leftover): string {
+		return l.name || l.instance_id;
+	}
+
+	async function removeLeftover() {
+		if (!removing) return;
+		failure = null;
 		try {
-			inventory = await caches.inventory();
+			await leftovers.remove(removing.instance_id);
 		} catch (err) {
 			failure = err;
 		}
+		void load();
 	}
 
 	$effect(() => {
@@ -91,8 +137,9 @@
 
 <main class={pageWide}>
 	<PageHeader title="Cache">
-		Mod archives, game builds and saved setup files the panel keeps on disk. Pruning removes what no
-		server and no saved setup uses; it is downloaded again if it is ever needed.
+		Mod archives, game builds and saved setup files the panel keeps on disk, and what deleted
+		servers left. Pruning removes what no server and no saved setup uses; it is downloaded again if
+		it is ever needed. What deleted servers left goes only when you delete it.
 	</PageHeader>
 
 	<Problem error={failure} />
@@ -206,6 +253,77 @@
 			</Card.Content>
 		</Card.Root>
 	{/if}
+
+	{#if allowed && deleted.length > 0}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Deleted servers</Card.Title>
+				<Card.Description>
+					Worlds and backup archives kept when a server was deleted. Pruning never removes them;
+					delete each one here once you no longer need it. Copies on a remote backup destination are
+					not touched.
+				</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<div class="overflow-x-auto">
+					<table class="w-full text-left text-sm">
+						<thead class="text-xs text-muted-foreground">
+							<tr>
+								<th class="py-2 pr-4 font-medium">Server</th>
+								<th class="py-2 pr-4 font-medium">Worlds</th>
+								<th class="py-2 pr-4 text-right font-medium">Backups</th>
+								<th class="py-2 pr-4 text-right font-medium">On disk</th>
+								<th class="py-2"><span class="sr-only">Actions</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each deleted as l (l.instance_id)}
+								<tr class="border-t align-top">
+									<td class="py-2 pr-4">
+										<span class="font-medium break-all">{leftoverName(l)}</span>
+										{#if l.deleted_at}
+											<span class="block text-xs text-muted-foreground">
+												Deleted {formatInstant(l.deleted_at)}
+											</span>
+										{/if}
+									</td>
+									<td class="py-2 pr-4">
+										{l.worlds.length > 0 ? l.worlds.join(', ') : 'None'}
+										{#if l.worlds_bytes > 0}
+											<span class="block text-xs text-muted-foreground">
+												{formatBytes(l.worlds_bytes)}
+											</span>
+										{/if}
+									</td>
+									<td class="py-2 pr-4 text-right tabular-nums">
+										{l.backups}
+										{#if l.backups_bytes > 0}
+											<span class="block text-xs text-muted-foreground">
+												{formatBytes(l.backups_bytes)}
+											</span>
+										{/if}
+									</td>
+									<td class="py-2 pr-4 text-right whitespace-nowrap tabular-nums">
+										{formatBytes(l.size_bytes)}
+									</td>
+									<td class="py-2 text-right">
+										<Button
+											variant="outline"
+											size="sm"
+											aria-label="Delete what {leftoverName(l)} left"
+											onclick={() => ((removing = l), (removeOpen = true))}
+										>
+											<Trash2 /> Delete
+										</Button>
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</Card.Content>
+		</Card.Root>
+	{/if}
 </main>
 
 <DestructiveConfirm
@@ -215,3 +333,14 @@
 	confirmLabel="Prune cache"
 	onconfirm={prune}
 />
+
+{#if removing}
+	<DestructiveConfirm
+		bind:open={removeOpen}
+		name={leftoverName(removing)}
+		title="Delete what {leftoverName(removing)} left?"
+		description={`This removes ${removedParts(removing)} from disk for good, freeing ${formatBytes(removing.size_bytes)}. Copies on a remote backup destination are not touched.`}
+		confirmLabel="Delete"
+		onconfirm={removeLeftover}
+	/>
+{/if}

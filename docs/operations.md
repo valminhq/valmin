@@ -623,6 +623,26 @@ build, a few minutes. A mod version its registry no longer lists cannot be downl
 once its archive is gone: save a setup that keeps package files for any server you may need
 to rebuild offline.
 
+### Delete what a deleted server left
+
+A server deleted with its worlds kept leaves its world folders under
+`instances/<id>/worlds/` and its backup archives under `backups/<id>/`. **Cache** lists them
+under **Deleted servers**, with the server's name, when it was deleted, its worlds, how many
+backups it left and how much space each part takes. A directory that no server claims and that
+the audit log has no deletion for is listed by its id. A server whose folder there is a symbolic
+link is not listed, since deleting it would remove only the link; remove it by hand.
+
+**Prune cache** never removes them, because a world cannot be downloaded again. Select
+**Delete** on a row and type the server's name to remove both directories for good. The
+deletion is written to the audit log. Copies on a
+[remote backup destination](remote-backups.md) are not touched. The data directory of a
+container Valmin created but no server claims is not listed: [recover the
+server](usage.md#recover-an-unclaimed-server) or remove the container first. Telling those
+apart needs Docker, so the list shows an error instead while Docker is unreachable.
+
+Until you delete them, another server can still
+[import a world](usage.md#import-a-world) from the archives.
+
 ## Move to a new host
 
 An installation export is one archive with everything the new host cannot download again.

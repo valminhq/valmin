@@ -59,7 +59,8 @@ const LABELS: Record<string, string> = {
 	'instance.clone': 'Server cloned',
 	'instances.password.read': 'Server password viewed',
 	'panel.settings': 'Panel settings',
-	'orphans.remove': 'Orphan container removed'
+	'orphans.remove': 'Orphan container removed',
+	'leftovers.delete': "Deleted server's data removed"
 };
 
 const OUTCOMES: Record<AuditOutcome, { label: string; variant: BadgeVariant }> = {
@@ -196,6 +197,8 @@ const PANEL_OPERATIONS: Record<string, string> = {
 const PHRASES: Record<string, Phrase> = {
 	'orphans.remove': (d) =>
 		`removed the unrecoverable container ${text(d.container_name) || ''}`.trim(),
+	'leftovers.delete': (d) =>
+		`removed the worlds and backups ${text(d.name) || text(d.instance_id) || 'a deleted server'} left`,
 	'instances.create': (d) => {
 		const name = text(d.name) || 'a server';
 		return d.source === 'manifest' ? `created ${name} from a template` : `created ${name}`;

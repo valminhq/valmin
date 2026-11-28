@@ -194,7 +194,7 @@
 			>
 				<Select.Trigger id="filter-instance">
 					{instanceId
-						? (facets?.instances.find((s) => s.id === instanceId)?.name ?? instanceId)
+						? facets?.instances.find((s) => s.id === instanceId)?.name || instanceId
 						: 'Any server'}
 				</Select.Trigger>
 				<Select.Content>

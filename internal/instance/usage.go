@@ -55,6 +55,12 @@ func DiskUsage(dataDir, backupsDir string) (Usage, error) {
 	return u, nil
 }
 
+// TreeBytes measures the allocated size of everything under root, counting each inode once.
+// A root that does not exist is zero.
+func TreeBytes(root string) (uint64, error) {
+	return treeBytes(root, map[uint64]bool{})
+}
+
 // treeBytes sums the allocated size of one tree. A directory that does not exist is zero,
 // not an error: `server/` is published by rename at the end of a provision (`08 §3`) and
 // `backups/<id>` does not exist until the first archive, so both are legitimately absent.

@@ -499,10 +499,11 @@ Administrators find **Delete this server** under **Manage server** at the bottom
 Deleting removes the container, the game installation with its mods and
 configuration, the logs, and the server's settings in the panel. The world files under
 `instances/<id>/worlds/` and the backup archives under `backups/<id>/` stay in the data
-root. Administrators can still bring a world back from those backups through
-[Import from a backup](#import-a-world) on any server, under **Deleted servers**. The
-world folders are not listed anywhere; copy out what you want to keep and delete the
-folders when you no longer need them.
+root, unless you turn on **Also delete its worlds and backup archives** in the dialog.
+Kept data is listed on the **Cache** page under **Deleted servers**, where you can
+[delete it later](operations.md#delete-what-a-deleted-server-left). Until then,
+administrators can bring a world back from those backups through
+[Import from a backup](#import-a-world) on any server, under **Deleted servers**.
 
 ## Update the game
 
