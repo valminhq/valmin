@@ -304,6 +304,44 @@ func TestCreateInstanceStoresExtraArgs(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceStoresTheBackupPolicy asserts each backup field a create sets lands on the
+// row and each one it leaves out keeps the column default.
+func TestCreateInstanceStoresTheBackupPolicy(t *testing.T) {
+	t.Parallel()
+	cold, onRestart := 7, true
+	cases := []struct {
+		name              string
+		keepCold          *int
+		onRestart         *bool
+		wantCold, wantHot int
+		wantOnRestart     bool
+	}{
+		{name: "none set", wantCold: 2, wantHot: 5},
+		{name: "some set", keepCold: &cold, onRestart: &onRestart, wantCold: 7, wantHot: 5, wantOnRestart: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			row := newInstance(NewID(), 2456)
+			row.BackupKeepCold, row.BackupOnRestart = tc.keepCold, tc.onRestart
+			if err := db.CreateInstance(t.Context(), row); err != nil {
+				t.Fatal(err)
+			}
+			inst, err := db.InstanceByID(t.Context(), row.ID)
+			if err != nil || inst == nil {
+				t.Fatalf("reload: %v", err)
+			}
+			if inst.BackupKeepCold != tc.wantCold || inst.BackupKeepHot != tc.wantHot ||
+				inst.BackupOnRestart != tc.wantOnRestart {
+				t.Errorf("backup policy = %d/%d/%v, want %d/%d/%v",
+					inst.BackupKeepCold, inst.BackupKeepHot, inst.BackupOnRestart,
+					tc.wantCold, tc.wantHot, tc.wantOnRestart)
+			}
+		})
+	}
+}
+
 // TestCreateInstanceRejectsADuplicateName is the caller's own choice, so it is reported
 // distinctly from a base_port collision (a panel-allocated value, never the caller's).
 func TestCreateInstanceRejectsADuplicateName(t *testing.T) {

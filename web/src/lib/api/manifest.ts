@@ -14,9 +14,10 @@ export interface ManifestLaunch {
 	extra_args?: string;
 	mem_limit_mb: number;
 	cpu_limit: number | null;
-	backup_keep_cold: number;
-	backup_keep_hot: number;
-	backup_on_restart: boolean;
+	/** Absent from a definition that carries no backup policy, such as a mod manager profile. */
+	backup_keep_cold?: number;
+	backup_keep_hot?: number;
+	backup_on_restart?: boolean;
 }
 
 export interface ManifestMod {

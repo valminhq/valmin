@@ -671,6 +671,11 @@ type NewInstance struct {
 	// encrypted password, or "".
 	GameBranch         string
 	GameBranchPassword string
+	// BackupKeepCold, BackupKeepHot and BackupOnRestart are the backup policy; nil keeps the
+	// column's default.
+	BackupKeepCold  *int
+	BackupKeepHot   *int
+	BackupOnRestart *bool
 	// UpdateTest makes a clone an update-test copy of its source: not public, not crossplay,
 	// running on CPULimit, stopping itself after ten idle minutes, and allowed to be made from
 	// a running source.
@@ -926,9 +931,8 @@ func (db *DB) PublishedInstanceStatus(ctx context.Context, id, lockKey string) (
 }
 
 // CreateInstance inserts a new instance row already `created`, reserving base_port and
-// crossplay_instance_id in the same statement (A5, A6). A single INSERT is atomic on the one
-// writer connection, so it needs no explicit transaction. An empty Preset, Modifiers or
-// ExtraArgs is stored as NULL.
+// crossplay_instance_id in the same statement, and applies any backup policy field n sets in
+// the same transaction. An empty Preset, Modifiers or ExtraArgs is stored as NULL.
 func (db *DB) CreateInstance(ctx context.Context, n *NewInstance) error {
 	var preset, modifiers, extraArgs any
 	if n.Preset != "" {
@@ -941,16 +945,34 @@ func (db *DB) CreateInstance(ctx context.Context, n *NewInstance) error {
 		extraArgs = n.ExtraArgs
 	}
 	now := Now()
-	_, err := db.Writer.ExecContext(ctx, `
-		INSERT INTO instances (
-			id, name, state, data_dir, base_port, server_name, world_name, password,
-			public, crossplay, crossplay_instance_id, preset, modifiers, extra_args,
-			mem_limit_mb, cpu_limit, game_branch, game_branch_password, created_at, updated_at
-		) VALUES (?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		n.ID, n.Name, n.DataDir, n.BasePort, n.ServerName, n.WorldName, n.Password,
-		n.Public, n.Crossplay, n.CrossplayInstanceID, preset, modifiers, extraArgs,
-		n.MemLimitMB, n.CPULimit, branchOrPublic(n.GameBranch), nullIfEmpty(n.GameBranchPassword),
-		now, now)
+	err := db.inTx(ctx, "transaction", func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO instances (
+				id, name, state, data_dir, base_port, server_name, world_name, password,
+				public, crossplay, crossplay_instance_id, preset, modifiers, extra_args,
+				mem_limit_mb, cpu_limit, game_branch, game_branch_password, created_at, updated_at
+			) VALUES (?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			n.ID, n.Name, n.DataDir, n.BasePort, n.ServerName, n.WorldName, n.Password,
+			n.Public, n.Crossplay, n.CrossplayInstanceID, preset, modifiers, extraArgs,
+			n.MemLimitMB, n.CPULimit, branchOrPublic(n.GameBranch), nullIfEmpty(n.GameBranchPassword),
+			now, now); err != nil {
+			return fmt.Errorf("insert: %w", err)
+		}
+		if n.BackupKeepCold == nil && n.BackupKeepHot == nil && n.BackupOnRestart == nil {
+			return nil
+		}
+		// Each unset field keeps the column default the INSERT just wrote.
+		_, err := tx.ExecContext(ctx, `
+			UPDATE instances SET backup_keep_cold = COALESCE(?, backup_keep_cold),
+				backup_keep_hot = COALESCE(?, backup_keep_hot),
+				backup_on_restart = COALESCE(?, backup_on_restart)
+			WHERE id = ?`,
+			n.BackupKeepCold, n.BackupKeepHot, n.BackupOnRestart, n.ID)
+		if err != nil {
+			return fmt.Errorf("set backup policy: %w", err)
+		}
+		return nil
+	})
 	if err == nil {
 		return nil
 	}

@@ -213,9 +213,12 @@ func TestManifestImportFromCode(t *testing.T) {
 	rt, db, admin, _ := provisionWorld(t)
 	seedResolvablePackage(t, db, "Someone-Thing", "1.2.3")
 	code, err := sharecode.Encode(&sharecode.Template{
-		Name:   "shared",
-		Launch: control.ManifestLaunch{ServerName: "My Server", WorldName: "MyWorld", MemLimitMB: 4096},
-		Mods:   []control.ManifestMod{{FullName: "Someone-Thing", Version: "1.2.3", Side: "server_only"}},
+		Name: "shared",
+		Launch: control.ManifestLaunch{
+			ServerName: "My Server", WorldName: "MyWorld", MemLimitMB: 4096,
+			BackupKeepCold: new(2), BackupKeepHot: new(5), BackupOnRestart: new(false),
+		},
+		Mods: []control.ManifestMod{{FullName: "Someone-Thing", Version: "1.2.3", Side: "server_only"}},
 		Configs: []control.ManifestConfig{
 			{File: "Thing.cfg", Content: "[General]\nScale = 2\n"},
 			{File: rconConfigFile, Content: "[1. Rcon]\nPort = 1\n"},

@@ -131,6 +131,35 @@ func TestCreateInstanceRejectsUnsafeLimits(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceTakesABackupPolicy asserts a create stores the backup policy it carries and
+// refuses a negative retention count.
+func TestCreateInstanceTakesABackupPolicy(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := provisionWorld(t)
+
+	body := validCreateBody("protected")
+	body["backup_keep_cold"], body["backup_keep_hot"], body["backup_on_restart"] = 7, 0, true
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances", jsonBody(t, body)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	inst := instanceNamed(t, db, "protected")
+	if inst.BackupKeepCold != 7 || inst.BackupKeepHot != 0 || !inst.BackupOnRestart {
+		t.Errorf("backup policy = %d/%d/%v, want 7/0/true",
+			inst.BackupKeepCold, inst.BackupKeepHot, inst.BackupOnRestart)
+	}
+
+	body = validCreateBody("negative")
+	body["backup_keep_cold"] = -1
+	rec = as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances", jsonBody(t, body)))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("negative count: status = %d, want 422 (%s)", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "backup_keep_cold") {
+		t.Errorf("negative count: body %s does not name backup_keep_cold", rec.Body)
+	}
+}
+
 // TestCreateInstanceRequiresAName is the one field 03 §1.3 does not already cover: the
 // panel's own unique label, distinct from the in-game server_name.
 func TestCreateInstanceRequiresAName(t *testing.T) {

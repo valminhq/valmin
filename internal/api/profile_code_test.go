@@ -192,6 +192,12 @@ func TestProfileCodeImport(t *testing.T) {
 	if !plan.MergeConfigs || len(plan.Configs) != 1 {
 		t.Errorf("plan = %+v, want Thing.cfg merged", plan)
 	}
+	// A profile carries no backup policy, so the server keeps the panel's defaults.
+	dest := instanceNamed(t, db, "from-profile")
+	if dest.BackupKeepCold != 2 || dest.BackupKeepHot != 5 || dest.BackupOnRestart {
+		t.Errorf("backup settings = %d/%d/%v, want the defaults 2/5/false",
+			dest.BackupKeepCold, dest.BackupKeepHot, dest.BackupOnRestart)
+	}
 }
 
 // TestProfileCodeRefusals asserts what a code no registry can serve answers.

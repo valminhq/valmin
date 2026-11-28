@@ -62,6 +62,7 @@ type importRequest struct {
 	Name                string            `json:"name"`
 	Password            string            `json:"password"`
 	StartAfterProvision bool              `json:"start_after_provision,omitempty"`
+	backupPolicyRequest
 }
 
 // manifestPreview is what an import would do, reported without writing anything.
@@ -352,6 +353,7 @@ func (h *Instances) importManifest(w http.ResponseWriter, r *http.Request) {
 		CPULimit: manifest.Instance.CPULimit, ExtraArgs: manifest.Instance.ExtraArgs,
 		StartAfterProvision: body.StartAfterProvision,
 		Mods:                make([]resolveRequest, 0, len(manifest.Mods)),
+		backupPolicyRequest: body.orManifest(&manifest.Instance),
 	}
 	// Derived dependencies go last, so each is already in place as a dependency when its own
 	// request runs.
@@ -405,6 +407,26 @@ func (h *Instances) packsFirst(ctx context.Context, mods []control.ManifestMod) 
 	return append(packs, rest...), nil
 }
 
+// retentionProblems reports each backup count in launch below 0. A count left out is the
+// panel's default and is not checked.
+func retentionProblems(launch *control.ManifestLaunch) []manifestProblem {
+	var problems []manifestProblem
+	for _, keep := range []struct {
+		field string
+		count *int
+	}{
+		{"instance.backup_keep_cold", launch.BackupKeepCold},
+		{"instance.backup_keep_hot", launch.BackupKeepHot},
+	} {
+		if keep.count != nil && *keep.count < 0 {
+			problems = append(problems, manifestProblem{
+				Field: keep.field, Detail: "Keep a whole number of backups, or 0 to keep every one.",
+			})
+		}
+	}
+	return problems
+}
+
 // validateManifest reports every reason the document cannot be applied. It is the one place
 // the bounds, the side vocabulary and the filename rule live, so the preview and the import
 // cannot disagree about what would be refused.
@@ -420,6 +442,7 @@ func validateManifest(m *instanceManifest) []manifestProblem {
 		// a document that is not one.
 		return problems
 	}
+	problems = append(problems, retentionProblems(&m.Instance)...)
 	if len(m.Mods) > maxManifestMods {
 		problems = append(problems, manifestProblem{
 			Field:  "mods",
