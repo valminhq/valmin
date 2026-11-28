@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -29,6 +30,11 @@ func TestScheduledBackupsRetainColdArchivesAcrossHotCopies(t *testing.T) {
 	clock := &scheduler.Scheduler{DB: db, Enqueue: schedulesOf(rt).Enqueue}
 	var cold []store.Backup
 	for run := range 4 {
+		// A day of play changes the world, so each run writes an archive of its own rather than
+		// finding the world unchanged since the last one.
+		if run > 0 {
+			playADay(t, db, id, run)
+		}
 		clock.Tick(t.Context(), now.Add(time.Duration(run)*24*time.Hour))
 		rows := jobRowsForScheduleOn(t, db, id, scheduleID)
 		if len(rows) != run+1 {
@@ -185,4 +191,18 @@ func acceptanceWorldTree(t *testing.T, root string) map[string]string {
 		t.Fatal(err)
 	}
 	return files
+}
+
+// playADay grows id's world by a few bytes, as a day of play changes it.
+func playADay(t *testing.T, db *store.DB, id string, day int) {
+	t.Helper()
+	path := filepath.Join(worldsDirOfID(t, db, id), "worlds_local", "World.db")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString("day " + strconv.Itoa(day)); err != nil {
+		t.Fatal(err)
+	}
 }
