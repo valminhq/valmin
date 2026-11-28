@@ -266,9 +266,15 @@ func setupStateRows(
 		Crossplay: snap.Instance.Crossplay, Preset: preset, Modifiers: modifiers,
 		ExtraArgs: extra, MemLimitMB: snap.Instance.MemLimitMB, CPULimit: snap.Instance.CPULimit,
 	}
-	backup := store.BackupPolicy{
-		KeepCold: snap.Instance.BackupKeepCold, KeepHot: snap.Instance.BackupKeepHot,
-		OnRestart: snap.Instance.BackupOnRestart,
+	// A setup missing its backup policy fails ValidateSettings before any restore that applies
+	// settings, so only a mods-only restore, which discards these, reaches the zero value.
+	var backup store.BackupPolicy
+	if saved := snap.Instance; saved.BackupKeepCold != nil && saved.BackupKeepHot != nil &&
+		saved.BackupOnRestart != nil {
+		backup = store.BackupPolicy{
+			KeepCold: *saved.BackupKeepCold, KeepHot: *saved.BackupKeepHot,
+			OnRestart: *saved.BackupOnRestart,
+		}
 	}
 	return mods, launch, backup, nil
 }

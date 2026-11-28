@@ -521,8 +521,10 @@ cookies, and the CSRF header. For example:
 must have at least five characters and must not occur inside the server or world
 name. Use `/game/options` for the launch vocabulary and limits of this build.
 
-Optional fields include `preset`, `modifiers`, `cpu_limit`, `mods`, `seed`, `game_branch` and
-`game_branch_password`.
+Optional fields include `preset`, `modifiers`, `cpu_limit`, `mods`, `seed`, `game_branch`,
+`game_branch_password`, `backup_keep_cold`, `backup_keep_hot` and `backup_on_restart`.
+The three backup fields set the server's backup policy as `PATCH` does; one left out keeps the
+default (2 consistent, 5 best-effort, no backup on restart), and a negative count answers `422`.
 `game_branch` names the Steam branch to install, `public` when omitted. Without
 `game_branch_password` it must be `public` or a branch in the `branches` list of
 `/game/options`, which holds the branches the last update check saw. A password branch, which
@@ -861,7 +863,13 @@ installed files came from. `POST /instances/manifest/preview` checks a definitio
 that registry does not carry the version. A definition without `source` installs from
 whichever registry carries the version. The import installs each modpack before the
 other mods, so the mods it bundles arrive as its members, and it never lowers a mod that
-an earlier mod in the definition already raised.
+an earlier mod in the definition already raised. The new server takes the definition's
+`backup_keep_cold`, `backup_keep_hot` and `backup_on_restart`; the import request may send any of
+the three beside `name` and `password` to use its own value instead. A definition may leave them
+out, and a profile code never has them; the panel's defaults then apply, and the preview's
+`instance` omits them. A negative count in the definition is a problem on
+`instance.backup_keep_cold` or `instance.backup_keep_hot`, and refuses the import even when the
+request sends its own value.
 
 A definition's `configs` are the config files the panel changed, each whole: files the panel
 saved or a setup restore wrote, apart from the RCON plugin's file, whose bytes differ from the

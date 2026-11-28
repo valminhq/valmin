@@ -134,7 +134,8 @@ func (s *SetupJobs) ValidateSettings(ctx context.Context, inst *store.Instance, 
 	if len(instance.ValidateResources(saved.MemLimitMB, saved.CPULimit)) > 0 {
 		return errors.New("saved resource limits are no longer valid")
 	}
-	if saved.BackupKeepCold < 0 || saved.BackupKeepHot < 0 {
+	if saved.BackupKeepCold == nil || saved.BackupKeepHot == nil || saved.BackupOnRestart == nil ||
+		*saved.BackupKeepCold < 0 || *saved.BackupKeepHot < 0 {
 		return errors.New("saved backup retention is invalid")
 	}
 	return nil

@@ -54,8 +54,8 @@ func LaunchOf(inst *store.Instance) (ManifestLaunch, error) {
 		ServerName: inst.ServerName, WorldName: inst.WorldName,
 		Public: inst.Public, Crossplay: inst.Crossplay,
 		MemLimitMB: inst.MemLimitMB, CPULimit: inst.CPULimit,
-		BackupKeepCold: inst.BackupKeepCold, BackupKeepHot: inst.BackupKeepHot,
-		BackupOnRestart: inst.BackupOnRestart,
+		BackupKeepCold: new(inst.BackupKeepCold), BackupKeepHot: new(inst.BackupKeepHot),
+		BackupOnRestart: new(inst.BackupOnRestart),
 	}
 	if inst.Preset != nil {
 		launch.Preset = *inst.Preset
