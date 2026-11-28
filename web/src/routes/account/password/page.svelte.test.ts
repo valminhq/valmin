@@ -1,11 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, envelope } from '#lib/testing/daemon.js';
 import { click } from '#lib/testing/interact.js';
+import { goto } from '$app/navigation';
 import Page from './+page.svelte';
 
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 let daemon: FakeDaemon;
@@ -32,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	session.user = null;
+	vi.mocked(goto).mockClear();
 	vi.unstubAllGlobals();
 });
 
@@ -63,6 +66,7 @@ describe('the change password screen', () => {
 		expect((screen.getByLabelText('New password') as HTMLInputElement).value).toBe('');
 		expect(daemon.requests('POST', '/auth/logout')).toHaveLength(0);
 		expect(session.user?.username).toBe('ada');
+		expect(goto).not.toHaveBeenCalled();
 	});
 
 	it('holds the submit until the confirmation matches', async () => {
@@ -117,8 +121,8 @@ describe('the change password screen', () => {
 		expect(screen.queryByText('Password changed')).toBeNull();
 	});
 
-	// An account whose password an administrator chose is told why it was sent here, and the
-	// request is cleared in this tab once the password is replaced, so the sign-in gate lets go.
+	// An account whose password an administrator chose is told why it was sent here. Once the
+	// password is replaced the request is cleared in this tab and the server list opens.
 	it('asks for a password of one’s own when an administrator chose the current one', async () => {
 		session.user = { ...ada, password_change_required: true };
 		daemon.on('POST', '/me/password', () => new Response(null, { status: 204 }));
@@ -128,7 +132,7 @@ describe('the change password screen', () => {
 		await fill('given-password', 'a-brand-new-password', 'a-brand-new-password');
 		await click(submit());
 
-		expect(await screen.findByText('Password changed')).toBeTruthy();
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replace: true }));
 		expect(session.user?.password_change_required).toBe(false);
 		expect(screen.queryByText('Choose your own password')).toBeNull();
 	});

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { api } from '#lib/api/client.js';
@@ -20,9 +22,11 @@
 	const mismatch = $derived(repeat !== '' && repeat !== next);
 	const ready = $derived(current !== '' && next !== '' && next === repeat);
 
+	/** Changes the password. A change the panel asked for then opens the server list. */
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!ready) return;
+		const forced = session.user?.password_change_required ?? false;
 		busy = true;
 		changed = false;
 		failure = null;
@@ -31,6 +35,7 @@
 			current = next = repeat = '';
 			changed = true;
 			if (session.user) session.user = { ...session.user, password_change_required: false };
+			if (forced) await goto(resolve('/'), { replace: true });
 		} catch (err) {
 			failure = err;
 			if (err instanceof ApiError && err.code === 'invalid_credentials') current = '';

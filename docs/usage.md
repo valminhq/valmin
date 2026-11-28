@@ -1432,9 +1432,10 @@ reset the owner's password.
 
 A password you generate or reset is chosen by you, not by the account's owner, so that
 person is sent to **Change password** after signing in with it and has to choose their own
-before the panel opens anything else. The panel's pages enforce this; the API does not refuse
-other requests for it. An account created from an invite, one recovered from the command line,
-and a member signed in by a [trusted proxy](#sign-in-with-single-sign-on) are not asked.
+before the panel opens anything else. Once they have, the panel opens the server list. The
+panel's pages enforce this; the API does not refuse other requests for it. An account created
+from an invite, one recovered from the command line, and a member signed in by a
+[trusted proxy](#sign-in-with-single-sign-on) are not asked.
 
 Making someone an administrator, disabling their sign-in and resetting their password each
 ask you to confirm first, and each ends that account's sessions. Changing an administrator
