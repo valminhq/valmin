@@ -115,11 +115,12 @@ at once, such as pausing a schedule, have no save button.
 3. Choose public listing and crossplay.
 4. Optionally change the gameplay settings and the memory limit, add mods, or
    import an existing world. Each of these is described below.
-5. Submit the form and follow the progress. The first server downloads the dedicated
+5. Check **Backups**. It is on by default; see [back up the new server](#back-up-the-new-server).
+6. Submit the form and follow the progress. The first server downloads the dedicated
    server through SteamCMD; later servers reuse that download and copy it, which on
    most filesystems is still a copy of about 1 GB.
    When setup finishes, the panel opens the new server.
-6. Start the server if you did not turn on **Start server after setup**. Wait for
+7. Start the server if you did not turn on **Start server after setup**. Wait for
    the panel to report it ready before connecting.
 
 Connect using the host's address and the assigned base port, or the join code shown
@@ -176,6 +177,22 @@ server, or both the `.db` and `.fwl` files of an older save. Keep the page open 
 are renamed to the world name you entered. The server stays stopped during the import
 and starts after it when **Start server after setup** is on. See
 [import a world](#import-a-world) for the rules.
+
+### Back up the new server
+
+**Backups** on the form sets the server up to be backed up from the start. With **Back up
+automatically** on, which it is by default, the panel adds a
+[backup schedule](operations.md#schedule-maintenance) as soon as the server exists: every day
+at **Time**, in your time zone, waiting until no players are connected. **Consistent backups
+to keep** sets retention, 7 by default; 0 keeps every backup. **Back up on restarts and
+automatic stops** is on by default too and is described under
+[backup settings](operations.md#backup-settings). Change any of these later under
+**Maintenance** and **Backups**. Turn **Back up automatically** off to create the server with
+no schedule, keeping 2 consistent backups and no backup on restart.
+
+If the schedule cannot be added, the server is still created and the progress says so; add the
+schedule under **Maintenance**. A schedule on a server that has not started yet skips its runs
+until the server has a world.
 
 ### Create a server from a template
 
@@ -1332,7 +1349,11 @@ are installed on the server too, so check the list in the preview.
 The preview lists the server settings, the pinned mods and the config files. For a code,
 each config file is shown with the settings it changes, and a setting that looks like a
 token or a webhook is marked **looks secret**. A mod no longer in the catalogue is marked,
-and problems that block the template are listed at the top. Choose a panel name and password, then choose **Create server**. The name starts as the template's, with a number added when a server already has it. When setup finishes, the panel opens the new server.
+and problems that block the template are listed at the top. Choose a panel name and password, check **Backups**, then choose **Create server**.
+**Backups** works as on the [new server form](#back-up-the-new-server), but starts from the
+template's own retention and **Back up on restarts and automatic stops**; a profile code, which
+carries neither, starts from 7 and on. Turned off, the server keeps the template's settings and
+gets no schedule. The name starts as the template's, with a number added when a server already has it. When setup finishes, the panel opens the new server.
 
 Valmin downloads the game, installs each pinned mod in turn, then writes the
 configuration. A code's settings are applied over the config files the mods create; a

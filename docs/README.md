@@ -22,6 +22,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | I want to                                       | Read                                                                                       |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Create a server, with mods or an existing world | [Create a server](usage.md#create-a-server)                                                |
+| Back up a new server from the start             | [Back up the new server](usage.md#back-up-the-new-server)                                  |
 | Copy a server                                   | [Clone a server](usage.md#clone-a-server)                                                  |
 | Bring back a server the panel lost track of     | [Recover an unclaimed server](usage.md#recover-an-unclaimed-server)                        |
 | Rename a server or change its password          | [Change server settings](usage.md#change-server-settings)                                  |
