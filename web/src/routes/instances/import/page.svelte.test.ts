@@ -108,8 +108,84 @@ describe('Import from a template code', () => {
 			code: 'valmin1:abc',
 			name: 'Vanilla QoL',
 			password: 'hunter2',
-			start_after_provision: false
+			start_after_provision: false,
+			backup_keep_cold: 7,
+			backup_on_restart: false
 		});
+	});
+});
+
+describe('the new server’s backups', () => {
+	async function checkCode(value: string) {
+		render(Page);
+		await fireEvent.input(screen.getByLabelText('Template code'), { target: { value } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+		await screen.findByText('Smoothbrain-Sailing');
+	}
+
+	async function createServer() {
+		await fireEvent.input(screen.getByLabelText('Server password'), {
+			target: { value: 'hunter2' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
+	}
+
+	it('starts from what the template keeps and adds the daily backup', async () => {
+		daemon.on('POST', '/instances/manifest/preview', () =>
+			Response.json({
+				...preview,
+				instance: { ...preview.instance, backup_keep_cold: 4, backup_on_restart: true }
+			})
+		);
+		daemon.on('POST', '/instances/import', () => Response.json(job({ instance_id: 'inst-new' })));
+		daemon.on('POST', '/schedules', () => Response.json({}, { status: 201 }));
+		await checkCode('valmin1:abc');
+
+		expect((screen.getByLabelText(/^Consistent backups to keep/) as HTMLInputElement).value).toBe(
+			'4'
+		);
+		await createServer();
+
+		await vi.waitFor(() => expect(daemon.requests('POST', '/schedules')).toHaveLength(1));
+		expect(daemon.requests('POST', '/instances/import')[0].body).toMatchObject({
+			backup_keep_cold: 4,
+			backup_on_restart: true
+		});
+		expect(daemon.requests('POST', '/schedules')[0].body).toMatchObject({
+			instance_id: 'inst-new',
+			kind: 'backup',
+			wait_for_empty: true
+		});
+	});
+
+	it('starts from the panel’s suggestion for a profile that carries no backup policy', async () => {
+		const launch = { ...preview.instance };
+		delete launch.backup_keep_cold;
+		delete launch.backup_keep_hot;
+		delete launch.backup_on_restart;
+		daemon.on('POST', '/instances/manifest/preview', () =>
+			Response.json({ ...preview, instance: launch })
+		);
+		await checkCode('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+
+		expect((screen.getByLabelText(/^Consistent backups to keep/) as HTMLInputElement).value).toBe(
+			'7'
+		);
+		expect(
+			screen.getByRole('switch', { name: 'Back up on restarts and automatic stops' })
+		).toHaveProperty('ariaChecked', 'true');
+	});
+
+	it('leaves the template’s backup policy alone and adds no schedule when switched off', async () => {
+		await checkCode('valmin1:abc');
+		await fireEvent.click(screen.getByRole('switch', { name: 'Back up automatically' }));
+		await createServer();
+
+		await vi.waitFor(() => expect(daemon.requests('POST', '/instances/import')).toHaveLength(1));
+		expect(daemon.requests('POST', '/instances/import')[0].body).not.toHaveProperty(
+			'backup_keep_cold'
+		);
+		expect(daemon.requests('POST', '/schedules')).toHaveLength(0);
 	});
 });
 

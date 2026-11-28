@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions } from '#lib/api/instances.js';
+import { viewerZone } from '#lib/api/schedules.js';
 import type { ModSummary } from '#lib/api/mods.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
@@ -44,6 +45,7 @@ async function open(global: string[] = [actions.create], catalogue: ModSummary[]
 		Response.json({ items: catalogue, next_cursor: null, synced_at: null, registries: [] })
 	);
 	daemon.on('GET', '/instances', () => Response.json({ items: [], next_cursor: null }));
+	daemon.on('POST', '/schedules', () => Response.json({}, { status: 201 }));
 	session.permissions = permissions('', [], global);
 	render(Page);
 	await vi.waitFor(() => expect(daemon.requests('GET', '/game/options')).toHaveLength(1));
@@ -420,5 +422,100 @@ describe('the create wizard can start from an existing world', () => {
 		expect(await screen.findByText('No space left.')).toBeTruthy();
 		expect(daemon.requests('POST', '/instances/inst-new/worlds/import')).toHaveLength(0);
 		expect(within(document.body).queryByText(/Importing the world/)).toBeNull();
+	});
+});
+
+describe('the create wizard’s backups', () => {
+	const scheduled = () => daemon.requests('POST', '/schedules');
+
+	async function createWith(schedule: () => Response = () => Response.json({}, { status: 201 })) {
+		daemon.on('POST', '/instances', () =>
+			Response.json(job({ instance_id: 'inst-new' }), { status: 202 })
+		);
+		daemon.on('POST', '/schedules', schedule);
+		jobs({ 'job-1': { status: 'running' } });
+	}
+
+	it('backs the new server up every day by default, and keeps seven', async () => {
+		await open();
+		await createWith();
+		await fillIn();
+		await click(create());
+
+		await vi.waitFor(() => expect(scheduled()).toHaveLength(1));
+		expect(creates()[0].body).toMatchObject({ backup_keep_cold: 7, backup_on_restart: true });
+		expect(scheduled()[0].body).toEqual({
+			instance_id: 'inst-new',
+			kind: 'backup',
+			cron: '00 04 * * *',
+			timezone: viewerZone(),
+			wait_for_empty: true
+		});
+	});
+
+	it('runs the backup at the chosen time', async () => {
+		await open();
+		await createWith();
+		await fillIn();
+		await type('Time', '05:30');
+		await click(create());
+
+		await vi.waitFor(() => expect(scheduled()).toHaveLength(1));
+		expect((scheduled()[0].body as { cron: string }).cron).toBe('30 05 * * *');
+	});
+
+	it('sends no backup policy and adds no schedule when switched off', async () => {
+		await open();
+		await createWith();
+		await fillIn();
+		await click(screen.getByRole('switch', { name: 'Back up automatically' }));
+		expect(screen.queryByLabelText(/^Time/)).toBeNull();
+		await click(create());
+
+		await vi.waitFor(() => expect(creates()).toHaveLength(1));
+		expect(creates()[0].body).not.toHaveProperty('backup_keep_cold');
+		expect(creates()[0].body).not.toHaveProperty('backup_on_restart');
+		expect(scheduled()).toHaveLength(0);
+	});
+
+	it('holds the submit on a keep count the daemon would refuse', async () => {
+		await open();
+		await fillIn();
+		await type('Consistent backups to keep', '-1');
+
+		expect(create().disabled).toBe(true);
+		expect(screen.getByText('Enter zero or a positive whole number.')).toBeTruthy();
+	});
+
+	it('holds the submit until the time is filled in', async () => {
+		await open();
+		await fillIn();
+		await type('Time', '');
+
+		expect(create().disabled).toBe(true);
+		expect(screen.getByText('Enter a time.')).toBeTruthy();
+	});
+
+	it('says when the schedule could not be added, and keeps showing the progress', async () => {
+		await open();
+		await createWith(() => envelope(500, 'internal', 'Valmin could not complete the request.'));
+		await fillIn();
+		await click(create());
+
+		expect(await screen.findByTestId('backup-failed')).toBeTruthy();
+		expect(text(document.body)).toMatch(/Add it under Maintenance/);
+		expect(screen.getByText(/Creating friday/)).toBeTruthy();
+
+		const { socket } = await import('#lib/testing/socket.js');
+		socket.push('job.job-1', {
+			type: 'job',
+			id: 'job-1',
+			kind: 'provision',
+			status: 'succeeded',
+			progress: 100,
+			message: 'Ready'
+		});
+		expect(await screen.findByRole('link', { name: 'Go to friday' })).toBeTruthy();
+		expect(goto, 'the failure stays on screen').not.toHaveBeenCalled();
 	});
 });

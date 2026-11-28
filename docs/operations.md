@@ -58,7 +58,10 @@ reach the rest of what retention has kept.
 ### Backup settings
 
 **Backup settings** beside the history sets retention: how many **consistent** and how
-many **best-effort** backups to keep. The two counts are separate, so a run of
+many **best-effort** backups to keep. A server created with **Back up automatically** on
+keeps 7 consistent backups and backs up on restarts and automatic stops; one created without
+it keeps 2, and a server made from a template keeps the template's counts unless the form
+changed them. The two counts are separate, so a run of
 best-effort copies never pushes out your consistent ones. A count of `0` keeps all
 backups of that type. Snapshots taken before a restore, import, or update have their own
 limit, equal to the consistent count. A snapshot an automatic setup links (see

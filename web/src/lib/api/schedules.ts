@@ -153,6 +153,11 @@ export function buildCron(f: CronForm): string {
 
 const clockTime = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** Whether t is a whole `HH:MM` time, as a filled-in `<input type="time">` gives it. */
+export function validClockTime(t: string): boolean {
+	return clockTime.test(t);
+}
+
 /** Whether every value in f is one the builder's controls offer. */
 function offered(f: CronForm): boolean {
 	return (
@@ -396,6 +401,18 @@ export function formatInstant(
 /** An instant as a date and time on the clock of timeZone. */
 export function inZone(iso: string, timeZone: string): string {
 	return formatInstant(iso, { timeZone });
+}
+
+/** The daily backup a new server starts with: at atTime on the viewer's clock, held while
+ * players are connected. */
+export function dailyBackup(instanceId: string, atTime = '04:00'): CreateSchedule {
+	return {
+		instance_id: instanceId,
+		kind: 'backup',
+		cron: buildCron({ ...defaultCronForm(), atTime }),
+		timezone: viewerZone(),
+		wait_for_empty: true
+	};
 }
 
 export const schedules = {

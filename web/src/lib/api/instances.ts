@@ -257,7 +257,19 @@ export interface CreateInstance {
 	game_branch?: string;
 	/** Required by a password branch, refused for any other. */
 	game_branch_password?: string;
+	/** The backup policy, as `PatchInstance` names it; absent keeps the panel's default. */
+	backup_keep_cold?: number;
+	backup_keep_hot?: number;
+	backup_on_restart?: boolean;
 }
+
+/** Whether count is a backup retention count the daemon takes: a whole number, 0 for all. */
+export function validKeepCount(count: number | null): boolean {
+	return count !== null && Number.isInteger(count) && count >= 0;
+}
+
+/** What a retention count field says when validKeepCount refuses it. */
+export const keepCountError = 'Enter zero or a positive whole number.';
 
 /** The launch fields `PATCH /instances/{id}` accepts from a settings screen. Absent means
  * unchanged (`11 §1.1`), so the form sends only what was touched. `world_name` is missing on

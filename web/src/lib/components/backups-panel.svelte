@@ -5,7 +5,14 @@
 	import { backups, type Backup, type BackupMode, type BackupRemoval } from '#lib/api/backups.js';
 	import { backupAge, recoveryPoints } from '#lib/backup-points.js';
 	import { formatBytes } from '#lib/format.js';
-	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
+	import {
+		actions,
+		instances,
+		stateSentence,
+		keepCountError,
+		validKeepCount,
+		type Instance
+	} from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -249,14 +256,7 @@
 			onRestart !== instance.backup_on_restart
 	);
 	unsaved(() => policyChanged);
-	const policyValid = $derived(
-		keepCold !== null &&
-			Number.isInteger(keepCold) &&
-			keepCold >= 0 &&
-			keepHot !== null &&
-			Number.isInteger(keepHot) &&
-			keepHot >= 0
-	);
+	const policyValid = $derived(validKeepCount(keepCold) && validKeepCount(keepHot));
 
 	/** Puts the retention fields back on the daemon's row. */
 	function resetPolicy() {
@@ -742,14 +742,14 @@
 									type="number"
 									min="0"
 									step="1"
-									aria-invalid={keepCold === null || !Number.isInteger(keepCold) || keepCold < 0}
+									aria-invalid={!validKeepCount(keepCold)}
 									aria-describedby="keep-cold-error"
 									disabled={!canRestore}
 									bind:value={keepCold}
 								/>
-								{#if keepCold === null || !Number.isInteger(keepCold) || keepCold < 0}
+								{#if !validKeepCount(keepCold)}
 									<p id="keep-cold-error" class="text-xs text-destructive">
-										Enter zero or a positive whole number.
+										{keepCountError}
 									</p>
 								{/if}
 							</div>
@@ -760,14 +760,14 @@
 									type="number"
 									min="0"
 									step="1"
-									aria-invalid={keepHot === null || !Number.isInteger(keepHot) || keepHot < 0}
+									aria-invalid={!validKeepCount(keepHot)}
 									aria-describedby="keep-hot-error"
 									disabled={!canRestore}
 									bind:value={keepHot}
 								/>
-								{#if keepHot === null || !Number.isInteger(keepHot) || keepHot < 0}
+								{#if !validKeepCount(keepHot)}
 									<p id="keep-hot-error" class="text-xs text-destructive">
-										Enter zero or a positive whole number.
+										{keepCountError}
 									</p>
 								{/if}
 							</div>
