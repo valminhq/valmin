@@ -87,7 +87,7 @@
 	<Alert.Root>
 		<TriangleAlert />
 		<Alert.Title>No automatic backups</Alert.Title>
-		<Alert.Description>
+		<Alert.Description class="[&_p:not(:last-child)]:mb-0">
 			<div class="grid gap-3">
 				<p>If the world breaks, only a backup made by hand can bring it back.</p>
 				<Problem error={failure} />

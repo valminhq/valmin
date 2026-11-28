@@ -187,7 +187,7 @@
 				<Alert.Root>
 					<TriangleAlert />
 					<Alert.Title>This list changed elsewhere</Alert.Title>
-					<Alert.Description class="grid gap-3">
+					<Alert.Description class="grid gap-3 [&_p:not(:last-child)]:mb-0">
 						<p>
 							Your edits are still in the field above. Discard them to use the saved version below,
 							or overwrite the saved list with your edits:
