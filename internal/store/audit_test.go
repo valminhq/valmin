@@ -490,3 +490,25 @@ func TestAuditFacetsListEverySubjectWithItsLastRecordedName(t *testing.T) {
 		t.Errorf("instances = %v, want %v", got.Instances, wantInstances)
 	}
 }
+
+// The name and time of a server's deletion come from the newest delete entry, not from other
+// entries about it; a server never deleted through the panel has none.
+func TestDeletedInstanceName(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	writeAuditAt(t, db, &AuditEntry{InstanceID: "gone", InstanceName: "Old", Action: "instances.delete"}, auditBase)
+	writeAuditAt(t, db, &AuditEntry{InstanceID: "gone", InstanceName: "Renamed", Action: "instances.update"},
+		auditBase.Add(time.Hour))
+
+	name, at, err := db.DeletedInstanceName(t.Context(), "gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "Old" || !at.Equal(auditBase) {
+		t.Errorf("DeletedInstanceName(gone) = %q, %v, want %q, %v", name, at, "Old", auditBase)
+	}
+	name, at, err = db.DeletedInstanceName(t.Context(), "never")
+	if err != nil || name != "" || !at.IsZero() {
+		t.Errorf("DeletedInstanceName(never) = %q, %v, %v, want empty", name, at, err)
+	}
+}

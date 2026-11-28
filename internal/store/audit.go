@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -195,4 +196,25 @@ func (db *DB) auditSubjects(
 		return nil, fmt.Errorf("list audit %s: %w", idColumn, err)
 	}
 	return out, nil
+}
+
+// DeletedInstanceName returns the name and deletion time the audit log recorded when instance
+// id was deleted, an empty name and zero time when it holds no such entry.
+func (db *DB) DeletedInstanceName(ctx context.Context, id string) (string, time.Time, error) {
+	var name, at string
+	err := db.Reader.QueryRowContext(ctx, `
+		SELECT instance_name, created_at FROM audit_log
+		WHERE instance_id = ? AND action = 'instances.delete' AND instance_name IS NOT NULL
+		ORDER BY created_at DESC, id DESC LIMIT 1`, id).Scan(&name, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", time.Time{}, nil
+	}
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("read the deletion of instance %s: %w", id, err)
+	}
+	deletedAt, err := ParseTime(at)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("read the deletion of instance %s: %w", id, err)
+	}
+	return name, deletedAt, nil
 }

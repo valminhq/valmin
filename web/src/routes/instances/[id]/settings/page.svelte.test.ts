@@ -442,6 +442,24 @@ describe('managing the server', () => {
 		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/'));
 	});
 
+	it('deletes the worlds and backups too only when asked', async () => {
+		await open([actions.view, actions.remove]);
+		daemon.on('DELETE', '/instances/inst-a', () => Response.json(job(), { status: 202 }));
+
+		await click(screen.getByRole('button', { name: 'Delete server' }));
+		const dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByRole('switch', { name: /Also delete its worlds/ }));
+		expect(dialog.textContent).toContain('removed for good');
+		await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+			target: { value: 'inst-a' }
+		});
+		await click(within(dialog).getByRole('button', { name: 'Delete server' }));
+		await vi.waitFor(() => expect(daemon.requests('DELETE', '/instances/inst-a')).toHaveLength(1));
+		expect(daemon.requests('DELETE', '/instances/inst-a')[0].query.get('keep_worlds')).toBe(
+			'false'
+		);
+	});
+
 	it('leaves secret settings out, warns about suspicious values, and takes per-file choices', async () => {
 		daemon.on('GET', '/instances/inst-a/manifest/code', (request) => {
 			const excluded = request.query.getAll('exclude').includes('Bot.cfg');

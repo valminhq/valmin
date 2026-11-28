@@ -155,6 +155,8 @@ var globalRouteAccess = map[string]string{
 	"POST /api/v1/admin/export":                           accessHidden,
 	"GET /api/v1/admin/export/download":                   accessSkip, // 404 until an export exists; export_test.go covers it
 	"POST /api/v1/admin/keys/rotate":                      accessHidden,
+	"GET /api/v1/admin/leftovers":                         accessHidden,
+	"DELETE /api/v1/admin/leftovers/{instance_id}":        accessHidden,
 	"POST /api/v1/admin/rclone-setups":                    accessHidden,
 	"DELETE /api/v1/admin/rclone-setups/{id}":             accessHidden,
 	"GET /api/v1/admin/rclone-setups/{id}":                accessHidden,
