@@ -22,7 +22,7 @@ vi.mock('$app/paths', () => ({
 }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-const compare = [actions.settings, actions.modsList, actions.configRead];
+const compare = [actions.settings, actions.modsList, actions.configEdit];
 const servers = [
 	instance({ id: 'inst-a', name: 'Live' }),
 	instance({ id: 'inst-b', name: 'Test' }),
@@ -155,8 +155,10 @@ describe('the compare link', () => {
 		expect(screen.queryByRole('link', { name: 'Compare with another server' })).toBeNull();
 	});
 
-	it('is absent without settings, mods and configuration access', async () => {
-		await open('/instances/inst-a', { 'inst-a': [actions.settings, actions.modsList] });
+	it('is absent without settings, mods and mod setting edits', async () => {
+		await open('/instances/inst-a', {
+			'inst-a': [actions.settings, actions.modsList, actions.configRead]
+		});
 
 		expect(screen.queryByRole('link', { name: 'Compare with another server' })).toBeNull();
 	});

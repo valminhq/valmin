@@ -20,6 +20,7 @@ import (
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
+	"github.com/valminhq/valmin/internal/command"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
@@ -321,12 +322,41 @@ func (h *Instances) readConfig(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Forbidden))
 		return
 	}
-	file, raw, ok := h.loadConfig(w, r, id)
+	redact := !h.Authz.Can(r.Context(), u, authz.ConfigEdit, id)
+	inst, ok := h.mustLoadInstance(w, r, id)
 	if !ok {
 		return
 	}
-	w.Header().Set("ETag", listETag(raw))
-	JSON(w, r, http.StatusOK, modconfig.Parse(raw).Schema(file))
+	dir, name, ok := h.resolveSettingsConfig(w, r, inst)
+	if !ok {
+		return
+	}
+	defer func() { _ = dir.Close() }()
+	raw, ok := readConfigFile(w, r, dir, name)
+	if !ok {
+		return
+	}
+	// A hash of the bytes would let a reader confirm a guess at a withheld value.
+	if !redact {
+		w.Header().Set("ETag", listETag(raw))
+	}
+	JSON(w, r, http.StatusOK, configSchema(raw, name, redact, secretFile(dir, inst, name)))
+}
+
+// configSchema projects a config file's bytes for a reader, withholding credentials when
+// redact is set: every value of a wholeFile, and otherwise those Schema.Redact picks out.
+func configSchema(raw []byte, file string, redact, wholeFile bool) modconfig.Schema {
+	schema := modconfig.Parse(raw).Schema(file)
+	if redact {
+		schema.Redact(wholeFile)
+	}
+	return schema
+}
+
+// secretFile reports whether a config file is withheld whole from a reader who cannot edit it:
+// the RCON plugin's file, and a file at the installation root, where mods keep bot tokens.
+func secretFile(dir *os.Root, inst *store.Instance, name string) bool {
+	return name == command.ConfigFile || dir.Name() == instance.ServerDir(inst.DataDir)
 }
 
 // configCopyView is 04 §3's schema plus when the copy was taken.
@@ -364,12 +394,13 @@ func (h *Instances) readConfigCopy(suffix string) http.HandlerFunc {
 			return
 		}
 		defer func() { _ = dir.Close() }()
+		redact := !h.Authz.Can(r.Context(), u, authz.ConfigEdit, id)
 		raw, at, ok := h.readKeptCopy(w, r, inst.ID, dir, name, suffix)
 		if !ok {
 			return
 		}
 		JSON(w, r, http.StatusOK, configCopyView{
-			Schema:     modconfig.Parse(raw).Schema(r.PathValue("file")),
+			Schema:     configSchema(raw, name, redact, secretFile(dir, inst, name)),
 			CapturedAt: at,
 		})
 	}
@@ -719,24 +750,6 @@ func (h *Instances) removeConfig(ctx context.Context, instanceID string, dir *os
 		}
 	}
 	return nil
-}
-
-// loadConfig resolves and reads the file named by {file} for a read handler.
-func (h *Instances) loadConfig(w http.ResponseWriter, r *http.Request, id string) (file string, raw []byte, ok bool) {
-	inst, ok := h.mustLoadInstance(w, r, id)
-	if !ok {
-		return "", nil, false
-	}
-	dir, name, ok := h.resolveSettingsConfig(w, r, inst)
-	if !ok {
-		return "", nil, false
-	}
-	defer func() { _ = dir.Close() }()
-	raw, ok = readConfigFile(w, r, dir, name)
-	if !ok {
-		return "", nil, false
-	}
-	return r.PathValue("file"), raw, true
 }
 
 // resolveConfig validates {file} and opens the directory that holds it: the config directory,

@@ -126,7 +126,8 @@
 
 	{#if !canCompareHere}
 		<p class="text-sm text-muted-foreground">
-			Comparing needs settings, mods and configuration access on this server.
+			Comparing needs access to this server's settings and mods, and permission to change its mod
+			settings.
 		</p>
 	{:else}
 		<div class="grid max-w-sm gap-2">
@@ -145,14 +146,14 @@
 			</Select.Root>
 			<p class="text-xs text-muted-foreground">
 				{!instanceList.loading && candidates.length === 0
-					? 'No other server gives you settings, mods and configuration access.'
-					: 'Lists the servers where you have settings, mods and configuration access.'}
+					? 'No other server gives you that access.'
+					: 'Lists the servers where you have the same access.'}
 			</p>
 		</div>
 
 		{#if !canCompareWith}
 			<p class="text-sm text-muted-foreground">
-				Comparing needs settings, mods and configuration access on the other server too.
+				Comparing needs the same access on the other server too.
 			</p>
 		{/if}
 

@@ -98,9 +98,9 @@ type manifestProblem struct {
 	Detail string `json:"detail"`
 }
 
-// exportManifest is GET /instances/{id}/manifest (04 §3): 01 G6's definition of one instance.
-// It projects three things the caller can already read one endpoint at a time, so it checks
-// all three here — authorization is never middleware (ADR-037).
+// exportManifest is GET /instances/{id}/manifest: the definition of one instance. It carries
+// its settings, mods and changed config files whole, credentials included, so it needs the
+// config.edit that reveals those as well as the settings and mods actions.
 func (h *Instances) exportManifest(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -111,7 +111,7 @@ func (h *Instances) exportManifest(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	for _, action := range []authz.Action{authz.InstanceSettings, authz.ModsList, authz.ConfigRead} {
+	for _, action := range []authz.Action{authz.InstanceSettings, authz.ModsList, authz.ConfigEdit} {
 		if !h.Authz.Can(r.Context(), u, action, id) {
 			apierr.Write(w, r, apierr.New(errcode.Forbidden))
 			return

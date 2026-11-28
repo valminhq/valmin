@@ -45,17 +45,20 @@ export interface ConfigRange {
  *
  * `widget` is the control to render, decided by the daemon (F2). `type` is shown to the
  * operator and never branched on here. `step` sizes a numeric control; zero means continuous.
+ * `secret` is set when the daemon withheld the value from a reader who cannot edit the file;
+ * `current` is then null.
  */
 export interface ConfigSetting {
 	key: string;
 	type: string;
 	description: string;
 	default: ConfigValue;
-	current: ConfigValue;
+	current: ConfigValue | null;
 	range: ConfigRange | null;
 	options: string[] | null;
 	widget: string;
 	step: number;
+	secret: boolean;
 }
 
 export interface ConfigSection {

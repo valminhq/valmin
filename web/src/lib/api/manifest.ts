@@ -122,8 +122,8 @@ export const templates = {
 };
 
 export const manifest = {
-	/** Needs `instance.settings`, `mods.list` and `config.read` together — the document is a
-	 * projection of all three. */
+	/** Needs `instance.settings`, `mods.list` and `config.edit` together: the document carries
+	 * settings, mods and whole config files, credentials included. */
 	export: (id: string) => api.get<InstanceManifest>(`/instances/${id}/manifest`),
 	/** The same capabilities as `export`. */
 	code: (id: string, choices: TemplateCodeChoices = {}) => {

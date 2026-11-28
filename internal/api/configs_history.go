@@ -8,7 +8,6 @@ import (
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
-	modconfig "github.com/valminhq/valmin/internal/mods/config"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -107,13 +106,15 @@ func (h *Instances) readConfigRevision(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	wholeFile := secretFile(dir, inst, name)
 	_ = dir.Close()
+	redact := !h.Authz.Can(r.Context(), u, authz.ConfigEdit, id)
 	rev, ok := h.loadConfigRevision(w, r, inst.ID, name)
 	if !ok {
 		return
 	}
 	JSON(w, r, http.StatusOK, configCopyView{
-		Schema:     modconfig.Parse(rev.Content).Schema(r.PathValue("file")),
+		Schema:     configSchema(rev.Content, name, redact, wholeFile),
 		CapturedAt: rev.CreatedAt,
 	})
 }
