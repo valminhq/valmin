@@ -21,6 +21,9 @@ type Entry struct {
 	Pinned bool
 	// Flagged archives hold a world the world check asked the operator to look at.
 	Flagged bool
+	// Confirmed is when a later archive last found this one still holding its world, as the
+	// catalogue read it, "" for never. A deletion applies only while the catalogue still says so.
+	Confirmed string
 }
 
 // Policy is one instance's retention, in archives kept per class. Zero keeps everything in

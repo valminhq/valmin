@@ -28,7 +28,7 @@ func failureCode(err error) errcode.Code {
 func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		jh.Progress(ctx, 25, "backing up the worlds already there")
-		snapshot, err := h.Snapshot(ctx, inst, store.TriggerPreImport)
+		snapshot, err := h.Snapshot(ctx, jh, inst, store.TriggerPreImport)
 		if err != nil {
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
@@ -76,7 +76,7 @@ func (h *Worlds) RunWorldImport(
 			return jobs.Outcome{Status: jobs.StatusCancelled}
 		}
 		jh.Progress(ctx, 35, "backing up the world already there")
-		snapshot, err := h.Snapshot(ctx, inst, store.TriggerPreImport)
+		snapshot, err := h.Snapshot(ctx, jh, inst, store.TriggerPreImport)
 		if err != nil {
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),

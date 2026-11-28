@@ -29,6 +29,9 @@ type backupView struct {
 	Trigger    string    `json:"trigger"`
 	Consistent bool      `json:"consistent"`
 	CreatedAt  time.Time `json:"created_at"`
+	// ConfirmedAt is when a later backup last found the server's world holding exactly this
+	// archive's files and kept this one instead, null until one did.
+	ConfirmedAt *time.Time `json:"confirmed_at"`
 	// Filename is what a download will be called, so a client need not rebuild the name.
 	Filename string `json:"filename"`
 	// PrunesNext is true when retention would remove this archive on its next run. The
@@ -76,7 +79,7 @@ func toBackupView(b *store.Backup) backupView {
 	v := backupView{
 		ID: b.ID, InstanceID: b.InstanceID, SizeBytes: b.SizeBytes, SHA256: b.SHA256,
 		WorldName: b.WorldName, Trigger: b.Trigger, Consistent: b.Consistent,
-		CreatedAt: b.CreatedAt, Filename: filepath.Base(b.Path),
+		CreatedAt: b.CreatedAt, ConfirmedAt: b.ConfirmedAt, Filename: filepath.Base(b.Path),
 		WorldBytes: b.WorldBytes, WorldAttention: b.WorldAttention,
 	}
 	if v.WorldAttention == nil {

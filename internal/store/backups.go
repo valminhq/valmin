@@ -32,7 +32,25 @@ type Backup struct {
 	// ModsFingerprint hashes the managed mods the archived world was last played with. Empty when
 	// they were never recorded. Read back only: a new row takes its instance's world mods.
 	ModsFingerprint string `json:"-"`
+	// ContentsSHA256 hashes the name and bytes of every entry the archive holds. Empty for an
+	// archive taken before it was recorded, which no later archive is matched against.
+	ContentsSHA256 string `json:"-"`
+	// ConfirmedAt is when a later archive last found the server's world holding exactly this
+	// archive's files, nil until one did.
+	ConfirmedAt *time.Time `json:"confirmed_at"`
 }
+
+// FreshAt is when the archive last held its server's world: when a later archive confirmed it,
+// or when it was taken.
+func (b *Backup) FreshAt() time.Time {
+	if b.ConfirmedAt != nil {
+		return *b.ConfirmedAt
+	}
+	return b.CreatedAt
+}
+
+// freshness is FreshAt in SQL, over a backups row in scope unqualified.
+const freshness = `COALESCE(confirmed_at, created_at)`
 
 // Backup trigger values, matching the CHECK constraint in migration 0001.
 const (
@@ -57,12 +75,12 @@ const snapshotTriggers = `('pre_update','pre_restore','pre_import')`
 
 const insertBackup = `
 	INSERT INTO backups (id, instance_id, path, size_bytes, sha256, world_name, trigger, consistent,
-		world_bytes, world_attention, mods_fingerprint, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		world_bytes, world_attention, contents_sha256, mods_fingerprint, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		(SELECT world_mods_fingerprint FROM instances WHERE id = ?), ?)`
 
 // CreateBackup records a finished archive, with the mods its instance's world was last played
-// with.
+// with. A snapshot also restarts its instance's world comparison.
 func (db *DB) CreateBackup(ctx context.Context, b *Backup) error {
 	tx, err := db.Writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -90,34 +108,142 @@ func createBackup(ctx context.Context, ex execer, b *Backup) error {
 	if err != nil {
 		return fmt.Errorf("record backup for instance %s: %w", b.InstanceID, err)
 	}
+	now := Now()
 	if _, err := ex.ExecContext(ctx, insertBackup,
 		b.ID, b.InstanceID, b.Path, b.SizeBytes, b.SHA256, b.WorldName, b.Trigger, b.Consistent,
-		b.WorldBytes, attention, b.InstanceID, Now(),
+		b.WorldBytes, attention, nullIfEmpty(b.ContentsSHA256), b.InstanceID, now,
 	); err != nil {
 		return fmt.Errorf("record backup for instance %s: %w", b.InstanceID, err)
+	}
+	if err := markSnapshot(ctx, ex, b, now); err != nil {
+		return err
 	}
 	return enqueueRemoteCopy(ctx, ex, b.InstanceID, b.ID, true)
 }
 
+// markSnapshot records now as when b's instance last archived its world before changing it on
+// purpose, when b is a snapshot.
+func markSnapshot(ctx context.Context, ex execer, b *Backup, now string) error {
+	if !SnapshotTrigger(b.Trigger) {
+		return nil
+	}
+	if _, err := ex.ExecContext(ctx, `UPDATE instances SET world_snapshot_at = ? WHERE id = ?`,
+		now, b.InstanceID); err != nil {
+		return fmt.Errorf("record the snapshot of instance %s: %w", b.InstanceID, err)
+	}
+	return nil
+}
+
+// holdingWorld selects the backup of an instance that already holds a new archive's files: one
+// of the same world with the same contents hash, consistent, and verified unless the new archive
+// is not. A hot copy keeps none. Its arguments are the instance, the world, the hash, whether the
+// new archive is consistent, and whether it went unverified.
+const holdingWorld = `SELECT ` + backupColumns + ` FROM backups
+	WHERE instance_id = ? AND world_name = ? AND contents_sha256 = ? AND consistent AND ?
+	AND (world_bytes IS NOT NULL OR ?)
+	ORDER BY ` + freshness + ` DESC, id DESC LIMIT 1`
+
+// BackupHoldingWorld returns the backup of b's instance that already holds b's files, which a
+// caller may pass to TxRecordArchive to keep instead of b, or nil when there is none or b has no
+// contents hash.
+func (db *DB) BackupHoldingWorld(ctx context.Context, b *Backup) (*Backup, error) {
+	if b.ContentsSHA256 == "" {
+		return nil, nil
+	}
+	held, err := scanBackup(db.Reader.QueryRowContext(ctx, holdingWorld,
+		b.InstanceID, b.WorldName, b.ContentsSHA256, b.Consistent, b.WorldBytes == nil))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up a backup holding the world of instance %s: %w", b.InstanceID, err)
+	}
+	return &held, nil
+}
+
+// TxRecordArchive records a finished archive inside a caller's transaction, or keeps heldID, the
+// backup BackupHoldingWorld found holding the same files, when that is given and still
+// catalogued. A kept backup is marked current now, takes the world's mods when it recorded none,
+// is queued for upload to any destination that never had it, and has a failed upload tried again
+// when its instance uploads automatically. Either way a snapshot restarts the instance's world
+// comparison. It returns the ID of the backup that holds the world, b.ID when b was recorded; the
+// caller removes b's file when it was not.
+func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) (string, error) {
+	now := Now()
+	kept := false
+	if heldID != "" {
+		res, err := tx.ExecContext(ctx, `UPDATE backups SET confirmed_at = ?,
+			mods_fingerprint = COALESCE(mods_fingerprint, (SELECT world_mods_fingerprint FROM instances WHERE id = ?))
+			WHERE id = ? AND instance_id = ?`, now, b.InstanceID, heldID, b.InstanceID)
+		if err != nil {
+			return "", fmt.Errorf("keep backup %s for instance %s: %w", heldID, b.InstanceID, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return "", fmt.Errorf("keep backup %s for instance %s: %w", heldID, b.InstanceID, err)
+		}
+		kept = n == 1
+	}
+	if !kept {
+		if err := createBackup(ctx, tx, b); err != nil {
+			return "", err
+		}
+		return b.ID, nil
+	}
+	if err := markSnapshot(ctx, tx, b, now); err != nil {
+		return "", err
+	}
+	if err := enqueueRemoteCopy(ctx, tx, b.InstanceID, heldID, true); err != nil {
+		return "", err
+	}
+	if err := retryFailedCopies(ctx, tx, b.InstanceID, heldID); err != nil {
+		return "", err
+	}
+	return heldID, nil
+}
+
+// TxPruneBackup removes one catalogue row retention selected, inside a caller's transaction,
+// unless a remote copy protects it or its confirmed_at no longer reads confirmed, the value
+// retention saw ("" for none): a later archive found it still holding its server's world since.
+// The caller unlinks the archive after the commit, and only once the row is gone.
+func TxPruneBackup(ctx context.Context, tx *sql.Tx, instanceID, id, confirmed string) error {
+	if err := TxCheckRemoteProtection(ctx, tx, instanceID, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM backups WHERE id = ? AND instance_id = ?
+		AND confirmed_at IS ?`, id, instanceID, nullIfEmpty(confirmed)); err != nil {
+		return fmt.Errorf("prune backup %s: %w", id, err)
+	}
+	return nil
+}
+
 // backupColumns is the row, in the order scanBackup reads it.
 const backupColumns = `id, instance_id, path, size_bytes, sha256, world_name, trigger,
-	consistent, created_at, world_bytes, world_attention, mods_fingerprint`
+	consistent, created_at, world_bytes, world_attention, mods_fingerprint, contents_sha256,
+	confirmed_at`
 
 // scanBackup reads one row in backupColumns order.
 func scanBackup(s scanner) (Backup, error) {
 	var b Backup
 	var createdAt string
 	var worldBytes sql.NullInt64
-	var attention, fingerprint sql.NullString
+	var attention, fingerprint, contents, confirmedAt sql.NullString
 	if err := s.Scan(&b.ID, &b.InstanceID, &b.Path, &b.SizeBytes, &b.SHA256,
 		&b.WorldName, &b.Trigger, &b.Consistent, &createdAt, &worldBytes, &attention,
-		&fingerprint); err != nil {
+		&fingerprint, &contents, &confirmedAt); err != nil {
 		return Backup{}, fmt.Errorf("scan backup row: %w", err)
 	}
-	b.ModsFingerprint = fingerprint.String
+	b.ModsFingerprint, b.ContentsSHA256 = fingerprint.String, contents.String
 	var err error
 	if b.CreatedAt, err = ParseTime(createdAt); err != nil {
 		return Backup{}, fmt.Errorf("backup created_at: %w", err)
+	}
+	if confirmedAt.Valid {
+		at, err := ParseTime(confirmedAt.String)
+		if err != nil {
+			return Backup{}, fmt.Errorf("backup confirmed_at: %w", err)
+		}
+		b.ConfirmedAt = &at
 	}
 	if worldBytes.Valid {
 		b.WorldBytes = &worldBytes.Int64
@@ -208,10 +334,11 @@ func (db *DB) SetUnknownWorldMods(ctx context.Context, fingerprints map[string]s
 	})
 }
 
-// WorldBaseline is the archive a new one's world size is compared against: the newest of
+// WorldBaseline is the archive a new one's world size is compared against: the freshest of
 // instanceID's archives of worldName that was measured, passed the world check and is not a
-// snapshot, taken after the instance's newest snapshot. A snapshot marks the panel changing the
-// world on purpose, so the comparison starts again after one. ok is false when there is none.
+// snapshot, holding the world since the instance's last snapshot. A snapshot marks the panel
+// changing the world on purpose, so the comparison starts again after one. ok is false when
+// there is none.
 func (db *DB) WorldBaseline(
 	ctx context.Context, instanceID, worldName string,
 ) (bytes int64, at time.Time, ok bool, err error) {
@@ -219,9 +346,8 @@ func (db *DB) WorldBaseline(
 	err = db.Reader.QueryRowContext(ctx, `SELECT world_bytes, created_at FROM backups
 		WHERE instance_id = ? AND world_name = ? AND world_bytes IS NOT NULL
 		AND world_attention IS NULL AND trigger NOT IN `+snapshotTriggers+`
-		AND created_at > COALESCE((SELECT MAX(created_at) FROM backups
-			WHERE instance_id = ? AND trigger IN `+snapshotTriggers+`), '')
-		ORDER BY created_at DESC, id DESC LIMIT 1`,
+		AND `+freshness+` > COALESCE((SELECT world_snapshot_at FROM instances WHERE id = ?), '')
+		ORDER BY `+freshness+` DESC, id DESC LIMIT 1`,
 		instanceID, worldName, instanceID).Scan(&bytes, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, time.Time{}, false, nil
@@ -272,14 +398,16 @@ func (db *DB) AcknowledgeWorld(ctx context.Context, instanceID, id string, audit
 	return true, nil
 }
 
-// FlaggedLatest is, for each instance whose newest archive other than a snapshot was flagged by
-// the world check, that archive. An instance whose newest archive passed is absent.
+// FlaggedLatest is, for each instance whose freshest archive other than a snapshot was flagged
+// by the world check, that archive. An instance whose freshest archive passed is absent.
 func (db *DB) FlaggedLatest(ctx context.Context) (map[string]Backup, error) {
 	rows, err := db.Reader.QueryContext(ctx, fmt.Sprintf(`SELECT %s FROM backups b
 		WHERE world_attention IS NOT NULL AND trigger NOT IN %s
 		AND NOT EXISTS (SELECT 1 FROM backups n WHERE n.instance_id = b.instance_id
 			AND n.trigger NOT IN %s
-			AND (n.created_at > b.created_at OR (n.created_at = b.created_at AND n.id > b.id)))`,
+			AND (COALESCE(n.confirmed_at, n.created_at) > COALESCE(b.confirmed_at, b.created_at)
+				OR (COALESCE(n.confirmed_at, n.created_at) = COALESCE(b.confirmed_at, b.created_at)
+					AND n.id > b.id)))`,
 		backupColumns, snapshotTriggers, snapshotTriggers))
 	if err != nil {
 		return nil, fmt.Errorf("read flagged backups: %w", err)
@@ -386,12 +514,13 @@ func (db *DB) ListBackups(
 	return out, nil
 }
 
-// LastBackupTimes returns each instance's newest consistent archive time. A hot copy is left
-// out: it is best-effort, so it must not stand in for the backup a schedule owes. An instance
-// absent from the map has no consistent archive on record.
+// LastBackupTimes returns, for each instance, when a consistent archive last held its world:
+// the newest one taken or confirmed by a later archive. A hot copy is left out: it is
+// best-effort, so it must not stand in for the backup a schedule owes. An instance absent from
+// the map has no consistent archive on record.
 func (db *DB) LastBackupTimes(ctx context.Context) (map[string]time.Time, error) {
-	rows, err := db.Reader.QueryContext(ctx,
-		`SELECT instance_id, MAX(created_at) FROM backups WHERE consistent GROUP BY instance_id`)
+	rows, err := db.Reader.QueryContext(ctx, `SELECT instance_id, MAX(`+freshness+`)
+		FROM backups WHERE consistent GROUP BY instance_id`)
 	if err != nil {
 		return nil, fmt.Errorf("read last backup times: %w", err)
 	}

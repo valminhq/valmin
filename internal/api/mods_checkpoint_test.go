@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/valminhq/valmin/internal/instance/control"
@@ -179,6 +180,41 @@ func TestInstallAndRemovalSaveASetupWithoutAWorld(t *testing.T) {
 	}
 }
 
+// TestModUpdatesOfAnUnchangedWorldShareOneBackup asserts mod updates with no play between them
+// archive the world once: the later ones keep the first pre-update backup, link their automatic
+// setups to it, and leave no second archive on disk.
+func TestModUpdatesOfAnUnchangedWorldShareOneBackup(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, dataDir := installWorld(t, twoVersions()...)
+	alreadyModded(t, db)
+	installOK(t, rt, admin, "Ns-Only", "1.0.0")
+	giveWorld(t, dataDir)
+
+	installOK(t, rt, admin, "Ns-Only", "2.0.0")
+	installOK(t, rt, admin, "Ns-Only", "1.0.0")
+
+	backups := preUpdateBackupIDs(t, db)
+	if len(backups) != 1 {
+		t.Fatalf("pre_update backups = %v, want one", backups)
+	}
+	if files := archiveFiles(t, rt); len(files) != 1 {
+		t.Errorf("backups/ holds %v, want one archive", files)
+	}
+	linked := 0
+	for _, s := range automaticSetups(t, db) {
+		if s.BackupID == "" {
+			continue
+		}
+		linked++
+		if s.BackupID != backups[0] {
+			t.Errorf("setup %q links %q, want the one world backup %q", s.Name, s.BackupID, backups[0])
+		}
+	}
+	if linked != 2 {
+		t.Errorf("automatic setups linking a world = %d, want the two updates'", linked)
+	}
+}
+
 // TestModUpdatesKeepTheConfiguredAutomaticSetups asserts a server keeps as many automatic setups
 // as it is set to, and the world backups of only the newest linked ones; a released backup goes
 // back to retention, and lowering the counts applies at once.
@@ -190,7 +226,8 @@ func TestModUpdatesKeepTheConfiguredAutomaticSetups(t *testing.T) {
 	giveWorld(t, dataDir)
 	seed(t, db, `UPDATE instances SET setup_versions_kept = 4, setup_worlds_kept = 2 WHERE id = 'inst-a'`)
 
-	for _, v := range []string{"2.0.0", "1.0.0", "2.0.0", "1.0.0"} {
+	for i, v := range []string{"2.0.0", "1.0.0", "2.0.0", "1.0.0"} {
+		playGivenWorld(t, dataDir, "save "+strconv.Itoa(i))
 		installOK(t, rt, admin, "Ns-Only", v)
 	}
 

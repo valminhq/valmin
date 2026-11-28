@@ -270,6 +270,31 @@ func (db *DB) CancelRemoteCopy(ctx context.Context, instanceID, id string, audit
 	return db.changeRemoteCopy(ctx, instanceID, id, false, audit)
 }
 
+// retryCopy queues remote copies again with a fresh window; its arguments are retryWindow's,
+// followed by the caller's WHERE clause arguments.
+const retryCopy = `UPDATE remote_copies SET cancel_requested=FALSE,status='pending',attempts=0,
+ cleanup_pending=FALSE,cleanup_error='',next_attempt_at=?,deadline_at=?,last_error='',updated_at=?`
+
+// retryWindow is retryCopy's arguments for now: the next attempt, a 24-hour deadline, and the
+// update time.
+func retryWindow() []any {
+	return []any{Now(), FormatTime(time.Now().Add(24 * time.Hour)), Now()}
+}
+
+// retryFailedCopies queues backupID's failed uploads again, when its instance uploads new backups
+// automatically, to destinations still enabled. A cancelled upload stays cancelled.
+func retryFailedCopies(ctx context.Context, ex execer, instanceID, backupID string) error {
+	_, err := ex.ExecContext(ctx, retryCopy+` WHERE backup_id=? AND instance_id=? AND status='failed'
+ AND EXISTS (SELECT 1 FROM instances i WHERE i.id=remote_copies.instance_id
+  AND i.remote_backup_enabled=TRUE AND i.state <> 'deleting')
+ AND destination_id IN (SELECT id FROM remote_backup_destinations WHERE retired=FALSE AND enabled=TRUE)`,
+		append(retryWindow(), backupID, instanceID)...)
+	if err != nil {
+		return fmt.Errorf("retry the remote copies of backup %s: %w", backupID, err)
+	}
+	return nil
+}
+
 // RetryRemoteCopy queues instanceID's failed or cancelled copy id again with a fresh 24-hour
 // window, with its audit entry.
 func (db *DB) RetryRemoteCopy(ctx context.Context, instanceID, id string, audit *AuditEntry) error {
@@ -287,13 +312,11 @@ func (db *DB) changeRemoteCopy(ctx context.Context, instanceID, id string, retry
  WHERE id=? AND instance_id=? AND status IN ('pending','retry_wait','uploading')`
 	args := []any{Now(), id, instanceID}
 	if retry {
-		query = `UPDATE remote_copies SET cancel_requested=FALSE,status='pending',attempts=0,
- cleanup_pending=FALSE,cleanup_error='',
- next_attempt_at=?,deadline_at=?,last_error='',updated_at=? WHERE id=? AND instance_id=?
+		query = retryCopy + ` WHERE id=? AND instance_id=?
  AND status IN ('failed','cancelled') AND EXISTS (SELECT 1 FROM backups b JOIN instances i
  ON i.id=b.instance_id WHERE b.id=remote_copies.backup_id AND i.state <> 'deleting')
  AND destination_id IN (SELECT id FROM remote_backup_destinations WHERE retired=FALSE AND enabled=TRUE)`
-		args = []any{Now(), FormatTime(time.Now().Add(24 * time.Hour)), Now(), id, instanceID}
+		args = append(retryWindow(), id, instanceID)
 	}
 	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {

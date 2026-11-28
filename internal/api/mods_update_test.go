@@ -70,6 +70,16 @@ func giveWorld(t *testing.T, dataDir string) {
 	}
 }
 
+// playGivenWorld rewrites the world giveWorld wrote with save, as a game save does, so the next
+// archive holds files no earlier one does.
+func playGivenWorld(t *testing.T, dataDir, save string) {
+	t.Helper()
+	world := filepath.Join(instance.WorldsDir(dataDir), "worlds_local", "World.db")
+	if err := os.WriteFile(world, []byte(save), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // preUpdateArchives counts the pre_update backups recorded for inst-a.
 func preUpdateArchives(t *testing.T, db *store.DB) int {
 	t.Helper()

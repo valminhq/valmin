@@ -28,8 +28,26 @@ and **Delete** removes it after you type the server's name. With
 archive to the remote destination. Downloading needs operator access; deleting needs
 `backups.restore`.
 
+Valmin keeps one backup of a world that has not changed. Every backup and snapshot compares
+the files it archived, by name and content but not by time, with the server's earlier
+backups. When one already holds exactly those files, Valmin keeps it and discards the new
+archive: the job says the world is unchanged since that backup, retention removes nothing for
+it, and the kept backup shows **World unchanged as of** the time it was found so. This is what
+a scheduled backup of a stopped server, a backup after a stop that already backed up, a
+snapshot before a mod update with no play since the last backup, or a second restore without
+playing in between usually find. Only a consistent backup is kept in place of a new one, and
+only by a consistent one: **Back up without stopping** always records its own copy. The
+buttons above, schedules and stops keep only an earlier backup whose world was checked the
+same way, never a snapshot; a snapshot may keep any consistent backup. The earlier backup's
+archive is read first, and if it is missing or no longer matches what was recorded, the new
+archive is recorded instead. The kept backup
+records the mods its world was saved with; when they differ from the server's, restoring it,
+or choosing it for a setup rollback, says so. Backups made before Valmin recorded their files
+are never matched.
+
 Above the backup buttons, **Newest backup** and **Newest consistent backup** give the
-time and age of each, so you can see at a glance what you could recover. When the newest
+time and age of each, so you can see at a glance what you could recover. A backup found
+still holding the world counts from that moment and says when. When the newest
 backup is consistent, the page says so once. When none of the loaded backups is
 consistent, an amber warning says so. While older backups remain unloaded it reads
 **None among the backups loaded so far**, so use **Load older backups** to look further.
@@ -45,10 +63,12 @@ best-effort copies never pushes out your consistent ones. A count of `0` keeps a
 backups of that type. Snapshots taken before a restore, import, or update have their own
 limit, equal to the consistent count. A snapshot an automatic setup links (see
 [Recover a saved setup](#recover-a-saved-setup)) is kept outside these counts until the setup
-is removed. Older backups are deleted after the next backup or
+is removed. Older backups are deleted after the next backup that writes a new archive, or the
 scheduled cleanup; the backup's progress line says how many retention removed, and its log
-names them. Before you take a backup by hand, the page says what retention would then
-remove, and **Stop and back up** repeats it in its confirmation. A restore, import or reset
+names them. Retention counts a backup kept in place of a new one as made when it was last
+found still holding the world. Before you take a backup by hand, the page says what retention
+would remove if the world has changed, and **Stop and back up** repeats it in its
+confirmation. A restore, import or reset
 over a save directory with no files in it takes no snapshot, since there is nothing to keep.
 
 **Back up on restarts and automatic stops** makes a consistent backup after the stop of every
@@ -62,7 +82,8 @@ taken and the operation says so; the stop itself always goes ahead, and so does 
 backup cannot be added to the backup list, which removes the file. If Valmin is killed while one
 of these backups is being written, the unfinished file, or a finished one that never reached the
 backup list, is removed when Valmin next starts. A schedule that stops the server and
-then runs its own Back up step makes two backups.
+then runs its own Back up step keeps one backup: the step finds the world unchanged since the
+stop's.
 
 To back up on a schedule, see [Schedule maintenance](#schedule-maintenance). To keep
 copies off the host, see [off-host copies](remote-backups.md) or download archives to
@@ -92,8 +113,10 @@ What the check looks for:
   version the job log says the files were not checked.
 
 Restoring, importing, updating mods and running a world tool each take a snapshot first, and
-the size comparison starts again after a snapshot, so these deliberate changes are not
-flagged. Snapshots themselves are not checked.
+the size comparison starts again after a snapshot, even one that kept an earlier backup of the
+same world in its place, so these deliberate changes are not flagged. Snapshots themselves are
+not checked. An earlier backup a later one found still holding the world counts as the newest
+for the comparison and for the alert, from that moment.
 
 While archives are flagged, retention keeps the newest **consistent** and the newest
 **best-effort** backup that passed the check, even past the counts, so a broken world archived
@@ -162,7 +185,8 @@ archive are never restored.
 A restore needs a stopped server and is refused with `409 instance_must_be_stopped`
 otherwise. It first takes a **pre restore** archive of the current `worlds/` directory,
 with the same contents as any other archive and kept apart from your own backups, so the
-world you replace can be restored in turn. It
+world you replace can be restored in turn; when a backup already holds that world, such as the
+one restored last if nobody played since, that backup is kept in its place. It
 cannot be cancelled. If it fails, the server is set to the `error` state and its
 overview shows **This server needs a check** until you choose **Check this server**.
 
@@ -269,9 +293,9 @@ A member who may manage mods can roll back too, restoring mods and config files 
 administrator can do the same by turning off **Also restore launch and backup settings**. A
 setup restore does not change the game build, selected world, or server password. The world
 changes only if the rollback restores the linked archive, following the
-[world restore procedure](#back-up-or-restore-a-world). That archives the current world once
-more as its own pre-restore snapshot, in addition to the snapshot taken before the mods change,
-so a rollback with its world can add two archives.
+[world restore procedure](#back-up-or-restore-a-world). Its pre-restore snapshot finds the
+world already archived by the snapshot taken before the mods change and keeps that one, so a
+rollback with its world adds at most one archive.
 
 ## Schedule maintenance
 

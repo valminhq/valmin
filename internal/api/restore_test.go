@@ -161,15 +161,47 @@ func TestRestoreLeavesNoStagingDirectoryBehind(t *testing.T) {
 func TestRestoreSnapshotsTheWorldItReplaces(t *testing.T) {
 	t.Parallel()
 	w := newBackupWorld(t, "stopped")
-	rt, admin := w.rt, w.admin
+	rt, db, admin := w.rt, w.db, w.admin
 
 	backupID := takeBackup(t, rt, admin)
+	playWorld(t, db, "played since the backup")
 	if final := runRestoreJob(t, rt, admin, backupID); final.Status != "succeeded" {
 		t.Fatalf("restore job = %+v", final)
 	}
 
 	if snaps := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore); len(snaps) != 1 {
 		t.Errorf("catalogue holds %d pre_restore archives, want 1", len(snaps))
+	}
+}
+
+// TestRestoringAgainKeepsTheBackupHoldingTheWorld asserts a restore over a world an existing
+// backup holds, such as the second of two restores with no play between them, keeps that backup
+// as the copy of the world it replaces: no pre_restore archive is recorded or left on disk.
+func TestRestoringAgainKeepsTheBackupHoldingTheWorld(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	rt, db, admin := w.rt, w.db, w.admin
+
+	backupID := takeBackup(t, rt, admin)
+	for range 2 {
+		if final := runRestoreJob(t, rt, admin, backupID); final.Status != "succeeded" {
+			t.Fatalf("restore job = %+v", final)
+		}
+	}
+
+	if snaps := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore); len(snaps) != 0 {
+		t.Errorf("catalogue holds %d pre_restore archives, want none", len(snaps))
+	}
+	if files := archiveFiles(t, rt); len(files) != 1 {
+		t.Errorf("backups/ holds %v, want the restored archive only", files)
+	}
+	if b, err := db.BackupByID(
+		t.Context(),
+		seededInstanceID,
+		backupID,
+	); err != nil || b == nil ||
+		b.ConfirmedAt == nil {
+		t.Errorf("restored backup = %+v, %v, want it marked current", b, err)
 	}
 }
 

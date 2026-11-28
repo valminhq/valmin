@@ -74,6 +74,18 @@ describe('recoveryPoints', () => {
 			],
 			newest: 'first',
 			newestConsistent: 'first'
+		},
+		{
+			name: 'a backup a later one confirmed counts from that confirmation',
+			list: [
+				archive('newer', '2026-09-20T12:00:00Z', true),
+				{
+					...archive('kept', '2026-09-18T12:00:00Z', true),
+					confirmed_at: '2026-09-21T12:00:00Z'
+				}
+			],
+			newest: 'kept',
+			newestConsistent: 'kept'
 		}
 	];
 

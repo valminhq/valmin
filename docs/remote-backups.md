@@ -108,7 +108,11 @@ configuration-file path, arbitrary command, or command-line flags.
 On each server's **Backups** page, enable **Automatically upload new backups**.
 The switch and the retention fields stay disabled until a destination is configured.
 This includes future manual, scheduled, and safety snapshots. Existing archives
-are sent only with **Upload now**.
+are sent only with **Upload now**. A backup that finds the world unchanged and keeps an earlier
+archive instead ([one backup per world](operations.md#back-up-or-restore-a-world)) uploads
+nothing new: the kept archive is queued for a destination with no record of it, and an upload
+of it that failed is tried again. One you cancelled, or one remote retention already removed,
+is not sent again.
 
 Remote retention defaults to 10 consistent copies, 5 best-effort copies, and 10 safety
 snapshots. Each class is counted separately; zero keeps all copies in that class. The newest consistent

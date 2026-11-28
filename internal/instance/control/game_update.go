@@ -350,7 +350,7 @@ func reportDropped(jh *jobs.Handle, dataDir string) {
 func (g *GameUpdater) archiveBeforeUpdate(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance,
 ) (func(context.Context, *sql.Tx) error, error) {
-	record, err := g.Worlds.Snapshot(ctx, inst, store.TriggerPreUpdate)
+	record, err := g.Worlds.Snapshot(ctx, jh, inst, store.TriggerPreUpdate)
 	if err != nil {
 		return nil, fmt.Errorf("back up the world before updating: %w", err)
 	}

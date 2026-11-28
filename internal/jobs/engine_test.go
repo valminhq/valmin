@@ -464,6 +464,51 @@ func TestSubmitAndRunSucceeds(t *testing.T) {
 	}
 }
 
+// TestHandleAfterFinishRunsOnceTheFinishCommitted asserts what a runner registers with
+// Handle.AfterFinish runs once the job's terminal status is committed, ahead of the outcome's
+// own AfterFinish.
+func TestHandleAfterFinishRunsOnceTheFinishCommitted(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	var mu sync.Mutex
+	var order []string
+	note := func(step string) {
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, step)
+	}
+	done := make(chan struct{})
+	runner := func(_ context.Context, h *Handle) Outcome {
+		h.AfterFinish(func(ctx context.Context) {
+			job, err := db.JobByID(ctx, h.jobID)
+			if err != nil || job == nil {
+				note("handle without its job")
+				return
+			}
+			note("handle after " + job.Status)
+		})
+		return Outcome{Status: StatusSucceeded, AfterFinish: func(context.Context) {
+			note("outcome")
+			close(done)
+		}}
+	}
+
+	if _, err := e.Submit(t.Context(), &Spec{Kind: KindStart, LockKey: "instance:after"}, runner); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the outcome's AfterFinish never ran")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"handle after succeeded", "outcome"}; strings.Join(order, ",") != strings.Join(want, ",") {
+		t.Errorf("after-finish order = %v, want %v", order, want)
+	}
+}
+
 // TestAFailedJobKeepsItsErrorCodeAndMessage is what the job row is for after the fact: the
 // code the SPA translates, the message an operator reads, and the log that explains it. A
 // job that says nothing stores NULL for each, which the API renders as absent rather than

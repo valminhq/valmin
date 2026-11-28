@@ -55,8 +55,8 @@ func (s *SetupJobs) Checkpoint(
 	if world == nil {
 		jh.Log("no world archive was taken: this server has no world yet")
 	} else {
-		record, setup.worldID = recordSnapshot(world), world.ID
-		link = s.linkPending(ctx, jh, inst, world.ID)
+		record, setup.world = keepArchive(ctx, jh, s.DB, world), world
+		link = s.linkPending(ctx, jh, inst, world)
 		setup.linked = link != nil
 	}
 	if inst.SetupBeforeUpdate != string(SetupBeforeUpdateOff) {
@@ -65,11 +65,11 @@ func (s *SetupJobs) Checkpoint(
 	return joinFinish(record, link, s.saveVersion(ctx, jh, inst, &setup)), nil
 }
 
-// linkPending returns the finish step that links the world backup worldID, being taken before
+// linkPending returns the finish step that links the world backup world, being taken before
 // inst's mods change, to each of inst's setups waiting for one, naming them on jh; nil when none
-// waits.
+// waits. It links world's ID as the finish steps before it leave it.
 func (s *SetupJobs) linkPending(
-	ctx context.Context, jh *jobs.Handle, inst *store.Instance, worldID string,
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, world *store.Backup,
 ) func(context.Context, *sql.Tx) error {
 	pending, err := s.DB.PendingSetups(ctx, inst.ID)
 	if err != nil {
@@ -85,7 +85,7 @@ func (s *SetupJobs) linkPending(
 		jh.Log(fmt.Sprintf("setup %q is linked to this world backup", pending[i].Name))
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
-		return store.TxLinkPendingSetups(ctx, tx, inst.ID, worldID, ids)
+		return store.TxLinkPendingSetups(ctx, tx, inst.ID, world.ID, ids)
 	}
 }
 
@@ -124,9 +124,10 @@ type automaticSetup struct {
 	name string
 	// createdBy is the user whose action the setup comes before, "" for the panel's own.
 	createdBy string
-	// worldID is the world backup the setup links, "" for none.
-	worldID string
-	// linked reports that the same finish links worldID to the setups waiting for one.
+	// world is the world backup the setup links, nil for none. Its ID names the backup kept for
+	// the world once the finish has recorded it.
+	world *store.Backup
+	// linked reports that the same finish links world to the setups waiting for one.
 	linked bool
 	// spare is an automatic setup pruning keeps whatever its age: the one being restored.
 	spare string
@@ -134,6 +135,14 @@ type automaticSetup struct {
 	staging string
 	// before names what is about to happen, for the job log: "restore", "update" or "change".
 	before string
+}
+
+// worldID is the ID of the world backup a links, "" for none.
+func (a *automaticSetup) worldID() string {
+	if a.world == nil {
+		return ""
+	}
+	return a.world.ID
 }
 
 // warn records on jh and in the log that the automatic setup was not saved.
@@ -161,6 +170,7 @@ func (s *SetupJobs) saveAutomatic(
 		return nil
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
+		row.BackupID = a.worldID()
 		if err := store.TxSaveSetup(ctx, tx, row, refs); err != nil {
 			return err
 		}
@@ -190,7 +200,7 @@ func (s *SetupJobs) captureAutomatic(
 	return &store.SavedSetup{
 		ID: store.NewID(), InstanceID: inst.ID, Name: setupName(a.name), CreatedBy: a.createdBy,
 		GameBuildID: deref(inst.GameBuildID), WorldName: inst.WorldName, SnapshotJSON: string(raw),
-		BackupID: a.worldID, Automatic: true, Configs: snap.ConfigFiles,
+		BackupID: a.worldID(), Automatic: true, Configs: snap.ConfigFiles,
 		ConfigsTruncated: snap.ConfigsTruncated, ModsFingerprint: ModsFingerprint(snap.Mods),
 	}, refs, nil
 }
