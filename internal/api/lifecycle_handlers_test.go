@@ -664,6 +664,91 @@ func TestOperatorJobsWriteAnAuditEntryLinkedToTheJob(t *testing.T) {
 	}
 }
 
+// TestAWaitForPlayersQueuesACancellableChain asserts a stop, restart or consistent backup of a
+// running server asked to wait for players is one chain job, audited under the action with the
+// wait, and that cancelling it during the wait leaves the server running.
+func TestAWaitForPlayersQueuesACancellableChain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, target, action string }{
+		{"stop", "/api/v1/instances/inst-a/stop", "instances.stop"},
+		{"restart", "/api/v1/instances/inst-a/restart", "instances.restart"},
+		{"backup", "/api/v1/instances/inst-a/backups", "instances.backups.create"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "running")
+
+			rec := as(
+				rt,
+				admin,
+				httptest.NewRequest(http.MethodPost, tc.target, strings.NewReader(`{"wait_minutes":5}`)),
+			)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202 (%s)", rec.Code, rec.Body)
+			}
+			var stub jobView
+			decodeInto(t, rec, &stub)
+			if stub.Kind != jobs.KindChain.String() {
+				t.Errorf("job kind = %s, want chain", stub.Kind)
+			}
+			if got := lifecycleAuditRows(t, db, tc.action); len(got) != 1 || got[0].Detail != `{"wait_minutes":5}` {
+				t.Errorf("audit rows = %+v, want one with the wait", got)
+			}
+
+			cancel := as(
+				rt,
+				admin,
+				httptest.NewRequest(http.MethodPost, "/api/v1/jobs/"+stub.JobID+"/cancel", http.NoBody),
+			)
+			if cancel.Code >= http.StatusBadRequest {
+				t.Fatalf("cancel status = %d (%s)", cancel.Code, cancel.Body)
+			}
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "cancelled" {
+				t.Errorf("job status = %q, want cancelled", final.Status)
+			}
+			var state string
+			if err := db.Reader.QueryRowContext(t.Context(),
+				`SELECT state FROM instances WHERE id = 'inst-a'`).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if state != "running" {
+				t.Errorf("state = %q, want running: nothing stops during the wait", state)
+			}
+		})
+	}
+}
+
+// TestAWaitForPlayersIsBoundedAndOnlyForWhatStopsTheServer asserts a wait outside 0 to 60
+// minutes is refused before anything is queued, and a backup that stops nothing ignores it.
+func TestAWaitForPlayersIsBoundedAndOnlyForWhatStopsTheServer(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "running")
+	for _, body := range []string{`{"wait_minutes":61}`, `{"wait_minutes":-1}`} {
+		rec := as(
+			rt,
+			admin,
+			httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/restart", strings.NewReader(body)),
+		)
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "wait_minutes") {
+			t.Errorf("%s: status = %d (%s), want 422 naming wait_minutes", body, rec.Code, rec.Body)
+		}
+	}
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/backups?mode=hot",
+		strings.NewReader(`{"wait_minutes":5}`)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("hot backup status = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if stub.Kind != jobs.KindBackup.String() {
+		t.Errorf("hot backup job kind = %s, want backup: a copy that stops nothing does not wait", stub.Kind)
+	}
+	waitJob(t, rt, admin, stub.JobID)
+}
+
 // TestJobsNobodyRequestedWriteNoAuditEntry asserts that the submit paths the scheduler and crash
 // recovery share with the endpoints leave the trail alone when no user is behind them.
 func TestJobsNobodyRequestedWriteNoAuditEntry(t *testing.T) {

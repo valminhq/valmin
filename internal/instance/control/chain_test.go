@@ -546,6 +546,62 @@ func TestChainCancelsDuringAWaitAndHoldsItsLock(t *testing.T) {
 	}
 }
 
+// TestSubmitAfterPlayers asserts no wait submits the step as its own job, and a wait submits
+// one chain that warns the players, waits for them to leave and then takes the step.
+func TestSubmitAfterPlayers(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateRunning)
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	job, err := w.c.Chainer.SubmitAfterPlayers(t.Context(), inst, &ChainStep{Type: StepRestart}, 0, StepOrigin{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Kind != jobs.KindRestart.String() {
+		t.Errorf("no wait: job kind = %s, want restart", job.Kind)
+	}
+	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusSucceeded {
+		t.Fatalf("restart status = %s (%v), want succeeded", got.Status, deref(got.Error))
+	}
+
+	job, err = w.c.Chainer.SubmitAfterPlayers(t.Context(), inst, &ChainStep{Type: StepStop}, 5, StepOrigin{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Kind != jobs.KindChain.String() {
+		t.Fatalf("a wait: job kind = %s, want chain", job.Kind)
+	}
+	steps, err := ParseChainPayload(job.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ChainStep{
+		{Type: StepCommand, Command: "say The server stops when all players have left, or in 5 minutes at the latest."},
+		{Type: StepWaitFor, Condition: ConditionEmpty, Seconds: 300},
+		{Type: StepStop},
+	}
+	if len(steps) != len(want) {
+		t.Fatalf("steps = %+v, want %+v", steps, want)
+	}
+	for i := range want {
+		if steps[i].Type != want[i].Type || steps[i].Command != want[i].Command ||
+			steps[i].Condition != want[i].Condition || steps[i].Seconds != want[i].Seconds {
+			t.Errorf("step %d = %+v, want %+v", i, steps[i], want[i])
+		}
+	}
+	if err := w.c.Chainer.Engine.Cancel(t.Context(), job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusCancelled {
+		t.Errorf("chain status = %s, want cancelled", got.Status)
+	}
+	if state := instanceState(t, w); state != instance.StateRunning {
+		t.Errorf("instance state = %s, want running: a cancel during the wait stops nothing", state)
+	}
+}
+
 // TestChainCommandRetriesWhileTheListenerComesUp asserts a command that fails because the
 // server's RCON listener is not up yet is sent again, and is sent once it is.
 func TestChainCommandRetriesWhileTheListenerComesUp(t *testing.T) {

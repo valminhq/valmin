@@ -375,6 +375,19 @@ with `error_code` `backup_unverifiable`, before anything archives or replaces th
 | `POST /instances/{id}/update` | `stop_and_update` |
 | `POST /instances/{id}/clone` | `stop_and_clone` |
 
+A stop, a restart or a consistent backup (`mode=quiesced`) of a running server can warn its
+players and wait for them to leave first. The body `{"wait_minutes": 5}` asks for that,
+between 1 and 60 minutes; 0 or no body takes the server down at once, as before, and a value
+outside 0 to 60 answers `422` naming `wait_minutes`. With a wait, the job returned is a
+`chain` holding the instance's chain lock: it says the warning in chat when the server has an
+RCON mod, waits until the player count reads zero or the wait runs out (an unknown count waits
+the whole time), then runs the stop, restart or backup as its own job. Its audit entry carries
+the action's own name with `wait_minutes`. It can be cancelled at any point; cancelled during
+the wait, nothing is stopped; once the step's own job has started, it finishes. A hot backup or
+a server that is not running takes no wait, though `wait_minutes` is still checked against its
+range. Since these endpoints now read a body, one sent with a `Content-Type` other than JSON is
+refused with `415`, as on the other endpoints that take a body.
+
 `POST /api/v1/jobs/{job_id}/cancel` requests cancellation and returns 204. Cancellation
 is cooperative and can be refused with `409 job_not_cancellable` after a job
 passes its cancellation point.
@@ -434,8 +447,8 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/password`                | Game password. Needs `instance.view`; every read is audited.          |
 | `GET`    | `/instances/{id}/reachability`            | Whether players outside the host can find the server; needs `instance.view`. |
 | `POST`   | `/instances/{id}/start`                   | Start a server; returns a job.                                        |
-| `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully; returns a job.                              |
-| `POST`   | `/instances/{id}/restart`                 | Restart a server; returns a job.                                      |
+| `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
+| `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
 | `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch.             |
 | `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
@@ -451,7 +464,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
 | `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
 | `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes` and `world_attention`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
-| `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server; returns a job. |
+| `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
 | `GET`    | `/backups/orphaned`                       | World archives left by deleted servers; administrators only.          |

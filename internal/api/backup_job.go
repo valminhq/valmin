@@ -31,7 +31,9 @@ func parseBackupMode(r *http.Request) (control.BackupMode, error) {
 //
 // A quiesced backup of a running server stops it, archives, and starts it again — the job
 // sequence of 12 §2.3, one of the two kinds permitted to stop a server implicitly (12 §3.2).
-// A hot copy never stops anything and enters no transient state (B12).
+// A hot copy never stops anything and enters no transient state (B12). A wait_minutes body
+// warns the players of a quiesced backup of a running server and waits for them to leave
+// first, as one chain job; it is ignored for any backup that stops nothing.
 func (h *Instances) createBackup(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -58,16 +60,26 @@ func (h *Instances) createBackup(w http.ResponseWriter, r *http.Request) {
 	if !checkInstanceState(w, r, inst, jobs.KindBackup) {
 		return
 	}
+	wait, ok := decodePlayerWait(w, r)
+	if !ok {
+		return
+	}
 
 	// A hot copy of a running server needs the container; a quiesced one needs it to stop it.
 	containerID := ""
-	if inst.State == string(instance.StateRunning) {
+	running := inst.State == string(instance.StateRunning)
+	if running {
 		if containerID, ok = h.mustHaveContainer(w, r, inst); !ok {
 			return
 		}
 	}
 
-	job, err := h.submitBackup(r.Context(), inst, containerID, mode, u.ID, "")
+	var job *store.Job
+	if running && mode == control.BackupQuiesced && wait.WaitMinutes > 0 {
+		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepBackup, "instances.backups.create", u.ID, wait)
+	} else {
+		job, err = h.submitBackup(r.Context(), inst, containerID, mode, u.ID, "")
+	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return

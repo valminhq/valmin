@@ -58,7 +58,7 @@ func (w *world) addTestCopy(t *testing.T, state string) {
 
 // submitted counts every job the admin commands submitted.
 func (w *world) submitted() int {
-	return len(w.chainer.chains) + len(w.chainer.steps) + len(w.tester.tests) + len(w.tester.applies) +
+	return len(w.chainer.waited) + len(w.chainer.steps) + len(w.tester.tests) + len(w.tester.applies) +
 		len(w.deleter.got)
 }
 
@@ -86,9 +86,9 @@ func TestAdminCommandsAreForBotAdminsOnly(t *testing.T) {
 	}
 }
 
-// TestRestartAndStopWarnPlayersThenWait asserts a wait warns the players and waits for them to
-// leave before the step, as one chain, no wait submits the step alone, and a backup waits only
-// on a running server.
+// TestRestartAndStopWarnPlayersThenWait asserts restart, stop and a running server's backup are
+// submitted to wait for players for the minutes asked, five by default, and that a backup of a
+// stopped server is submitted alone.
 func TestRestartAndStopWarnPlayersThenWait(t *testing.T) {
 	w := newWorld(t, testLinks)
 	w.withAdmins(t, `["u-1"]`)
@@ -97,25 +97,12 @@ func TestRestartAndStopWarnPlayersThenWait(t *testing.T) {
 		"5 minutes at the latest… Players get an in-game warning if the server has an RCON mod." {
 		t.Errorf("reply = %v", content)
 	}
-	if len(w.chainer.chains) != 1 {
-		t.Fatalf("chains = %d, want 1", len(w.chainer.chains))
+	if !slices.Equal(w.chainer.waited, []string{"inst-b:restart:5"}) {
+		t.Fatalf("waited = %v", w.chainer.waited)
 	}
-	chain := w.chainer.chains[0]
-	types := make([]string, 0, len(chain.Steps))
-	for _, s := range chain.Steps {
-		types = append(types, s.Type)
-	}
-	if !slices.Equal(types, []string{control.StepCommand, control.StepWaitFor, control.StepRestart}) ||
-		!strings.HasPrefix(chain.Steps[0].Command, "say The server restarts") ||
-		chain.Steps[1].Condition != control.ConditionEmpty || chain.Steps[1].Seconds != 300 {
-		t.Errorf("steps = %+v", chain.Steps)
-	}
-	if chain.Kind != jobs.KindChain || chain.From != instance.StateRunning || chain.Instance.ID != "inst-b" {
-		t.Errorf("chain = %+v", chain)
-	}
-	if chain.Audit == nil || chain.Audit.Action != "instances.restart" ||
-		chain.Audit.ActorName != "Discord: Den (u-1)" {
-		t.Errorf("audit = %+v", chain.Audit)
+	if audit := w.chainer.origins[0].Audit; audit == nil || audit.Action != "instances.restart" ||
+		audit.ActorName != "Discord: Den (u-1)" {
+		t.Errorf("audit = %+v", audit)
 	}
 
 	w = newWorld(t, testLinks)
@@ -124,22 +111,17 @@ func TestRestartAndStopWarnPlayersThenWait(t *testing.T) {
 	if content := w.api.answer(t).body["content"]; content != "Stopping **Bravo**…" {
 		t.Errorf("reply = %v", content)
 	}
-	if !slices.Equal(w.chainer.steps, []string{"inst-b:stop"}) || len(w.chainer.chains) != 0 {
-		t.Errorf("steps = %v, chains = %d", w.chainer.steps, len(w.chainer.chains))
+	if !slices.Equal(w.chainer.waited, []string{"inst-b:stop:0"}) {
+		t.Errorf("waited = %v", w.chainer.waited)
 	}
 
 	w = newWorld(t, testLinks)
 	w.withAdmins(t, `["u-1"]`)
 	w.bot.handle(t.Context(), slash("backup", opt("server", "Bravo")))
 	w.api.answer(t)
-	if len(w.chainer.chains) != 1 {
-		t.Fatalf("a running server's backup submitted %d chains, want 1", len(w.chainer.chains))
-	}
-	steps := w.chainer.chains[0].Steps
-	if last := steps[len(steps)-1]; last.Type != control.StepBackup ||
-		!strings.Contains(steps[0].Command, "restarts for a backup") ||
-		w.chainer.chains[0].Audit.Action != "instances.backups.create" {
-		t.Errorf("backup chain = %+v, audit %+v", steps, w.chainer.chains[0].Audit)
+	if !slices.Equal(w.chainer.waited, []string{"inst-b:backup:5"}) ||
+		w.chainer.origins[0].Audit.Action != "instances.backups.create" {
+		t.Errorf("waited = %v, audit %+v", w.chainer.waited, w.chainer.origins[0].Audit)
 	}
 
 	w = newWorld(t, testLinks)

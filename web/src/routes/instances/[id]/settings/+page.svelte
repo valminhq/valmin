@@ -395,7 +395,11 @@
 			<p class="text-sm text-muted-foreground">This server is not here.</p>
 		{/if}
 	{:else}
-		<RestartNotice {instance} canRestart={session.allowed(id).includes(actions.restart)} />
+		<!-- The layout keeps the list's row live, so the notice follows a restart. -->
+		<RestartNotice
+			instance={instanceList.items.find((row) => row.id === id) ?? instance}
+			allowed={session.allowed(id)}
+		/>
 
 		{#if !canEdit && !canEditLimits}
 			<p class="text-sm text-muted-foreground" data-testid="settings-blocked">

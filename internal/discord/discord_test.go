@@ -111,19 +111,24 @@ func (s *fakeStarter) Submit(_ context.Context, in *control.StartSubmission) (*s
 	return s.job, nil
 }
 
-// fakeChainer records chain and step submissions and answers with job or fail.
+// fakeChainer records step submissions and answers with job or fail.
 type fakeChainer struct {
-	mu     sync.Mutex
-	chains []*control.ChainSubmission
-	steps  []string
-	job    *store.Job
-	fail   error
+	mu      sync.Mutex
+	steps   []string
+	waited  []string
+	origins []control.StepOrigin
+	job     *store.Job
+	fail    error
 }
 
-func (c *fakeChainer) Submit(_ context.Context, in *control.ChainSubmission) (*store.Job, error) {
+// SubmitAfterPlayers records the step as "<instance id>:<step type>:<minutes>", and its origin.
+func (c *fakeChainer) SubmitAfterPlayers(
+	_ context.Context, inst *store.Instance, step *control.ChainStep, minutes int, origin control.StepOrigin,
+) (*store.Job, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.chains = append(c.chains, in)
+	c.waited = append(c.waited, fmt.Sprintf("%s:%s:%d", inst.ID, step.Type, minutes))
+	c.origins = append(c.origins, origin)
 	return c.job, c.fail
 }
 

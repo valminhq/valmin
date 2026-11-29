@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
+import { actions } from '#lib/api/instances.js';
+import { instance } from '#lib/testing/daemon.js';
 import RestartNotice from './restart-notice.svelte';
 import StateBadge from './state-badge.svelte';
 
@@ -17,7 +19,10 @@ describe('the restart notice and badge', () => {
 		],
 		[{ restart_required: false, pending_restart: false }, null, null]
 	])('for %o says %s', (flags, notice, badge) => {
-		render(RestartNotice, { instance: { state: 'running', ...flags }, canRestart: true });
+		render(RestartNotice, {
+			instance: instance({ state: 'running', ...flags }),
+			allowed: [actions.restart]
+		});
 		render(StateBadge, {
 			state: 'running',
 			restartRequired: flags.restart_required,
@@ -32,6 +37,8 @@ describe('the restart notice and badge', () => {
 			const shown = words === notice || words === badge;
 			expect(!!screen.queryByText(words), words).toBe(shown);
 		}
+		// Each notice carries the restart it asks for.
+		expect(!!screen.queryByRole('button', { name: 'Restart' })).toBe(notice !== null);
 	});
 
 	// A stopped server applies its changes on its next start, and a viewer cannot restart.
@@ -40,7 +47,10 @@ describe('the restart notice and badge', () => {
 		['a viewer', 'running', false]
 	])('says nothing for %s', (_name, state, canRestart) => {
 		const flags = { restart_required: true, pending_restart: true };
-		render(RestartNotice, { instance: { state, ...flags }, canRestart });
+		render(RestartNotice, {
+			instance: instance({ state, ...flags }),
+			allowed: canRestart ? [actions.restart] : []
+		});
 		render(StateBadge, { state, restartRequired: canRestart, pendingRestart: state === 'stopped' });
 		expect(screen.queryByText('Restart to apply settings')).toBeNull();
 		// The badge keeps a launch change visible on a stopped server, as its alert is.

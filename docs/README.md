@@ -63,6 +63,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Give friends access                             | [Share access](usage.md#share-access)                                                      |
 | Show friends how to join a server               | [The overview](usage.md#the-overview), [Connections](usage.md#connections)                 |
 | Sign in with our SSO (Authelia, Authentik)      | [Sign in through a reverse proxy](configuration.md#sign-in-through-a-reverse-proxy)        |
+| Restart or stop once players have left          | [Start, stop and restart](usage.md#start-stop-and-restart)                                 |
 | Back up, restart or update on a timetable       | [Schedule maintenance](operations.md#schedule-maintenance)                                 |
 | Test a schedule without waiting for its time    | [Schedule maintenance](operations.md#schedule-maintenance)                                 |
 | Stop servers nobody is playing on               | [Stop a server when nobody plays](operations.md#stop-a-server-when-nobody-plays)           |

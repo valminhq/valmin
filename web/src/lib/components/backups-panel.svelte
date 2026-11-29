@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
-	import { scheduleKinds, formatInstant } from '#lib/api/schedules.js';
+	import { deferral, scheduleKinds, formatInstant } from '#lib/api/schedules.js';
+	import { followWait } from '#lib/state/player-waits.svelte.js';
+	import PlayerWaitFields from '#lib/components/player-wait-fields.svelte';
 	import { backups, type Backup, type BackupMode, type BackupRemoval } from '#lib/api/backups.js';
 	import { backupAge, recoveryPoints } from '#lib/backup-points.js';
 	import { formatBytes } from '#lib/format.js';
@@ -179,8 +181,22 @@
 	}
 
 	const take = (mode: BackupMode) => run(() => backups.create(instance.id, mode));
-	// A quiesced backup of a running server takes it offline, so it is confirmed like Stop.
+	// A quiesced backup of a running server takes it offline, so it is confirmed like Stop, and
+	// can wait for the players to leave as Stop can.
 	let confirmStop = $state(false);
+	let waitOn = $state(false);
+	let waitSeconds = $state('300');
+
+	/** Takes the confirmed backup of the running server, after the players leave when asked. */
+	function takeRunning() {
+		const id = instance.id;
+		const wait = waitOn ? { wait_minutes: Number(waitSeconds) / 60 } : undefined;
+		void run(async () => {
+			const job = await backups.create(id, 'quiesced', wait);
+			if (wait) followWait(id, job.job_id);
+			return job;
+		});
+	}
 	/** What retention deletes when the next backup is taken, said in one sentence, or ''. */
 	function removalNote(removals: BackupRemoval[]): string {
 		if (removals.length === 0) return '';
@@ -841,10 +857,18 @@
 <DestructiveConfirm
 	bind:open={confirmStop}
 	title={`Stop ${instance.name} and back up?`}
-	description={`Connected players are disconnected while the server saves the world and stops. It starts again once the backup is written.${consistentRemoval ? ` ${consistentRemoval}` : ''}`}
+	description={`${waitOn ? `The server stops once every player has left, or after ${deferral(Number(waitSeconds))} at the latest.` : 'Connected players are disconnected while the server saves the world and stops.'} It starts again once the backup is written.${consistentRemoval ? ` ${consistentRemoval}` : ''}`}
 	confirmLabel="Stop and back up"
-	onconfirm={() => void take('quiesced')}
-/>
+	onconfirm={takeRunning}
+>
+	<PlayerWaitFields
+		instanceId={instance.id}
+		open={confirmStop}
+		canReadStats={allowed.includes(actions.statsRead)}
+		bind:enabled={waitOn}
+		bind:seconds={waitSeconds}
+	/>
+</DestructiveConfirm>
 <DestructiveConfirm
 	bind:open={restoreOpen}
 	name={instance.world_name}

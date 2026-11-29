@@ -445,7 +445,7 @@
 	{/if}
 
 	{#if instance}
-		<RestartNotice {instance} canRestart={session.allowed(id).includes(actions.restart)} />
+		<RestartNotice {instance} allowed={session.allowed(id)} />
 	{/if}
 
 	{#if canRaw && !textOnly}

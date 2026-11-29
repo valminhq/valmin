@@ -15,11 +15,9 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// Bounds of the minutes /restart, /stop and /backup wait for players to leave.
-const (
-	defaultWaitMinutes = 5
-	maxWaitMinutes     = 60
-)
+// defaultWaitMinutes is how long /restart, /stop and /backup wait for players to leave when
+// the command leaves it out.
+const defaultWaitMinutes = 5
 
 // adminPrompts are the bot admins' commands, a subcommand named after its command, with the
 // reply that asks which server to act on.
@@ -88,7 +86,7 @@ func waitMinutes(opts []option) int {
 	if !ok {
 		return defaultWaitMinutes
 	}
-	return min(max(minutes, 0), maxWaitMinutes)
+	return min(max(minutes, 0), control.MaxPlayerWaitMinutes)
 }
 
 // stepWords are how replies speak of a step that stops a running server. Each text takes the
@@ -131,28 +129,16 @@ func (b *Bot) cycle(ctx context.Context, in *interaction, s *server, step string
 		return reply{fmt.Sprintf("**%s** can't be %s right now: %s.", s.name, words.past, stateWords(state)), true}, nil
 	}
 
-	final := control.ChainStep{Type: step}
 	audit := discordAudit(in, words.action, s.inst.ID, map[string]string{"wait_minutes": strconv.Itoa(minutes)})
+	job, err := b.Chainer.SubmitAfterPlayers(
+		ctx, s.inst, &control.ChainStep{Type: step}, minutes, control.StepOrigin{Audit: audit},
+	)
 	text := fmt.Sprintf(words.doing, s.name) + "…"
-	var job *store.Job
-	var err error
-	if minutes == 0 {
-		job, err = b.Chainer.SubmitStep(ctx, s.inst, &final, control.StepOrigin{Audit: audit})
-	} else {
-		left := time.Duration(minutes) * time.Minute
-		steps := []control.ChainStep{
-			{Type: control.StepCommand, Command: "say " + control.PlayerWarning([]control.ChainStep{final}, left)},
-			{Type: control.StepWaitFor, Condition: control.ConditionEmpty, Seconds: minutes * 60},
-			final,
-		}
-		job, err = b.Chainer.Submit(ctx, &control.ChainSubmission{
-			Instance: s.inst, Steps: steps, Kind: jobs.KindChain, From: instance.StateRunning,
-			Audit: audit, Payload: control.ChainPayload{Steps: steps},
-		})
+	if minutes > 0 {
 		text = fmt.Sprintf(
 			"%s once all players have left, or in %s at the latest… Players get an in-game warning if the server has an RCON mod.",
 			fmt.Sprintf(words.doing, s.name),
-			control.SpokenDuration(left),
+			control.SpokenDuration(time.Duration(minutes)*time.Minute),
 		)
 	}
 	if err != nil {
