@@ -474,7 +474,7 @@ again.
 `Failed to set beta '<branch>'` in the job's error means Steam refused the branch: its
 password is wrong, or the branch does not exist right now. A test branch such as
 `public-test` exists only while the game's developers run a test, and they can change its
-password. Enter the current name and password under **Game version** on the **Maintenance**
+password. Enter the current name and password under **Game version** on the **Settings**
 page, or pick a listed branch.
 
 `steam installed branch public ... when <branch> was asked for` means SteamCMD reported

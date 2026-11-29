@@ -17,10 +17,10 @@ Open **Backups** on a server. Two buttons make a backup now:
 Each archive in the history shows when it was made, the world, whether it is
 **Consistent** or **Best-effort**, why it was made (manual, scheduled, pre update,
 pre restore or pre import), and its size. An archive that retention will remove at the next
-prune is marked **Pending deletion**, and one a saved setup links is marked **Kept for setup**,
+prune is marked **Pending deletion**, and one a mod history version links is marked **Kept with a version**,
 with the setup's name for those who may manage setups; it cannot be deleted until that setup
 is. A line under the reason says which mods the archive's world was played with: **Mods: same
-as now**, **Mods: as in** a saved setup holding them (for those who may see setups), or **Mods:
+as now**, **Mods: as in** a mod history version holding them (for those who may see it), or **Mods:
 differ from now**; an archive from before Valmin recorded mods has none.
 Below the archive size is the size of the world inside it, and an archive whose world needs
 a look carries an **Attention required** box (see [World check](#world-check)). **Download** saves an archive to your computer,
@@ -58,7 +58,7 @@ reach the rest of what retention has kept.
 
 ### Backup settings
 
-**Backup settings** beside the history sets retention: how many **consistent** and how
+The **Backups** section of the server's **Settings** sets retention: how many **consistent** and how
 many **best-effort** backups to keep. A server created with **Back up automatically** on
 keeps 7 consistent backups and backs up on restarts and automatic stops; one created without
 it keeps 2, and a server made from a template keeps the template's counts unless the form
@@ -166,9 +166,10 @@ replaces the server's entire `worlds_local` directory and leaves the server stop
 Start it after checking the job result.
 
 When the archive's world was played with other mods than are installed, the confirmation warns
-that the world would start with mods it was not played with. If a saved setup holds the archive's
-mods and you may see setups, **Roll back to** that setup **with this world instead** opens it on
-**Saved setups** with the archive chosen under **World**, so the mods and the world go back
+that the world would start with mods it was not played with. If a mod history version holds the
+archive's mods and you may see the mod history, **Restore with its mods** on the archive's row,
+or **Roll back to** that version **with this world instead** in the confirmation, opens it on
+**Mod history** with the archive chosen under **World**, so the mods and the world go back
 together.
 
 To put a world from one server's backup on another server, or from a deleted server's
@@ -200,7 +201,7 @@ overview shows **This server needs a check** until you choose **Check this serve
 
 ## Recover a saved setup
 
-On **Saved setups**, save a named setup before changing a server's mods or settings, while it
+On **Mod history**, under **Save a version now**, save a named setup before changing a server's mods or settings, while it
 runs or once it is stopped. Valmin stores the installed package files along with mod versions,
 registries, locks, enabled states, client tags, launch and backup settings, and every
 file the config editor lists in `BepInEx/config` and its subfolders, YAML, JSON and text
@@ -239,7 +240,7 @@ An install or a removal saves the setup alone. An update first takes its pre-upd
 the world and links the setup to it (see [Undo a mod update](usage.md#undo-a-mod-update)). An
 update keeps both even when it fails. Disabling or enabling a mod saves nothing, and neither do
 the installs that create a server.
-**Before mod changes** on **Saved setups** turns this off, or saves light setups; the
+The **Saved setups** section of the server's **Settings** turns this off, or saves light setups; the
 `setup_before_update` instance field holds the choice (`full`, `light` or `off`). Copies made
 to test an update never save one. No automatic setup is saved when the server's newest setup
 already holds the same game build, settings, mod files and configuration files, and is not light
@@ -452,9 +453,9 @@ Skipped and failed runs show the reason under them.
 
 ## Stop a server when nobody plays
 
-An idle server keeps using CPU with nobody connected. To save power, open **Maintenance**,
-turn on **Stop when empty** under **Auto-stop**, choose how many minutes (5 to 1440) the
-server may sit empty, and select **Save auto-stop**. Once the server has had no players for
+An idle server keeps using CPU with nobody connected. To save power, open **Settings**,
+turn on **Stop when empty** under **Power**, choose how many minutes (5 to 1440) the
+server may sit empty, and select **Save changes**. Once the server has had no players for
 that long, Valmin stops it the normal way, saving the world first, and makes a backup when
 [**Back up on restarts and automatic stops**](#backup-settings) is on. Players cannot join until
 someone starts it again.
@@ -473,7 +474,7 @@ channels of the **Server stopped** [rules](usage.md#add-a-rule) that cover that 
 
 A mod can leave the game process alive while its main loop is stuck. Docker still reports the
 server as running, and players cannot join. To be told, or to have Valmin restart it, open
-**Maintenance** and choose under **Watchdog**:
+**Settings** and choose under **Power**, **When the server stops responding**:
 
 - **Do nothing**, the default.
 - **Alert me** sends one **Server stopped unexpectedly** notification, to the channels of a
@@ -521,12 +522,12 @@ game, which is the only safe way to change a world's zones. Install the mod you 
 `Tristan-ValheimRcon` from **Mods**; until then the actions are greyed out with a link to the mod.
 The card is shown to administrators only, because the commands go over RCON unrestricted.
 
-| Action          | Mod           | Sends                         | Does                                                                                   |
-| --------------- | ------------- | ----------------------------- | -------------------------------------------------------------------------------------- |
-| Reset zones     | Upgrade World | `zones_reset start [min=<m>]` | Empties generated zones away from player bases; they generate again when visited.     |
-| Content upgrade | Upgrade World | `upgrade <operation> start`   | Adds content from a game update, such as `tarpits` or `bearcave`, to explored areas.  |
-| World clean     | Upgrade World | `world_clean start`           | Removes objects and locations of uninstalled mods, duplicates and extra saved data.   |
-| Run now         | FreshWorld    | `freshworld`                  | Restores zones, resources and locations as the mod's own config file describes.        |
+| Action          | Mod           | Sends                         | Does                                                                                 |
+| --------------- | ------------- | ----------------------------- | ------------------------------------------------------------------------------------ |
+| Reset zones     | Upgrade World | `zones_reset start [min=<m>]` | Empties generated zones away from player bases; they generate again when visited.    |
+| Content upgrade | Upgrade World | `upgrade <operation> start`   | Adds content from a game update, such as `tarpits` or `bearcave`, to explored areas. |
+| World clean     | Upgrade World | `world_clean start`           | Removes objects and locations of uninstalled mods, duplicates and extra saved data.  |
+| Run now         | FreshWorld    | `freshworld`                  | Restores zones, resources and locations as the mod's own config file describes.      |
 
 After you type the world's name to confirm, Valmin backs up the world as a **pre update**
 backup, starts the server, waits for the world to load, and sends the command over RCON. On a
@@ -699,17 +700,17 @@ starts.
 
 What each mode keeps:
 
-| Data                                                              | Light | Full |
-| ----------------------------------------------------------------- | ----- | ---- |
-| Database: accounts, settings, mods and versions, history, audit   | yes   | yes  |
-| `secret.key`, the rclone configuration                            | yes   | yes  |
-| Worlds and player lists, with the game's rolling saves            | yes   | yes  |
-| Mod configs, with their earlier versions                          | yes   | yes  |
-| Files mods wrote outside their packages, and disabled mods        | yes   | yes  |
-| Game builds the servers run                                       | no    | yes  |
-| Mod packages the servers use                                      | no    | yes  |
-| Local world backups                                               | no    | yes  |
-| Package files of saved setups                                     | no    | yes  |
+| Data                                                            | Light | Full |
+| --------------------------------------------------------------- | ----- | ---- |
+| Database: accounts, settings, mods and versions, history, audit | yes   | yes  |
+| `secret.key`, the rclone configuration                          | yes   | yes  |
+| Worlds and player lists, with the game's rolling saves          | yes   | yes  |
+| Mod configs, with their earlier versions                        | yes   | yes  |
+| Files mods wrote outside their packages, and disabled mods      | yes   | yes  |
+| Game builds the servers run                                     | no    | yes  |
+| Mod packages the servers use                                    | no    | yes  |
+| Local world backups                                             | no    | yes  |
+| Package files of saved setups                                   | no    | yes  |
 
 Neither mode includes the game logs, the downloaded caches the servers do not use, or
 Caddy's certificates. The new host gets new certificates, and with `--local` every device

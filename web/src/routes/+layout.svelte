@@ -31,7 +31,7 @@
 		'/instances/import': 'New from template',
 		'/instances/[id]': 'Overview',
 		'/instances/[id]/backups': 'Backups',
-		'/instances/[id]/setups': 'Saved setups',
+		'/instances/[id]/setups': 'Mod history',
 		'/instances/[id]/maintenance': 'Maintenance',
 		'/instances/[id]/mods': 'Mods',
 		'/instances/[id]/configs': 'Mod configuration',

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { click } from '#lib/testing/interact.js';
+import { choose, click } from '#lib/testing/interact.js';
 import {
 	FakeDaemon,
 	envelope,
@@ -398,6 +398,195 @@ describe('the server settings screen', () => {
 		expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
 		expect(screen.getByText('At least 5 characters.')).toBeTruthy();
 		expect(patches()).toHaveLength(0);
+	});
+});
+
+describe('settings gathered from other tabs', () => {
+	it('reads the server once, so typing is not wiped by a reload', async () => {
+		await open([actions.settings]);
+		await type('Server name', 'Typed');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(daemon.requests('GET', '/instances/inst-a')).toHaveLength(1);
+		expect((screen.getByLabelText('Server name') as HTMLInputElement).value).toBe('Typed');
+	});
+
+	/** Serves the remote copies read, with or without a destination. */
+	function remote(configured: boolean) {
+		daemon.on('GET', '/instances/inst-a/remote-copies', () =>
+			Response.json({
+				items: [],
+				next_cursor: null,
+				summary: {
+					destination_id: configured ? 'dest-1' : null,
+					enabled: configured,
+					pending: 0,
+					failed: 0
+				}
+			})
+		);
+	}
+	const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+	it('saves fields from several sections in one request', async () => {
+		remote(false);
+		await open([actions.settings, actions.stop, actions.backupsList, actions.backupsRestore]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+
+		await type('Consistent backups to keep', '9');
+		await click(screen.getByRole('switch', { name: 'Stop when empty' }));
+		await fireEvent.change(screen.getByLabelText('When the server stops responding'), {
+			target: { value: 'alert' }
+		});
+		expect(screen.getByText(/3 settings changed/)).toBeTruthy();
+		await click(saveButton());
+
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({
+			backup_keep_cold: 9,
+			auto_stop_minutes: 30,
+			watchdog: 'alert'
+		});
+	});
+
+	it('leaves backup counts to whoever may delete backups', async () => {
+		await open([actions.settings, actions.backupsList]);
+
+		expect(field('Consistent backups to keep').disabled).toBe(true);
+		expect(
+			(
+				screen.getByRole('switch', {
+					name: 'Back up on restarts and automatic stops'
+				}) as HTMLButtonElement
+			).disabled
+		).toBe(false);
+	});
+
+	it('shows no backup counts to a member who cannot list backups', async () => {
+		await open([actions.settings]);
+		expect(screen.queryByLabelText('Consistent backups to keep')).toBeNull();
+		expect(field('Game backups kept').disabled).toBe(false);
+	});
+
+	it('will not save a negative backup count', async () => {
+		remote(false);
+		await open([actions.settings, actions.backupsList, actions.backupsRestore]);
+
+		await type('Best-effort backups to keep', '-1');
+		expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.getByText('Enter zero or a positive whole number.')).toBeTruthy();
+	});
+
+	it('sets the remote upload policy once a destination is configured', async () => {
+		remote(true);
+		await open([actions.settings, actions.backupsList, actions.backupsRestore]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+
+		await screen.findByLabelText('Consistent copies to keep');
+		await type('Consistent copies to keep', '0');
+		await click(saveButton());
+
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({ remote_keep_cold: 0 });
+	});
+
+	it('says remote storage is not configured instead of offering its policy', async () => {
+		remote(false);
+		await open([actions.settings, actions.backupsList, actions.backupsRestore]);
+
+		expect(await screen.findByText(/Remote storage is not configured/)).toBeTruthy();
+		expect(screen.queryByLabelText('Consistent copies to keep')).toBeNull();
+	});
+
+	it('will not save an auto-stop delay below the minimum', async () => {
+		await open([actions.settings, actions.stop], instance({ auto_stop_minutes: 30 }));
+
+		await type('Minutes with no players', '2');
+		expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.getByText(/Enter a whole number from 5 to 1440/)).toBeTruthy();
+	});
+
+	it.each([[[actions.settings]], [[actions.stop]]])(
+		'keeps auto-stop read-only with only %j',
+		async (held) => {
+			await open(held, instance({ auto_stop_minutes: 30 }));
+			expect(
+				(screen.getByRole('switch', { name: 'Stop when empty' }) as HTMLButtonElement).disabled
+			).toBe(true);
+		}
+	);
+
+	it('offers the watchdog restart only to someone who may restart the server', async () => {
+		await open([actions.settings]);
+		const option = screen.getByRole('option', {
+			name: 'Alert me and restart the server'
+		}) as HTMLOptionElement;
+		expect(option.disabled).toBe(true);
+	});
+
+	it('saves what mod changes save first, and how many automatic setups are kept', async () => {
+		await open([actions.settings, actions.setupsManage]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+
+		await click(screen.getByRole('switch', { name: /Keep package files/ }));
+		expect(screen.getByText(/It fails for a version the registry has removed/)).toBeTruthy();
+		await type('Automatic versions to keep', '0');
+		expect(screen.getByText('Enter a whole number from 1 to 100.')).toBeTruthy();
+		expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+
+		await type('Automatic versions to keep', '5');
+		await click(saveButton());
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({ setup_before_update: 'light', setup_versions_kept: 5 });
+	});
+
+	it('turns off saving a setup before mod changes', async () => {
+		await open([actions.settings, actions.setupsManage]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+
+		await click(screen.getByRole('switch', { name: 'Save a version before mod changes' }));
+		expect(screen.queryByRole('switch', { name: /Keep package files/ })).toBeNull();
+		await click(saveButton());
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({ setup_before_update: 'off' });
+	});
+
+	it('shows saved setup settings only to a member who manages setups', async () => {
+		await open([actions.settings]);
+		expect(screen.queryByLabelText('Automatic versions to keep')).toBeNull();
+	});
+
+	it('saves a game branch Steam lists, and offers the update that switches to it', async () => {
+		await open([actions.view, actions.gameUpdate]);
+		daemon.on('PATCH', '/instances/inst-a', () =>
+			Response.json(instance({ game_branch: 'default_old' }))
+		);
+		await choose(screen.getByLabelText('Game version'), 'default_old — Previous stable');
+		await click(saveButton());
+
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({ game_branch: 'default_old' });
+		expect(await screen.findByText('Run the game update to switch')).toBeTruthy();
+	});
+
+	it('saves a password branch with its password', async () => {
+		await open([actions.view, actions.gameUpdate]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+		await choose(screen.getByLabelText('Game version'), 'Password branch…');
+		await type('Branch name', 'public-test');
+		await type('Branch password', 'letmein');
+		await click(saveButton());
+
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({
+			game_branch: 'public-test',
+			game_branch_password: 'letmein'
+		});
+	});
+
+	it('hides the game version from a member who cannot update the game', async () => {
+		await open([actions.view, actions.settings]);
+		expect(screen.queryByLabelText('Game version')).toBeNull();
 	});
 });
 

@@ -105,8 +105,8 @@ configuration-file path, arbitrary command, or command-line flags.
 
 ## Enable uploads and retention
 
-On each server's **Backups** page, enable **Automatically upload new backups**.
-The switch and the retention fields stay disabled until a destination is configured.
+In the **Backups** section of each server's **Settings**, enable **Automatically upload new
+backups**. The switch and the retention fields appear once a destination is configured.
 This includes future manual, scheduled, and safety snapshots. Existing archives
 are sent only with **Upload now**. A backup that finds the world unchanged and keeps an earlier
 archive instead ([one backup per world](operations.md#back-up-or-restore-a-world)) uploads

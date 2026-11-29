@@ -127,14 +127,16 @@ describe('the backups panel', () => {
 		);
 		expect(button('Restore')).toBeTruthy();
 		expect(button('Delete')).toBeTruthy();
-		expect(screen.getByLabelText('Consistent backups to keep')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
+			'/instances/inst-a/settings#backups'
+		);
 	});
 
 	it('marks a backup a saved setup keeps and does not offer to delete it', async () => {
 		await open([actions.backupsList, actions.backupsRestore], {
 			archives: [backup({ kept_for_setup: true, linked_setups: [{ id: 's1', name: 'Working' }] })]
 		});
-		expect(screen.getByText('Kept for setup')).toBeTruthy();
+		expect(screen.getByText('Kept with a version')).toBeTruthy();
 		expect(screen.getByText('Working')).toBeTruthy();
 		expect(disabled(button('Delete'))).toBe(true);
 	});
@@ -497,6 +499,26 @@ describe('the backups panel', () => {
 		expect(link.getAttribute('href')).toBe('/instances/inst-a/setups?setup=setup-1&world=older');
 	});
 
+	it('offers to restore a world with its mods straight from its row', async () => {
+		await open([actions.backupsList, actions.backupsRestore], {
+			archives: [
+				backup({ id: 'same', mods_match_current: true }),
+				backup({ id: 'other', mods_match_current: false }),
+				backup({
+					id: 'older',
+					mods_match_current: false,
+					matching_setups: [{ id: 'setup-1', name: 'Before updating Ns-A' }]
+				})
+			]
+		});
+
+		const links = screen.getAllByRole('link', { name: 'Restore with its mods' });
+		expect(links).toHaveLength(1);
+		expect(links[0].getAttribute('href')).toBe(
+			'/instances/inst-a/setups?setup=setup-1&world=older'
+		);
+	});
+
 	it('says what a restore replaces and what it leaves alone, on the page and in the confirmation', async () => {
 		await open([actions.backupsList, actions.backupsRestore]);
 		const replaces = /entire world-save directory \(worlds_local\)/;
@@ -621,58 +643,6 @@ describe('the backups panel', () => {
 			message: 'Backup complete'
 		});
 		await vi.waitFor(() => expect(daemon.requests('GET', list)).toHaveLength(2));
-	});
-
-	// The two counts are separate because the classes are: one budget lets a burst of hot
-	// copies evict every quiesced archive.
-	it('saves retention as two counts and the restart switch', async () => {
-		await open([actions.backupsList, actions.settings, actions.backupsRestore]);
-		daemon.on('PATCH', '/instances/inst-a', () =>
-			Response.json(instance({ backup_keep_cold: 10, backup_keep_hot: 2, backup_on_restart: true }))
-		);
-
-		expect(screen.getByText(/A stop you make by hand does not back up/)).toBeTruthy();
-		await fireEvent.input(screen.getByLabelText('Consistent backups to keep'), {
-			target: { value: '10' }
-		});
-		await fireEvent.input(screen.getByLabelText('Best-effort backups to keep'), {
-			target: { value: '2' }
-		});
-		await click(screen.getByRole('switch', { name: 'Back up on restarts and automatic stops' }));
-		await click(button('Save backup settings'));
-
-		await vi.waitFor(() => expect(daemon.requests('PATCH', '/instances/inst-a')).toHaveLength(1));
-		expect(daemon.requests('PATCH', '/instances/inst-a')[0].body).toEqual({
-			backup_keep_cold: 10,
-			backup_keep_hot: 2,
-			backup_on_restart: true
-		});
-	});
-
-	it('leaves the counts to whoever may delete backups', async () => {
-		await open([actions.backupsList, actions.settings]);
-
-		const cold = screen.getByLabelText('Consistent backups to keep') as HTMLInputElement;
-		expect(cold.disabled).toBe(true);
-	});
-
-	it('will not save an emptied retention count', async () => {
-		await open([actions.backupsList, actions.settings]);
-
-		await fireEvent.input(screen.getByLabelText('Consistent backups to keep'), {
-			target: { value: '' }
-		});
-		expect(disabled(button('Save backup settings'))).toBe(true);
-	});
-
-	it('will not save a negative retention count', async () => {
-		await open([actions.backupsList, actions.settings]);
-
-		await fireEvent.input(screen.getByLabelText('Best-effort backups to keep'), {
-			target: { value: '-1' }
-		});
-		expect(disabled(button('Save backup settings'))).toBe(true);
-		expect(screen.getByText('Enter zero or a positive whole number.')).toBeTruthy();
 	});
 
 	// An older recovery point the panel cannot reach is one the operator does not have.

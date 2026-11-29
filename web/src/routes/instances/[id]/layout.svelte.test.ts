@@ -138,6 +138,25 @@ describe('the server switcher', () => {
 	});
 });
 
+describe('the More menu', () => {
+	it('links to cloning and sharing for a caller who holds them', async () => {
+		await open('/instances/inst-a', { 'inst-a': [...compare, actions.clone] });
+
+		expect(screen.getByRole('link', { name: 'Clone this server' }).getAttribute('href')).toBe(
+			'/instances/inst-a/clone'
+		);
+		expect(screen.getByRole('link', { name: 'Share as a template' }).getAttribute('href')).toBe(
+			'/instances/inst-a/settings#manage'
+		);
+	});
+
+	it('is absent for a caller who can take none of its actions', async () => {
+		await open('/instances/inst-a', { 'inst-a': [actions.view] });
+
+		expect(screen.queryByText('More')).toBeNull();
+	});
+});
+
 describe('the compare link', () => {
 	it('is a plain link to the comparison for a caller who may compare', async () => {
 		await open('/instances/inst-a', { 'inst-a': compare });

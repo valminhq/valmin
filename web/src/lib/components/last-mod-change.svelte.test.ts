@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstalledMod } from '#lib/api/mods.js';
 import type { SavedSetup } from '#lib/api/setups.js';
-import { FakeDaemon } from '#lib/testing/daemon.js';
+import { actions } from '#lib/api/instances.js';
+import { session } from '#lib/state/session.svelte.js';
+import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
 import LastModChange from './last-mod-change.svelte';
 
 const mod = { full_name: 'Author-Plugin', source: 'thunderstore', enabled: true } as const;
@@ -36,11 +38,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	session.permissions = null;
 	vi.unstubAllGlobals();
 });
 
+const server = instance({ id: 'inst-a', name: 'Live', state: 'stopped' });
+
 describe('LastModChange', () => {
-	it('names the newest automatic setup, what changed since and links to roll back to it', async () => {
+	it('says what the last mod change did, and links to compare it first', async () => {
 		const current = setup({ id: 'manual', name: 'Mine', automatic: false }).mods.map((m) => ({
 			...m,
 			version: '2.0.0'
@@ -50,12 +55,13 @@ describe('LastModChange', () => {
 				items: [setup({ id: 'manual', name: 'Mine', automatic: false, mods: current }), setup({})]
 			})
 		);
-		render(LastModChange, { instanceId: 'inst-a', installed });
+		render(LastModChange, { instance: server, installed });
 		const line = await screen.findByTestId('last-mod-change');
-		expect(line.textContent).toContain('Before updating Author-Plugin');
+		expect(line.textContent).toContain('Last mod change:');
+		expect(line.textContent).toContain('Author-Plugin 1.0.0 → 2.0.0');
 		expect(line.textContent).toContain('by sam');
-		expect(line.textContent).toContain('since then: Author-Plugin 1.0.0 → 2.0.0');
-		expect(screen.getByRole('link', { name: 'Undo' }).getAttribute('href')).toBe(
+		expect(line.textContent).not.toContain('Before updating Author-Plugin');
+		expect(screen.getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=auto-1'
 		);
 	});
@@ -66,10 +72,10 @@ describe('LastModChange', () => {
 				items: [setup({ id: 'manual', name: 'Mine', automatic: false }), setup({ id: 'older' })]
 			})
 		);
-		render(LastModChange, { instanceId: 'inst-a', installed });
+		render(LastModChange, { instance: server, installed });
 		const line = await screen.findByTestId('last-mod-change');
-		expect(line.textContent).toContain('Mine');
-		expect(screen.getByRole('link', { name: 'Undo' }).getAttribute('href')).toBe(
+		expect(line.textContent).toContain('Since Mine:');
+		expect(screen.getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=manual'
 		);
 	});
@@ -77,12 +83,49 @@ describe('LastModChange', () => {
 	it('shows nothing when the mods are as the setup holds them', async () => {
 		daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [setup({})] }));
 		render(LastModChange, {
-			instanceId: 'inst-a',
+			instance: server,
 			installed: [{ ...mod, version: '1.0.0' }] as InstalledMod[]
 		});
 		await vi.waitFor(() =>
 			expect(daemon.requests('GET', '/instances/inst-a/setups')).toHaveLength(1)
 		);
 		expect(screen.queryByTestId('last-mod-change')).toBeNull();
+	});
+
+	it('rolls back to that version right here, then has the page read the mods again', async () => {
+		session.permissions = permissions('inst-a', [actions.modsManage]);
+		daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [setup({})] }));
+		daemon.on('GET', '/instances/inst-a/setups/auto-1/preview', () =>
+			Response.json({
+				etag: 'e1',
+				ready: true,
+				stop_required: false,
+				problems: [],
+				current: { build: '100', launch: {}, mods: [], configs: [] },
+				setup: { ...setup({}), instance: {}, configs: [], world_backups: [] }
+			})
+		);
+		daemon.on('POST', '/instances/inst-a/setups/auto-1/rollback', () => Response.json(job()));
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(job({ kind: 'setup_rollback', status: 'succeeded', progress: 100 }))
+		);
+		const onchange = vi.fn();
+		render(LastModChange, { instance: server, installed, onchange });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		const panel = screen.getByTestId('undo-mod-change');
+		await within(panel).findByTestId('rollback-preview');
+		await fireEvent.click(within(panel).getByRole('button', { name: 'Roll back to this version' }));
+		await fireEvent.click(
+			within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' })
+		);
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/setups/auto-1/rollback')).toHaveLength(1)
+		);
+		const request = daemon.requests('POST', '/instances/inst-a/setups/auto-1/rollback')[0];
+		expect(request.body).toEqual({ mods_only: true });
+		expect(request.headers['If-Match']).toBe('e1');
+		await vi.waitFor(() => expect(onchange).toHaveBeenCalled());
 	});
 });

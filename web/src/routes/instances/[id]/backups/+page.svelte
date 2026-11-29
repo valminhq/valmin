@@ -40,7 +40,7 @@
 
 <div class="grid gap-6">
 	<PageHeader title="Backups" level={2}>
-		What this server has archived, and how much is kept.
+		World backups of this server: take one, restore one, or bring in a world.
 	</PageHeader>
 
 	<Problem error={failure} />

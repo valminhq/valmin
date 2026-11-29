@@ -887,8 +887,8 @@
 						{/if}
 					</div>
 				</div>
-				{#if canManage && !loading && !failure && instance?.id === id}
-					<LastModChange instanceId={id} {installed} />
+				{#if canManage && instance && instance.id === id}
+					<LastModChange {instance} {installed} busy={jobRunning} onchange={() => void refresh()} />
 				{/if}
 				{#if canManage && installed.length > 0}
 					<p class="text-sm text-muted-foreground">

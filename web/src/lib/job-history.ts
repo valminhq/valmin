@@ -120,11 +120,11 @@ const failedBackups: NextAction = {
 	requires: actions.backupsList
 };
 const failedSetups: NextAction = {
-	label: 'Open saved setups',
+	label: 'Open mod history',
 	section: 'setups',
 	requires: actions.setupsManage
 };
-/** A rollback also runs for members who manage mods, who see saved setups too. */
+/** A rollback also runs for members who manage mods, who see the mod history too. */
 const failedRollback: NextAction = { ...failedSetups, requires: actions.modsManage };
 const failedUpdate: NextAction = {
 	label: 'See the update notice',
