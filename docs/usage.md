@@ -539,6 +539,13 @@ Administrators choose **Update the game** and confirm. Valmin backs up the world
 downloads the new build, replaces the server files, and leaves the server stopped so
 you can check it before starting. The world itself is not touched by the update.
 
+On a running server the button reads **Stop and update**: the server disconnects its players,
+saves and stops, is updated and, with **Start the server again when done** on (off by default
+on a modded server), starts again, all as one **Stop and update** job. Nothing starts it after
+a failed update. On a modded server,
+[testing the update on a copy](operations.md#test-updates-on-a-schedule) first is the safer
+path.
+
 On a modded server, the update puts every installed mod and your configs back onto the new
 build. Files a mod wrote under `BepInEx` while it ran, outside its own package files and
 configs, are not carried over; the update's log lists them. A new game build can still break
