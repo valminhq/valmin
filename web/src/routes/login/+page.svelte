@@ -69,7 +69,15 @@
 				<Problem error={failure} />
 				<div class="grid gap-2">
 					<Label for="username">Username</Label>
-					<Input id="username" name="username" autocomplete="username" bind:value={username} />
+					<Input
+						id="username"
+						name="username"
+						autocomplete="username"
+						autocapitalize="none"
+						autocorrect="off"
+						spellcheck="false"
+						bind:value={username}
+					/>
 				</div>
 				<div class="grid gap-2">
 					<Label for="password">Password</Label>
