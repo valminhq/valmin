@@ -64,7 +64,7 @@
 			};
 		}
 		if (jobRunning) return { text: 'A world tool is running. Wait for it to finish.' };
-		if (instance.state !== 'stopped') {
+		if (instance.state !== 'stopped' && !stopsFirst) {
 			const now = instance.state === 'running' ? '' : `${stateSentence(instance.state)} `;
 			return {
 				text: `${now}Stop the server first: Valmin backs up the world, starts the server, and runs the command.`
@@ -73,6 +73,12 @@
 		return null;
 	}
 
+	/** A tool on a running server stops it first, for a member who may stop it. */
+	const stopsFirst = $derived(
+		instance.state === 'running' && session.allowed(instance.id).includes(actions.stop)
+	);
+	/** Whether the open confirmation stops the server, fixed when it opens. */
+	let confirmStops = $state(false);
 	const upgradeBlocked = $derived(blocked('upgrade_world'));
 	const freshBlocked = $derived(blocked('fresh_world'));
 	const distanceValid = $derived(
@@ -83,6 +89,7 @@
 
 	function ask(request: WorldToolRequest, title: string, effect: string) {
 		pending = { request, title, effect };
+		confirmStops = stopsFirst;
 		confirmOpen = true;
 	}
 
@@ -92,7 +99,10 @@
 		confirmOpen = false;
 		failure = null;
 		try {
-			const job = await instances.runWorldTool(instance.id, request);
+			const job = await instances.runWorldTool(
+				instance.id,
+				confirmStops ? { ...request, stop: true } : request
+			);
 			jobId = job.job_id;
 			jobRunning = true;
 		} catch (err) {
@@ -254,8 +264,9 @@
 		bind:open={confirmOpen}
 		name={instance.world_name}
 		title="{pending?.title ?? ''} on {instance.world_name}?"
-		description="{pending?.effect ??
-			''} Valmin backs up the world first, as a pre update backup, then starts the server and sends the command. The server keeps running afterwards."
+		description="{pending?.effect ?? ''}{confirmStops
+			? ' Connected players are disconnected while the server saves the world and stops.'
+			: ''} Valmin backs up the world first, as a pre update backup, then starts the server and sends the command. The server keeps running afterwards."
 		confirmLabel={pending?.title ?? 'Run'}
 		onconfirm={confirm}
 	/>

@@ -305,18 +305,74 @@ func TestWorldToolDoesNotResendACommandThatMayHaveRun(t *testing.T) {
 	}
 }
 
-// TestWorldToolRefusesARunningServer asserts a server that was started after the request was
-// checked is not stopped for a backup and then changed live.
-func TestWorldToolRefusesARunningServer(t *testing.T) {
+// TestWorldToolStopsARunningServerFirst asserts a tool asked for on a running server stops it,
+// backs up the world it saved, starts it again and sends the command.
+func TestWorldToolStopsARunningServerFirst(t *testing.T) {
+	w := newWorld(t)
+	w.fake.OnStop = func(c *runtime.FakeContainer) {
+		c.Stdout("World save writing starting\n")
+		c.Stdout("World save writing finished\n")
+	}
+	seedInstance(t, w, string(instance.StateRunning))
+	seedWorldFiles(t, w)
+	sender := &fakeSender{}
+
+	job := runWorldTool(t, w, sender)
+
+	assertOutcome(t, w, job, jobs.StatusSucceeded, instance.StateRunning, 1)
+	if len(sender.sent) != 1 {
+		t.Errorf("sent %q, want the command once", sender.sent)
+	}
+}
+
+// TestWorldToolSendsNothingWhenTheStopSavesNoWorld asserts a running server whose stop never
+// confirms the world save is neither archived nor changed by the tool.
+func TestWorldToolSendsNothingWhenTheStopSavesNoWorld(t *testing.T) {
 	w := newWorld(t)
 	seedInstance(t, w, string(instance.StateRunning))
 	seedWorldFiles(t, w)
 	sender := &fakeSender{}
+
+	job := runWorldTool(t, w, sender)
+
+	if job.Status != jobs.StatusFailed {
+		t.Errorf("job status = %s, want failed", job.Status)
+	}
+	rows, err := w.db.ListBackups(t.Context(), seededInstanceID, "", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Errorf("%d backups of a world whose save was not confirmed, want 0", len(rows))
+	}
+	if len(sender.sent) != 0 {
+		t.Errorf("sent %q to a world whose save was not confirmed", sender.sent)
+	}
+}
+
+// TestWorldToolRefusesAServerStartedSinceTheRequest asserts a tool asked for on a stopped server
+// that was started since is not stopped for a backup and then changed live.
+func TestWorldToolRefusesAServerStartedSinceTheRequest(t *testing.T) {
+	w := newWorld(t)
+	seedInstance(t, w, string(instance.StateStopped))
+	seedWorldFiles(t, w)
+	sender := &fakeSender{}
 	w.c.Chainer.Commands = sender
+	asked, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, w.db, `UPDATE instances SET state = 'running' WHERE id = ?`, seededInstanceID)
 
-	job := submitWorldTool(t, w)
+	job, err := w.c.WorldTooler.Submit(t.Context(), &WorldToolSubmission{
+		Instance: asked, Tool: WorldTool{Tool: ToolUpgradeWorld, Action: ActionWorldClean},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := awaitJob(t, w, job.ID)
 
-	assertOutcome(t, w, job, jobs.StatusFailed, instance.StateRunning, 0)
+	assertOutcome(t, w, got, jobs.StatusFailed, instance.StateRunning, 0)
 	if len(sender.sent) != 0 {
 		t.Errorf("sent %q to a server that was running", sender.sent)
 	}

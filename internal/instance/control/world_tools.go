@@ -115,9 +115,9 @@ type commandSender interface {
 	Send(ctx context.Context, inst *store.Instance, raw string) (string, error)
 }
 
-// WorldTooler runs a world tool as a one-time chain: it backs up the stopped world, starts the
-// server, waits for the world to load and sends the tool's command over RCON. The server is left
-// running.
+// WorldTooler runs a world tool as a one-time chain: it stops a running server, backs up the
+// world, starts the server, waits for the world to load and sends the tool's command over RCON.
+// The server is left running.
 type WorldTooler struct {
 	Chainer *Chainer
 	// ReadyTimeout is the longest the chain waits for the world to load before it sends.
@@ -132,19 +132,22 @@ type WorldToolSubmission struct {
 	Audit       *store.AuditEntry
 }
 
-// Submit queues the world tool's chain.
+// Submit queues the world tool's chain. On a running server the backup step stops the server
+// itself, archives the world only once its save is confirmed, and starts it again. The chain
+// fails if the server is no longer in the state it was in when the tool was asked for.
 func (w *WorldTooler) Submit(ctx context.Context, input *WorldToolSubmission) (*store.Job, error) {
 	line, err := input.Tool.Command()
 	if err != nil {
 		return nil, err
 	}
+	from := instance.State(input.Instance.State)
 	snapshot, err := hasWorlds(input.Instance)
 	if err != nil {
 		return nil, err
 	}
 	job, err := w.Chainer.Submit(ctx, &ChainSubmission{
-		Instance: input.Instance, Kind: jobs.KindWorldTool, From: instance.StateStopped,
-		Steps:       worldToolSteps(line, w.ReadyTimeout, snapshot),
+		Instance: input.Instance, Kind: jobs.KindWorldTool, From: from,
+		Steps:       worldToolSteps(line, w.ReadyTimeout, snapshot || from == instance.StateRunning),
 		RequestedBy: input.RequestedBy, Audit: input.Audit, Payload: input.Tool,
 	})
 	if err != nil {

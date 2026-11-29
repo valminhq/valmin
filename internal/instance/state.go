@@ -225,7 +225,8 @@ var requires = map[jobs.Kind][]State{
 	// setup_save also reads a running server, whose mods change only while it is stopped.
 	jobs.KindSetupSave:    {StateStopped, StateRunning},
 	jobs.KindSetupRestore: {StateStopped},
-	jobs.KindWorldTool:    {StateStopped},
+	// world_tool stops a running server before it backs up the world.
+	jobs.KindWorldTool: {StateStopped, StateRunning},
 	// chain starts from either settled state and steers the instance through its steps itself.
 	jobs.KindChain: {StateStopped, StateRunning},
 	// update_test and update_apply steer the server through their steps like a chain does.
