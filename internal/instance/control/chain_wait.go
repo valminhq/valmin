@@ -65,14 +65,20 @@ func (w *stateWatch) subscribe(instanceID string) (changed <-chan struct{}, stop
 // waitChild waits for a step's job to end. A cancel of the chain ends the wait and leaves the
 // step's job running.
 func (c *Chainer) waitChild(ctx context.Context, jh *jobs.Handle, job *store.Job) error {
+	_, err := c.waitChildRow(ctx, jh, job)
+	return err
+}
+
+// waitChildRow is waitChild returning the finished job's row.
+func (c *Chainer) waitChildRow(ctx context.Context, jh *jobs.Handle, job *store.Job) (*store.Job, error) {
 	row, err := jh.WaitJob(ctx, job.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if row.Status == jobs.StatusSucceeded {
-		return nil
+		return row, nil
 	}
-	return &childJobError{
+	return nil, &childJobError{
 		kind: row.Kind, status: row.Status, code: deref(row.ErrorCode), message: deref(row.Error),
 	}
 }

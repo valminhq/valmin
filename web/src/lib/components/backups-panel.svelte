@@ -98,6 +98,13 @@
 	const canCreate = $derived(allowed.includes(actions.backupsCreate));
 	const canDownload = $derived(allowed.includes(actions.backupsDownload));
 	const canRestore = $derived(allowed.includes(actions.backupsRestore));
+	const canStart = $derived(allowed.includes(actions.start));
+	/** A restore on a running server stops it first, for a member who may stop it. */
+	const stopsFirst = $derived(instance.state === 'running' && allowed.includes(actions.stop));
+	let startAfter = $state(true);
+	/** Whether the open restore dialog stops the server, fixed when it opens so the request
+	 * matches what the dialog said. */
+	let restoreStops = $state(false);
 
 	$effect(() => {
 		if (canList) void load(instance.id);
@@ -214,6 +221,9 @@
 
 	function askRestore(archive: Backup) {
 		restoring = archive;
+		restoreStops = stopsFirst;
+		// A world played with other mods is better checked before players join it.
+		startAfter = archive.mods_match_current !== false;
 		restoreOpen = true;
 	}
 
@@ -224,7 +234,9 @@
 
 	function restore() {
 		const target = restoring;
-		if (target) void run(() => backups.restore(instance.id, target.id));
+		if (!target) return;
+		const around = restoreStops ? { stop: true, start: startAfter && canStart } : undefined;
+		void run(() => backups.restore(instance.id, target.id, around));
 	}
 
 	async function remove() {
@@ -295,8 +307,8 @@
 		}
 	}
 
-	/** Why a quiesced backup or a restore cannot start right now, or null. The daemon refuses
-	 * a restore into a server that is not stopped; a quiesced backup stops one itself. */
+	/** Why a quiesced backup or a restore cannot start right now, or null. A quiesced backup
+	 * stops a running server itself; a restore does only for a member who may stop it. */
 	const busy = $derived.by(() => {
 		if (jobRunning || sending) return 'A job is running on this server. Wait for it to finish.';
 		if (instance.state !== 'running' && instance.state !== 'stopped') {
@@ -306,7 +318,8 @@
 	});
 	const restoreBlocked = $derived.by(() => {
 		if (busy) return busy;
-		if (instance.state !== 'stopped') return 'Stop this server to restore a world into it.';
+		if (instance.state !== 'stopped' && !stopsFirst)
+			return 'Stop this server to restore a world into it.';
 		return null;
 	});
 
@@ -661,7 +674,7 @@
 													onclick={() => askRestore(archive)}
 												>
 													<History />
-													<span>Restore</span>
+													<span>{stopsFirst ? 'Stop and restore' : 'Restore'}</span>
 												</Button>
 												<!-- The title sits on a wrapper: a disabled button takes no pointer events. -->
 												<span
@@ -807,7 +820,8 @@
 
 <!--
 	A restore replaces the entire world-save directory, so the operator types the world's name
-	back. What is there is archived first, and the server is left stopped afterwards.
+	back. What is there is archived first. A running server is stopped first for a member who may
+	stop it, and started again when they leave the switch on.
 -->
 <WorldImport {instance} />
 
@@ -835,12 +849,22 @@
 	bind:open={restoreOpen}
 	name={instance.world_name}
 	title="Restore backup for {instance.world_name}?"
-	description="The entire world-save directory (worlds_local), including any other worlds in it, is replaced by the archive taken {restoring
+	description="{restoreStops
+		? 'Connected players are disconnected while the server saves the world and stops. Then the'
+		: 'The'} entire world-save directory (worlds_local), including any other worlds in it, is replaced by the archive taken {restoring
 		? when(restoring.created_at)
-		: ''}. Mods, configuration, server files and player lists are not touched. The panel first backs up what is there now, if anything, as a pre restore backup, and leaves this server stopped afterwards so you can check it before starting."
-	confirmLabel="Restore backup"
+		: ''}. Mods, configuration, server files and player lists are not touched. The panel first backs up what is there now, if anything, as a pre restore backup{restoreStops
+		? ', so play up to the stop can be restored again.'
+		: ', and leaves this server stopped afterwards so you can check it before starting.'}"
+	confirmLabel={restoreStops ? 'Stop and restore' : 'Restore backup'}
 	onconfirm={restore}
 >
+	{#if restoreStops && canStart}
+		<div class="flex items-center gap-2">
+			<Switch id="restore-start" bind:checked={startAfter} />
+			<Label for="restore-start" class="font-normal">Start the server again when done</Label>
+		</div>
+	{/if}
 	{#if restoring?.mods_match_current === false}
 		{@const setup = restoring.matching_setups?.[0]}
 		<div

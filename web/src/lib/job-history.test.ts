@@ -24,7 +24,9 @@ describe('job labels', () => {
 		['a two-word kind', 'game_update', 'Game update'],
 		['a one-word kind', 'start', 'Start'],
 		['a kind this build does not know', 'some_new_kind', 'Some new kind'],
-		['an empty kind', '', 'Operation']
+		['an empty kind', '', 'Operation'],
+		['a stop before a restore', 'stop_and_restore', 'Stop and restore'],
+		['a stop before an update', 'stop_and_update', 'Stop and update']
 	];
 	it.each(cases)('%s', (_, kind, expected) => {
 		expect(jobLabel(kind)).toBe(expected);
@@ -162,7 +164,9 @@ describe('what to do after a failure', () => {
 		['setup_restore', 'setups'],
 		['setup_rollback', 'setups'],
 		['setup_delete', 'setups'],
-		['game_update', 'update']
+		['game_update', 'update'],
+		['stop_and_restore', 'backups'],
+		['stop_and_update', 'update']
 	];
 	it.each(cases)('points a failed %s at %s', (kind, section) => {
 		expect(nextAction({ kind, status: 'failed' })?.section).toBe(section);

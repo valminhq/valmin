@@ -1,21 +1,23 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
-	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/store"
 )
 
-// restoreBackup is POST /instances/{id}/backups/{bid}/restore (04 §3, 12 §3.1).
-//
-// The one job in the panel that can destroy a world. It requires `stopped`, is never
-// cancellable (12 §8), never resumes the server afterwards, and parks the instance in `error`
-// on any failure so a human decides what happens next (B7).
+// restoreBackup is POST /instances/{id}/backups/{bid}/restore: the restore of a backup over a
+// stopped server's world. With "stop" in the optional body, a running server is stopped first and
+// started again afterwards when "start" is set, as one stop_and_restore job. The restore itself
+// is never cancellable and parks the instance in `error` on any failure, and nothing starts the
+// server after a failed one.
 func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -34,10 +36,13 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// 12 §3.1's Requires column. A restore never stops a running server for the operator:
-	// the world it would replace is the one players are in.
-	if instance.State(inst.State) != instance.StateStopped {
-		apierr.Write(w, r, apierr.New(errcode.InstanceMustBeStopped).With("state", inst.State))
+	var req aroundStop
+	if err := DecodeOptional(r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	around, ok := h.stopsFirst(w, r, u, inst, req)
+	if !ok {
 		return
 	}
 	b, ok := h.mustLoadBackup(w, r, id)
@@ -45,11 +50,34 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.ctl.Restorer.Submit(r.Context(), inst, b, u.ID,
-		jobAudit(r.Context(), u.ID, id, "instances.backups.restore", control.RestorePayload{BackupID: b.ID}))
+	audit := jobAudit(r.Context(), u.ID, id, "instances.backups.restore", control.RestorePayload{BackupID: b.ID})
+	var job *store.Job
+	var err error
+	if around {
+		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
+			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit,
+			Payload: stopAndRestorePayload{BackupID: b.ID, Start: req.Start},
+			Work: control.ChainStep{
+				Type: control.StepJob, Label: "restore the backup",
+				Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
+					return h.ctl.Restorer.Submit(ctx, inst, b, u.ID, nil)
+				},
+			},
+		})
+	} else {
+		job, err = h.ctl.Restorer.Submit(r.Context(), inst, b, u.ID, audit)
+	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
 	}
 	Accepted(w, r, job.ID, toJobView(job))
+}
+
+// stopAndRestorePayload is what a stop_and_restore job records: the backup or the world in the
+// save folder it restores, and whether it starts the server again.
+type stopAndRestorePayload struct {
+	BackupID string `json:"backup_id,omitempty"`
+	World    string `json:"world,omitempty"`
+	Start    bool   `json:"start"`
 }

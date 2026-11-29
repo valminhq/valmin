@@ -234,8 +234,20 @@ func (h *Instances) importWorld(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.submitWorldImport(r, u, inst, staging, instance.BackupVariants(allowVariant),
-		"instances.worlds.import", map[string]string{"world": stagedWorldName(staging)})
+	job, err := h.submitWorldImport(
+		r.Context(),
+		inst,
+		staging,
+		instance.BackupVariants(allowVariant),
+		u.ID,
+		jobAudit(
+			r.Context(),
+			u.ID,
+			id,
+			"instances.worlds.import",
+			map[string]string{"world": stagedWorldName(staging)},
+		),
+	)
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
@@ -247,17 +259,17 @@ func (h *Instances) importWorld(w http.ResponseWriter, r *http.Request) {
 // submitWorldImport submits the job that validates the world staged in staging and publishes
 // it as inst's world. It holds the instance lock without changing its state, and the claim
 // fails if the instance stopped being stopped since the handler looked. The job owns staging
-// once this succeeds. action and detail are the audit entry.
+// once this succeeds. audit is the request's entry, nil for an import another job runs.
 func (h *Instances) submitWorldImport(
-	r *http.Request, u *store.User, inst *store.Instance, staging string,
-	variants instance.BackupVariants, action string, detail any,
+	ctx context.Context, inst *store.Instance, staging string,
+	variants instance.BackupVariants, requestedBy string, audit *store.AuditEntry,
 ) (*store.Job, error) {
 	id := inst.ID
-	return h.Engine.Submit(r.Context(), &jobs.Spec{
+	return h.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindWorldImport, LockKey: jobs.InstanceLockKey(id),
-		InstanceID: &id, InstanceName: inst.Name, RequestedBy: u.ID,
+		InstanceID: &id, InstanceName: inst.Name, RequestedBy: requestedBy,
 		Payload: control.WorldImportPayload{StagingDir: staging, AllowBackupVariant: bool(variants)},
-		Audit:   jobAudit(r.Context(), u.ID, id, action, detail),
+		Audit:   audit,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			ok, err := instance.HoldStateTx(ctx, tx, id, instance.StateStopped)
 			if err != nil {
@@ -334,6 +346,9 @@ func (h *Instances) reserveUpload(
 //
 // allow_backup_variant is implied rather than asked: rule 5 exists so a bulk upload does not
 // silently restore an older state, and naming one world is the explicit choice it wants.
+//
+// With "stop" in the optional body, a running server is stopped first, the world is copied once
+// it is down, and the server is started again when "start" is set, as one stop_and_restore job.
 func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -352,37 +367,71 @@ func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	// C19, as for an upload: the world this replaces is the one players would be in.
-	if instance.State(inst.State) != instance.StateStopped {
-		apierr.Write(w, r, apierr.New(errcode.InstanceMustBeStopped).With("state", inst.State))
-		return
-	}
-
-	staging, err := instance.NewImportStaging(h.Cfg.Data.Root, "restore-*")
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	submitted := false
-	defer func() {
-		if !submitted {
-			_ = os.RemoveAll(staging)
-		}
-	}()
-
-	if err := stageWorldFromDisk(inst, r.PathValue("name"), staging); err != nil {
+	var req aroundStop
+	if err := DecodeOptional(r, &req); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-
-	job, err := h.submitWorldImport(r, u, inst, staging, instance.AllowBackupVariants,
-		"instances.worlds.restore", map[string]string{"world": r.PathValue("name")})
-	if err != nil {
-		writeJobSubmitError(w, r, err)
+	around, ok := h.stopsFirst(w, r, u, inst, req)
+	if !ok {
 		return
 	}
-	submitted = true
-	Accepted(w, r, job.ID, toJobView(job))
+	name := r.PathValue("name")
+	audit := jobAudit(r.Context(), u.ID, id, "instances.worlds.restore", map[string]string{"world": name})
+
+	var job *store.Job
+	var err error
+	if around {
+		// Checked now so a name that is not there is a 404, not a server stopped for nothing.
+		local := filepath.Join(instance.WorldsDir(inst.DataDir), instance.WorldsLocalDir)
+		if _, err := completeWorld(local, name); err != nil {
+			apierr.Write(w, r, err)
+			return
+		}
+		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
+			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit,
+			Payload: stopAndRestorePayload{World: name, Start: req.Start},
+			Work: control.ChainStep{
+				Type: control.StepJob, Label: "load the world " + name,
+				Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
+					return h.loadWorldFromDisk(ctx, inst, name, u.ID, nil)
+				},
+			},
+		})
+	} else {
+		job, err = h.loadWorldFromDisk(r.Context(), inst, name, u.ID, audit)
+	}
+	var reqErr *apierr.Error
+	switch {
+	case errors.As(err, &reqErr):
+		apierr.Write(w, r, err)
+	case err != nil:
+		writeJobSubmitError(w, r, err)
+	default:
+		Accepted(w, r, job.ID, toJobView(job))
+	}
+}
+
+// loadWorldFromDisk stages the world name from inst's save folder and submits the import that
+// makes it inst's world. A world that is not there, or only half there, is an *apierr.Error.
+// audit is the request's entry, nil for a load another job runs.
+func (h *Instances) loadWorldFromDisk(
+	ctx context.Context, inst *store.Instance, name, requestedBy string, audit *store.AuditEntry,
+) (*store.Job, error) {
+	staging, err := instance.NewImportStaging(h.Cfg.Data.Root, "restore-*")
+	if err != nil {
+		return nil, fmt.Errorf("create staging for world %s: %w", name, err)
+	}
+	if err := stageWorldFromDisk(inst, name, staging); err != nil {
+		_ = os.RemoveAll(staging)
+		return nil, err
+	}
+	job, err := h.submitWorldImport(ctx, inst, staging, instance.AllowBackupVariants, requestedBy, audit)
+	if err != nil {
+		_ = os.RemoveAll(staging)
+		return nil, err
+	}
+	return job, nil
 }
 
 // deleteWorld is DELETE /instances/{id}/worlds/{name}: remove one world from the instance's

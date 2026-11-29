@@ -256,8 +256,8 @@ func (h *Instances) importBackup(w http.ResponseWriter, r *http.Request) {
 		"source_instance_id": req.SourceInstanceID, "backup_id": req.BackupID,
 		"filename": req.Filename, "world": world,
 	}
-	job, err := h.submitWorldImport(r, u, inst, staging, instance.RefuseBackupVariants,
-		"instances.worlds.import_backup", audit)
+	job, err := h.submitWorldImport(r.Context(), inst, staging, instance.RefuseBackupVariants, u.ID,
+		jobAudit(r.Context(), u.ID, inst.ID, "instances.worlds.import_backup", audit))
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return

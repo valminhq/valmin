@@ -5,6 +5,8 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -24,11 +26,16 @@
 
 	const allowed = $derived(session.allowed(instance.id));
 	/** Replacing the live world is the same capability as importing one, because it is the
-	 * same job. It needs the server stopped for the same reason (C19). */
+	 * same job. It needs the server stopped, which it does first for a member who may stop it. */
 	const mayRestore = $derived(allowed.includes(actions.worldImport));
-	const canRestore = $derived(mayRestore && instance.state === 'stopped');
-	/** Deleting a world is the same capability and the same precondition as replacing one. */
-	const canDelete = $derived(canRestore);
+	const canStart = $derived(allowed.includes(actions.start));
+	const stopsFirst = $derived(instance.state === 'running' && allowed.includes(actions.stop));
+	const canRestore = $derived(mayRestore && (instance.state === 'stopped' || stopsFirst));
+	let startAfter = $state(true);
+	/** Whether the open replace dialog stops the server, fixed when it opens. */
+	let pickedStops = $state(false);
+	/** Deleting a world is the same capability as replacing one, on a stopped server only. */
+	const canDelete = $derived(mayRestore && instance.state === 'stopped');
 
 	async function remove(world: WorldOnDisk) {
 		failure = null;
@@ -44,7 +51,8 @@
 	async function restore(world: WorldOnDisk) {
 		failure = null;
 		try {
-			await instances.restoreWorldOnDisk(instance.id, world.name);
+			const around = pickedStops ? { stop: true, start: startAfter && canStart } : undefined;
+			await instances.restoreWorldOnDisk(instance.id, world.name, around);
 			await load(instance.id);
 			onchange?.();
 		} catch (err) {
@@ -100,10 +108,14 @@
 					variant="ghost"
 					size="sm"
 					class="h-6 px-2 text-xs"
-					onclick={() => ((picked = world), (confirming = true))}
+					onclick={() => ((picked = world), (pickedStops = stopsFirst), (confirming = true))}
 				>
 					<History />
-					{world.game_backup ? 'Restore this backup' : 'Load this one instead'}
+					{#if stopsFirst}
+						{world.game_backup ? 'Stop and restore this backup' : 'Stop and load this one'}
+					{:else}
+						{world.game_backup ? 'Restore this backup' : 'Load this one instead'}
+					{/if}
 				</Button>
 			{/if}
 			{#if canDelete}
@@ -153,7 +165,7 @@
 			</ul>
 			{#if gameBackups.length > 0}
 				<h4 class="mt-2 text-xs font-medium text-muted-foreground">Game backups</h4>
-				{#if mayRestore && instance.state !== 'stopped'}
+				{#if mayRestore && !canRestore}
 					<p class="text-xs text-muted-foreground">Stop the server to restore one of these.</p>
 				{/if}
 				<ul class="grid gap-1 text-sm">
@@ -177,13 +189,22 @@
 				bind:open={confirming}
 				name={instance.name}
 				title="Replace this server's world?"
-				description={`${instance.name} will load ${world.name} in place of its current ${instance.world_name}. The world it is replacing is backed up first, so this can be undone from the backups list. Type the server's name to confirm.`}
-				confirmLabel="Replace the world"
+				description={`${pickedStops ? `Connected players are disconnected while ${instance.name} saves its world and stops. Then it` : instance.name} will load ${world.name} in place of its current ${instance.world_name}. The world it is replacing is backed up first, so this can be undone from the backups list. Type the server's name to confirm.`}
+				confirmLabel={pickedStops ? 'Stop and replace the world' : 'Replace the world'}
 				onconfirm={() => {
 					confirming = false;
 					void restore(world);
 				}}
-			/>
+			>
+				{#if pickedStops && canStart}
+					<div class="flex items-center gap-2">
+						<Switch id="world-restore-start" bind:checked={startAfter} />
+						<Label for="world-restore-start" class="font-normal">
+							Start the server again when done
+						</Label>
+					</div>
+				{/if}
+			</DestructiveConfirm>
 		{/if}
 
 		<!--

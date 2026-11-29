@@ -488,6 +488,63 @@ describe('the backups panel', () => {
 		expect(dialog).toContain('first backs up what is there now');
 	});
 
+	it('stops, restores and starts a running server in one request for a member who may stop it', async () => {
+		await open([actions.backupsList, actions.backupsRestore, actions.stop, actions.start], {
+			row: instance({ state: 'running' })
+		});
+		daemon.on('POST', '/instances/inst-a/backups/bk-1/restore', () =>
+			Response.json(job(), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
+
+		await click(button('Stop and restore'));
+		const dialog = await screen.findByRole('dialog');
+		expect(dialog.textContent).toContain('Connected players are disconnected');
+		expect(within(dialog).getByLabelText('Start the server again when done')).toBeTruthy();
+		await confirmTyping('MyWorld', 'Stop and restore');
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/backups/bk-1/restore')[0]?.body).toEqual({
+				stop: true,
+				start: true
+			})
+		);
+	});
+
+	it('leaves a running server stopped after restoring a world played with other mods, unless asked', async () => {
+		await open([actions.backupsList, actions.backupsRestore, actions.stop, actions.start], {
+			row: instance({ state: 'running' }),
+			archives: [backup({ mods_match_current: false })]
+		});
+		daemon.on('POST', '/instances/inst-a/backups/bk-1/restore', () =>
+			Response.json(job(), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
+
+		await click(button('Stop and restore'));
+		const dialog = await screen.findByRole('dialog');
+		const start = within(dialog).getByLabelText('Start the server again when done');
+		expect(start.getAttribute('aria-checked')).toBe('false');
+		await confirmTyping('MyWorld', 'Stop and restore');
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/backups/bk-1/restore')[0]?.body).toEqual({
+				stop: true,
+				start: false
+			})
+		);
+	});
+
+	it('offers no start again to a member who may stop the server but not start it', async () => {
+		await open([actions.backupsList, actions.backupsRestore, actions.stop], {
+			row: instance({ state: 'running' })
+		});
+
+		await click(button('Stop and restore'));
+		const dialog = await screen.findByRole('dialog');
+		expect(within(dialog).queryByLabelText('Start the server again when done')).toBeNull();
+	});
+
 	it('refuses a restore into a running server, and says why', async () => {
 		await open([actions.backupsList, actions.backupsRestore], {
 			row: instance({ state: 'running' })
@@ -675,6 +732,23 @@ describe('worlds on disk', () => {
 
 		expect(await screen.findByText('Stop the server to restore one of these.')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Restore this backup' })).toBeNull();
+	});
+
+	it('stops a running server to restore a game backup for a member who may stop it', async () => {
+		await open([actions.backupsList, actions.worldImport, actions.stop, actions.start], {
+			row: instance({ state: 'running' }),
+			worlds: [world(), world({ name: 'MyWorld_backup_auto-1', loaded: false, game_backup: true })]
+		});
+		const path = '/instances/inst-a/worlds/MyWorld_backup_auto-1/restore';
+		daemon.on('POST', path, () => Response.json(job(), { status: 202 }));
+
+		await click(await screen.findByRole('button', { name: 'Stop and restore this backup' }));
+		expect(screen.queryByText('Stop the server to restore one of these.')).toBeNull();
+		await confirmTyping(instance().name, 'Stop and replace the world');
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', path)[0]?.body).toEqual({ stop: true, start: true })
+		);
 	});
 
 	// A listing that could not be read is not an empty savedir, and not a missing world.

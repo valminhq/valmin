@@ -185,8 +185,12 @@ disk are moved into the restored directory, so a restore does not delete them. I
 touch the player lists, mods, configuration, or server files, so the player lists in an
 archive are never restored.
 
-A restore needs a stopped server and is refused with `409 instance_must_be_stopped`
-otherwise. It first takes a **pre restore** archive of the current `worlds/` directory,
+A restore needs a stopped server. On a running server, someone who may stop it sees
+**Stop and restore** instead: one job that disconnects players, stops the server (which saves the
+world), restores the backup and, with **Start the server again when done** left on, starts it
+again. The job list shows it as **Stop and restore**, with its stop, restore and start steps
+beside it. Nothing starts the server after a failed restore. It first takes a **pre restore**
+archive of the current `worlds/` directory,
 with the same contents as any other archive and kept apart from your own backups, so the
 world you replace can be restored in turn; when a backup already holds that world, such as the
 one restored last if nobody played since, that backup is kept in its place. It

@@ -233,6 +233,9 @@ var requires = map[jobs.Kind][]State{
 	jobs.KindUpdateApply: {StateStopped, StateRunning},
 	// setup_rollback stops a running server before it restores anything.
 	jobs.KindSetupRollback: {StateStopped, StateRunning},
+	// stop_and_restore and stop_and_update exist only to take a running server through a stop.
+	jobs.KindStopAndRestore: {StateRunning},
+	jobs.KindStopAndUpdate:  {StateRunning},
 }
 
 // AllowedFrom returns, sorted, the states kind may be claimed from — the `allowed_states`

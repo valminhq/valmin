@@ -357,6 +357,22 @@ restore, clone, and game or mod updates) also ask Docker whether the game contai
 is running. If it was started outside the panel, the job fails with `error_code`
 `instance_must_be_stopped` and leaves the world unchanged.
 
+Some actions that need a stopped server can stop a running one first. Their body takes
+`"stop": true` to allow that and `"start": true` to start the server again once the action is
+done. On a running server without `stop` they answer `409 instance_must_be_stopped`, as
+before. With it, the caller also needs `instance.stop`, and `instance.start` when `start` is
+set, or the answer is `403`. On a stopped server both fields are ignored. The job returned
+for a running server holds the instance's chain lock and runs each step as its own job:
+a stop, the action, and a start when asked. A failed step ends it, so nothing starts the server
+after a failed restore or update. A stop that does not confirm the world was saved also ends it,
+with `error_code` `backup_unverifiable`, before anything archives or replaces the world. It cannot be cancelled, and it is refused with
+`409 insufficient_disk` before anything stops while the data root is below its free-space floor.
+
+| Endpoint | Kind of the job on a running server |
+|---|---|
+| `POST /instances/{id}/backups/{bid}/restore` | `stop_and_restore` |
+| `POST /instances/{id}/worlds/{name}/restore` | `stop_and_restore` |
+
 `POST /api/v1/jobs/{job_id}/cancel` requests cancellation and returns 204. Cancellation
 is cooperative and can be refused with `409 job_not_cancellable` after a job
 passes its cancellation point.
@@ -438,7 +454,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
 | `GET`    | `/backups/orphaned`                       | World archives left by deleted servers; administrators only.          |
 | `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an unlinked archive.                                           |
-| `POST`   | `/instances/{id}/backups/{bid}/restore`   | Restore into a stopped server; returns a job.                         |
+| `POST`   | `/instances/{id}/backups/{bid}/restore`   | Restore a backup, stopping a running server if asked; returns a job.  |
 | `POST`   | `/instances/{id}/backups/{bid}/acknowledge` | Clear the archive's world check findings; needs `backups.restore`.  |
 | `GET`    | `/instances/{id}/setups`                  | Saved setups for the server.                                          |
 | `POST`   | `/instances/{id}/setups`                  | Save a setup from a stopped or running server; returns a job.         |
@@ -1372,7 +1388,8 @@ upload whose size would leave the data directory below its free-space floor answ
 `GET /api/v1/instances/{id}/worlds` marks each of the game's rolling saves with
 `"game_backup": true`. `POST /api/v1/instances/{id}/worlds/{name}/restore` loads one of them,
 or any other complete world in the list, in place of the current world, which is archived
-first. It needs `world.import` and a stopped server.
+first. It needs `world.import` and a stopped server, or `"stop": true` to stop a running one
+first, as described under jobs.
 
 `POST /api/v1/instances/{id}/worlds/import-backup` takes a world out of a backup archive
 that is already on the host and installs it as this server's world, as an upload would. It
