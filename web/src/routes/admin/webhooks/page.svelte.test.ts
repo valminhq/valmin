@@ -151,6 +151,30 @@ describe('the shared channels', () => {
 		expect(text(document.body)).not.toContain('secret-token');
 	});
 
+	it('posts the usual alerts to the first channel', async () => {
+		await open([actions.panelSettings], [], [], []);
+		daemon.on('POST', '/admin/webhooks', () => Response.json(ops, { status: 201 }));
+		daemon.on('POST', '/admin/alert-rules', ({ body }) => Response.json(rule(body as AlertRule)));
+		const usual = await screen.findByRole('switch', { name: 'Post the usual alerts here' });
+		expect(usual.getAttribute('aria-checked'), 'ticked for the first channel').toBe('true');
+
+		await type('Name', 'Raid alerts');
+		await type('URL', 'https://discord.com/api/webhooks/1/secret-token');
+		await click(screen.getByRole('button', { name: 'Add channel' }));
+		await vi.waitFor(() => expect(daemon.requests('POST', '/admin/alert-rules')).toHaveLength(3));
+		expect(daemon.requests('POST', '/admin/alert-rules').map((r) => r.body)).toEqual([
+			{ condition_kind: 'instance_down', webhook_ids: [ops.id] },
+			{ condition_kind: 'backup_failed', webhook_ids: [ops.id] },
+			{ condition_kind: 'new_game_build', webhook_ids: [ops.id] }
+		]);
+	});
+
+	it('leaves the switch off once the page has a channel', async () => {
+		await open([actions.panelSettings]);
+		const usual = await screen.findByRole('switch', { name: 'Post the usual alerts here' });
+		expect(usual.getAttribute('aria-checked')).toBe('false');
+	});
+
 	it('shows the daemon’s refusal of an address', async () => {
 		await open([actions.panelSettings]);
 		daemon.on('POST', '/admin/webhooks', () =>
