@@ -409,9 +409,18 @@ describe('managing the server', () => {
 		);
 	});
 
-	it('says a running server must be stopped to clone it, and offers no link', async () => {
+	it('links to cloning a running server, which the clone stops first', async () => {
 		await open([actions.view, actions.clone], instance({ state: 'running' }));
-		expect(screen.getByText('Stop this server to clone it.')).toBeTruthy();
+		expect(screen.getByText('Clone', { selector: 'a' }).getAttribute('href')).toBe(
+			'/instances/inst-a/clone'
+		);
+	});
+
+	it('offers no link to cloning a server that is changing state', async () => {
+		await open([actions.view, actions.clone], instance({ state: 'stopping' }));
+		expect(
+			screen.getByText('Wait for this server to stop or start before cloning it.')
+		).toBeTruthy();
 		expect(screen.getByText('Clone', { selector: 'a' }).hasAttribute('href')).toBe(false);
 	});
 

@@ -209,8 +209,8 @@ template, a template file or a template code that someone shared. See
 
 ### Clone a server
 
-Administrators can copy an existing server. Stop the source server, open its
-**Settings**, and choose **Clone** under **Manage server**. Enter a panel name for
+Administrators can copy an existing server. Open its **Settings** and choose **Clone**
+under **Manage server**. Enter a panel name for
 the copy and choose **Clone server**.
 
 The copy gets the world, the installed game build, mods, configuration files with their
@@ -218,7 +218,12 @@ history, launch settings and the server password. It gets its own ports, identit
 directories, and stays stopped when it is ready. Users, access grants and the source
 server's backups are not copied. After cloning, the two servers are independent.
 
-Cloning never stops the source server for you; it is refused while the source runs.
+A server is copied while it is stopped, so the copy is exact. On a running server the page
+offers **Stop and clone**: one **Stop and clone** job disconnects players, stops the server
+(which saves its world), clones it and, with **Start the server again when done** left on,
+starts the source again. Nothing is copied if the stop does not confirm the world was saved,
+and the source is not started again after a failed clone. Copying the files takes a few
+minutes, during which the source stays down.
 
 ### Recover an unclaimed server
 

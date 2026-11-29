@@ -364,7 +364,7 @@ before. With it, the caller also needs `instance.stop`, and `instance.start` whe
 set, or the answer is `403`. On a stopped server both fields are ignored. The job returned
 for a running server holds the instance's chain lock and runs each step as its own job:
 a stop, the action, and a start when asked. A failed step ends it, so nothing starts the server
-after a failed restore or update. A stop that does not confirm the world was saved also ends it,
+after a failed restore, update or clone. A stop that does not confirm the world was saved also ends it,
 with `error_code` `backup_unverifiable`, before anything archives or replaces the world. It cannot be cancelled, and it is refused with
 `409 insufficient_disk` before anything stops while the data root is below its free-space floor.
 
@@ -373,6 +373,7 @@ with `error_code` `backup_unverifiable`, before anything archives or replaces th
 | `POST /instances/{id}/backups/{bid}/restore` | `stop_and_restore` |
 | `POST /instances/{id}/worlds/{name}/restore` | `stop_and_restore` |
 | `POST /instances/{id}/update` | `stop_and_update` |
+| `POST /instances/{id}/clone` | `stop_and_clone` |
 
 `POST /api/v1/jobs/{job_id}/cancel` requests cancellation and returns 204. Cancellation
 is cooperative and can be refused with `409 job_not_cancellable` after a job
@@ -426,7 +427,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}`                         | Server settings and current state.                                    |
 | `PATCH`  | `/instances/{id}`                         | Update supplied settings.                                             |
 | `DELETE` | `/instances/{id}`                         | Delete a stopped server; returns a job.                               |
-| `POST`   | `/instances/{id}/clone`                   | Copy a stopped server; returns a job.                                 |
+| `POST`   | `/instances/{id}/clone`                   | Copy a server, stopping a running one if asked; returns a job.        |
 | `GET`    | `/instances/{id}/capabilities`            | Available server capabilities.                                        |
 | `POST`   | `/instances/{id}/commands`                | Send one console command over RCON; returns the reply.                |
 | `POST`   | `/instances/{id}/world-tools`             | Back up, start and run a world-maintenance mod's command; returns a job. |
@@ -578,7 +579,10 @@ too. Kept data is listed and removed through [`/admin/leftovers`](#cache).
 `POST /api/v1/instances/{id}/clone` with `{"name": "Copy of Friends"}` copies a stopped
 server: world, game build, mods, configuration files, launch settings and password. The
 copy gets its own ports and identity and is left stopped. Users, grants and backups are
-not copied. A source that is not stopped answers `409 invalid_state`.
+not copied. A source that is not stopped answers `409 instance_must_be_stopped`, unless it is
+running and the body adds `"stop": true` (and `"start": true` to start it again), as described
+under jobs; a name another server holds is then refused with `409 name_taken` before anything
+stops.
 
 ### Test updates on a copy
 

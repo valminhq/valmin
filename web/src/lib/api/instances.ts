@@ -562,7 +562,8 @@ export const instances = {
 	start: (id: string) => api.post<Job>(`/instances/${id}/start`),
 	stop: (id: string) => api.post<Job>(`/instances/${id}/stop`),
 	restart: (id: string) => api.post<Job>(`/instances/${id}/restart`),
-	clone: (id: string, name: string) => api.post<Job>(`/instances/${id}/clone`, { name }),
+	clone: (id: string, name: string, around?: AroundStop) =>
+		api.post<Job>(`/instances/${id}/clone`, { name, ...around }),
 	acknowledge: (id: string) => api.post<Instance>(`/instances/${id}/acknowledge`),
 	/** Roll the server's world back to another world already in its savedir — the game's own
 	 * rolling saves, in practice. The daemon snapshots what it replaces before it swaps. */
