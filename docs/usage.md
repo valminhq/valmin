@@ -72,7 +72,7 @@ appears only for someone who may take it.
 game backups kept, and remote uploads), **Mod history** (what a mod change saves first),
 **Power** (auto-stop and the watchdog), **Game version**, **Gameplay**, **Status page** and
 **Limits**, then **Copy or share this server** and **Delete this server**. On a wide screen a
-list of the sections stays at the left. Each section says when its changes take effect: some at
+list of the sections stays at the left; on a phone, **Go to a section…** stays at the top. Each section says when its changes take effect: some at
 once, some on the next start. One save bar at the bottom saves every section together. A field
 is disabled for someone who may not change it. The backup counts show to those who may list
 backups, the remote upload policy to those who may also delete them, and **Mod history** to those

@@ -168,7 +168,13 @@
 						{/if}
 					</p>
 				{/if}
-				<div class="flex w-full items-center gap-x-4 gap-y-2 sm:ml-auto sm:w-auto">
+				<!-- On a phone, the server switcher takes its own row; More alone stays beside Start. -->
+				<div
+					class={[
+						'flex items-center gap-x-4 gap-y-2 sm:ml-auto sm:w-auto',
+						instance && instanceList.items.length > 1 && 'w-full'
+					]}
+				>
 					{#if instance && instanceList.items.length > 1}
 						<label class="sr-only" for="server-switcher">Switch server</label>
 						<NativeSelect
