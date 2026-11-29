@@ -807,7 +807,10 @@ describe('the schedules editor', () => {
 
 	it('shows a run time once when the viewer shares the schedule’s zone', async () => {
 		zones.viewer = 'UTC';
-		const rows = [schedule({ timezone: 'UTC', upcoming_runs: ['2026-09-26T04:00:00Z'] })];
+		const rows = [
+			schedule({ id: 'a', timezone: 'UTC', upcoming_runs: ['2026-09-26T04:00:00Z'] }),
+			schedule({ id: 'b', timezone: 'UTC', upcoming_runs: ['2026-09-27T04:00:00Z'] })
+		];
 		await open([actions.backupsCreate], { rows, timezone: 'UTC' });
 
 		await screen.findByRole('heading', { name: 'Upcoming runs' });
@@ -816,10 +819,33 @@ describe('the schedules editor', () => {
 	});
 
 	it('says no runs are coming up while every schedule is paused', async () => {
-		await open([actions.backupsCreate], { rows: [schedule({ enabled: false })] });
+		await open([actions.backupsCreate], {
+			rows: [schedule({ id: 'a', enabled: false }), schedule({ id: 'b', enabled: false })]
+		});
 
 		expect(await screen.findByText('No runs are coming up.')).toBeTruthy();
 		expect(upcoming()).toHaveLength(0);
+	});
+
+	it('leaves Upcoming runs out for one schedule unless its run is held', async () => {
+		const one = schedule({ timezone: 'UTC', upcoming_runs: ['2026-09-26T04:00:00Z'] });
+		await open([actions.backupsCreate], { rows: [one], timezone: 'UTC' });
+		await screen.findByText(/^next /);
+		expect(screen.queryByRole('heading', { name: 'Upcoming runs' })).toBeNull();
+	});
+
+	it('shows Upcoming runs for one schedule whose run waits for players', async () => {
+		const held = schedule({
+			kind: 'restart',
+			timezone: 'UTC',
+			wait_for_empty: true,
+			deferred_since: '2026-09-25T03:30:00Z',
+			deferred_until: '2026-09-25T05:30:00Z',
+			upcoming_runs: ['2026-09-26T03:00:00Z']
+		});
+		await open([actions.restart], { rows: [held], timezone: 'UTC' });
+		await screen.findByRole('heading', { name: 'Upcoming runs' });
+		expect(upcoming()[0]).toMatch(/Waiting for players to leave/);
 	});
 
 	it('creates daily and weekly schedules in the browser zone', async () => {

@@ -383,7 +383,9 @@ in the form are not part of the run; save them first. The job history shows the 
 **Run now**; turn its waiting off to let the held run start within a minute. A paused
 schedule can be run this way too.
 
-**Upcoming runs** lists the next runs of every enabled schedule, earliest first.
+**Upcoming runs** lists the next runs of every enabled schedule, earliest first. With a single
+schedule it shows only while that schedule's run waits for players, since its row already says
+when it runs next.
 
 A scheduled restart or backup stops the server and disconnects its players. To avoid that,
 turn on **Wait until no players are connected** when you add or edit the schedule. A due

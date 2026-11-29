@@ -575,7 +575,8 @@
 				{/if}
 			</p>
 
-			{#if !loading && mine.length > 0}
+			<!-- With one schedule, its row already says when it runs next. -->
+			{#if !loading && (mine.length > 1 || upcoming.some((run) => run.held))}
 				<section class="grid gap-2" aria-labelledby="upcoming-runs">
 					<h3 id="upcoming-runs" class="text-sm font-medium">Upcoming runs</h3>
 					{#if upcoming.length === 0}
@@ -917,7 +918,7 @@
 						<p class="text-sm text-muted-foreground">
 							Five fields: minute, hour, day of month, month, day of week. Shorthands such as
 							<span class="font-mono">@daily</span> work too. Once {editBase ? 'saved' : 'added'},
-							its next runs appear under Upcoming runs.
+							its next run shows in the schedule list.
 						</p>
 					</div>
 				{:else}
