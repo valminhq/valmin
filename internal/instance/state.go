@@ -237,6 +237,7 @@ var requires = map[jobs.Kind][]State{
 	// stop_and_restore and stop_and_update exist only to take a running server through a stop.
 	jobs.KindStopAndRestore: {StateRunning},
 	jobs.KindStopAndUpdate:  {StateRunning},
+	jobs.KindStopAndClone:   {StateRunning},
 }
 
 // AllowedFrom returns, sorted, the states kind may be claimed from — the `allowed_states`

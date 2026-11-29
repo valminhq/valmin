@@ -192,8 +192,8 @@ func TestCloneRefusesRunningSourceWithoutStoppingIt(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("clone running source = %d, want 409 (%s)", rec.Code, rec.Body)
 	}
-	if got := errCode(t, rec); got != "invalid_state" {
-		t.Errorf("error code = %q, want invalid_state", got)
+	if got := errCode(t, rec); got != "instance_must_be_stopped" {
+		t.Errorf("error code = %q, want instance_must_be_stopped", got)
 	}
 	source, err := db.InstanceByID(t.Context(), cloneSourceID)
 	if err != nil {
@@ -204,6 +204,65 @@ func TestCloneRefusesRunningSourceWithoutStoppingIt(t *testing.T) {
 	}
 	if got := countInstancesNamed(t, db, "running-copy"); got != 0 {
 		t.Errorf("refused clone left %d destination rows, want 0", got)
+	}
+}
+
+// postCloneOf posts a clone of instance id with body.
+func postCloneOf(t *testing.T, rt *Server, u *store.User, id string, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	return as(rt, u, httptest.NewRequest(http.MethodPost, clonePath(id), jsonBody(t, body)))
+}
+
+// Asserts a clone with "stop" stops a running source, clones it at rest as its own job, and
+// starts the source again only when the clone succeeded.
+func TestStopAndCloneOfARunningSource(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "running")
+	savesOnStop(w.fake)
+
+	rec := postCloneOf(t, w.rt, w.admin, seededInstanceID, map[string]any{"name": "copy", "stop": true, "start": true})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("clone = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if stub.Kind != "stop_and_clone" {
+		t.Errorf("kind = %q, want stop_and_clone", stub.Kind)
+	}
+	final := waitJob(t, w.rt, w.admin, stub.JobID)
+	if n := len(jobsOfKind(t, w.db, "stop")); n != 1 {
+		t.Errorf("%d stop jobs, want 1", n)
+	}
+	if n := len(jobsOfKind(t, w.db, "clone")); n != 1 {
+		t.Errorf("%d clone jobs, want 1", n)
+	}
+	// The clone itself succeeds only under the panel uid; either way the source ends as it should.
+	want, starts := "running", 1
+	if final.Status != "succeeded" {
+		want, starts = "stopped", 0
+	}
+	if got := stateOf(t, w.db); got != want {
+		t.Errorf("source state = %q after a %s clone, want %s", got, final.Status, want)
+	}
+	if n := len(jobsOfKind(t, w.db, "start")); n != starts {
+		t.Errorf("%d start jobs after a %s clone, want %d", n, final.Status, starts)
+	}
+}
+
+// Asserts a stop and clone is refused before anything stops for a name another server holds.
+func TestStopAndCloneRefusesBeforeStopping(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "running")
+
+	rec := postCloneOf(t, w.rt, w.admin, seededInstanceID, map[string]any{"name": "inst-a", "stop": true})
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "name_taken" {
+		t.Errorf("taken name = %d %s, want 409 name_taken", rec.Code, rec.Body)
+	}
+	if got := stateOf(t, w.db); got != "running" {
+		t.Errorf("state = %q, want running", got)
+	}
+	if n := len(jobsOfKind(t, w.db, "stop")); n != 0 {
+		t.Errorf("%d stop jobs, want 0", n)
 	}
 }
 

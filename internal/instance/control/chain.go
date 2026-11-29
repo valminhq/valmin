@@ -375,7 +375,12 @@ func chainFailureCode(err error) string {
 		return child.code
 	case errors.As(err, &conflict):
 		return errcode.JobInProgress.String()
-	case errors.Is(err, errWrongState), errors.Is(err, errStoppedElsewhere):
+	case errors.Is(err, store.ErrInstanceNameTaken):
+		return errcode.NameTaken.String()
+	case errors.Is(err, store.ErrBasePortTaken), errors.Is(err, instance.ErrPortsExhausted):
+		return errcode.PortExhausted.String()
+	case errors.Is(err, errWrongState), errors.Is(err, errStoppedElsewhere),
+		errors.Is(err, store.ErrInstanceNotStopped):
 		return errcode.InvalidState.String()
 	case errors.Is(err, errCommandFailed):
 		return errcode.Unavailable.String()
