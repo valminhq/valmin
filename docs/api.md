@@ -1107,9 +1107,12 @@ names the mod behind each capability: `{"rcon": "Tristan-ValheimRcon", "upgrade_
 "JereKuusela-Upgrade_World", "fresh_world": "sighsorry-FreshWorld"}`.
 
 `POST /instances/{id}/world-tools` needs `world.tools`, which only administrators hold, and a stopped server with the
-tool's mod and `Tristan-ValheimRcon` installed and enabled. It returns `202` with a `world_tool` job that
-runs up to four steps in order: it backs up the world as a `pre_update` backup (left out when the
-server has no world yet), starts the server, waits for the log line that says its world loaded (for
+tool's mod and `Tristan-ValheimRcon` installed and enabled. A running server is accepted with
+`"stop": true` in the body, which also needs `instance.stop`; without it the answer is
+`409 instance_must_be_stopped`. It returns `202` with a `world_tool` job that runs up to four
+steps in order: it backs up the world as a `pre_update` backup (left out when a stopped
+server has no world yet; on a running server the backup stops it, archives the world only once
+its save is confirmed, and starts it again), starts the server, waits for the log line that says its world loaded (for
 at most the ready timeout, three minutes by default, then goes on), and sends one command over RCON,
 which it must deliver. The backup and the start are jobs of their own in the
 job history, carrying the requester. The server keeps running afterwards. The job ends once the command

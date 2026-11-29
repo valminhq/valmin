@@ -41,9 +41,18 @@ func TestRunWorldToolRefuses(t *testing.T) {
 			"unknown action", `{"tool":"fresh_world","action":"world_clean"}`,
 			nil, http.StatusUnprocessableEntity, "validation_failed",
 		},
-		{"running server", worldClean, func(t *testing.T, db *store.DB) {
+		{"running server without stop", worldClean, func(t *testing.T, db *store.DB) {
 			seed(t, db, `UPDATE instances SET state = 'running' WHERE id = 'inst-a'`)
-		}, http.StatusConflict, "invalid_state"},
+		}, http.StatusConflict, "instance_must_be_stopped"},
+		{
+			"starting server",
+			`{"tool":"upgrade_world","action":"world_clean","stop":true}`,
+			func(t *testing.T, db *store.DB) {
+				seed(t, db, `UPDATE instances SET state = 'starting' WHERE id = 'inst-a'`)
+			},
+			http.StatusConflict,
+			"invalid_state",
+		},
 		{"tool not installed", worldClean, func(t *testing.T, db *store.DB) {
 			seedMod(t, db, command.ValheimRCONPackage)
 		}, http.StatusConflict, "unsupported"},

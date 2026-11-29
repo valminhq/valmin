@@ -527,9 +527,11 @@ The card is shown to administrators only, because the commands go over RCON unre
 | World clean     | Upgrade World | `world_clean start`           | Removes objects and locations of uninstalled mods, duplicates and extra saved data.   |
 | Run now         | FreshWorld    | `freshworld`                  | Restores zones, resources and locations as the mod's own config file describes.        |
 
-The server must be stopped. After you type the world's name to confirm, Valmin backs up the
-world as a **pre update** backup, starts the server, waits for the world to load, and sends
-the command over RCON. The backup and the start show in the job history as jobs of their own.
+After you type the world's name to confirm, Valmin backs up the world as a **pre update**
+backup, starts the server, waits for the world to load, and sends the command over RCON. On a
+running server, which only someone who may stop it can do this for, the backup disconnects
+players and stops the server first, and archives nothing unless the game confirms the world was
+saved. The backup and the start show in the job history as jobs of their own.
 The server keeps running. If a step fails, the job stops there and the server stays as that
 step left it: stopped if the backup failed, running if the command could not be sent. The job
 ends once the command is sent; the mod then works for a while

@@ -117,4 +117,34 @@ describe('the world tools panel', () => {
 			action: 'world_clean'
 		});
 	});
+
+	it('stops a running server first for a member who may stop it', async () => {
+		capabilities({ upgrade_world: true, fresh_world: false });
+		daemon.on('POST', '/instances/inst-a/world-tools', () =>
+			Response.json(job({ job_id: 'job-1', kind: 'world_tool', status: 'queued' }), {
+				status: 202
+			})
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'world_tool' })));
+		await open({ state: 'running' }, [actions.view, actions.worldTools, actions.stop]);
+
+		await vi.waitFor(() => expect(button('Clean world').disabled).toBe(false));
+		expect(screen.queryByText(/Stop the server first/)).toBeNull();
+		await click(button('Clean world'));
+		expect((await screen.findByRole('dialog')).textContent).toContain(
+			'Connected players are disconnected'
+		);
+		await fireEvent.input(await screen.findByLabelText(/to confirm/), {
+			target: { value: 'MyWorld' }
+		});
+		await click(button('Clean the world'));
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/world-tools')[0]?.body).toEqual({
+				tool: 'upgrade_world',
+				action: 'world_clean',
+				stop: true
+			})
+		);
+	});
 });

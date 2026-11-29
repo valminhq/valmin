@@ -67,6 +67,8 @@ export interface WorldToolRequest {
 	action: 'zones_reset' | 'upgrade' | 'world_clean' | 'run';
 	operation?: string;
 	min_distance_m?: number;
+	/** Stops a running server first. */
+	stop?: boolean;
 }
 
 export interface CommandResult {
@@ -479,7 +481,8 @@ export const instances = {
 	capabilities: (id: string) => api.get<CommandCapabilities>(`/instances/${id}/capabilities`),
 	command: (id: string, command: string) =>
 		api.post<CommandResult>(`/instances/${id}/commands`, { command }),
-	/** Backs up the stopped world, starts the server and runs the tool's command. */
+	/** Stops a running server when asked, backs up the world, starts the server and runs the
+	 * tool's command. */
 	runWorldTool: (id: string, request: WorldToolRequest) =>
 		api.post<Job>(`/instances/${id}/world-tools`, request),
 	/** Not folded into stats(): that one is an in-memory sample, this one walks the instance's
