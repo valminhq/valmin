@@ -1664,6 +1664,10 @@ Under **Channels**, enter a name, choose the receiver and paste the webhook URL,
 panel stores it encrypted and never shows it again. It must be an `https://` address on the
 public internet. Names are unique among the shared channels and among each server's own.
 
+**Post the usual alerts here**, on while the page has no channel of its own yet, adds a
+**Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the
+Administration page, posting to the new channel. Turn it off to add a channel with no rules.
+
 A channel posts only what rules send it; a channel no enabled rule names says **No rule posts
 here yet**. While a page has no rules, **Add starter rules** under **Rules** adds a
 **Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the

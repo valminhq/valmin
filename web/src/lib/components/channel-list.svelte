@@ -6,6 +6,7 @@
 		Webhook
 	} from '#lib/api/notifications.js';
 	import { formatInstant } from '#lib/api/schedules.js';
+	import { starterKinds } from '#lib/notification-events.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -47,6 +48,9 @@
 
 	const ready = $derived(name.trim() !== '' && url.trim() !== '' && !saving);
 	const editable = (c: Webhook) => (c.instance_id ?? undefined) === server;
+	/** Whether the channel being added gets the starter rules; ticked while this page has no
+	 * channel of its own yet. */
+	let usual = $derived(!channels.some(editable));
 	const unrouted = (c: Webhook) => !rules.some((r) => r.enabled && r.webhook_ids.includes(c.id));
 
 	async function act(call: () => Promise<unknown>) {
@@ -62,11 +66,23 @@
 		}
 	}
 
+	/** Adds the channel, then, when asked, one starter rule of each kind posting to it. The page
+	 * is re-read even when a rule fails, so the new channel and the rules made show at once. */
 	const add = () =>
 		act(async () => {
-			await api.webhooks.create({ name: name.trim(), kind, url: url.trim() });
+			const withRules = usual;
+			const created = await api.webhooks.create({ name: name.trim(), kind, url: url.trim() });
 			name = '';
 			url = '';
+			if (!withRules) return;
+			try {
+				for (const condition_kind of starterKinds(!server)) {
+					await api.rules.create({ condition_kind, webhook_ids: [created.id] });
+				}
+			} catch (err) {
+				onchange();
+				throw err;
+			}
 		});
 	const test = (c: Webhook) =>
 		act(async () => {
@@ -168,6 +184,17 @@
 				Must be an <code>https://</code> address on the public internet. Addresses on this machine or
 				its network are refused, and the panel does not follow redirects.
 			</p>
+		</div>
+		<div class="flex items-start gap-3">
+			<Switch id="webhook-usual" bind:checked={usual} />
+			<div class="grid gap-1">
+				<Label for="webhook-usual">Post the usual alerts here</Label>
+				<p class="text-sm text-muted-foreground">
+					Adds rules for <strong>Stopped unexpectedly</strong> and
+					<strong>Backup failed</strong>{#if !server}, and <strong>New game build</strong>{/if},
+					posting to this channel.
+				</p>
+			</div>
 		</div>
 		<Button class="justify-self-start" disabled={!ready} onclick={add}>Add channel</Button>
 	</div>
