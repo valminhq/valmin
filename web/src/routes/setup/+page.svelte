@@ -56,7 +56,15 @@
 				</div>
 				<div class="grid gap-2">
 					<Label for="username">Username</Label>
-					<Input id="username" name="username" autocomplete="username" bind:value={username} />
+					<Input
+						id="username"
+						name="username"
+						autocomplete="username"
+						autocapitalize="none"
+						autocorrect="off"
+						spellcheck="false"
+						bind:value={username}
+					/>
 					{#if fieldError?.field('username')}
 						<p class="text-sm text-destructive">{fieldError.field('username')}</p>
 					{/if}

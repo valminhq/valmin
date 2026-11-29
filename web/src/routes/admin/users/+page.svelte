@@ -345,7 +345,15 @@
 				<Card.Content class="grid gap-4 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
 					<div class="grid gap-2">
 						<Label for="username">Username</Label>
-						<Input id="username" autocomplete="off" required bind:value={username} />
+						<Input
+							id="username"
+							autocomplete="off"
+							autocapitalize="none"
+							autocorrect="off"
+							spellcheck="false"
+							required
+							bind:value={username}
+						/>
 					</div>
 					<div class="grid gap-2">
 						<Label for="new-role">Panel role</Label>
