@@ -73,6 +73,40 @@ async function open(
 	return view;
 }
 
+/** Answers the rollback preview of setup-1, which can restore the archive `older`. */
+function mockPreview() {
+	daemon.on('GET', '/instances/inst-a/setups/setup-1/preview', () =>
+		Response.json({
+			etag: 'e1',
+			ready: true,
+			stop_required: false,
+			problems: [],
+			current: { build: '100', launch: {}, mods: [], configs: [] },
+			setup: {
+				id: 'setup-1',
+				name: 'Before updating Ns-A',
+				mods: [],
+				instance: {},
+				configs: [],
+				world_backups: [
+					{ id: 'older', world_name: 'World', created_at: '2026-09-20T12:00:00Z', consistent: true }
+				]
+			}
+		})
+	);
+}
+
+/** Waits for the rollback under the archive's row and asserts it chose that archive's world. */
+async function expectRollbackWithWorld(archiveId: string) {
+	const panel = await screen.findByTestId('restore-with-mods');
+	await within(panel).findByTestId('rollback-preview');
+	const chosen = within(panel)
+		.getAllByRole<HTMLInputElement>('radio')
+		.find((radio) => radio.checked);
+	expect(chosen?.value).toBe(archiveId);
+	return panel;
+}
+
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
 
@@ -555,11 +589,16 @@ describe('the backups panel', () => {
 		await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
 
 		await click(screen.getAllByRole('button', { name: 'Restore' })[1]);
+		mockPreview();
 		const warning = within(await screen.findByRole('dialog')).getByTestId('restore-mods-warning');
-		const link = within(warning).getByRole('link', {
-			name: 'Roll back to Before updating Ns-A with this world instead'
-		});
-		expect(link.getAttribute('href')).toBe('/instances/inst-a/setups?setup=setup-1&world=older');
+		await click(
+			within(warning).getByRole('button', {
+				name: 'Roll back to Before updating Ns-A with this world instead'
+			})
+		);
+
+		await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		await expectRollbackWithWorld('older');
 	});
 
 	it('offers to restore a world with its mods straight from its row', async () => {
@@ -575,11 +614,74 @@ describe('the backups panel', () => {
 			]
 		});
 
-		const links = screen.getAllByRole('link', { name: 'Restore with its mods' });
-		expect(links).toHaveLength(1);
-		expect(links[0].getAttribute('href')).toBe(
+		mockPreview();
+		const buttons = screen.getAllByRole('button', { name: 'Restore with its mods' });
+		expect(buttons).toHaveLength(1);
+		await click(buttons[0]);
+
+		const panel = await expectRollbackWithWorld('older');
+		expect(within(panel).getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=setup-1&world=older'
 		);
+		await click(within(panel).getByRole('button', { name: 'Close' }));
+		expect(screen.queryByTestId('restore-with-mods')).toBeNull();
+	});
+
+	it('keeps a finished rollback and its result under the row while the list is read again', async () => {
+		await open([actions.backupsList, actions.backupsRestore, actions.setupsManage], {
+			archives: [
+				backup({
+					id: 'older',
+					mods_match_current: false,
+					matching_setups: [{ id: 'setup-1', name: 'Before updating Ns-A' }]
+				})
+			]
+		});
+		mockPreview();
+		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => Response.json(job()));
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(
+				job({ kind: 'setup_rollback', status: 'succeeded', progress: 100, message: 'Rolled back' })
+			)
+		);
+
+		await click(button('Restore with its mods'));
+		const panel = await expectRollbackWithWorld('older');
+		await click(within(panel).getByRole('button', { name: 'Roll back to this version' }));
+		await confirmTyping('inst-a', 'Roll back');
+
+		await vi.waitFor(() => expect(daemon.requests('GET', list)).toHaveLength(2));
+		expect(screen.getByTestId('restore-with-mods')).toBe(panel);
+		expect(within(panel).getByText(/Rolled back/)).toBeTruthy();
+	});
+
+	it('keeps the rows and an open rollback when reading the list again fails', async () => {
+		await open([actions.backupsList, actions.backupsRestore], {
+			archives: [
+				backup({
+					id: 'older',
+					mods_match_current: false,
+					matching_setups: [{ id: 'setup-1', name: 'Before updating Ns-A' }],
+					world_attention: [{ code: 'shrunk', message: 'The world shrank.' }]
+				})
+			]
+		});
+		mockPreview();
+		await click(button('Restore with its mods'));
+		const panel = await expectRollbackWithWorld('older');
+
+		daemon.on('GET', list, () =>
+			Response.json({ error: { code: 'internal', message: 'x', request_id: 'r' } }, { status: 500 })
+		);
+		daemon.on(
+			'POST',
+			'/instances/inst-a/backups/older/acknowledge',
+			() => new Response(null, { status: 204 })
+		);
+		await click(button('Acknowledge'));
+
+		await screen.findByRole('button', { name: 'Retry loading backups' });
+		expect(screen.getByTestId('restore-with-mods')).toBe(panel);
 	});
 
 	it('says what a restore replaces and what it leaves alone, on the page and in the confirmation', async () => {
