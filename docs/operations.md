@@ -321,6 +321,13 @@ rollback with its world adds at most one archive.
 On **Maintenance**, choose **What to run** and **How often**, then choose
 **Add schedule** to run backups, restarts, game updates or update tests on their own.
 
+Three buttons above the form fill it with a common schedule, for you to adjust and add:
+**Nightly restart with warning** restarts at 04:00 once players have left, waiting at most
+15 minutes and warning them in chat when the RCON mod is installed. **Daily backup when
+empty** backs up at 04:00 once players have left, waiting at most 2 hours. **Test updates
+nightly and apply if clean** tests game and mod updates on a copy at 05:00 and applies them when every
+mod loads and nobody is on. Each shows only to someone who may schedule what it runs.
+
 New schedules use the browser's time zone, including across daylight saving changes.
 Existing schedules keep the time zone they were created with (UTC for schedules created
 before this change) until you move them, as described below. Upcoming runs, each
