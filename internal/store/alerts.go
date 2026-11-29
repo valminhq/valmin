@@ -292,6 +292,30 @@ func markNotified(ctx context.Context, ex *sql.Tx, claim *Notification, now time
 	return n > 0, nil
 }
 
+// OpenedAlertChannels lists the webhooks that were given the opening of a condition, by any rule.
+func (db *DB) OpenedAlertChannels(ctx context.Context, conditionID string) ([]string, error) {
+	rows, err := db.Reader.QueryContext(ctx, `
+		SELECT DISTINCT d.webhook_id FROM alert_notifications n
+		JOIN webhook_deliveries d ON d.event_id = n.event_id
+		WHERE n.condition_id = ? AND n.edge = ?`, conditionID, EdgeOpened)
+	if err != nil {
+		return nil, fmt.Errorf("read channels told of condition %s: %w", conditionID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read channels told of condition %s: %w", conditionID, err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read channels told of condition %s: %w", conditionID, err)
+	}
+	return ids, nil
+}
+
 // NotifiedEvent is the event one rule sent one edge of one condition as, "" when it was not sent
 // or was claimed before the event was recorded.
 func (db *DB) NotifiedEvent(ctx context.Context, conditionID, ruleID, edge string) (string, error) {
