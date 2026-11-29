@@ -59,6 +59,12 @@ export interface AroundStop {
 	start?: boolean;
 }
 
+/** Lets a stop, restart or consistent backup of a running server warn its players and wait up
+ * to `wait_minutes` (1 to 60) for them to leave first, as one cancellable sequence job. */
+export interface PlayerWait {
+	wait_minutes: number;
+}
+
 export interface Job {
 	job_id: string;
 	kind: string;

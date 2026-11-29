@@ -217,7 +217,7 @@ describe('the player-list screen', () => {
 		await vi.waitFor(() => expect(puts()).toHaveLength(1));
 		expect(daemon.requests('POST', '/instances/inst-a/restart')).toHaveLength(0);
 
-		await click(screen.getByRole('button', { name: 'Restart server' }));
+		await click(screen.getByRole('button', { name: 'Restart' }));
 		const dialog = await screen.findByRole('dialog');
 		await click(within(dialog).getByRole('button', { name: 'Restart' }));
 		await vi.waitFor(() =>
@@ -228,7 +228,7 @@ describe('the player-list screen', () => {
 	it('offers no restart without the restart action', async () => {
 		await open([actions.view, actions.playersManage]);
 		await card('Admins');
-		expect(screen.queryByRole('button', { name: 'Restart server' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
 	});
 });
 

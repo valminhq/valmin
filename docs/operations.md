@@ -9,7 +9,8 @@ Open **Backups** on a server. Two buttons make a backup now:
 - **Stop and back up** makes a consistent archive. Valmin stops a running server,
   waits for the world save to finish, makes the archive, and starts the server again.
   The server is offline for the whole backup, so on a running server the button asks first,
-  as **Stop** does. A server that was already stopped stays stopped.
+  as **Stop** does, and can [wait for the players to leave](usage.md#start-stop-and-restart)
+  before it stops the server. A server that was already stopped stays stopped.
 - **Back up without stopping** is best-effort: an active save can produce an
   incomplete archive that may not restore. Use it only when you cannot allow downtime.
 

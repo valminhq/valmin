@@ -48,11 +48,14 @@ type starter interface {
 	Submit(ctx context.Context, input *control.StartSubmission) (*store.Job, error)
 }
 
-// chainer submits a chain of steps, or one lifecycle step as its own job.
+// chainer submits one lifecycle step as its own job, or after warning players and waiting for
+// them to leave.
 type chainer interface {
-	Submit(ctx context.Context, in *control.ChainSubmission) (*store.Job, error)
 	SubmitStep(
 		ctx context.Context, inst *store.Instance, step *control.ChainStep, origin control.StepOrigin,
+	) (*store.Job, error)
+	SubmitAfterPlayers(
+		ctx context.Context, inst *store.Instance, step *control.ChainStep, minutes int, origin control.StepOrigin,
 	) (*store.Job, error)
 }
 

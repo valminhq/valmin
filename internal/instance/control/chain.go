@@ -38,6 +38,8 @@ const (
 const (
 	MaxChainSteps  = 20
 	MaxWaitSeconds = 3600
+	// MaxPlayerWaitMinutes bounds how long SubmitAfterPlayers waits for players to leave.
+	MaxPlayerWaitMinutes = MaxWaitSeconds / 60
 )
 
 // ChainStep is one step of a chain. Command applies to StepCommand. Seconds applies to StepWait
@@ -296,6 +298,27 @@ func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, 
 		return nil, fmt.Errorf("submit chain for instance %s: %w", id, err)
 	}
 	return job, nil
+}
+
+// SubmitAfterPlayers submits step against the running inst. Given minutes, it warns the players
+// first and waits up to that long for them to leave, all as one chain job; without, the step is
+// its own job, as SubmitStep submits it.
+func (c *Chainer) SubmitAfterPlayers(
+	ctx context.Context, inst *store.Instance, step *ChainStep, minutes int, origin StepOrigin,
+) (*store.Job, error) {
+	if minutes <= 0 {
+		return c.SubmitStep(ctx, inst, step, origin)
+	}
+	left := time.Duration(minutes) * time.Minute
+	steps := []ChainStep{
+		{Type: StepCommand, Command: "say " + PlayerWarning([]ChainStep{*step}, left)},
+		{Type: StepWaitFor, Condition: ConditionEmpty, Seconds: minutes * 60},
+		*step,
+	}
+	return c.Submit(ctx, &ChainSubmission{
+		Instance: inst, Steps: steps, Kind: jobs.KindChain, From: instance.StateRunning,
+		RequestedBy: origin.RequestedBy, Audit: origin.Audit, Payload: ChainPayload{Steps: steps},
+	})
 }
 
 // ChainCancelPolicy lets a chain be cancelled at any point: the step in flight finishes on its

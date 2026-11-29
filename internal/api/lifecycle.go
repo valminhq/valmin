@@ -113,6 +113,36 @@ func (h *Instances) submitAroundStop(ctx context.Context, inst *store.Instance, 
 	})
 }
 
+// playerWait is the optional body of a stop, restart or backup that takes a running server
+// down: the minutes to wait for its players to leave after warning them, 0 for none.
+type playerWait struct {
+	WaitMinutes int `json:"wait_minutes,omitempty"`
+}
+
+// decodePlayerWait reads the optional playerWait body, answering an out-of-range wait itself;
+// ok is false then.
+func decodePlayerWait(w http.ResponseWriter, r *http.Request) (req playerWait, ok bool) {
+	if err := DecodeOptional(r, &req); err != nil {
+		apierr.Write(w, r, err)
+		return req, false
+	}
+	if req.WaitMinutes < 0 || req.WaitMinutes > control.MaxPlayerWaitMinutes {
+		writeFieldError(w, r, "wait_minutes", apierr.FieldOutOfRange,
+			fmt.Sprintf("Between 0 and %d minutes.", control.MaxPlayerWaitMinutes))
+		return req, false
+	}
+	return req, true
+}
+
+// submitAfterPlayers queues step on the running inst after warning its players and waiting
+// req.WaitMinutes for them to leave, as one chain recorded under action.
+func (h *Instances) submitAfterPlayers(
+	ctx context.Context, inst *store.Instance, step, action, requestedBy string, req playerWait,
+) (*store.Job, error) {
+	return h.ctl.Chainer.SubmitAfterPlayers(ctx, inst, &control.ChainStep{Type: step}, req.WaitMinutes,
+		control.StepOrigin{RequestedBy: requestedBy, Audit: jobAudit(ctx, requestedBy, inst.ID, action, req)})
+}
+
 // start is POST /instances/{id}/start (04 §3, ADR-028): `stopped` only — `start` from
 // `error` is not permitted (12 §2.4), because a parked instance has probable world damage.
 func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +195,8 @@ func (h *Instances) submitStart(
 	})
 }
 
-// stop is POST /instances/{id}/stop (04 §3, ADR-028): graceful SIGINT, drain timeout.
+// stop is POST /instances/{id}/stop: graceful SIGINT, drain timeout. With wait_minutes it warns
+// the players and waits for them to leave first, as one chain job.
 func (h *Instances) stop(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -191,11 +222,21 @@ func (h *Instances) stop(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	wait, ok := decodePlayerWait(w, r)
+	if !ok {
+		return
+	}
 
-	job, err := h.ctl.Stopper.Submit(r.Context(), &control.StopSubmission{
-		Instance: inst, ContainerID: containerID, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, id, "instances.stop", struct{}{}),
-	})
+	var job *store.Job
+	var err error
+	if wait.WaitMinutes > 0 {
+		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepStop, "instances.stop", u.ID, wait)
+	} else {
+		job, err = h.ctl.Stopper.Submit(r.Context(), &control.StopSubmission{
+			Instance: inst, ContainerID: containerID, RequestedBy: u.ID,
+			Audit: jobAudit(r.Context(), u.ID, id, "instances.stop", struct{}{}),
+		})
+	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
@@ -203,8 +244,8 @@ func (h *Instances) stop(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
-// restart is POST /instances/{id}/restart (04 §3, ADR-028): `stopping`→`starting` as one
-// job (12 §2.2 — see internal/instance/state.go).
+// restart is POST /instances/{id}/restart: `stopping`→`starting` as one job. With wait_minutes
+// it warns the players and waits for them to leave first, as one chain job.
 func (h *Instances) restart(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -230,8 +271,18 @@ func (h *Instances) restart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	wait, ok := decodePlayerWait(w, r)
+	if !ok {
+		return
+	}
 
-	job, err := h.submitRestart(r.Context(), inst, containerID, u.ID, "")
+	var job *store.Job
+	var err error
+	if wait.WaitMinutes > 0 {
+		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepRestart, "instances.restart", u.ID, wait)
+	} else {
+		job, err = h.submitRestart(r.Context(), inst, containerID, u.ID, "")
+	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return

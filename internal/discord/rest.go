@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/valminhq/valmin/internal/instance/control"
 )
 
 // restAttempts bounds how often one call is retried after Discord rate-limits it.
@@ -51,7 +53,7 @@ func serverOption(description string) appCommand {
 // waitOption is the option of /restart, /stop and /backup saying how long to wait for players
 // to leave a running server.
 func waitOption() appCommand {
-	low, high := 0, maxWaitMinutes
+	low, high := 0, control.MaxPlayerWaitMinutes
 	return appCommand{
 		Type: optionInteger,
 		Name: "wait",

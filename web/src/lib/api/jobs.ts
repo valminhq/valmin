@@ -29,6 +29,9 @@ export function merge(current: Job | null, incoming: Job): Job {
 /** The job's row, which carries what a socket event does not, such as its error code. */
 export const getJob = (id: string) => api.get<Job>(`/jobs/${encodeURIComponent(id)}`);
 
+/** Asks a running job to stop at its next boundary; the job's own events report the outcome. */
+export const cancelJob = (id: string) => api.post<void>(`/jobs/${encodeURIComponent(id)}/cancel`);
+
 function fromMessage(current: Job | null, message: JobMessage): Job {
 	return {
 		...current,

@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { AroundStop, Job } from './types';
+import type { AroundStop, Job, PlayerWait } from './types';
 
 /**
  * One archive in the catalogue (`04 §3`). No path: the daemon keeps a filesystem path out of
@@ -110,8 +110,8 @@ export const backups = {
 	},
 	/** Returns a job, never the archive (ADR-028): a quiesced backup stops a server and can
 	 * run for minutes. */
-	create: (instanceId: string, mode: BackupMode) =>
-		api.post<Job>(`/instances/${instanceId}/backups?mode=${mode}`),
+	create: (instanceId: string, mode: BackupMode, wait?: PlayerWait) =>
+		api.post<Job>(`/instances/${instanceId}/backups?mode=${mode}`, wait),
 	restore: (instanceId: string, backupId: string, around?: AroundStop) =>
 		api.post<Job>(`/instances/${instanceId}/backups/${backupId}/restore`, around),
 	remove: (instanceId: string, backupId: string) =>

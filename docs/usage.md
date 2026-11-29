@@ -255,6 +255,16 @@ confirm, because both disconnect whoever is playing. A stop asks the game to shu
 waits up to two minutes for it to save the world, so a stop can take a while on a large
 world. Each action runs as an operation that you can follow on the overview.
 
+The Stop and Restart confirmations can wait for the players instead: turn on **Wait until no
+players are connected** and choose how long to wait at most, from 5 minutes to an hour. It is
+on by default when the panel counts players on the server. Players are warned in chat first
+if the server has an RCON mod. The server then stops or restarts as soon as the last player
+leaves, or when the wait runs out. While it waits, **Waiting for players to leave…** and
+**Cancel** replace Stop and Restart; cancelling during the wait leaves the server running. If
+the stop or restart fails once the wait is over, the reason shows beside the buttons. When the player
+count is unknown, which it can be for up to 10 minutes after a start, the wait runs its whole
+length. The Discord bot's `/restart` and `/stop` wait the same way.
+
 While a job runs on the server, such as a backup, a mod install or an update, its name shows
 beside the server's name on every page and links to the overview. The panel checks every few
 seconds, so a job can take a moment to appear. **Start** waits while a new server's setup is
@@ -279,7 +289,8 @@ two different badges:
 
 **pending restart** shows only on a running server, since a stopped one starts with the saved
 changes. The matching notice on the overview, Mods, Mod config and Settings pages shows only on a
-running server, and only to someone who may restart it.
+running server, and only to someone who may restart it. It has its own **Restart** button, which
+asks first and can wait for the players as the one beside the server's name does.
 
 ### The overview
 
@@ -1206,8 +1217,9 @@ Enter one ID per line, bare or with a platform prefix, and choose **Save list**.
 Under the field, each ID shows the names it was [seen](#seen-on-this-server) with on
 this server, or **not seen on this server**. A bare ID matches its prefixed form.
 Comments already in a file are kept but not shown. Saving does not restart the server.
-The game usually picks up the change while running; if it does not, use **Restart
-server** on this page. If someone else changed the list while you edited it, the
+The game usually picks up the change while running; if it does not, use **Restart**
+on this page, which asks and can wait for the players as the
+[one beside the server's name](#start-stop-and-restart) does. If someone else changed the list while you edited it, the
 panel shows the saved version and lets you discard your edits or overwrite it.
 
 The lists are files in the server's save directory. A world restore leaves them as

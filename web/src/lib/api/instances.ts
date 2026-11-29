@@ -1,6 +1,6 @@
 import { api } from './client';
 import type { ModSource } from './mods';
-import type { AroundStop, Job } from './types';
+import type { AroundStop, Job, PlayerWait } from './types';
 
 /** One line of `GET /instances/{id}/logs`. No `seq`: these come from Docker, while sequence
  * numbers belong to the panel's ring buffer, so the two cannot be spliced together. */
@@ -560,8 +560,8 @@ export const instances = {
 	 * running and deletes the copy. */
 	applyUpdateTest: (id: string) => api.post<Job>(`/instances/${id}/update-test/apply`),
 	start: (id: string) => api.post<Job>(`/instances/${id}/start`),
-	stop: (id: string) => api.post<Job>(`/instances/${id}/stop`),
-	restart: (id: string) => api.post<Job>(`/instances/${id}/restart`),
+	stop: (id: string, wait?: PlayerWait) => api.post<Job>(`/instances/${id}/stop`, wait),
+	restart: (id: string, wait?: PlayerWait) => api.post<Job>(`/instances/${id}/restart`, wait),
 	clone: (id: string, name: string, around?: AroundStop) =>
 		api.post<Job>(`/instances/${id}/clone`, { name, ...around }),
 	acknowledge: (id: string) => api.post<Instance>(`/instances/${id}/acknowledge`),

@@ -245,7 +245,7 @@
 			onchange={load}
 		/>
 
-		<RestartNotice instance={inst} canRestart={session.allowed(id).includes(actions.restart)} />
+		<RestartNotice instance={inst} allowed={session.allowed(id)} />
 
 		<MaintenanceNotice instanceId={inst.id} />
 

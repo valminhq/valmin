@@ -193,6 +193,31 @@ describe('the backups panel', () => {
 		expect(daemon.requests('POST', list)[0].query.get('mode')).toBe('quiesced');
 	});
 
+	// Players are waited for as Stop waits for them, on by default while any are connected.
+	it('waits for connected players before stopping for a backup', async () => {
+		await open([actions.backupsList, actions.backupsCreate, actions.statsRead], {
+			row: instance({ state: 'running' })
+		});
+		daemon.on('GET', '/instances/inst-a/stats', () =>
+			Response.json({ available: true, players: 3 })
+		);
+		daemon.on('POST', list, () => Response.json(job({ kind: 'chain' }), { status: 202 }));
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'chain' })));
+
+		await click(button('Stop and back up'));
+		const dialog = await screen.findByRole('dialog');
+		const wait = within(dialog).getByRole('switch', {
+			name: 'Wait until no players are connected'
+		});
+		await vi.waitFor(() => expect(wait.getAttribute('aria-checked')).toBe('true'));
+		expect(text(dialog)).toContain('The server stops once every player has left');
+
+		await click(within(dialog).getByRole('button', { name: 'Stop and back up' }));
+		await vi.waitFor(() => expect(daemon.requests('POST', list)).toHaveLength(1));
+		expect(daemon.requests('POST', list)[0].query.get('mode')).toBe('quiesced');
+		expect(daemon.requests('POST', list)[0].body).toEqual({ wait_minutes: 5 });
+	});
+
 	// What the next backup deletes is said before it is taken, for each kind on its own.
 	it('names what each kind of backup would remove, and says nothing when it removes none', async () => {
 		await open([actions.backupsList, actions.backupsCreate], {
