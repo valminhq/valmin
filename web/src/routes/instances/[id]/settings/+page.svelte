@@ -162,6 +162,17 @@
 		return holds(actions.settings) && holds(actions.modsList) && holds(actions.configEdit);
 	}
 
+	/** The phone index's choice, back to empty once scrolled to so the same one can be chosen
+	 * again. */
+	let jump = $state('');
+
+	/** Scrolls to the section chosen in the phone index and puts the index back to its prompt. */
+	async function jumpTo() {
+		document.getElementById(jump)?.scrollIntoView();
+		await tick();
+		jump = '';
+	}
+
 	$effect(() => {
 		void id;
 		untrack(() => void load());
@@ -499,7 +510,20 @@
 			</nav>
 
 			<div class="grid max-w-3xl min-w-0 gap-6">
-				<Card.Root id="general" class="scroll-mt-6">
+				<div class="sticky top-0 z-10 -my-2 bg-background py-2 lg:hidden">
+					<NativeSelect
+						aria-label="Go to a section"
+						class="w-full"
+						bind:value={jump}
+						onchange={jumpTo}
+					>
+						<option value="" disabled>Go to a section…</option>
+						{#each sections as section (section.id)}
+							<option value={section.id}>{section.label}</option>
+						{/each}
+					</NativeSelect>
+				</div>
+				<Card.Root id="general" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>General</Card.Title>
 						<Card.Description>
@@ -565,7 +589,7 @@
 					</Card.Content>
 				</Card.Root>
 
-				<Card.Root id="connections" class="scroll-mt-6">
+				<Card.Root id="connections" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>Connections</Card.Title>
 						<Card.Description>
@@ -632,7 +656,7 @@
 					</Card.Content>
 				</Card.Root>
 
-				<Card.Root id="backups" class="scroll-mt-6">
+				<Card.Root id="backups" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>Backups</Card.Title>
 						<Card.Description>
@@ -807,7 +831,7 @@
 				</Card.Root>
 
 				{#if canSeeSetups}
-					<Card.Root id="setups" class="scroll-mt-6">
+					<Card.Root id="setups" class="scroll-mt-16 lg:scroll-mt-6">
 						<Card.Header>
 							<Card.Title>Mod history</Card.Title>
 							<Card.Description>
@@ -879,7 +903,7 @@
 					</Card.Root>
 				{/if}
 
-				<Card.Root id="power" class="scroll-mt-6">
+				<Card.Root id="power" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>Power</Card.Title>
 						<Card.Description>
@@ -936,7 +960,7 @@
 				</Card.Root>
 
 				{#if canEditBranch}
-					<Card.Root id="game-version" class="scroll-mt-6">
+					<Card.Root id="game-version" class="scroll-mt-16 lg:scroll-mt-6">
 						<Card.Header>
 							<Card.Title>Game version</Card.Title>
 							<Card.Description>
@@ -970,7 +994,7 @@
 					</Card.Root>
 				{/if}
 
-				<Card.Root id="gameplay" class="scroll-mt-6">
+				<Card.Root id="gameplay" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>Gameplay</Card.Title>
 						<Card.Description>
@@ -1032,7 +1056,7 @@
 					</Card.Content>
 				</Card.Root>
 
-				<Card.Root id="status-page" class="scroll-mt-6">
+				<Card.Root id="status-page" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>Public status page</Card.Title>
 						<Card.Description>
@@ -1123,7 +1147,7 @@
 					</Card.Content>
 				</Card.Root>
 
-				<Card.Root id="limits" class="scroll-mt-6">
+				<Card.Root id="limits" class="scroll-mt-16 lg:scroll-mt-6">
 					<Card.Header>
 						<Card.Title>Resource limits</Card.Title>
 						<Card.Description>

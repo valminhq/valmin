@@ -142,7 +142,7 @@
 </script>
 
 {#if canClone || canShare}
-	<Card.Root id="manage" class="scroll-mt-6">
+	<Card.Root id="manage" class="scroll-mt-16 lg:scroll-mt-6">
 		<Card.Header>
 			<Card.Title>Copy or share this server</Card.Title>
 			<Card.Description>These take effect at once.</Card.Description>
@@ -289,7 +289,7 @@
 {/if}
 
 {#if canDelete}
-	<Card.Root id="delete" class="scroll-mt-6 border-destructive/40">
+	<Card.Root id="delete" class="scroll-mt-16 border-destructive/40 lg:scroll-mt-6">
 		<Card.Content class="flex flex-wrap items-center justify-between gap-3">
 			<div class="grid gap-1">
 				<p class="text-sm font-medium">Delete this server</p>
