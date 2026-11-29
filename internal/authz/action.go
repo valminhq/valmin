@@ -162,7 +162,7 @@ func GrantRoleOptions() []GrantRoleOption {
 func GrantExtraOptions() []GrantExtraOption {
 	return []GrantExtraOption{
 		{ModsManage, "Can install, update, and extract arbitrary third-party archives, and roll mods and " +
-			"config files back to a saved setup."},
+			"config files back to a version in the mod history."},
 		{ConfigEdit, "Can change mod settings through validated forms, see the passwords, tokens and " +
 			"webhooks they hold, and, with instance settings, share this server as a template or compare it."},
 		{ConfigRaw, "Can write arbitrary bytes to mod configuration files, and change mod settings " +

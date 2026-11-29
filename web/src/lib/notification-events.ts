@@ -311,7 +311,7 @@ export const PANEL_EVENTS: PanelEvent[] = [
 			['free', 'Free space', '4.5 GB'],
 			['alarm', 'Alert below', '10 GB']
 		],
-		'Delete old backups, worlds or saved setups, or free space on the host. Backups and updates fail once the disk is full.'
+		'Delete old backups, worlds or mod history versions, or free space on the host. Backups and updates fail once the disk is full.'
 	)
 ];
 

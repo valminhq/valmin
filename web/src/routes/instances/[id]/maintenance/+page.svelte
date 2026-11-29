@@ -1,13 +1,11 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { withLive } from '#lib/state/instances.svelte.js';
-	import AutoStopPanel from '#lib/components/auto-stop-panel.svelte';
-	import WatchdogPanel from '#lib/components/watchdog-panel.svelte';
-	import GameVersionPanel from '#lib/components/game-version-panel.svelte';
 	import ScheduledRuns from '#lib/components/scheduled-runs.svelte';
 	import SchedulesEditor from '#lib/components/schedules-editor.svelte';
 	import Problem from '#lib/components/problem.svelte';
@@ -46,8 +44,9 @@
 
 <div class="grid gap-6">
 	<PageHeader title="Maintenance" level={2}>
-		Scheduled restarts, backups and game updates for this server, what runs next, runs that did not
-		complete, stopping it when nobody plays, the game version, and world tools.
+		Scheduled backups, restarts and game updates, runs that did not complete, and world tools.
+		Auto-stop, the watchdog and the game version are in
+		<a class="underline" href={resolve('/instances/[id]/settings#power', { id })}>Settings</a>.
 	</PageHeader>
 
 	<Problem error={failure} />
@@ -61,15 +60,10 @@
 		{/if}
 	{:else}
 		<div class="grid items-start gap-6 lg:grid-cols-2">
+			<SchedulesEditor {instance} />
 			<div class="grid gap-6">
-				<SchedulesEditor {instance} />
-				<WorldToolsPanel {instance} onchange={() => void load(id)} />
-			</div>
-			<div class="grid gap-6">
-				<AutoStopPanel {instance} onchange={() => void load(id)} />
-				<WatchdogPanel {instance} onchange={() => void load(id)} />
-				<GameVersionPanel {instance} onchange={() => void load(id)} />
 				<ScheduledRuns instanceId={instance.id} />
+				<WorldToolsPanel {instance} onchange={() => void load(id)} />
 			</div>
 		</div>
 	{/if}

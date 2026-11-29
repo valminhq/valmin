@@ -38,7 +38,8 @@ export interface ServerSection {
 	label: string;
 }
 
-/** The server tabs, in order, that the actions held on the server reach. Compare is not a tab;
+/** The server tabs the actions held on the server reach: everyday ones first, the mod tabs
+ * together, and what is set once (notifications, access, settings) last. Compare is not a tab;
  * see `canCompare`. */
 export function serverSections(allowed: readonly string[]): ServerSection[] {
 	const holds = (action: string) => allowed.includes(action);
@@ -47,25 +48,25 @@ export function serverSections(allowed: readonly string[]): ServerSection[] {
 		{ segment: 'mods', label: 'Mods', visible: holds(actions.modsList) },
 		{ segment: 'configs', label: 'Mod config', visible: holds(actions.configRead) },
 		{
+			segment: 'setups',
+			label: 'Mod history',
+			visible: holds(actions.setupsManage) || holds(actions.modsManage)
+		},
+		{ segment: 'backups', label: 'Backups', visible: holds(actions.backupsList) },
+		{
 			segment: 'players',
 			label: 'Players',
 			visible: holds(actions.playersManage) || holds(actions.statsRead)
 		},
 		{
-			segment: 'notifications',
-			label: 'Notifications',
-			visible: holds(actions.notificationsManage)
-		},
-		{ segment: 'backups', label: 'Backups', visible: holds(actions.backupsList) },
-		{
-			segment: 'setups',
-			label: 'Saved setups',
-			visible: holds(actions.setupsManage) || holds(actions.modsManage)
-		},
-		{
 			segment: 'maintenance',
 			label: 'Maintenance',
 			visible: scheduleKinds.some((kind) => holds(kind.action)) || holds(actions.worldTools)
+		},
+		{
+			segment: 'notifications',
+			label: 'Notifications',
+			visible: holds(actions.notificationsManage)
 		},
 		{ segment: 'access', label: 'Panel access', visible: holds(actions.grantsManage) },
 		{ segment: 'settings', label: 'Settings', visible: true }

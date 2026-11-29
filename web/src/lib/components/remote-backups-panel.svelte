@@ -2,36 +2,29 @@
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { resolve } from '$app/paths';
 	import { remoteBackups, type RemoteCopy, type RemoteSummary } from '#lib/api/remote-backups.js';
-	import { actions, instances, type Instance } from '#lib/api/instances.js';
+	import { actions, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Problem from '#lib/components/problem.svelte';
-	import SaveFooter from '#lib/components/save-footer.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 
+	// Off-host copies of this server's backups: where they stand, and retrying or cancelling one.
+	// How many are kept and whether new backups upload is set in Settings.
 	let {
 		instance,
 		refreshKey = 0,
-		onchange,
 		summary = $bindable(null)
 	}: {
 		instance: Instance;
 		refreshKey?: number;
-		onchange?: () => void;
 		/** What the daemon last said about off-host copies, for the parent to read. */
 		summary?: RemoteSummary | null;
 	} = $props();
 	const allowed = $derived(session.allowed(instance.id));
 	const canList = $derived(allowed.includes(actions.backupsList));
-	// Retention counts and auto-upload decide what is deleted off-host, which is backups.restore.
-	const canSetPolicy = $derived(allowed.includes(actions.backupsRestore));
 	const canUpload = $derived(allowed.includes(actions.backupsCreate));
 	const canAdmin = $derived(session.allowedGlobally().includes(actions.panelSettings));
 	const inFlight = new Set<RemoteCopy['status']>(['pending', 'retry_wait', 'uploading']);
@@ -40,30 +33,7 @@
 	let cursor = $state<string | null>(null);
 	let failure = $state<unknown>(null);
 	let loading = $state(true);
-	let saving = $state(false);
 	let busy = $state<string | null>(null);
-	let enabled = $state(false);
-	let cold = $state<number | undefined>(10);
-	let hot = $state<number | undefined>(5);
-	let snapshots = $state<number | undefined>(10);
-	let baseline = $state('');
-	const fields = $derived(JSON.stringify([enabled, cold, hot, snapshots]));
-	const valid = $derived(
-		[cold, hot, snapshots].every((n) => n !== undefined && Number.isInteger(n) && n >= 0)
-	);
-	unsaved(() => canSetPolicy && fields !== baseline);
-	/** Puts the policy form, and its baseline, on the daemon's row. */
-	function resetPolicy() {
-		const row = [
-			instance.remote_backup_enabled ?? false,
-			instance.remote_keep_cold ?? 10,
-			instance.remote_keep_hot ?? 5,
-			instance.remote_keep_snapshots ?? 10
-		] as const;
-		[enabled, cold, hot, snapshots] = row;
-		baseline = JSON.stringify(row);
-	}
-	$effect(resetPolicy);
 	// Re-read on each state message of the server and on a timer: every 5 s while a copy is
 	// waiting or uploading, otherwise every minute.
 	$effect(() => {
@@ -111,29 +81,6 @@
 			clearInterval(timer);
 		};
 	});
-	async function savePolicy() {
-		if (!valid) return;
-		saving = true;
-		try {
-			const row = await instances.patch(instance.id, {
-				remote_backup_enabled: enabled,
-				remote_keep_cold: cold,
-				remote_keep_hot: hot,
-				remote_keep_snapshots: snapshots
-			});
-			enabled = row.remote_backup_enabled ?? false;
-			cold = row.remote_keep_cold ?? 10;
-			hot = row.remote_keep_hot ?? 5;
-			snapshots = row.remote_keep_snapshots ?? 10;
-			baseline = JSON.stringify([enabled, cold, hot, snapshots]);
-			failure = null;
-			onchange?.();
-		} catch (err) {
-			failure = err;
-		} finally {
-			saving = false;
-		}
-	}
 	async function change(copy: RemoteCopy, operation: 'retry' | 'cancel') {
 		busy = copy.id;
 		try {
@@ -209,64 +156,6 @@
 							Remote storage is disabled. Pending uploads expire after 24 hours.
 						</p>{/if}
 				{/if}
-			{/if}
-			{#if canSetPolicy}
-				<form
-					class="grid gap-4"
-					onsubmit={(event) => {
-						event.preventDefault();
-						void savePolicy();
-					}}
-				>
-					<div class="flex items-center gap-3">
-						<Switch id="automatic-remote" disabled={!configured} bind:checked={enabled} /><Label
-							for="automatic-remote">Automatically upload new backups</Label
-						>
-					</div>
-					<div class="grid gap-3 sm:grid-cols-3">
-						<div class="grid gap-2">
-							<Label for="remote-cold">Consistent copies to keep</Label><Input
-								id="remote-cold"
-								type="number"
-								min="0"
-								step="1"
-								disabled={!configured}
-								bind:value={cold}
-							/>
-						</div>
-						<div class="grid gap-2">
-							<Label for="remote-hot">Best-effort copies to keep</Label><Input
-								id="remote-hot"
-								type="number"
-								min="0"
-								step="1"
-								disabled={!configured}
-								bind:value={hot}
-							/>
-						</div>
-						<div class="grid gap-2">
-							<Label for="remote-snapshots">Safety snapshots to keep</Label><Input
-								id="remote-snapshots"
-								type="number"
-								min="0"
-								step="1"
-								disabled={!configured}
-								bind:value={snapshots}
-							/>
-						</div>
-					</div>
-					<p class="text-xs text-muted-foreground">
-						0 keeps every copy in that class. Existing local backups are uploaded only when
-						requested. Pending archives stay protected locally for up to 24 hours.
-					</p>
-					<SaveFooter
-						saveLabel="Save remote policy"
-						changed={configured && fields !== baseline}
-						busy={saving}
-						invalid={!valid}
-						ondiscard={resetPolicy}
-					/>
-				</form>
 			{/if}
 			{#if configured && copies.length === 0}<p class="text-sm text-muted-foreground">
 					No remote copies yet. Use Upload now beside a local backup.

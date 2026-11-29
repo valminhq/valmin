@@ -54,7 +54,8 @@
 			<div class="grid gap-1">
 				<Label for="auto-backup">Back up automatically</Label>
 				<p class="text-sm text-muted-foreground">
-					Every day, once nobody is playing. Change these later under Maintenance and Backups.
+					Every day, once nobody is playing. Change the schedule later under Maintenance, and the
+					rest under Settings.
 				</p>
 			</div>
 			<Switch id="auto-backup" bind:checked={on} />

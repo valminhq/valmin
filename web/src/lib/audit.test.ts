@@ -114,7 +114,7 @@ describe('summaries of recorded actions', () => {
 			'setup save',
 			'instances.setups.save',
 			{ name: 'Working before update' },
-			'Alex saved setup Working before update on Viking World'
+			'Alex saved mod history version Working before update on Viking World'
 		],
 		[
 			'setup restore',

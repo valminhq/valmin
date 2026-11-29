@@ -10,7 +10,7 @@ describe('preUpdateNotice', () => {
 			'The world is backed up first. The backup is kept even if the install fails.'
 		);
 		expect(preUpdateNotice({ backup: false, setup: true }, 'install')).toBe(
-			'The current setup is saved first, so the install can be undone from Saved setups.'
+			'The current setup is saved first, so the install can be undone from Mod history.'
 		);
 		expect(preUpdateNotice({ backup: false, setup: false }, 'update')).toBeNull();
 	});

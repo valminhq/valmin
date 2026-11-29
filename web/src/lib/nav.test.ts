@@ -71,9 +71,9 @@ describe('serverSections', () => {
 				'Overview',
 				'Mods',
 				'Mod config',
-				'Players',
+				'Mod history',
 				'Backups',
-				'Saved setups',
+				'Players',
 				'Maintenance',
 				'Panel access',
 				'Settings'
@@ -83,7 +83,7 @@ describe('serverSections', () => {
 		expect(serverSections(held).map((section) => section.label)).toEqual(tabs);
 	});
 
-	it('shows Notifications after Players to a caller who manages the server’s notifications', () => {
+	it('shows Notifications after Players and Maintenance to a caller who manages the server’s notifications', () => {
 		const tabs = (held: string[]) =>
 			serverSections([actions.playersManage, ...held]).map((section) => section.label);
 		expect(tabs([actions.notificationsManage])).toEqual([
@@ -95,7 +95,7 @@ describe('serverSections', () => {
 		expect(tabs([])).not.toContain('Notifications');
 	});
 
-	it('shows Saved setups only with its administrator action', () => {
+	it('shows Mod history only with its administrator action', () => {
 		expect(serverSections([]).map((section) => section.segment)).not.toContain('setups');
 		expect(serverSections([actions.setupsManage]).map((section) => section.segment)).toContain(
 			'setups'

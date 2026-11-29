@@ -501,7 +501,7 @@ func (h *Instances) setupPreview(
 	}
 	targetPaths, err := control.SetupPaths(snap.Mods, snap.ConfigPaths())
 	if err != nil {
-		p.Problems = append(p.Problems, fmt.Sprintf("Saved setup files or configuration are invalid: %v", err))
+		p.Problems = append(p.Problems, fmt.Sprintf("This version's files or configuration are invalid: %v", err))
 	} else {
 		currentPaths, err := control.SetupPaths(currentSnap.Mods, currentSnap.ConfigPaths())
 		if err != nil {

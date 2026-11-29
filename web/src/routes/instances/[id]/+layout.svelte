@@ -12,9 +12,13 @@
 	import StateBadge from '#lib/components/state-badge.svelte';
 	import ServerControls from '#lib/components/server-controls.svelte';
 	import Problem from '#lib/components/problem.svelte';
+	import Copy from '@lucide/svelte/icons/copy';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
+	import Share2 from '@lucide/svelte/icons/share-2';
+	import { navigationMenu } from '#lib/navigation-menu.js';
 	import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-	import { instances } from '#lib/api/instances.js';
+	import { actions, instances } from '#lib/api/instances.js';
 	import { operations, type Operation } from '#lib/api/operations.js';
 	import type { Job } from '#lib/api/types.js';
 	import { jobLabel } from '#lib/job-history.js';
@@ -84,10 +88,32 @@
 		failure = null;
 	});
 
-	const compareHref = $derived(resolve('/instances/[id]/compare', { id }));
-	const offerCompare = $derived(
-		canCompare(session.allowed(id)) && page.url.pathname !== compareHref
-	);
+	// Actions on the whole server, gathered in one menu: each shown to a member who may take it.
+	const more = $derived.by(() => {
+		const allowed = session.allowed(id);
+		const holds = (action: string) => allowed.includes(action);
+		const compare = resolve('/instances/[id]/compare', { id });
+		return [
+			{
+				href: compare,
+				label: 'Compare with another server',
+				icon: GitCompare,
+				shown: canCompare(allowed) && page.url.pathname !== compare
+			},
+			{
+				href: resolve('/instances/[id]/clone', { id }),
+				label: 'Clone this server',
+				icon: Copy,
+				shown: holds(actions.clone)
+			},
+			{
+				href: resolve('/instances/[id]/settings#manage', { id }),
+				label: 'Share as a template',
+				icon: Share2,
+				shown: holds(actions.settings) && holds(actions.modsList) && holds(actions.configEdit)
+			}
+		].filter((item) => item.shown);
+	});
 
 	// Keeps the section being viewed when the chosen server offers it to this caller.
 	function switchTo(event: Event & { currentTarget: HTMLSelectElement }) {
@@ -156,14 +182,30 @@
 							{/each}
 						</NativeSelect>
 					{/if}
-					{#if offerCompare}
-						<a
-							class="inline-flex min-h-6 min-w-6 items-center justify-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
-							href={compareHref}
-						>
-							<GitCompare class="size-4" aria-hidden="true" />
-							<span class="sr-only sm:not-sr-only">Compare with another server</span>
-						</a>
+					{#if instance && more.length > 0}
+						<details use:navigationMenu class="relative">
+							<summary
+								class="group inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+							>
+								<Ellipsis class="size-4" aria-hidden="true" />
+								More
+							</summary>
+							<ul
+								class="absolute left-0 z-20 mt-1 grid min-w-56 gap-0.5 rounded-md border bg-card p-1 shadow-md sm:right-0 sm:left-auto"
+							>
+								{#each more as item (item.href)}
+									<li>
+										<a
+											class="flex items-center gap-2 rounded-sm px-2 py-2 text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+											href={item.href}
+										>
+											<item.icon class="size-4" aria-hidden="true" />
+											{item.label}
+										</a>
+									</li>
+								{/each}
+							</ul>
+						</details>
 					{/if}
 				</div>
 			</div>

@@ -221,7 +221,8 @@ const PHRASES: Record<string, Phrase> = {
 	'instances.backups.create': (_, __, on) => `created a backup${on}`,
 	'instances.backups.restore': (_, __, on) => `restored a backup${on}`,
 	'instances.backups.delete': (_, __, on) => `deleted a backup${on}`,
-	'instances.setups.save': (d, _, on) => `saved setup ${text(d.name) || '(unnamed)'}${on}`,
+	'instances.setups.save': (d, _, on) =>
+		`saved mod history version ${text(d.name) || '(unnamed)'}${on}`,
 	'instances.setups.restore': (d, _, on) => `restored setup ${text(d.name) || '(unnamed)'}${on}`,
 	'instances.setups.rollback': (d, _, on) =>
 		`rolled back to setup ${text(d.name) || '(unnamed)'}${d.world ? ' and its world' : ''}${on}`,

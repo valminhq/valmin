@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteCopy, RemoteCopyPage, RemoteSummary } from '#lib/api/remote-backups.js';
 import { actions } from '#lib/api/instances.js';
@@ -88,36 +88,11 @@ afterEach(() => {
 });
 
 describe('the remote backups panel', () => {
-	it('shows remote health and persists the per-server retention policy', async () => {
+	it('shows remote health and leaves the upload policy to Settings', async () => {
 		await open([actions.backupsList, actions.backupsRestore]);
 		expect(document.body.textContent).toContain('Latest consistent remote backup');
 		expect(document.body.textContent).toContain('Midgard');
-
-		daemon.on('PATCH', '/instances/inst-a', () =>
-			Response.json(
-				instance({
-					id: 'inst-a',
-					remote_backup_enabled: true,
-					remote_keep_cold: 0,
-					remote_keep_hot: 5,
-					remote_keep_snapshots: 10
-				})
-			)
-		);
-		const cold = screen.getByLabelText('Consistent copies to keep') as HTMLInputElement;
-		await fireEvent.input(cold, { target: { value: '0' } });
-		await vi.waitFor(() => expect(cold.value).toBe('0'));
-		const save = screen.getByRole('button', { name: 'Save remote policy' }) as HTMLButtonElement;
-		await vi.waitFor(() => expect(save.disabled).toBe(false));
-		await click(save);
-
-		await vi.waitFor(() => expect(daemon.requests('PATCH', '/instances/inst-a')).toHaveLength(1));
-		expect(daemon.requests('PATCH', '/instances/inst-a')[0].body).toEqual({
-			remote_backup_enabled: true,
-			remote_keep_cold: 0,
-			remote_keep_hot: 5,
-			remote_keep_snapshots: 10
-		});
+		expect(screen.queryByLabelText('Consistent copies to keep')).toBeNull();
 	});
 
 	it('cancels a pending copy and retries a failed copy when the destination is enabled', async () => {
@@ -150,25 +125,6 @@ describe('the remote backups panel', () => {
 				daemon.requests('POST', '/instances/inst-a/remote-copies/failed-1/retry')
 			).toHaveLength(1)
 		);
-	});
-
-	it('holds the retention policy until a destination is configured', async () => {
-		await open([actions.backupsList, actions.backupsRestore], [], [], {
-			...summary,
-			destination_id: null
-		});
-		for (const label of [
-			'Automatically upload new backups',
-			'Consistent copies to keep',
-			'Best-effort copies to keep',
-			'Safety snapshots to keep'
-		]) {
-			expect((screen.getByLabelText(label) as HTMLInputElement).disabled, label).toBe(true);
-		}
-		expect(
-			(screen.getByRole('button', { name: 'Save remote policy' }) as HTMLButtonElement).disabled
-		).toBe(true);
-		expect(screen.queryByText(/No remote copies yet/)).toBeNull();
 	});
 
 	it('says there are no remote copies yet once a destination is configured', async () => {

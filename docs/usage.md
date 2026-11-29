@@ -48,18 +48,35 @@ restoring an older database, it lists them above the servers. See
 
 Opening a server shows its tabs. A tab appears only when your access reaches it.
 
-| Tab               | What it holds                                                                |
-| ----------------- | ---------------------------------------------------------------------------- |
-| **Overview**      | Connection details, alerts, resources, recent operations, console.           |
-| **Mods**          | Installed mods, the catalogue, and the list of mods players need.            |
-| **Mod config**    | BepInEx and plugin configuration files.                                      |
-| **Players**       | Player activity, accounts seen on the server, and the player lists.          |
-| **Notifications** | The server's own channels and the rules that post about it.                  |
-| **Backups**       | World backups, retention, world import, and the worlds on disk.              |
-| **Saved setups**  | Named snapshots of mods, configuration and settings.                         |
-| **Maintenance**   | Schedules, auto-stop, watchdog, upcoming or skipped runs, and world tools.   |
-| **Panel access**  | Who can use this server and what they can do.                                |
-| **Settings**      | Names, password, connections, status page, gameplay, limits, and management. |
+| Tab               | What it holds                                                                  |
+| ----------------- | ------------------------------------------------------------------------------ |
+| **Overview**      | Connection details, alerts, resources, recent operations, console.             |
+| **Mods**          | Installed mods, the catalogue, and the list of mods players need.              |
+| **Mod config**    | BepInEx and plugin configuration files.                                        |
+| **Mod history**   | Versions of the mods, configuration and settings, to roll back to.             |
+| **Backups**       | World backups, the worlds on disk, remote copies, and world import.            |
+| **Players**       | Player activity, accounts seen on the server, and the player lists.            |
+| **Maintenance**   | Schedules, upcoming or skipped runs, and world tools.                          |
+| **Notifications** | The server's own channels and the rules that post about it.                    |
+| **Panel access**  | Who can use this server and what they can do.                                  |
+| **Settings**      | Every setting of the server, in sections, and copying, sharing or deleting it. |
+
+**More**, at the right of the server header, gathers actions on the whole server:
+**Compare with another server**, **Clone this server** and **Share as a template**. Each
+appears only for someone who may take it.
+
+### Server settings
+
+**Settings** holds everything the server is set to, in sections, top to bottom: **General**
+(names and password), **Connections**, **Backups** (how many are kept, backing up on restarts,
+game backups kept, and remote uploads), **Mod history** (what a mod change saves first),
+**Power** (auto-stop and the watchdog), **Game version**, **Gameplay**, **Status page** and
+**Limits**, then **Copy or share this server** and **Delete this server**. On a wide screen a
+list of the sections stays at the left. Each section says when its changes take effect: some at
+once, some on the next start. One save bar at the bottom saves every section together. A field
+is disabled for someone who may not change it. The backup counts show to those who may list
+backups, the remote upload policy to those who may also delete them, and **Mod history** to those
+who manage it.
 
 ### Switch between servers
 
@@ -101,8 +118,8 @@ version in full. A form with unsaved changes still asks before you leave.
 
 Full-page editors, such as server settings, mod configuration and the Discord bot, show a
 bar at the bottom of the page while something differs, with **Discard changes** and a save
-button. A card that holds its own settings, such as auto-stop, the watchdog, backup
-settings or a player list, keeps its save button at the card's foot. Once something
+button. A card that holds its own settings, such as a player list, keeps its save button at
+the card's foot. Once something
 differs, **Unsaved changes** and **Discard changes** appear beside it. Switches that act
 at once, such as pausing a schedule, have no save button.
 
@@ -186,8 +203,8 @@ automatically** on, which it is by default, the panel adds a
 at **Time**, in your time zone, waiting until no players are connected. **Consistent backups
 to keep** sets retention, 7 by default; 0 keeps every backup. **Back up on restarts and
 automatic stops** is on by default too and is described under
-[backup settings](operations.md#backup-settings). Change any of these later under
-**Maintenance** and **Backups**. Turn **Back up automatically** off to create the server with
+[backup settings](operations.md#backup-settings). Change any of these later: the schedule under
+**Maintenance**, the rest under **Settings**, **Backups**. Turn **Back up automatically** off to create the server with
 no schedule, keeping 2 consistent backups and no backup on restart.
 
 If the schedule cannot be added, the server is still created and the progress says so; add the
@@ -209,8 +226,9 @@ template, a template file or a template code that someone shared. See
 
 ### Clone a server
 
-Administrators can copy an existing server. Open its **Settings** and choose **Clone**
-under **Manage server**. Enter a panel name for
+Administrators can copy an existing server. Choose **More**, **Clone this server** in the
+server header, or **Clone** under **Copy or share this server** on **Settings**. Enter a panel
+name for
 the copy and choose **Clone server**.
 
 The copy gets the world, the installed game build, mods, configuration files with their
@@ -533,8 +551,7 @@ core. The new limits apply when the container is rebuilt on the next start.
 
 ### Delete a server
 
-Administrators find **Delete this server** under **Manage server** at the bottom of
-**Settings**. The server must be stopped. Type the server's name to confirm.
+Administrators find **Delete this server** at the bottom of **Settings**. The server must be stopped. Type the server's name to confirm.
 
 Deleting removes the container, the game installation with its mods and
 configuration, the logs, and the server's settings in the panel. The world files under
@@ -642,7 +659,7 @@ every mod loads and nobody is on, see
 ### Change the game version
 
 Administrators choose the server's Steam branch under **Game version** on the
-**Maintenance** page, in the same way as when creating a server. Saving changes no files;
+**Settings** page, in the same way as when creating a server. Saving changes no files;
 the overview then shows the branch's build, and **Update the game** installs it, backing
 up the world first. Switching works in both directions, to an older build or back to
 `public`, and installed mods and their configuration are put back as in any update.
@@ -656,15 +673,16 @@ no update alert fires for it.
 
 ## Manage worlds
 
-The **Backups** page holds everything about the world: backups, retention, import, and
-the worlds in the save directory. Backups and restore are described in
+The **Backups** page holds everything about the world: backups, the worlds in the save
+directory, remote copies, and import under **Bring in a world**. How many backups are kept is
+set under **Settings**, **Backups**. Backups and restore are described in
 [back up or restore a world](operations.md#back-up-or-restore-a-world).
 
 ### Import a world
 
 Bring a save from a single-player game or another server, either on the
 [creation form](#start-from-an-existing-world) or, for an existing stopped server,
-under **Import world** on **Backups**.
+under **Bring in a world**, **Import a world** on **Backups**.
 
 Choose the world folder under `worlds_local`, a ZIP of that folder, a world backup
 `.tar.gz` downloaded from a Valmin server, or both the `.db` and `.fwl` files of an
@@ -931,23 +949,24 @@ you saved just before the change, already holds the server's setup: an install o
 then needs nothing more, and an update links its world backup to that setup when it was saved
 to wait for one. The dialog before the change says what is saved.
 
-To undo a change, choose **Undo** on the line above the installed mods, which names the newest
-automatic setup, when and by whom it was saved, and what changed in the mods since. A setup you
-saved yourself after it, or without any automatic setup, takes its place when it holds other
-mods than the installed ones. It opens
-**Saved setups** on that setup; choose **Roll back to this setup**. The line is shown to those
-who may manage mods, and only while the mods differ from that setup. You can also open **Saved
-setups** and select any automatic setup. The mods, their configuration files and settings go back as they were (see
+To undo a change, use the **Last mod change** line above the installed mods. It says what
+changed in the mods since the newest automatic version, and when and by whom that version was
+saved. A version you saved yourself after it, or without any automatic version, takes its place
+when it holds other mods than the installed ones; the line then starts **Since** and its name.
+Choose **Undo** to roll back right there: the same choices as on **Mod history** open under the
+line, then **Roll back to this version**. **Compare first** opens that version on **Mod history**
+instead. The line is shown to those who may manage mods, and only while the mods differ from
+that version. You can also open **Mod history** and choose any version. The mods, their configuration files and settings go back as they were (see
 [Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the
 world, choose one of the backups under **World** to put the world back in the same step.
 
 Each server keeps its newest ten automatic setups, counting those a setup restore saves. The
 newest three that link a world backup keep it. A kept backup stays outside the backup retention
-counts until its setup is removed or lets it go, and **Backups** marks it **Kept for setup**
+counts until its setup is removed or lets it go, and **Backups** marks it **Kept with a version**
 with the setup's name. Saving the setup adds the time it takes to read every installed mod file
 to each change. Mods unchanged since the newest setup reuse the copy that setup kept.
 
-Under **Before mod changes** on **Saved setups**, an administrator can:
+Under **Mod history** on the **Settings** page, an administrator can:
 
 - turn off **Save the setup before mod changes**, so that updates only back up the world;
 - turn off **Keep package files** to save light setups instead, which keep only mods that
@@ -1234,7 +1253,7 @@ they are.
 
 ## Compare two servers
 
-Choose **Compare with another server** at the right of the server header, then pick the
+Choose **More**, **Compare with another server** in the server header, then pick the
 other server under **Compare with**. The page lists only what differs: the game build,
 launch and backup settings, installed mods with their versions, registries, locks,
 enabled states, and client labels, and configuration files. Each section also counts
@@ -1254,9 +1273,9 @@ kept on the same panel so you can go back after a change goes wrong.
 Mod installs, removals and updates save one on their own unless turned off; see
 [Undo a mod update](#undo-a-mod-update).
 
-Open **Saved setups**, on a running or stopped server. The name field starts as **Working
-before update**; change it if needed, then choose **Save setup**. Under **World backup to keep
-with this setup**, choose one of:
+Open **Mod history**, on a running or stopped server, and open **Save a version now** below
+the list. The name field starts as **Working before update**; change it if needed, then choose
+**Save version**. Under **World backup to keep with this version**, choose one of:
 
 - **The backup the next mod update takes**, the default. The world backup the next mod update
   or setup restore takes is linked to the setup, as long as the mods are still the ones the
@@ -1268,7 +1287,7 @@ with this setup**, choose one of:
 
 A rollback can restore any world backup of the server, not only the one kept with it.
 The kept backup is the one that is sure to be there: it stays outside retention and cannot be deleted while a setup links to it;
-**Backups** marks it **Kept for setup**. Saving a running server reads its config files as they
+**Backups** marks it **Kept with a version**. Saving a running server reads its config files as they
 are at that moment. If a mod rewrites one while the setup is saved, the save fails and asks
 you to save again. The server is busy while the setup is saved, so a scheduled restart or
 backup that falls in that time is skipped.
@@ -1291,17 +1310,18 @@ change it comes before. **Worlds** says how many catalogued backups were taken w
 setup's mods, counting the kept one, and how old the newest is; **World kept** marks a setup
 with a kept backup. Under each one, **Then** says what changed in the mods after it: up to
 the next newer setup, and whether config files changed too, or for the newest up to the
-installed mods. Select a setup to compare it with the current server, or choose another setup
-under **Compare with** to see what differs between the two. Under **Configuration files**, the
+installed mods. Choose **Roll back or compare** on a version to open it under its row: the
+rollback choices come first, then **What changes**, which compares it with the current server,
+or with another version chosen under **Compare with**. Under **Configuration files**, the
 comparison lists the files the restore removes and adds, and each changed file opens to a
-line-by-line comparison. Review the preview, then choose **Roll back to this setup**, on a
-running or a stopped server. Valmin stops a running server, saves the current setup as an
+line-by-line comparison. Choose **Roll back to this version**, on a running or a stopped
+server. Valmin stops a running server, saves the current setup as an
 **Automatic** one named **Before restoring** and the setup's name, linked to the world backup it
 takes when mods change, then applies the saved mod set, configuration, and settings together.
 Roll back to that automatic setup to undo the rollback. If installation fails, Valmin rolls
 back the changes and does nothing after it. The job is not cancellable.
 
-A member with `mods.manage` sees **Saved setups** and rolls back mods and configuration files
+A member with `mods.manage` sees **Mod history** and rolls back mods and configuration files
 only; the launch and backup settings stay as they are. Rolling back a running server also needs
 the right to stop it, starting it again the right to start it, and restoring the world
 `backups.restore`. Without `config.raw` the comparison names the changed config files but does
@@ -1313,7 +1333,7 @@ Two options come with a rollback:
 - **World**, shown when the server has world backups and you may restore backups. **Keep the
   current world** is chosen at first. Below it are the server's backups, newest first and five
   at a time (**Show more** lists the rest), each with its date, age, reason and size: **Kept
-  with this setup** marks the kept one and **Best-effort** one copied while the server ran.
+  with this version** marks the kept one and **Best-effort** one copied while the server ran.
   Every backup records the mods its world was played with (their names, versions and enabled
   states), and **Played with other mods** marks one whose mods differ from the setup's, such as
   a world left from before a mods-only rollback. Choosing one says so again: its world would
@@ -1328,8 +1348,8 @@ Two options come with a rollback:
 A setup marked **Top-level .cfg only** was saved before setups held every config file, and
 restoring it changes only the `.cfg` files directly in `BepInEx/config`.
 
-Restoring a world from **Backups** stays available on its own. Delete a setup to release its
-package references and its link to the backup. More detail is in
+Restoring a world from **Backups** stays available on its own. **Delete this version**, at the
+end of an opened version, releases its package references and its link to the backup. More detail is in
 [recover a saved setup](operations.md#recover-a-saved-setup).
 
 ## Share a server as a template
@@ -1345,7 +1365,7 @@ the newest mod install wrote it, is left out, since the mods create it again. Th
 no password and no world. A mod's config can hold a key or a webhook, so read the file before
 you share it. Neither the file nor the code carries the RCON plugin's file or server-root files.
 A changed file they leave out, such as one changed only outside the panel or one over 1 MiB, is
-listed under *changed config files are not included* with the reason. A template file holding a
+listed under _changed config files are not included_ with the reason. A template file holding a
 YAML, JSON or text file, or a file in a subfolder, needs a panel that reads such files. If the
 changed files are more than a panel imports, over 200 files or about 8 MiB, the download says so
 instead.
@@ -1658,30 +1678,30 @@ it from every rule.
 
 Select **Add rule** and choose the event:
 
-| Group                  | Event                                 | Sent when                                                            |
-| ---------------------- | ------------------------------------- | -------------------------------------------------------------------- |
-| Server status          | **Server started**                    | Valmin started or restarted a server and its world loaded.           |
-| Server status          | **Server stopped**                    | Valmin stopped a server: by hand, by auto-stop or for a power cut.   |
-| Server status          | **Stopped unexpectedly**              | A server stopped or restarted on its own: a crash, running out of memory or a host reboot. Also a server the [watchdog](operations.md#restart-a-hung-server) found hung. |
-| Server status          | **Backup failed**                     | A backup failed. Sent for every failure, unlike **Job failed**, which covers every job and posts once until the job succeeds. |
-| Server status          | **Server updated**                    | A game update installed a new build, or applying tested updates updated mods. |
-| Server status          | **New game build**                    | Steam published a game build the panel has not seen before. Sent once per build, unlike **Update available**, which posts for each server that is behind. Administration page only. |
-| Server status          | **Power cut soon**                    | A planned power cut is close: players are being warned. Administration page only. |
+| Group                  | Event                                 | Sent when                                                                                                                                                                                              |
+| ---------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Server status          | **Server started**                    | Valmin started or restarted a server and its world loaded.                                                                                                                                             |
+| Server status          | **Server stopped**                    | Valmin stopped a server: by hand, by auto-stop or for a power cut.                                                                                                                                     |
+| Server status          | **Stopped unexpectedly**              | A server stopped or restarted on its own: a crash, running out of memory or a host reboot. Also a server the [watchdog](operations.md#restart-a-hung-server) found hung.                               |
+| Server status          | **Backup failed**                     | A backup failed. Sent for every failure, unlike **Job failed**, which covers every job and posts once until the job succeeds.                                                                          |
+| Server status          | **Server updated**                    | A game update installed a new build, or applying tested updates updated mods.                                                                                                                          |
+| Server status          | **New game build**                    | Steam published a game build the panel has not seen before. Sent once per build, unlike **Update available**, which posts for each server that is behind. Administration page only.                    |
+| Server status          | **Power cut soon**                    | A planned power cut is close: players are being warned. Administration page only.                                                                                                                      |
 | Server status          | **Sign-ins blocked**                  | An account had too many failed sign-ins from anywhere and the panel is refusing it for a short while. At most once an hour per account, and only for an account that exists. Administration page only. |
-| Problems               | **Crash loop**                        | A server is crashing repeatedly.                                     |
-| Problems               | **Server error**                      | A server is in an error state and needs a check.                     |
-| Problems               | **Unclean stop**                      | A server stopped before its world finished saving.                   |
-| Problems               | **Job failed**                        | A job failed and nothing has retried it.                             |
-| Problems               | **Job stuck**                         | A job has been running unusually long.                               |
-| Problems               | **Backup needs a look**               | The [world check](operations.md#world-check) flagged the newest backup. |
-| Problems               | **Mods failed to load**               | The server's last start could not load some of its mods.             |
-| Maintenance            | **Update available**                  | A new game build is available.                                       |
-| Maintenance            | **Restart required**                  | A change is waiting for a restart.                                   |
-| Maintenance            | **Backups stale**                     | Scheduled backups are neither producing archives nor finding the world unchanged since one. |
-| Maintenance            | **Mod updates**                       | Newer versions of a server's mods are available. Only checked while such a rule exists. |
-| Maintenance            | **Update test finished**              | An [update test on a copy](#test-an-update-on-a-copy) ended: how its mods loaded, and whether the updates are being applied. |
-| Maintenance            | **Low disk**                          | The host is running out of disk space. Administration page only.     |
-| Players, Bosses, Raids | [Game events](#game-events-valmineye) | What happens in the game, reported by ValminEye.                     |
+| Problems               | **Crash loop**                        | A server is crashing repeatedly.                                                                                                                                                                       |
+| Problems               | **Server error**                      | A server is in an error state and needs a check.                                                                                                                                                       |
+| Problems               | **Unclean stop**                      | A server stopped before its world finished saving.                                                                                                                                                     |
+| Problems               | **Job failed**                        | A job failed and nothing has retried it.                                                                                                                                                               |
+| Problems               | **Job stuck**                         | A job has been running unusually long.                                                                                                                                                                 |
+| Problems               | **Backup needs a look**               | The [world check](operations.md#world-check) flagged the newest backup.                                                                                                                                |
+| Problems               | **Mods failed to load**               | The server's last start could not load some of its mods.                                                                                                                                               |
+| Maintenance            | **Update available**                  | A new game build is available.                                                                                                                                                                         |
+| Maintenance            | **Restart required**                  | A change is waiting for a restart.                                                                                                                                                                     |
+| Maintenance            | **Backups stale**                     | Scheduled backups are neither producing archives nor finding the world unchanged since one.                                                                                                            |
+| Maintenance            | **Mod updates**                       | Newer versions of a server's mods are available. Only checked while such a rule exists.                                                                                                                |
+| Maintenance            | **Update test finished**              | An [update test on a copy](#test-an-update-on-a-copy) ended: how its mods loaded, and whether the updates are being applied.                                                                           |
+| Maintenance            | **Low disk**                          | The host is running out of disk space. Administration page only.                                                                                                                                       |
+| Players, Bosses, Raids | [Game events](#game-events-valmineye) | What happens in the game, reported by ValminEye.                                                                                                                                                       |
 
 Then set up the rule:
 

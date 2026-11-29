@@ -335,7 +335,7 @@ func (h *Instances) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	})
 	if errors.Is(err, store.ErrBackupPinned) {
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
-			"This backup is linked to a saved setup. Delete the setup before deleting the backup."))
+			"A mod history version keeps this backup. Delete that version before deleting the backup."))
 		return
 	}
 	if err != nil {
