@@ -190,12 +190,19 @@ export interface InstalledMods {
 }
 
 /** What a change does to one package's installed version. */
-/** An install requested while the server ran. It runs once the server stops, and a restart
- * stops the server, runs it, then starts the server again. */
+/** What a queued mod change does to its package. */
+export type QueuedModAction = 'install' | 'uninstall' | 'enable' | 'disable';
+
+/** A mod change requested while the server ran. It runs once the server stops, and a restart
+ * stops the server, runs it, then starts the server again. `version` and `source` are an
+ * install's; the removal options an uninstall's. */
 export interface QueuedMod {
 	full_name: string;
+	action: QueuedModAction;
 	version: string;
 	source: ModSource | '';
+	remove_orphans?: boolean;
+	remove_configs?: boolean;
 	created_at: string;
 }
 
@@ -475,7 +482,23 @@ export const mods = {
 	/** Queue an install for when the server stops. Queueing a package again replaces it. */
 	queue: (id: string, fullName: string, version: string, source: ModSource) =>
 		api.post<QueuedMod>(`/instances/${id}/mods/queue`, { full_name: fullName, version, source }),
-	/** Queue the confirmed update targets together, all or none. Answers with the whole queue. */
+	/** Queue an uninstall for when the server stops. It is planned again when it runs. */
+	queueUninstall: (id: string, fullName: string, removeOrphans: boolean, removeConfigs: boolean) =>
+		api.post<QueuedMod>(`/instances/${id}/mods/queue`, {
+			action: 'uninstall',
+			full_name: fullName,
+			remove_orphans: removeOrphans,
+			remove_configs: removeConfigs
+		}),
+	/** Queue an enable or disable for when the server stops. Asking for the state the mod is
+	 * already in cancels its queued one and answers nothing. */
+	queueSetEnabled: (id: string, fullName: string, enabled: boolean) =>
+		api.post<QueuedMod | undefined>(`/instances/${id}/mods/queue`, {
+			action: enabled ? 'enable' : 'disable',
+			full_name: fullName
+		}),
+	/** Queue the confirmed update targets together, all or none, leaving a mod with a removal or
+	 * switch queued as it is. Answers with the whole queue. */
 	queueUpdates: (id: string, targets: UpdateTarget[]) =>
 		api.post<{ queued: QueuedMod[] }>(`/instances/${id}/mods/updates/queue`, { targets }),
 	unqueue: (id: string, fullName: string) =>

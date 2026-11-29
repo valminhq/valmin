@@ -171,7 +171,7 @@ func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance)
 		}
 		ev.Mods = append(ev.Mods, instance.ModRef{
 			FullName:      m.FullName,
-			ManifestPaths: manifestPaths(m.FileManifest),
+			ManifestPaths: instance.ManifestPaths(m.FileManifest),
 			Deprecated:    m.Package != nil && m.Package.Source == m.Source && m.Package.IsDeprecated,
 		})
 	}

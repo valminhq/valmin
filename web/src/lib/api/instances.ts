@@ -115,7 +115,7 @@ export interface Instance {
 	extra_args?: string;
 	modded: boolean;
 	restart_required: boolean;
-	/** A config or mod change, or a queued install, waiting for the next start. Raises no
+	/** A config or mod change, or a queued mod change, waiting for the next start. Raises no
 	 * alert, unlike restart_required. */
 	pending_restart: boolean;
 	mem_limit_mb: number;

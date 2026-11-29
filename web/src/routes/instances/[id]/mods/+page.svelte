@@ -32,6 +32,7 @@
 		type ModSummary,
 		type PluginLoad,
 		type QueuedMod,
+		type QueuedModAction,
 		type ResolvedNode,
 		type UnownedChoice,
 		type UpdatePreview,
@@ -168,7 +169,7 @@
 		if (togglingName !== null) return 'A mod is being turned on or off.';
 		if (!instance) return 'Loading this server.';
 		if (instance.state === 'running') {
-			return 'This server is running. Installs and updates wait until it stops or restarts; stop it to remove or turn off mods.';
+			return 'This server is running. Mod changes wait until it stops or restarts.';
 		}
 		if (instance.state !== 'stopped') {
 			return `${stateSentence(instance.state)} Mods change only on a stopped server.`;
@@ -183,8 +184,8 @@
 			: blocked
 	);
 	let codeOpen = $state(false);
-	/** A running server takes an install as a queued one: it runs when the server stops, and a
-	 * restart stops it, installs, and starts it again. */
+	/** A running server takes a mod change as a queued one: it runs when the server stops, and a
+	 * restart stops it, applies the change, and starts it again. */
 	const canQueue = $derived(
 		canManage &&
 			instance?.state === 'running' &&
@@ -193,6 +194,19 @@
 			togglingName === null
 	);
 	const canInstall = $derived(canAct || canQueue);
+	/** The enabled state a mod will have once the queue runs: its queued switch, or as installed. */
+	function enabledAfterQueue(mod: InstalledMod): boolean {
+		const queued = queuedMods.find(
+			(q) => q.full_name === mod.full_name && (q.action === 'enable' || q.action === 'disable')
+		);
+		return queued ? queued.action === 'enable' : mod.enabled;
+	}
+	/** How the queue names a change other than an install. */
+	const queuedActions: Record<Exclude<QueuedModAction, 'install'>, string> = {
+		uninstall: 'Remove',
+		enable: 'Enable',
+		disable: 'Disable'
+	};
 	/** A side label is recorded and read by nothing on disk, so it is not what `blocked`
 	 * describes: the operator learns which mods their players need while the server is up,
 	 * and tagging waits only on a mod change that is already in flight. */
@@ -572,12 +586,31 @@
 		const configs = removeConfigs;
 		removeOpen = false;
 		if (!pending) return;
+		if (!canAct && canQueue) {
+			void queueChange(() => mods.queueUninstall(id, pending.full_name, orphans, configs));
+			return;
+		}
 		void start(() => mods.uninstall(id, pending.full_name, orphans, configs));
+	}
+
+	/** Queues a removal or a switch for the next stop or restart and shows the queue again. */
+	async function queueChange(send: () => Promise<unknown>) {
+		failure = null;
+		try {
+			await send();
+			queuedMods = (await mods.queued(id)).queued;
+		} catch (err) {
+			failure = err;
+		}
 	}
 
 	/** Q37: a real switch, so it is a job like any other change to the server's files, and
 	 * the list is re-read when that job finishes (F4) rather than flipped here. */
 	async function setEnabled(mod: InstalledMod, enabled: boolean) {
+		if (!canAct && canQueue) {
+			void queueChange(() => mods.queueSetEnabled(id, mod.full_name, enabled));
+			return;
+		}
 		failure = null;
 		togglingName = mod.full_name;
 		try {
@@ -776,22 +809,24 @@
 	{#if queuedMods.length > 0}
 		<section class="grid gap-2" data-testid="mod-queue">
 			{#if instance?.state === 'stopped'}
-				<h2 class="font-medium">Installing queued mods</h2>
+				<h2 class="font-medium">Applying queued mod changes</h2>
 				<p class="text-sm text-muted-foreground">
-					The server is stopped, so these are installing now. Updates install together.
+					The server is stopped, so these are running now. Updates install together.
 				</p>
 			{:else}
 				<h2 class="font-medium">Waiting for the server to stop</h2>
 				<p class="text-sm text-muted-foreground">
-					These install once the server stops, updates together. A restart stops the server,
-					installs them, and starts it again.
+					These run once the server stops, updates together. A restart stops the server, applies
+					them, and starts it again. One change per mod; a newer one replaces the last.
 				</p>
 			{/if}
 			<ul class="divide-y rounded-lg border">
 				{#each queuedMods as q (q.full_name)}
 					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
 						<span class="font-medium">{q.full_name}</span>
-						<Badge variant="outline">{q.version}</Badge>
+						<Badge variant="outline"
+							>{q.action === 'install' ? q.version : queuedActions[q.action]}</Badge
+						>
 						{#if canManage}
 							<Button
 								class="ml-auto"
@@ -1377,15 +1412,16 @@
 			</Button>
 		{/if}
 		<!-- Disabling moves the mod's files out of the server until it is enabled again; its
-		     settings stay where they are. Bound to the same gate as every other file change. -->
+		     settings stay where they are. The button offers the opposite of the state the mod will
+		     have once the queue runs, so it also withdraws a queued switch. -->
 		<Button
 			variant="ghost"
 			size="sm"
-			disabled={!canAct}
-			onclick={() => void setEnabled(mod, !mod.enabled)}
-			aria-label="{mod.enabled ? 'Disable' : 'Enable'} {mod.full_name}"
+			disabled={!canInstall}
+			onclick={() => void setEnabled(mod, !enabledAfterQueue(mod))}
+			aria-label="{enabledAfterQueue(mod) ? 'Disable' : 'Enable'} {mod.full_name}"
 		>
-			{#if mod.enabled}
+			{#if enabledAfterQueue(mod)}
 				<PowerOff />
 				{togglingName === mod.full_name ? 'Disabling…' : 'Disable'}
 			{:else}
@@ -1396,7 +1432,7 @@
 		<Button
 			variant="ghost"
 			size="sm"
-			disabled={!canAct}
+			disabled={!canInstall}
 			onclick={() => askToRemove(mod)}
 			aria-label="Remove {mod.full_name}"
 		>
@@ -1761,7 +1797,9 @@
 			{/if}
 			<Dialog.Footer>
 				<Button variant="outline" onclick={() => (removeOpen = false)}>Cancel</Button>
-				<Button variant="destructive" onclick={removeConfirmed}>Remove mod</Button>
+				<Button variant="destructive" onclick={removeConfirmed}
+					>{!canAct && canQueue ? 'Remove when stopped' : 'Remove mod'}</Button
+				>
 			</Dialog.Footer>
 		{/if}
 	</Dialog.Content>

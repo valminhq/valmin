@@ -18,8 +18,9 @@ import (
 // holds for a disabled package too.
 
 // submitToggle is the enabled half of PATCH /instances/{id}/mods/{full_name}: a job, because it
-// moves files, on a stopped server, because BepInEx reads its plugin directory once at start
-// (B11). A request for the state the mod is already in answers the row, not a job.
+// moves files, on a stopped server, because BepInEx reads its plugin directory once at start. A
+// request for the state the mod is already in answers the row, not a job. Either way a switch
+// queued for the mod is withdrawn.
 func (m *Mods) submitToggle(
 	w http.ResponseWriter, r *http.Request, u *store.User, id, fullName string, enable bool,
 ) {
@@ -27,38 +28,18 @@ func (m *Mods) submitToggle(
 	if !ok {
 		return
 	}
-	rows, err := m.DB.InstanceMods(r.Context(), id)
+	row, err := m.plan.PlanToggle(r.Context(), id, fullName, enable)
 	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		writeToggleError(w, r, err)
 		return
 	}
-	var row *store.InstanceMod
-	for i := range rows {
-		if rows[i].FullName == fullName {
-			row = &rows[i]
-		}
-	}
-	if row == nil {
-		apierr.Write(w, r, apierr.New(errcode.NotFound))
-		return
-	}
+	// A direct switch is the newer intent, so it withdraws any switch queued for the mod.
 	if row.Enabled == enable {
-		m.writeModRow(w, r, row)
-		return
-	}
-	if err := m.plan.CheckToggle(r.Context(), rows, fullName, enable); err != nil {
-		var refusal *manager.ToggleRefusal
-		if errors.As(err, &refusal) {
-			e := apierr.New(errcode.ModConflict)
-			if refusal.Names != nil {
-				e = e.With(refusal.Detail, refusal.Names)
-			} else {
-				e = e.With(refusal.Detail, refusal.Reason)
-			}
-			apierr.Write(w, r, e.Wrap(err))
+		if err := m.DB.UnqueueModToggle(r.Context(), id, fullName); err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 			return
 		}
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		m.writeModRow(w, r, row)
 		return
 	}
 
@@ -72,7 +53,33 @@ func (m *Mods) submitToggle(
 		writeJobSubmitError(w, r, err)
 		return
 	}
+	if err := m.DB.UnqueueModToggle(r.Context(), id, fullName); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
 	Accepted(w, r, job.ID, toJobView(job))
+}
+
+// writeToggleError maps a refused enable or disable onto the registry: a mod that is not there,
+// and one whose dependencies or dependents would be left unloadable.
+func writeToggleError(w http.ResponseWriter, r *http.Request, err error) {
+	var notInstalled *manager.NotInstalledError
+	if errors.As(err, &notInstalled) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	var refusal *manager.ToggleRefusal
+	if errors.As(err, &refusal) {
+		e := apierr.New(errcode.ModConflict)
+		if refusal.Names != nil {
+			e = e.With(refusal.Detail, refusal.Names)
+		} else {
+			e = e.With(refusal.Detail, refusal.Reason)
+		}
+		apierr.Write(w, r, e.Wrap(err))
+		return
+	}
+	apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 }
 
 // writeModRow answers with one installed row, as PATCH does for a label.

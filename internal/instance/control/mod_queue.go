@@ -17,9 +17,10 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// ModQueue applies the mod installs queued while a server ran once it is stopped, then gives a
+// ModQueue applies the mod changes queued while a server ran once it is stopped, then gives a
 // server a restart stopped for them the start it is owed. Queued updates from one requester run
-// as one job, so the world is archived once and the updates resolve together.
+// as one job, so the world is archived once and the updates resolve together; every other change
+// runs as its own job, oldest first.
 type ModQueue struct {
 	DB        *store.DB
 	Authz     *authz.Authz
@@ -115,15 +116,58 @@ func (q *ModQueue) step(ctx context.Context, id string) error {
 		return err
 	}
 	if len(targets) < 2 {
-		return q.installNext(ctx, inst, &queued[0])
+		return q.applyNext(ctx, inst, &queued[0])
 	}
 	return q.installUpdates(ctx, inst, &queued[0], targets)
 }
 
+// applyNext submits the job for one queued change and takes it off the queue. The change runs on
+// the authority of whoever queued it, so that is checked again now: a change queued by a user
+// since deleted, disabled or stripped of the actions it needs is dropped instead.
+func (q *ModQueue) applyNext(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) error {
+	needs := []authz.Action{authz.ModsManage}
+	if next.Action == store.ModQueueUninstall && next.RemoveConfigs {
+		needs = append(needs, authz.ConfigEdit)
+	}
+	allowed, err := q.mayApply(ctx, inst.ID, next.RequestedBy, needs...)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return q.drop(ctx, inst.ID, next, "its requester may no longer make it")
+	}
+	var submitted bool
+	switch next.Action {
+	case store.ModQueueUninstall:
+		submitted, err = q.uninstall(ctx, inst, next)
+	case store.ModQueueEnable, store.ModQueueDisable:
+		submitted, err = q.toggle(ctx, inst, next)
+	case store.ModQueueInstall:
+		submitted, err = q.install(ctx, inst, next)
+	default:
+		return q.drop(ctx, inst.ID, next, "the panel does not know this change")
+	}
+	if busy(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("apply queued %s of %s: %w", next.Action, next.FullName, err)
+	}
+	if !submitted {
+		return nil
+	}
+	if _, err := q.DB.UnqueueModInstall(ctx, inst.ID, next.FullName); err != nil {
+		return err
+	}
+	q.submitted(inst.ID)
+	return nil
+}
+
 // updateBatch returns the queued updates that can run as one job with the head of the queue.
-// An entry qualifies when the head's requester queued it, Update all would offer that mod, and
-// the version is still a valid update. The result is empty when the head itself doesn't qualify,
-// so a new install, a downgrade or a modpack runs alone under the install rules.
+// An entry qualifies when the head's requester queued it, Update all would offer that mod, the
+// version is still a valid update, and no removal or switch is queued ahead of it. The result is
+// empty when the head itself doesn't qualify, so a new install, a downgrade, a modpack or a
+// change other than an install runs alone.
 func (q *ModQueue) updateBatch(
 	ctx context.Context, instanceID string, queued []store.QueuedModInstall,
 ) ([]manager.UpdateTarget, error) {
@@ -137,11 +181,16 @@ func (q *ModQueue) updateBatch(
 		offered[p.FullName] = true
 	}
 	head := queued[0]
-	if !offered[head.FullName] {
+	if head.Action != store.ModQueueInstall || !offered[head.FullName] {
 		return nil, nil
 	}
 	var candidates []manager.UpdateTarget
-	for _, e := range queued {
+	for i := range queued {
+		e := &queued[i]
+		if e.Action != store.ModQueueInstall {
+			// A removal or switch queued earlier runs before any update behind it.
+			break
+		}
 		if e.RequestedBy != head.RequestedBy || !offered[e.FullName] {
 			continue
 		}
@@ -166,16 +215,16 @@ func (q *ModQueue) updateBatch(
 }
 
 // installUpdates submits targets as one update job credited to head's requester and takes them
-// off the queue. The requester's authority is checked again first, as installNext does.
+// off the queue. The requester's authority is checked again first, as applyNext does.
 func (q *ModQueue) installUpdates(
 	ctx context.Context, inst *store.Instance, head *store.QueuedModInstall, targets []manager.UpdateTarget,
 ) error {
-	allowed, err := q.mayInstall(ctx, inst.ID, head.RequestedBy)
+	allowed, err := q.mayApply(ctx, inst.ID, head.RequestedBy, authz.ModsManage)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return q.drop(ctx, inst.ID, head)
+		return q.drop(ctx, inst.ID, head, "its requester may no longer make it")
 	}
 	audit, err := updateAudit(inst.ID, head.RequestedBy, targets)
 	if err != nil {
@@ -223,43 +272,94 @@ func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget)
 	}, nil
 }
 
-// installNext submits one queued install and takes it off the queue. The install runs on the
-// authority of whoever queued it, so that is checked again now: an install queued by a user
-// since deleted, disabled or stripped of mods.manage is dropped instead.
-func (q *ModQueue) installNext(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) error {
-	allowed, err := q.mayInstall(ctx, inst.ID, next.RequestedBy)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return q.drop(ctx, inst.ID, next)
-	}
+// install submits one queued install.
+func (q *ModQueue) install(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) (bool, error) {
 	audit, err := q.audit(ctx, next)
 	if err != nil {
-		return err
+		return false, err
 	}
 	_, err = q.Installer.Submit(ctx, &manager.InstallSubmission{
 		Instance: inst, RequestedBy: next.RequestedBy, Audit: audit,
 		Payload: &manager.InstallPayload{FullName: next.FullName, Version: next.Version, Source: next.Source},
 	})
-	if busy(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("submit queued install of %s: %w", next.FullName, err)
-	}
-	if _, err := q.DB.UnqueueModInstall(ctx, inst.ID, next.FullName); err != nil {
-		return err
-	}
-	q.submitted(inst.ID)
-	return nil
+	return err == nil, err
 }
 
-// drop takes off the queue an install its requester may no longer make.
-func (q *ModQueue) drop(ctx context.Context, instanceID string, entry *store.QueuedModInstall) error {
-	slog.WarnContext(ctx, "dropped a queued mod install its requester may no longer make",
+// uninstall plans one queued uninstall against the mods installed now and submits it. A plan the
+// installed mods no longer allow drops the entry instead, and nothing is submitted.
+func (q *ModQueue) uninstall(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) (bool, error) {
+	names, configs, err := q.Installer.Planner().
+		PlanUninstall(ctx, inst, next.FullName, next.RemoveOrphans, next.RemoveConfigs)
+	if refused(err) {
+		return false, q.drop(ctx, inst.ID, next, err.Error())
+	}
+	if err != nil {
+		return false, err
+	}
+	detail := map[string]any{"full_names": names}
+	if len(configs) > 0 {
+		detail["configs"] = configs
+	}
+	audit, err := queuedAudit(next, "instances.mods.uninstall", detail)
+	if err != nil {
+		return false, err
+	}
+	_, err = q.Installer.SubmitUninstall(ctx, inst, names, configs, next.RequestedBy, audit)
+	return err == nil, err
+}
+
+// toggle checks one queued enable or disable against the mods installed now and submits it. A mod
+// already in that state, or one the installed mods no longer let move, drops the entry instead,
+// and nothing is submitted.
+func (q *ModQueue) toggle(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) (bool, error) {
+	enable := next.Action == store.ModQueueEnable
+	row, err := q.Installer.Planner().PlanToggle(ctx, inst.ID, next.FullName, enable)
+	if refused(err) {
+		return false, q.drop(ctx, inst.ID, next, err.Error())
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.Enabled == enable {
+		return false, q.drop(ctx, inst.ID, next, "the mod is already in that state")
+	}
+	audit, err := queuedAudit(
+		next,
+		"instances.mods."+string(next.Action),
+		map[string]string{"full_name": next.FullName},
+	)
+	if err != nil {
+		return false, err
+	}
+	_, err = q.Installer.SubmitToggle(ctx, inst, next.FullName, enable, next.RequestedBy, audit)
+	return err == nil, err
+}
+
+// refused reports a plan the installed mods no longer allow, as opposed to a failure to read them.
+func refused(err error) bool {
+	var notInstalled *manager.NotInstalledError
+	var required *manager.RequiredByError
+	var toggle *manager.ToggleRefusal
+	return errors.As(err, &notInstalled) || errors.As(err, &required) || errors.As(err, &toggle)
+}
+
+// queuedAudit is a queued change's trail entry, credited to whoever queued it.
+func queuedAudit(next *store.QueuedModInstall, action string, detail any) (*store.AuditEntry, error) {
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return nil, fmt.Errorf("encode audit detail: %w", err)
+	}
+	return &store.AuditEntry{
+		UserID: next.RequestedBy, InstanceID: next.InstanceID, Action: action, Detail: string(raw),
+	}, nil
+}
+
+// drop takes a queued change off the queue without running it, logging why.
+func (q *ModQueue) drop(ctx context.Context, instanceID string, entry *store.QueuedModInstall, reason string) error {
+	slog.WarnContext(ctx, "dropped a queued mod change",
 		slog.String("instance_id", instanceID), slog.String("user_id", entry.RequestedBy),
-		slog.String("full_name", entry.FullName))
+		slog.String("full_name", entry.FullName), slog.String("action", string(entry.Action)),
+		slog.String("reason", reason))
 	if _, err := q.DB.UnqueueModInstall(ctx, instanceID, entry.FullName); err != nil {
 		return err
 	}
@@ -286,8 +386,8 @@ func (q *ModQueue) startOwed(ctx context.Context, inst *store.Instance) error {
 	return q.DB.ClearQueuedModStart(ctx, inst.ID)
 }
 
-// mayInstall reports whether userID still holds mods.manage on the instance.
-func (q *ModQueue) mayInstall(ctx context.Context, instanceID, userID string) (bool, error) {
+// mayApply reports whether userID still holds every one of actions on the instance.
+func (q *ModQueue) mayApply(ctx context.Context, instanceID, userID string, actions ...authz.Action) (bool, error) {
 	if userID == "" {
 		return false, nil
 	}
@@ -295,7 +395,12 @@ func (q *ModQueue) mayInstall(ctx context.Context, instanceID, userID string) (b
 	if err != nil {
 		return false, fmt.Errorf("load user %s: %w", userID, err)
 	}
-	return q.Authz.Can(ctx, u, authz.ModsManage, instanceID), nil
+	for _, a := range actions {
+		if !q.Authz.Can(ctx, u, a, instanceID) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // audit is the install's trail entry, credited to whoever queued it.
@@ -308,19 +413,12 @@ func (q *ModQueue) audit(ctx context.Context, next *store.QueuedModInstall) (*st
 	if src == "" && installed {
 		src = installedFrom.String()
 	}
-	detail, err := json.Marshal(struct {
+	return queuedAudit(next, "instances.mods.install", struct {
 		FullName string `json:"full_name"`
 		From     string `json:"from,omitempty"`
 		To       string `json:"to"`
 		Source   string `json:"source"`
 	}{next.FullName, from, next.Version, src})
-	if err != nil {
-		return nil, fmt.Errorf("encode audit detail: %w", err)
-	}
-	return &store.AuditEntry{
-		UserID: next.RequestedBy, InstanceID: next.InstanceID,
-		Action: "instances.mods.install", Detail: string(detail),
-	}, nil
 }
 
 // busy reports a submission refused because another job holds the instance.

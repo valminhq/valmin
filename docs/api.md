@@ -505,10 +505,10 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/mods/export`             | Client manifest preview, or the archive with `format=r2z`.            |
 | `GET`    | `/instances/{id}/mods/export/code`        | The stored profile code while the mods still match it.                |
 | `POST`   | `/instances/{id}/mods/export/code`        | Upload the client manifest; returns a profile code. `409` if empty.   |
-| `GET`    | `/instances/{id}/mods/queue`              | Installs waiting for the server to stop.                              |
-| `POST`   | `/instances/{id}/mods/queue`              | Queue an install for the next stop or restart.                        |
+| `GET`    | `/instances/{id}/mods/queue`              | Mod changes waiting for the server to stop.                           |
+| `POST`   | `/instances/{id}/mods/queue`              | Queue an install, uninstall, enable or disable for the next stop or restart. |
 | `POST`   | `/instances/{id}/mods/updates/queue`      | Queue confirmed updates together, all or none; returns the queue.     |
-| `DELETE` | `/instances/{id}/mods/queue/{full_name}`  | Remove a queued install.                                              |
+| `DELETE` | `/instances/{id}/mods/queue/{full_name}`  | Remove a queued change.                                               |
 | `GET`    | `/instances/{id}/manifest`                | Server definition: settings, pinned mods, and config files.           |
 | `GET`    | `/instances/{id}/manifest/code`           | The server as a template code.                                        |
 | `GET`    | `/instances/{id}/manifest/files`          | The config files templates carry, and the changed ones they leave out. |
@@ -851,6 +851,32 @@ mod depends on this one (`details.required_by`). Enabling is refused while this 
 depends on a disabled one (`details.disabled`). Installs and updates whose dependency
 closure includes a disabled mod are refused the same way.
 
+Mods change only on a stopped server, so a running one takes changes as a queue.
+`POST /instances/{id}/mods/queue` takes the install body above, or with `"action"`
+set to `uninstall`, `enable` or `disable`, `{"action": ..., "full_name": ...}`. An
+uninstall also takes `remove_orphans` and `remove_configs`, which mean what the
+`DELETE` query parameters do; `remove_configs` needs `config.edit`. An omitted
+`action` is an install. `version`, `source` and `unowned` belong to an install
+only, and the removal options to an uninstall only; sending them with another
+action is a `422`. An uninstall, enable or disable is checked against the
+installed mods when it is queued, with the same `404` and `409 mod_conflict`
+answers as the immediate request, and answers `201` with the queued entry. Asking
+to enable or disable a mod already in that state cancels its queued enable or
+disable and answers `204`. A package has at most one queued change: a newer one
+replaces it and keeps its place. `POST /instances/{id}/mods/updates/queue` leaves out
+a mod that has an uninstall, enable or disable queued, so it never replaces one.
+
+`GET /instances/{id}/mods/queue` answers `{"queued": [...]}`, oldest first. Each
+entry has `full_name`, `action`, `version` and `source` (empty for anything but an
+install), `remove_orphans` and `remove_configs` when set, and `created_at`. The queue
+runs once the server is stopped, by a stop, a restart (which then starts the server
+again), or a restart or stop that first waits for players: the queue is read when
+the server goes down, so changes queued during that wait are included. Each change
+runs as its own job, except queued updates from one user, which run together as
+one. A change is planned again when it runs, against the mods installed then and
+the authority of the user who queued it. One that no longer applies, such as an
+uninstall of a mod another one now needs, is dropped from the queue without a job.
+
 `POST /instances/{id}/mods/updates/resolve` takes no body and returns `targets` (each
 mod with a newer version in its own registry), `nodes` (every package that would
 change, with `from_version` empty for a new dependency), `conflicts`, `backup` and `setup`.
@@ -1157,7 +1183,7 @@ Omitted fields in a settings `PATCH` remain unchanged. Unknown JSON fields are
 rejected. Some launch changes, a password reset and a setup restore set
 `restart_required`; saving settings does not mean the running game has adopted them.
 Config writes and mod installs, uninstalls and toggles set `pending_restart` instead,
-which also reads `true` while a mod install is queued. A successful start clears both.
+which also reads `true` while a mod change is queued. A successful start clears both.
 Only `restart_required` can raise an alert.
 
 `game_branch` and `game_branch_password` choose the branch the next game update installs, as
@@ -1862,7 +1888,7 @@ A `state` message is also sent, with the state unchanged, when a job on the serv
 finishes and when its setup operation is abandoned. Read `GET /instances/{id}/jobs` and
 `GET /instances/{id}/operation` again on each one.
 
-`{"type":"mods","instance":"ID"}` means the mod install queue submitted an install, or one
+`{"type":"mods","instance":"ID"}` means the mod queue submitted or dropped a change, or one
 finished with nothing queued after it. Read `GET /instances/{id}/mods` and
 `GET /instances/{id}/mods/queue` again.
 To stop listening, send `{"type":"unsubscribe","topics":["job.JOB_ID"]}`.

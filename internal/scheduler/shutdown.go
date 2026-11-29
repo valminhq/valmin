@@ -14,7 +14,7 @@ import (
 
 // Lead times before a planned power cut. Every running server is stopped from the clock's
 // StopLead, at least ShutdownStopLead, until the power goes off, and players are warned
-// ShutdownWarnSpan before that. From ShutdownQuietLead no scheduled run or queued mod install
+// ShutdownWarnSpan before that. From ShutdownQuietLead no scheduled run or queued mod change
 // that changes a server starts, so none is cut off midway.
 const (
 	ShutdownStopLead  = 2 * time.Minute
