@@ -170,6 +170,8 @@ Start it after checking the job result.
 
 The confirmation is a single click, because the world being replaced is backed up first. Once
 the restore finishes, its result offers **Undo**, which opens the restore of that backup.
+Undo is offered only when the server's own world was there to back up: a save folder holding
+only player lists or other worlds is still archived, but that archive cannot be restored.
 Importing a world, loading another world, deleting or resetting a world, and running a world
 tool work the same way. Deleting a backup or a server, which nothing can undo, and a rollback
 that also restores a world, whose Undo would bring back the world but not the mods, still ask

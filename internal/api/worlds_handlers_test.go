@@ -236,6 +236,69 @@ func TestImportSnapshotsTheExistingWorldFirst(t *testing.T) {
 	}
 }
 
+// TestImportOffersUndoOnlyWhenTheServersWorldWasArchived covers save folders that hold files
+// but not the server's own world: the archive is kept, but it is not the job's snapshot, since
+// restoring it would fail verification.
+func TestImportOffersUndoOnlyWhenTheServersWorldWasArchived(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		files map[string][]byte
+		undo  bool
+	}{
+		{name: "the server's world", files: map[string][]byte{
+			"worlds_local/World.db": dbBytes(), "worlds_local/World.fwl": fwlBytes(34, "World"),
+		}, undo: true},
+		{name: "only player lists", files: map[string][]byte{"adminlist.txt": []byte("76561198000000000\n")}},
+		{name: "only another world", files: map[string][]byte{
+			"worlds_local/Midgard.db": dbBytes(), "worlds_local/Midgard.fwl": fwlBytes(34, "Midgard"),
+		}},
+		{name: "half the server's world", files: map[string][]byte{"worlds_local/World.db": dbBytes()}},
+		{name: "a truncated world", files: map[string][]byte{
+			"worlds_local/World.db": {}, "worlds_local/World.fwl": fwlBytes(34, "World"),
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			for rel, data := range tt.files {
+				path := filepath.Join(worldsDirOf(t, db), rel)
+				if err := os.MkdirAll(filepath.Dir(path), 0o775); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0o664); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			rec := as(rt, admin, uploadRequest(t, importPath, map[string][]byte{
+				"New.db": dbBytes(), "New.fwl": fwlBytes(37, "New"),
+			}))
+			var stub jobView
+			decodeInto(t, rec, &stub)
+			final := waitJob(t, rt, admin, stub.JobID)
+			if final.Status != "succeeded" {
+				t.Fatalf("import = %s / %s", final.Status, deref(final.Error))
+			}
+
+			var archived int
+			if err := db.Reader.QueryRowContext(t.Context(),
+				`SELECT COUNT(*) FROM backups WHERE instance_id = 'inst-a' AND trigger = ?`,
+				store.TriggerPreImport).Scan(&archived); err != nil {
+				t.Fatal(err)
+			}
+			if archived != 1 {
+				t.Errorf("pre-import archives = %d, want 1", archived)
+			}
+			if got := final.SnapshotBackupID != nil; got != tt.undo {
+				t.Errorf("job snapshot recorded = %v, want %v", got, tt.undo)
+			}
+		})
+	}
+}
+
 // TestImportAgainstARunningInstanceIsRefused is C19 — and it is the orphaned acceptance
 // criterion, finally testable now that a mod-shaped endpoint exists.
 func TestImportAgainstARunningInstanceIsRefused(t *testing.T) {

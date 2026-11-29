@@ -55,7 +55,7 @@ func (s *SetupJobs) Checkpoint(
 	if world == nil {
 		jh.Log("no world archive was taken: this server has no world yet")
 	} else {
-		record, setup.world = keepArchive(ctx, jh, s.DB, world), world
+		record, setup.world = keepArchive(ctx, jh, s.DB, inst, world), world
 		link = s.linkPending(ctx, jh, inst, world)
 		setup.linked = link != nil
 	}

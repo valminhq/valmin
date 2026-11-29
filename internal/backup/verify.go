@@ -145,6 +145,13 @@ func Verify(archivePath, worldName string) (Verified, error) {
 	return found, nil
 }
 
+// Restorable reports whether scan holds worldName as Verify would accept it: both halves, above
+// the size floors.
+func Restorable(scan WorldScan, worldName string) bool {
+	_, err := verified(scan, worldName)
+	return err == nil
+}
+
 // verified applies the pair rule and the size floors to what the walk found.
 func verified(scan WorldScan, worldName string) (Verified, error) {
 	found := Verified{WorldName: worldName, DBBytes: -1, FWLBytes: -1}

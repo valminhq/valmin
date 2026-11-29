@@ -42,7 +42,7 @@ func (h *Worlds) Snapshot(
 	if err != nil || row == nil {
 		return nil, err
 	}
-	return keepArchive(ctx, jh, h.DB, row), nil
+	return keepArchive(ctx, jh, h.DB, inst, row), nil
 }
 
 // snapshotRow archives an instance's worlds/ under trigger and returns the catalogue row to
@@ -82,15 +82,29 @@ func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger 
 	}, nil
 }
 
-// keepArchive returns the finish step that records row, or keeps the backup heldArchive finds
-// already holding its files, as keepHeld does. A nil row has no step.
+// keepArchive returns the finish step that records row, an archive of inst's worlds just taken,
+// or keeps the backup heldArchive finds already holding its files, as keepHeld does. It is the
+// job's snapshot only when inst's save directory, unchanged since the archive was taken, holds
+// the server's world as a restore would accept it. A nil row has no step.
 func keepArchive(
-	ctx context.Context, jh *jobs.Handle, db *store.DB, row *store.Backup,
+	ctx context.Context, jh *jobs.Handle, db *store.DB, inst *store.Instance, row *store.Backup,
 ) func(context.Context, *sql.Tx) error {
 	if row == nil {
 		return nil
 	}
-	return keepHeld(jh, row, heldArchive(ctx, jh, db, row))
+	snapshot := store.SnapshotTrigger(row.Trigger) && holdsWorld(jh, inst)
+	return keepHeld(jh, row, heldArchive(ctx, jh, db, row), snapshot)
+}
+
+// holdsWorld reports whether inst's save directory holds its world as a restore verifies it, so
+// an archive of it can be restored. A scan that fails counts as no and is logged on jh.
+func holdsWorld(jh *jobs.Handle, inst *store.Instance) bool {
+	scan, err := backup.ScanWorlds(instance.WorldsDir(inst.DataDir))
+	if err != nil {
+		jh.Log("could not look for the server's world: " + err.Error())
+		return false
+	}
+	return backup.Restorable(scan, inst.WorldName)
 }
 
 // heldArchive returns the backup of row's instance that already holds row's files and whose own
@@ -135,10 +149,10 @@ func checkArchive(b *store.Backup) error {
 }
 
 // keepHeld returns the finish step that records row, or keeps held when it is not nil and still
-// catalogued, and leaves row.ID naming whichever holds the world for the steps after it. A
-// snapshot is also recorded on the job as the backup that puts its world back. The archive row
-// names is removed once the finish has committed, when it was not recorded.
-func keepHeld(jh *jobs.Handle, row, held *store.Backup) func(context.Context, *sql.Tx) error {
+// catalogued, and leaves row.ID naming whichever holds the world for the steps after it. With
+// snapshot set, that backup is also recorded on the job as the one that puts its world back. The
+// archive row names is removed once the finish has committed, when it was not recorded.
+func keepHeld(jh *jobs.Handle, row, held *store.Backup, snapshot bool) func(context.Context, *sql.Tx) error {
 	heldID := ""
 	if held != nil {
 		heldID = held.ID
@@ -162,7 +176,7 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup) func(context.Context, *s
 			return fmt.Errorf("record the %s backup: %w", row.Trigger, err)
 		}
 		row.ID = kept
-		if store.SnapshotTrigger(row.Trigger) {
+		if snapshot {
 			return store.TxSetJobSnapshot(ctx, tx, jh.ID(), kept)
 		}
 		return nil

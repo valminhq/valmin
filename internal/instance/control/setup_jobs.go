@@ -230,7 +230,7 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 		if err != nil {
 			return jobs.Outcome{Status: jobs.StatusFailed, ErrorCode: archiveFailureCode(err), Error: err.Error()}
 		}
-		archived := keepArchive(ctx, jh, s.DB, world)
+		archived := keepArchive(ctx, jh, s.DB, inst, world)
 		row := &store.SavedSetup{
 			ID: payload.SetupID, InstanceID: inst.ID, Name: payload.Name,
 			CreatedBy: requestedBy, GameBuildID: deref(inst.GameBuildID),
