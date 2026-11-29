@@ -21,9 +21,9 @@ export interface ErrorEnvelope {
 /**
  * A failed request, carrying the envelope the panel sent.
  *
- * `requestId` is surfaced in every error toast on purpose. The generic message is all
- * the caller gets (D10); the `%w` chain that explains it is in the daemon's log under this
- * id, so an operator reporting "it said something went wrong" can be answered.
+ * A server error's message is generic; the chain that explains it is in the daemon's log
+ * under `requestId`, which is shown with it so an operator reporting "it said something went
+ * wrong" can be answered.
  */
 export class ApiError extends Error {
 	readonly status: number;
