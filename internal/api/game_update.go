@@ -9,8 +9,8 @@ import (
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
-	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -19,9 +19,10 @@ import (
 const moddedConfirmationMessage = "This instance has mods installed. A game update replaces " +
 	"the server files, and the installed mods may not load against the new build. Confirm to continue."
 
-// updateGame is POST /instances/{id}/update (04 §3, 12 §3.1). It requires `stopped`, never
-// stops a server itself, and never starts one afterwards: the operator starts explicitly, and
-// that start is what verifies BepInEx and plugin loading (08 §7 step 6, 03 §5.3).
+// updateGame is POST /instances/{id}/update: a game update of a stopped server, which is left
+// stopped so its first start verifies that BepInEx and the plugins load. With "stop" in the body,
+// a running server is stopped first and started again afterwards when "start" is set, as one
+// stop_and_update job.
 func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -40,14 +41,13 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if instance.State(inst.State) != instance.StateStopped {
-		apierr.Write(w, r, apierr.New(errcode.InstanceMustBeStopped).With("state", inst.State))
-		return
-	}
-
-	var body control.GameUpdatePayload
+	var body gameUpdateRequest
 	if err := Decode(r, &body); err != nil {
 		apierr.Write(w, r, err)
+		return
+	}
+	around, ok := h.stopsFirst(w, r, u, inst, body.aroundStop)
+	if !ok {
 		return
 	}
 	// Checked before the submit, so an unconfirmed modded update creates no job row at all
@@ -61,12 +61,35 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.submitGameUpdate(r.Context(), inst, body.ConfirmModded, u.ID, "")
+	var job *store.Job
+	var err error
+	if around {
+		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
+			Kind: jobs.KindStopAndUpdate, Start: body.Start, RequestedBy: u.ID,
+			Payload: stopAndUpdatePayload{ConfirmModded: body.ConfirmModded, Start: body.Start},
+			Audit:   jobAudit(r.Context(), u.ID, id, "instances.game.update", struct{}{}),
+			Work:    control.ChainStep{Type: control.StepGameUpdate, Confirmed: body.ConfirmModded},
+		})
+	} else {
+		job, err = h.submitGameUpdate(r.Context(), inst, body.ConfirmModded, u.ID, "")
+	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
 	}
 	Accepted(w, r, job.ID, toJobView(job))
+}
+
+// gameUpdateRequest is the body of POST /instances/{id}/update.
+type gameUpdateRequest struct {
+	control.GameUpdatePayload
+	aroundStop
+}
+
+// stopAndUpdatePayload is what a stop_and_update job records.
+type stopAndUpdatePayload struct {
+	ConfirmModded bool `json:"confirm_modded"`
+	Start         bool `json:"start"`
 }
 
 // submitGameUpdate shares the domain submission path with scheduled updates.
