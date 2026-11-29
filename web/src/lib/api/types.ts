@@ -85,6 +85,9 @@ export interface Job {
 	scheduled?: boolean;
 	/** The packages a mod job was asked to change, where its stored arguments say so. */
 	changes?: JobChange[];
+	/** The backup the job took of the world before changing it. Restoring it undoes the job's
+	 * change to the world. */
+	snapshot_backup_id?: string;
 }
 
 export type JobChangeAction = 'install' | 'update' | 'uninstall' | 'enable' | 'disable';

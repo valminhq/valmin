@@ -34,6 +34,9 @@ func newHandle(e *Engine, jobID string) *Handle {
 	return &Handle{engine: e, jobID: jobID, log: newCappedLog(e.cfg.LogCap), cancelWake: make(chan struct{})}
 }
 
+// ID is the job's ID.
+func (h *Handle) ID() string { return h.jobID }
+
 // AfterFinish registers fn to run once the job's Finish transaction has committed, whatever its
 // status, before the outcome's own AfterFinish. It never runs when that transaction fails, and
 // like the outcome's it is never load-bearing.

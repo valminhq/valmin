@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
@@ -92,7 +92,7 @@ describe('the world tools panel', () => {
 		expect(button('Clean world').disabled).toBe(true);
 	});
 
-	it('runs a world clean once the world name is typed back', async () => {
+	it('runs a world clean once confirmed', async () => {
 		capabilities({ upgrade_world: true, fresh_world: false });
 		daemon.on('POST', '/instances/inst-a/world-tools', () =>
 			Response.json(job({ job_id: 'job-1', kind: 'world_tool', status: 'queued' }), {
@@ -104,9 +104,8 @@ describe('the world tools panel', () => {
 
 		await vi.waitFor(() => expect(button('Clean world').disabled).toBe(false));
 		await click(button('Clean world'));
-		await fireEvent.input(await screen.findByLabelText(/to confirm/), {
-			target: { value: 'MyWorld' }
-		});
+		await screen.findByRole('dialog');
+		expect(screen.queryByLabelText(/to confirm/)).toBeNull();
 		await click(button('Clean the world'));
 
 		await vi.waitFor(() =>
@@ -134,9 +133,8 @@ describe('the world tools panel', () => {
 		expect((await screen.findByRole('dialog')).textContent).toContain(
 			'Connected players are disconnected'
 		);
-		await fireEvent.input(await screen.findByLabelText(/to confirm/), {
-			target: { value: 'MyWorld' }
-		});
+		await screen.findByRole('dialog');
+		expect(screen.queryByLabelText(/to confirm/)).toBeNull();
 		await click(button('Clean the world'));
 
 		await vi.waitFor(() =>

@@ -37,7 +37,7 @@ async function choose(label: string, value: string) {
 async function confirmImport(world = 'MyWorld') {
 	await click(screen.getByRole('button', { name: 'Import backup' }));
 	const dialog = await screen.findByRole('dialog');
-	await fireEvent.input(within(dialog).getByLabelText(/to confirm/), { target: { value: world } });
+	expect(within(dialog).queryByLabelText(/to confirm/), `no ${world} to type`).toBeNull();
 	await click(within(dialog).getByRole('button', { name: 'Import backup' }));
 }
 
@@ -99,7 +99,7 @@ describe('the import from a backup panel', () => {
 		expect(screen.queryByRole('option', { name: 'Valheim B' })).toBeNull();
 	});
 
-	it('imports a backup of another server once the world name is typed', async () => {
+	it('imports a backup of another server once confirmed', async () => {
 		open();
 		await choose('Server', 'live:inst-b');
 		await choose('Backup', 'bk-9');

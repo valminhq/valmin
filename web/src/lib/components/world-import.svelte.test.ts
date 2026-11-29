@@ -33,10 +33,8 @@ async function pick(label: string, files: File[]) {
 async function confirmImport(world = 'MyWorld') {
 	await click(screen.getByRole('button', { name: 'Import world' }));
 	const dialog = await screen.findByRole('dialog');
-	const confirm = within(dialog).getByRole('button', { name: 'Import world' });
-	expect((confirm as HTMLButtonElement).disabled, 'not before the name is typed').toBe(true);
-	await fireEvent.input(within(dialog).getByLabelText(/to confirm/), { target: { value: world } });
-	await click(confirm);
+	expect(within(dialog).queryByLabelText(/to confirm/), `no ${world} to type`).toBeNull();
+	await click(within(dialog).getByRole('button', { name: 'Import world' }));
 	return dialog;
 }
 
@@ -82,7 +80,7 @@ describe('the world import panel', () => {
 
 	// A 1.0 world is a folder whose name is the world's name, so each file's
 	// path inside the folder is what gets sent, not the leaf name alone.
-	it('uploads a picked folder with each file’s path, after the world name is typed back', async () => {
+	it('uploads a picked folder with each file’s path once confirmed', async () => {
 		open([actions.worldImport]);
 		await pick('World folder', [
 			fromFolder('Midgard/Midgard.db2'),

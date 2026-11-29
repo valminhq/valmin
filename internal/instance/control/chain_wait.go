@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -69,13 +70,20 @@ func (c *Chainer) waitChild(ctx context.Context, jh *jobs.Handle, job *store.Job
 	return err
 }
 
-// waitChildRow is waitChild returning the finished job's row.
+// waitChildRow is waitChild returning the finished job's row. A snapshot the child took of the
+// world is recorded on the chain's own job too, so the chain's result can offer to undo it.
 func (c *Chainer) waitChildRow(ctx context.Context, jh *jobs.Handle, job *store.Job) (*store.Job, error) {
 	row, err := jh.WaitJob(ctx, job.ID)
 	if err != nil {
 		return nil, err
 	}
 	if row.Status == jobs.StatusSucceeded {
+		if row.SnapshotBackupID != nil {
+			if err := c.DB.SetJobSnapshot(ctx, jh.ID(), *row.SnapshotBackupID); err != nil {
+				slog.WarnContext(ctx, "could not record a step's snapshot on its chain",
+					slog.String("job_id", jh.ID()), slog.Any("error", err))
+			}
+		}
 		return row, nil
 	}
 	return nil, &childJobError{

@@ -321,7 +321,7 @@ The job includes `status`, `progress`, and timestamps. It can also include
 `message`, `error_code`, and `error`. Terminal statuses are `succeeded`, `failed`,
 and `cancelled`. Reading a failed job still returns HTTP 200: inspect its status.
 
-A job also carries three fields that say who started it and what it changed. They
+A job also carries four fields that say who started it and what it changed. They
 appear on `GET /api/v1/jobs/{id}`, on each item of `GET /api/v1/instances/{id}/jobs`,
 and in the body of a `202` response:
 
@@ -330,6 +330,7 @@ and in the body of a `202` response:
 | `requested_by_name` | Username of the person who started the job, or who ran a schedule now. Omitted for system work, runs the schedule clock started, and users since deleted. |
 | `scheduled`         | `true` when a schedule started the job, run now included. Always present, and still `true` after the schedule is deleted.                                 |
 | `changes`           | Mod jobs only, omitted for every other kind. The packages the job was asked to change, as `action` and `full_name` entries.                               |
+| `snapshot_backup_id` | The backup the job took of the world before changing it, such as a restore's `pre_restore` or an import's `pre_import` archive, or the existing backup kept because it already held that world. A chain carries the one its step took. Restoring it undoes the job's change to the world. Omitted when the job took none; the backup may since have been removed by retention. |
 
 `requested_by_name` is filled in when a job is read, so the `202` response leaves it
 out. Anyone who can view the server can read the names of the people who started its

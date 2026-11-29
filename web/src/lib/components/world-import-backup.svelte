@@ -215,7 +215,11 @@
 
 			{#if jobId}
 				<div class="rounded-lg border p-4">
-					<JobProgress {jobId} onfinish={() => (jobRunning = false)} />
+					<JobProgress
+						{jobId}
+						onfinish={() => (jobRunning = false)}
+						undo={allowed.includes(actions.backupsRestore)}
+					/>
 				</div>
 			{/if}
 
@@ -237,13 +241,13 @@
 </Card.Root>
 
 <!--
-	Like an upload, this overwrites the world the server loads, so the operator types its name.
+	Like an upload, this overwrites the world the server loads, after archiving it, so the result
+	offers Undo.
 -->
 <DestructiveConfirm
 	bind:open={confirming}
-	name={instance.world_name}
 	title="Replace {instance.world_name}?"
-	description="The world this server loads is replaced by the one in the backup, and the panel archives what is there now before it moves anything — it will be in Backups. The imported files are renamed to {instance.world_name}, because that is the world this server starts with."
+	description="The world this server loads is replaced by the one in the backup, and the panel archives what is there now before it moves anything, so Undo can put it back. The imported files are renamed to {instance.world_name}, because that is the world this server starts with."
 	confirmLabel="Import backup"
 	onconfirm={start}
 />
