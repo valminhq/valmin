@@ -359,9 +359,9 @@ func TestDeliveriesKeepTheirFiltersAcrossTheCursor(t *testing.T) {
 	}
 }
 
-// TestAlertDeliveriesRecordTheRuleThatSentThem asserts that two rules announcing one condition
-// to one destination each own exactly their own delivery, and that a destination no rule names
-// is owed nothing.
+// TestAlertDeliveriesRecordTheRuleThatSentThem asserts that the delivery of an alert records the
+// rule that sent it, that a second rule naming the same destination sends it nothing more, and
+// that a destination no rule names is owed nothing.
 func TestAlertDeliveriesRecordTheRuleThatSentThem(t *testing.T) {
 	t.Parallel()
 	rt, db, admin, _ := provisionWorld(t)
@@ -375,11 +375,18 @@ func TestAlertDeliveriesRecordTheRuleThatSentThem(t *testing.T) {
 	failJob(t, rt, db, jobs.KindBackup, instanceID)
 	scanNow(t, rt)
 
+	// Either rule may be tried first; the one that is sends, and owns its delivery.
+	var sent []deliveryView
 	for _, rule := range []string{first, second} {
-		items := deliveryPage(t, rt, admin, "rule_id="+rule).Items
-		if len(items) != 1 || items[0].WebhookID != ruled || deref(items[0].RuleID) != rule {
-			t.Errorf("rule %s deliveries = %+v, want its one alert to %s", rule, items, ruled)
+		for _, item := range deliveryPage(t, rt, admin, "rule_id="+rule).Items {
+			if item.WebhookID != ruled || deref(item.RuleID) != rule {
+				t.Errorf("rule %s delivery = %+v, want one to %s recording the rule", rule, item, ruled)
+			}
+			sent = append(sent, item)
 		}
+	}
+	if len(sent) != 1 {
+		t.Errorf("deliveries of the alert = %+v, want one: the second rule adds nothing", sent)
 	}
 	if unruled := deliveryPage(t, rt, admin, "webhook_id="+everyone).Items; len(unruled) != 0 {
 		t.Errorf("the destination no rule names was owed %+v, want nothing", unruled)

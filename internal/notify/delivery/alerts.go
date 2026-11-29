@@ -1,8 +1,10 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +35,10 @@ func (n *Notifier) DispatchAlerts(ctx context.Context) {
 	if len(rules) == 0 {
 		return
 	}
+	// A server's own rules come first, so where several rules name one channel, its wording wins.
+	slices.SortStableFunc(rules, func(a, b store.AlertRule) int {
+		return cmp.Compare(boolRank(a.InstanceID == nil), boolRank(b.InstanceID == nil))
+	})
 	now := time.Now().UTC()
 	open, err := n.DB.OpenConditions(ctx)
 	if err != nil {
@@ -70,10 +76,14 @@ func (n *Notifier) DispatchAlerts(ctx context.Context) {
 	}
 }
 
+// dispatchOne sends one edge of condition c through every matching rule, each channel once. An
+// opening skips a channel that already has this condition's opening from any rule, now or on an
+// earlier scan; a clearing goes only where the rule's own opening went, editing that message.
 func (n *Notifier) dispatchOne(
 	ctx context.Context, c *store.AlertCondition, edge string, kind notify.Kind,
 	rules []store.AlertRule, names map[string]string, now time.Time,
 ) {
+	told := n.toldOf(ctx, c, edge)
 	for i := range rules {
 		r := &rules[i]
 		if !alerts.Matches(r, c) {
@@ -86,17 +96,10 @@ func (n *Notifier) dispatchOne(
 		}
 		params := alerts.ParamsWireOf(r.Params)
 		event := alertEvent(c, kind, edge, names, params.Location())
-		if edge == store.EdgeResolved {
-			opened, err := n.DB.NotifiedEvent(ctx, c.ID, r.ID, store.EdgeOpened)
-			if err != nil {
-				slog.WarnContext(ctx, "read the alert a resolution edits",
-					slog.String("condition_id", c.ID), slog.Any("error", err))
-			}
-			event.Resolves = opened
-		}
+		webhooks := n.ruleChannels(ctx, c, r, event, told)
 		ruleKind, _ := alerts.ParseKind(r.ConditionKind)
 		Compose(event, ruleKind, &params)
-		deliveries, err := n.ruleDeliveries(ctx, event, r.ID, r.WebhookIDs)
+		deliveries, err := n.ruleDeliveries(ctx, event, r.ID, webhooks)
 		if err != nil {
 			slog.ErrorContext(ctx, "prepare alert notification",
 				slog.String("condition_id", c.ID), slog.Any("error", err))
@@ -110,10 +113,54 @@ func (n *Notifier) dispatchOne(
 				slog.String("condition_id", c.ID), slog.Any("error", err))
 			continue
 		}
-		if claimed {
-			n.Dispatcher.Send(ctx, deliveries)
+		if !claimed {
+			continue
 		}
+		for _, d := range deliveries {
+			told[d.WebhookID] = true
+		}
+		n.Dispatcher.Send(ctx, deliveries)
 	}
+}
+
+// toldOf is the channels that already have the opening of c, from any rule, when edge is an
+// opening, and none for a clearing. A read failure is logged and tells of none.
+func (n *Notifier) toldOf(ctx context.Context, c *store.AlertCondition, edge string) map[string]bool {
+	told := map[string]bool{}
+	if edge != store.EdgeOpened {
+		return told
+	}
+	ids, err := n.DB.OpenedAlertChannels(ctx, c.ID)
+	if err != nil {
+		slog.WarnContext(ctx, "read the channels an alert was posted to",
+			slog.String("condition_id", c.ID), slog.Any("error", err))
+	}
+	for _, id := range ids {
+		told[id] = true
+	}
+	return told
+}
+
+// ruleChannels is where rule r sends event, an edge of c: its channels not yet told of an
+// opening, or for a clearing, the channels its own opening went to, whose messages the clearing
+// edits. It sets event.Resolves for a clearing.
+func (n *Notifier) ruleChannels(
+	ctx context.Context, c *store.AlertCondition, r *store.AlertRule, event *notify.Event, told map[string]bool,
+) []string {
+	webhooks := slices.DeleteFunc(slices.Clone(r.WebhookIDs), func(id string) bool { return told[id] })
+	if event.Kind != notify.KindAlertResolved {
+		return webhooks
+	}
+	opened, err := n.DB.NotifiedEvent(ctx, c.ID, r.ID, store.EdgeOpened)
+	if err != nil {
+		slog.WarnContext(ctx, "read the alert a resolution edits",
+			slog.String("condition_id", c.ID), slog.Any("error", err))
+	}
+	event.Resolves = opened
+	if opened == "" {
+		return webhooks
+	}
+	return slices.DeleteFunc(webhooks, func(id string) bool { return n.editedDelivery(ctx, opened, id) == nil })
 }
 
 // ruleDeliveries are the unrecorded delivery rows of event to the webhooks rule ruleID names.

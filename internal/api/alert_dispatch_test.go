@@ -96,6 +96,65 @@ func TestQuietHoursHoldAlertsRatherThanDropThem(t *testing.T) {
 	}
 }
 
+// TestTwoRulesOnOneChannelPostOnce asserts a channel several rules of one kind name gets one
+// message for an alert and one clearing that edits it: rules added while the alert is open,
+// including a server's own, which sorts first, post nothing more there.
+func TestTwoRulesOnOneChannelPostOnce(t *testing.T) {
+	t.Parallel()
+	opened, resolved := notify.KindAlertOpened.String(), notify.KindAlertResolved.String()
+	for _, tc := range []struct {
+		name       string
+		laterRules bool
+	}{
+		{"rules there from the start", false},
+		{"rules added while the alert is open", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, db, _, _ := provisionWorld(t)
+			recordingReceiver(t, rt, http.StatusNoContent)
+			shared := seedWebhook(t, db, "shared")
+			instanceID := seedStoppedInstance(t, db, "night-shift").ID
+			serverRule := func() {
+				if err := db.SaveAlertRule(t.Context(), &store.AlertRule{
+					ID: store.NewID(), ConditionKind: alerts.KindJobFailed.String(), Params: "{}",
+					Enabled: true, InstanceID: &instanceID, WebhookIDs: []string{shared},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			seedRule(t, db, alerts.KindJobFailed, "", shared)
+			if !tc.laterRules {
+				serverRule()
+			}
+
+			failJob(t, rt, db, jobs.KindBackup, instanceID)
+			scanNow(t, rt)
+			if tc.laterRules {
+				serverRule()
+				seedRule(t, db, alerts.KindJobFailed, "", shared)
+			}
+			scanNow(t, rt)
+			seed(t, db, `INSERT INTO job_runs (id, kind, status, lock_key, instance_id,
+				instance_name, created_at, started_at, finished_at)
+				VALUES (?, ?, 'succeeded', ?, ?, 'Midgard', ?, ?, ?)`,
+				store.NewID(), jobs.KindBackup.String(), jobs.InstanceLockKey(instanceID),
+				instanceID, store.Now(), store.Now(), store.Now())
+			scanNow(t, rt)
+			assertDeliveries(t, db, "the shared channel", shared, map[string]int{opened: 1, resolved: 1})
+
+			all, err := db.ListDeliveries(t.Context(), store.DeliveryFilter{}, "", "", 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range all {
+				if all[i].EventKind == resolved && all[i].EditsID == nil {
+					t.Error("the clearing edits no message; it should edit the alert it clears")
+				}
+			}
+		})
+	}
+}
+
 // TestStaleBackupsCountOnlyTheArchivesACadenceOwes asserts a hot copy never stands in for a
 // scheduled backup, that a restart schedule on a server that archives on restart is a backup
 // cadence while its restarts run, and owes nothing while they are skipped, and that a server
