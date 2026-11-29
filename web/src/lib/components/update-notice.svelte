@@ -3,6 +3,8 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import PatchNotes from '#lib/components/patch-notes.svelte';
@@ -21,6 +23,12 @@
 
 	const allowed = $derived(session.allowed(instance.id));
 	const canUpdate = $derived(allowed.includes(actions.gameUpdate));
+	const canStart = $derived(allowed.includes(actions.start));
+	/** An update on a running server stops it first, for a member who may stop it. */
+	const stopsFirst = $derived(instance.state === 'running' && allowed.includes(actions.stop));
+	/** Whether the open confirmation stops the server, fixed when it opens. */
+	let confirmStops = $state(false);
+	let startAfter = $state(true);
 	const available = $derived(status?.update_available === true);
 	/** No observation yet, which is not the same answer as a matching one — so it is reported
 	 * as unchecked, and the control stays reachable before any check has run. */
@@ -53,19 +61,26 @@
 		}
 	}
 
-	/** Why an update cannot start, or null. The daemon requires a stopped server: it replaces
-	 * the whole server tree, which is the one thing that must never happen under a live
-	 * process. */
+	/** Why an update cannot start, or null. It replaces the whole server tree, so a running
+	 * server is stopped first, which only a member who may stop it can ask for. */
 	const blocked = $derived.by(() => {
 		if (jobRunning) return 'An update is running.';
-		if (instance.state !== 'stopped') return 'Stop this server to update it.';
+		if (instance.state !== 'stopped' && !stopsFirst) return 'Stop this server to update it.';
 		return null;
 	});
+
+	function ask() {
+		confirmStops = stopsFirst;
+		// A new build can break a mod, so a modded server is better checked before players join.
+		startAfter = !instance.modded;
+		confirming = true;
+	}
 
 	async function update() {
 		failure = null;
 		try {
-			const job = await instances.updateGame(instance.id, instance.modded);
+			const around = confirmStops ? { stop: true, start: startAfter && canStart } : undefined;
+			const job = await instances.updateGame(instance.id, instance.modded, around);
 			jobId = job.job_id;
 			jobRunning = true;
 		} catch (err) {
@@ -136,12 +151,14 @@
 
 						{#if canUpdate}
 							<div class="flex flex-wrap items-center gap-3">
-								<Button size="sm" disabled={blocked !== null} onclick={() => (confirming = true)}>
-									Update the game
+								<Button size="sm" disabled={blocked !== null} onclick={ask}>
+									{stopsFirst ? 'Stop and update' : 'Update the game'}
 								</Button>
 								<span class="text-sm text-muted-foreground">
 									{blocked ??
-										'The world is archived first, and this server is left stopped afterwards.'}
+										(stopsFirst
+											? 'Players are disconnected while the server stops. The world is archived first.'
+											: 'The world is archived first, and this server is left stopped afterwards.')}
 								</span>
 							</div>
 						{/if}
@@ -161,13 +178,8 @@
 						This server's game build is unknown.
 					{/if}
 				</p>
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={blocked !== null}
-					onclick={() => (confirming = true)}
-				>
-					{verb}
+				<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
+					{stopsFirst ? `Stop and ${verb.toLowerCase()}` : verb}
 				</Button>
 			</div>
 		{/if}
@@ -194,12 +206,23 @@
 		bind:open={confirming}
 		name={instance.name}
 		title="{verb} {instance.name}?"
-		description="The server files are replaced with {head
+		description="{confirmStops
+			? 'Connected players are disconnected while the server saves the world and stops. Then the'
+			: 'The'} server files are replaced with {head
 			? `build ${head}`
 			: `the current build of branch ${branch}`}. The world is archived first and is not touched by the update{instance.modded
 			? ', and every installed mod is put back onto the new build'
-			: ''}. This server stays stopped afterwards so you can check it before starting."
-		confirmLabel={verb}
+			: ''}.{confirmStops && startAfter && canStart
+			? ''
+			: ' This server stays stopped afterwards so you can check it before starting.'}"
+		confirmLabel={confirmStops ? `Stop and ${verb.toLowerCase()}` : verb}
 		onconfirm={update}
-	/>
+	>
+		{#if confirmStops && canStart}
+			<div class="flex items-center gap-2">
+				<Switch id="update-start" bind:checked={startAfter} />
+				<Label for="update-start" class="font-normal">Start the server again when done</Label>
+			</div>
+		{/if}
+	</DestructiveConfirm>
 {/if}

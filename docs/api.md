@@ -372,6 +372,7 @@ with `error_code` `backup_unverifiable`, before anything archives or replaces th
 |---|---|
 | `POST /instances/{id}/backups/{bid}/restore` | `stop_and_restore` |
 | `POST /instances/{id}/worlds/{name}/restore` | `stop_and_restore` |
+| `POST /instances/{id}/update` | `stop_and_update` |
 
 `POST /api/v1/jobs/{job_id}/cancel` requests cancellation and returns 204. Cancellation
 is cooperative and can be refused with `409 job_not_cancellable` after a job

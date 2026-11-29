@@ -174,6 +174,26 @@ describe('the update notice', () => {
 		expect(screen.getByText('Stop this server to update it.')).toBeTruthy();
 	});
 
+	it('stops, updates and starts a running server for a member who may stop it', async () => {
+		await open(
+			[actions.view, actions.gameUpdate, actions.stop, actions.start],
+			status(),
+			instance({ state: 'running' })
+		);
+
+		await click(await screen.findByRole('button', { name: 'Stop and update' }));
+		const dialog = await screen.findByRole('dialog');
+		expect(text(dialog)).toContain('Connected players are disconnected');
+		expect(text(dialog)).not.toContain('stays stopped afterwards');
+		await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+			target: { value: 'inst-a' }
+		});
+		await click(within(dialog).getByRole('button', { name: 'Stop and update' }));
+
+		await vi.waitFor(() => expect(updates()).toHaveLength(1));
+		expect(updates()[0].body).toEqual({ confirm_modded: false, stop: true, start: true });
+	});
+
 	it('sends nothing until the confirmation that says the server stays stopped', async () => {
 		await open([actions.view, actions.gameUpdate], status());
 

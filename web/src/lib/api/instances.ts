@@ -543,8 +543,8 @@ export const instances = {
 	/** `confirm_modded` is the operator answering for a modded server, which the daemon
 	 * refuses without (`03 §8`). Replaying mods onto a new build is what makes the update
 	 * risky, so the question is asked rather than inferred. */
-	updateGame: (id: string, confirmModded: boolean) =>
-		api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded }),
+	updateGame: (id: string, confirmModded: boolean, around?: AroundStop) =>
+		api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded, ...around }),
 	patchNotes: () => api.get<{ notes: PatchNote[] }>('/game/patch-notes'),
 	/** The server's update-test copy, or null when it has none. */
 	updateTest: async (id: string) =>

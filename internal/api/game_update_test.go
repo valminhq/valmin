@@ -114,6 +114,58 @@ func TestUpdateOfARunningInstanceIsRefused(t *testing.T) {
 	}
 }
 
+// Asserts an update with "stop" stops a running server and updates it as one stop_and_update
+// job, and that a failed update starts nothing even when a start was asked for.
+func TestStopAndUpdateStartsNothingAfterAFailedUpdate(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "running")
+	savesOnStop(w.fake)
+	// The stop is the first container exit; the SteamCMD container's non-zero exit fails the update.
+	w.fake.ExitCodes = []int{0, 1}
+
+	rec := postUpdate(t, w.rt, w.admin, `{"stop": true, "start": true}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("update = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if stub.Kind != "stop_and_update" {
+		t.Errorf("kind = %q, want stop_and_update", stub.Kind)
+	}
+	if final := waitJob(t, w.rt, w.admin, stub.JobID); final.Status != "failed" {
+		t.Fatalf("stop_and_update job = %+v, want failed", final)
+	}
+	if n := len(jobsOfKind(t, w.db, "stop")); n != 1 {
+		t.Errorf("%d stop jobs, want 1", n)
+	}
+	if n := len(jobsOfKind(t, w.db, "game_update")); n != 1 {
+		t.Errorf("%d game_update jobs, want 1", n)
+	}
+	for _, j := range jobsOfKind(t, w.db, "start") {
+		t.Errorf("a start job was submitted after a failed update: %s", j)
+	}
+}
+
+// Asserts stopping a running modded server for an update still needs the update confirmed, and
+// nothing stops before it is.
+func TestStopAndUpdateOfAModdedServerNeedsConfirmation(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "running")
+	savesOnStop(w.fake)
+	makeModded(t, w.db)
+
+	rec := postUpdate(t, w.rt, w.admin, `{"stop": true}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unconfirmed = %d, want 422 (%s)", rec.Code, rec.Body)
+	}
+	if got := stateOf(t, w.db); got != "running" {
+		t.Errorf("state = %q, want running", got)
+	}
+	if rec := postUpdate(t, w.rt, w.admin, `{"stop": true, "confirm_modded": true}`); rec.Code != http.StatusAccepted {
+		t.Errorf("confirmed = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+}
+
 // Asserts a schedule is standing permission and never standing confirmation: a tick against a
 // modded instance records a skip and submits nothing (03 §8, ADR-137).
 func TestAScheduledUpdateSkipsAModdedInstance(t *testing.T) {
