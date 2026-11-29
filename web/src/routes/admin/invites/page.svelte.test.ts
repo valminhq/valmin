@@ -39,6 +39,7 @@ function invite(id: string, overrides: Partial<Invite> = {}): Invite {
 	return {
 		id,
 		created_by: 'u-root',
+		instance_ids: [],
 		instance_id: null,
 		grant_role: null,
 		grant_perms: [],
@@ -58,7 +59,11 @@ let invites: Invite[];
  * hour), one redeemed by alice, one revoked and one expired. */
 function serve() {
 	invites = [
-		invite('i-far', { instance_id: 'inst-a', grant_role: 'viewer' }),
+		invite('i-far', {
+			instance_ids: ['inst-a', 'inst-b'],
+			instance_id: 'inst-a',
+			grant_role: 'viewer'
+		}),
 		invite('i-soon', { expires_at: at(2 * hour) }),
 		invite('i-used', { redeemed_at: at(-hour), redeemed_by: 'u-a' }),
 		invite('i-revoked', { revoked_at: at(-2 * hour) }),
@@ -192,11 +197,15 @@ describe('active invite expiry', () => {
 });
 
 describe('the ?instance= link', () => {
-	const selected = () => text(document.querySelector('#invite-instance')).trim();
+	const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+	const selected = () =>
+		['Alpha', 'Beta'].filter(
+			(name) => (screen.queryByRole('checkbox', { name }) as HTMLInputElement | null)?.checked
+		);
 
 	it('preselects that server and issues the invite for it', async () => {
 		await open('?instance=inst-b');
-		await vi.waitFor(() => expect(selected()).toBe('Beta'));
+		await vi.waitFor(() => expect(selected()).toEqual(['Beta']));
 		await vi.waitFor(() =>
 			expect(screen.getByRole('button', { name: 'Create invite' })).toHaveProperty(
 				'disabled',
@@ -207,7 +216,27 @@ describe('the ?instance= link', () => {
 		await click(screen.getByRole('button', { name: 'Create invite' }));
 		await screen.findByText('Copy this invite now');
 		expect(daemon.requests('POST', '/invites')[0].body).toEqual({
-			instance_id: 'inst-b',
+			instance_ids: ['inst-b'],
+			grant_role: 'viewer',
+			grant_perms: []
+		});
+	});
+
+	it('issues one invite for every server picked', async () => {
+		await open('?instance=inst-b');
+		await vi.waitFor(() => expect(selected()).toEqual(['Beta']));
+		await click(box('Alpha'));
+		await vi.waitFor(() =>
+			expect(screen.getByRole('button', { name: 'Create invite' })).toHaveProperty(
+				'disabled',
+				false
+			)
+		);
+
+		await click(screen.getByRole('button', { name: 'Create invite' }));
+		await screen.findByText('Copy this invite now');
+		expect(daemon.requests('POST', '/invites')[0].body).toEqual({
+			instance_ids: ['inst-b', 'inst-a'],
 			grant_role: 'viewer',
 			grant_perms: []
 		});
@@ -215,6 +244,11 @@ describe('the ?instance= link', () => {
 
 	it('ignores a server the caller cannot see', async () => {
 		await open('?instance=inst-missing');
-		expect(selected()).toBe('No server yet');
+		expect(selected()).toEqual([]);
+	});
+
+	it('names every server an invite gives access to', async () => {
+		await open();
+		expect(text(rows()[0])).toContain('Alpha, Beta');
 	});
 });

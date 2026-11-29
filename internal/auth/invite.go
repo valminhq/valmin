@@ -30,11 +30,12 @@ type Issued struct {
 	Invite    store.Invite
 }
 
-// Issue creates an invite. instanceID and role are both optional, but an instance without
-// a role — or a role without an instance — has nothing to grant, so both or neither.
-// The audit row records who issued what, and from which client IP, and never the token.
+// Issue creates an invite. Servers and role are both optional, but servers without a role,
+// or a role without servers, have nothing to grant, so both or neither. The role and perms
+// apply on every server. The audit row records who issued what, and from which client IP,
+// and never the token.
 func (inv *Invites) Issue(
-	ctx context.Context, createdBy string, instanceID *string, role *store.GrantRole, permsJSON, ip string,
+	ctx context.Context, createdBy string, instanceIDs []string, role *store.GrantRole, permsJSON, ip string,
 ) (*Issued, error) {
 	params, err := LoadArgon2Params(ctx, inv.db)
 	if err != nil {
@@ -47,7 +48,7 @@ func (inv *Invites) Issue(
 
 	now := time.Now()
 	rec := store.Invite{
-		ID: store.NewID(), CreatedBy: createdBy, InstanceID: instanceID, GrantRole: role,
+		ID: store.NewID(), CreatedBy: createdBy, InstanceIDs: instanceIDs, GrantRole: role,
 		ExpiresAt: now.Add(inv.ttl), CreatedAt: now,
 	}
 	if err := json.Unmarshal([]byte(permsJSON), &rec.GrantPerms); err != nil {
@@ -55,12 +56,12 @@ func (inv *Invites) Issue(
 	}
 	detail, err := json.Marshal(struct {
 		InviteID  string           `json:"invite_id"`
-		Instance  *string          `json:"instance_id"`
+		Instances []string         `json:"instance_ids"`
 		GrantRole *store.GrantRole `json:"grant_role"`
 		Perms     []string         `json:"grant_perms"`
 		ExpiresAt time.Time        `json:"expires_at"`
 	}{
-		InviteID: rec.ID, Instance: instanceID, GrantRole: role,
+		InviteID: rec.ID, Instances: instanceIDs, GrantRole: role,
 		Perms: rec.GrantPerms, ExpiresAt: rec.ExpiresAt,
 	})
 	if err != nil {
@@ -115,9 +116,6 @@ func (inv *Invites) Redeem(
 	}
 	audit := &store.AuditEntry{
 		UserID: userID, Action: "invites.redeem", Detail: string(detail), IP: ip,
-	}
-	if matched.InstanceID != nil {
-		audit.InstanceID = *matched.InstanceID
 	}
 	if err := inv.db.RedeemInviteToUser(ctx, &matched.Invite, userID, username, hash, now, audit); err != nil {
 		if errors.Is(err, store.ErrInviteNotLive) {

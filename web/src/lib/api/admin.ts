@@ -20,6 +20,9 @@ export interface UpdateUser {
 export interface Invite {
 	id: string;
 	created_by: string;
+	/** The servers the invite gives access to, in the order they were named. */
+	instance_ids: string[];
+	/** The first of instance_ids, or null. */
 	instance_id: string | null;
 	grant_role: GrantRole | null;
 	grant_perms: string[];
@@ -31,7 +34,8 @@ export interface Invite {
 }
 
 export interface IssueInvite {
-	instance_id: string | null;
+	/** The servers to give access to, each with the one role and capabilities below. */
+	instance_ids: string[];
 	grant_role: GrantRole | null;
 	grant_perms: string[];
 }

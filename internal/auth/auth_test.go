@@ -57,7 +57,8 @@ func seedGrantableInstance(t *testing.T, db *store.DB, id string) {
 		INSERT INTO instances (
 			id, name, state, data_dir, base_port, server_name, world_name, password,
 			crossplay_instance_id, created_at, updated_at
-		) VALUES (?, ?, 'stopped', ?, 2456, ?, ?, 'v1.k.n.ct', ?, ?, ?)`,
+		) VALUES (?, ?, 'stopped', ?, (SELECT COALESCE(MAX(base_port) + 3, 2456) FROM instances),
+			?, ?, 'v1.k.n.ct', ?, ?, ?)`,
 		id, id, "/srv/valmin/instances/"+id, "Server "+id, "World"+id, "cp-"+id,
 		store.Now(), store.Now())
 	if err != nil {

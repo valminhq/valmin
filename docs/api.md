@@ -1769,14 +1769,17 @@ account created at first-run setup, cannot be demoted, disabled or deleted, and 
 owner can reset its password: those requests answer `403`. Usernames are case-sensitive. A password reset returns `{"password": "..."}` and ends every
 session of the account. Disabling an account or changing its role also ends its sessions.
 
-`POST /invites` takes `instance_id`, `grant_role` (`viewer` or `operator`) and
-`grant_perms`, the extra capabilities. Omit all three for a member with no server yet.
+`POST /invites` takes `instance_ids`, the servers to give access to, `grant_role` (`viewer` or
+`operator`) and `grant_perms`, the extra capabilities, which apply on every server named. A
+single `instance_id` is still accepted and joins the list. Omit them all for a member with no
+server yet. An invite lists its servers in `instance_ids`, and the first again in
+`instance_id`.
 Capabilities only administrators can hold are refused with `422`. The response has
 `token`, `url` and `expires_at`, and the token is never shown again. Invites expire after
 seven days by default (`auth.invite_ttl`).
 
 Redeeming takes `{"username": "...", "password": "..."}`, creates a member with the
-invite's grant, signs it in, and returns the account with the session cookies. An
+invite's grant on each of its servers, signs it in, and returns the account with the session cookies. An
 expired, revoked, used or unknown token answers `410 invite_invalid`, whichever it is.
 The route is rate limited per client address.
 

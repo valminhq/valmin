@@ -5,7 +5,7 @@
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { resolve } from '$app/paths';
 	import { userAdmin } from '#lib/api/admin.js';
-	import { grants } from '#lib/api/grants.js';
+	import { grants, type Grant, type GrantRole } from '#lib/api/grants.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { adminRole, type Role, type User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -16,10 +16,12 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import CopyButton from '#lib/components/copy-button.svelte';
 	import KeyRound from '@lucide/svelte/icons/key-round';
+	import ServerCog from '@lucide/svelte/icons/server-cog';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
 
@@ -97,6 +99,59 @@
 			return read.status === 'fulfilled' ? [{ id, name, grants: read.value.items }] : [];
 		});
 		unreadable = list.filter((_, i) => reads[i].status === 'rejected').map((server) => server.name);
+	}
+
+	/** The member whose access on every server is being set, while that dialog is open. */
+	let giving = $state<User | null>(null);
+	let giveOpen = $state(false);
+	/** The base access each readable server is to give that member. */
+	let draft = $state<Record<string, GrantRole | 'none'>>({});
+
+	/** The member's grant on a server, expired or not, or undefined. */
+	function grantOn(server: ServerGrants, userId: string): Grant | undefined {
+		return server.grants.find((item) => item.user_id === userId);
+	}
+
+	/** Opens the access dialog for person, set to what each server gives them now. */
+	function askToGive(person: User) {
+		giving = person;
+		draft = Object.fromEntries(
+			readable.map((server) => [server.id, grantOn(server, person.id)?.role ?? 'none'])
+		);
+		giveOpen = true;
+	}
+
+	/** Applies the dialog: a grant is added, changed or removed on each server whose choice
+	 * changed, keeping its extra capabilities. It stops at the first failure and re-reads. */
+	async function giveAccess(person: User) {
+		giveOpen = false;
+		busy = person.id;
+		failure = null;
+		try {
+			for (const server of readable) {
+				// A server read since the dialog opened was not shown in it, so it is left alone.
+				if (!(server.id in draft)) continue;
+				const current = grantOn(server, person.id);
+				const wanted = draft[server.id];
+				if (!current && wanted !== 'none') {
+					await grants.create(server.id, person.id, { role: wanted, perms: [] });
+				} else if (current && wanted === 'none') {
+					await grants.remove(server.id, person.id, current.etag);
+				} else if (current && wanted !== 'none' && wanted !== current.role) {
+					await grants.replace(
+						server.id,
+						person.id,
+						{ role: wanted, perms: current.perms },
+						current.etag
+					);
+				}
+			}
+		} catch (err) {
+			failure = err;
+		} finally {
+			await loadAccess();
+			busy = null;
+		}
 	}
 
 	/** The access page of one server with the person preselected. */
@@ -411,6 +466,15 @@
 							{person.disabled ? 'Enable sign-in' : 'Disable sign-in'}
 						</Button>
 					{/if}
+					{#if person.role !== adminRole && readable.length}
+						<Button
+							variant="outline"
+							disabled={busy === person.id}
+							onclick={() => askToGive(person)}
+						>
+							<ServerCog /> Give access
+						</Button>
+					{/if}
 					<Button
 						variant="outline"
 						disabled={busy === person.id}
@@ -455,6 +519,39 @@
 						void change.run();
 					}}>{change.confirmLabel}</Button
 				>
+			</Dialog.Footer>
+		</Dialog.Content>
+	{/if}
+</Dialog.Root>
+
+<Dialog.Root bind:open={giveOpen}>
+	{#if giving}
+		{@const person = giving}
+		<Dialog.Content>
+			<Dialog.Header>
+				<Dialog.Title>Server access for {person.username}</Dialog.Title>
+				<Dialog.Description>
+					Choose what {person.username} can do on each server. Extra capabilities a server already gives
+					them stay as they are; change those on the server's Panel access page.
+				</Dialog.Description>
+			</Dialog.Header>
+			<div class="grid gap-3">
+				{#each readable as server (server.id)}
+					<div class="flex items-center justify-between gap-4">
+						<Label for={`give-${server.id}`} class="min-w-0 font-normal wrap-anywhere">
+							{server.name}
+						</Label>
+						<NativeSelect id={`give-${server.id}`} class="w-36" bind:value={draft[server.id]}>
+							<option value="none">No access</option>
+							<option value="viewer">Viewer</option>
+							<option value="operator">Operator</option>
+						</NativeSelect>
+					</div>
+				{/each}
+			</div>
+			<Dialog.Footer>
+				<Button variant="outline" onclick={() => (giveOpen = false)}>Cancel</Button>
+				<Button onclick={() => void giveAccess(person)}>Save access</Button>
 			</Dialog.Footer>
 		</Dialog.Content>
 	{/if}

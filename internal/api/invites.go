@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
@@ -53,10 +54,28 @@ func inviteRoutes(rt *routeTable, i *Invites) {
 	rt.Handle("POST /api/v1/invites/{token}/redeem", http.HandlerFunc(i.redeem))
 }
 
+// issueInviteRequest names the servers an invite gives access to in instance_ids, or one in
+// instance_id as older clients do; the two are combined.
 type issueInviteRequest struct {
-	InstanceID *string          `json:"instance_id"`
-	GrantRole  *store.GrantRole `json:"grant_role"`
-	GrantPerms []string         `json:"grant_perms"`
+	InstanceID  *string          `json:"instance_id"`
+	InstanceIDs []string         `json:"instance_ids"`
+	GrantRole   *store.GrantRole `json:"grant_role"`
+	GrantPerms  []string         `json:"grant_perms"`
+}
+
+// servers is every server the request names, once each, in the order given.
+func (b *issueInviteRequest) servers() []string {
+	ids := slices.Clone(b.InstanceIDs)
+	if b.InstanceID != nil {
+		ids = append([]string{*b.InstanceID}, ids...)
+	}
+	out := []string{}
+	for _, id := range ids {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 type issuedInviteResponse struct {
@@ -92,7 +111,7 @@ func (i *Invites) issue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issued, err := i.Invites.Issue(
-		r.Context(), caller.ID, body.InstanceID, body.GrantRole, string(permsJSON),
+		r.Context(), caller.ID, body.servers(), body.GrantRole, string(permsJSON),
 		middleware.ClientIPFrom(r.Context()).String(),
 	)
 	if err != nil {
@@ -110,17 +129,24 @@ func (i *Invites) issue(w http.ResponseWriter, r *http.Request) {
 // both parses and is grantable, since never-grantable has no per-instance override (09 §3.3).
 func (i *Invites) validateIssue(r *http.Request, body *issueInviteRequest) error {
 	var v apierr.Validation
-	if (body.InstanceID == nil) != (body.GrantRole == nil) {
-		v.Add("instance_id", apierr.FieldInvalid,
-			"An instance and a grant role must be given together, or neither.")
+	servers := body.servers()
+	// A client that named one server hears about the field it sent.
+	field := "instance_ids"
+	if body.InstanceIDs == nil {
+		field = "instance_id"
 	}
-	if body.InstanceID != nil {
-		exists, err := i.DB.InstanceExists(r.Context(), *body.InstanceID)
+	if (len(servers) == 0) != (body.GrantRole == nil) {
+		v.Add(field, apierr.FieldInvalid,
+			"Servers and a grant role must be given together, or neither.")
+	}
+	for _, id := range servers {
+		exists, err := i.DB.InstanceExists(r.Context(), id)
 		if err != nil {
 			return fmt.Errorf("check instance exists: %w", err)
 		}
 		if !exists {
-			v.Add("instance_id", apierr.FieldInvalid, "No such instance.")
+			v.Add(field, apierr.FieldInvalid, "No such instance.")
+			break
 		}
 	}
 	if body.GrantRole != nil && *body.GrantRole != store.GrantViewer && *body.GrantRole != store.GrantOperator {
