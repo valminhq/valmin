@@ -159,6 +159,30 @@ describe('the schedules editor', () => {
 		expect(text(await screen.findByTestId('chain-steps'))).toBe('wait 5 minutes → stop → start');
 	});
 
+	it('fills the form from a recipe and adds it only when asked', async () => {
+		await open([actions.backupsCreate, actions.restart]);
+		const recipes = within(screen.getByRole('group', { name: 'Start from a common schedule' }))
+			.getAllByRole('button')
+			.map(text);
+		expect(recipes).toEqual(['Nightly restart with warning', 'Daily backup when empty']);
+
+		await click(screen.getByRole('button', { name: 'Nightly restart with warning' }));
+		expect(created()).toHaveLength(0);
+		expect(text(document.body)).toContain('Every day at 04:00 · 00 04 * * *');
+		await vi.waitFor(() => expect(add().disabled).toBe(false));
+		await click(add());
+		await vi.waitFor(() => expect(created()).toHaveLength(1));
+		expect(created()[0].body).toEqual({
+			instance_id: 'inst-a',
+			kind: 'restart',
+			cron: '00 04 * * *',
+			timezone: 'Asia/Kolkata',
+			wait_for_empty: true,
+			max_deferral_seconds: 900,
+			unknown_players: 'wait'
+		});
+	});
+
 	// The builder writes an expression from its controls, and says what it means from the
 	// controls rather than by reading the string back.
 	it('builds a daily expression from the time chosen', async () => {

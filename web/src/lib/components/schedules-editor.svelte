@@ -155,6 +155,50 @@
 	 * capability: a member who may back this server up may schedule a backup of it
 	 * (ADR-132). */
 	const offered = $derived(scheduleKinds.filter((k) => allowed.includes(k.action)));
+
+	/** Common schedules, each filling the form for review. Only those whose kind this member may
+	 * schedule are offered. */
+	const recipes = [
+		{
+			label: 'Nightly restart with warning',
+			kind: 'restart',
+			atTime: '04:00',
+			wait: true,
+			maxDeferral: '900',
+			apply: false
+		},
+		{
+			label: 'Daily backup when empty',
+			kind: 'backup',
+			atTime: '04:00',
+			wait: true,
+			maxDeferral: '7200',
+			apply: false
+		},
+		{
+			label: 'Test updates nightly and apply if clean',
+			kind: 'update_test',
+			atTime: '05:00',
+			wait: false,
+			maxDeferral: '7200',
+			apply: true
+		}
+	];
+	const offeredRecipes = $derived(
+		recipes.filter((recipe) => offered.some((option) => option.kind === recipe.kind))
+	);
+
+	/** Fills the new-schedule form from recipe, every day at its time. Nothing is saved until
+	 * Add schedule. */
+	function useRecipe(recipe: (typeof recipes)[number]) {
+		kind = recipe.kind;
+		draft = [];
+		form = { ...defaultCronForm(), every: 'day', atTime: recipe.atTime };
+		waitForEmpty = recipe.wait;
+		maxDeferral = recipe.maxDeferral;
+		unknownPlayers = 'wait';
+		applyTested = recipe.apply;
+	}
 	const mine = $derived(list.filter((s) => s.instance_id === instance.id));
 
 	/** A chain's steps as being written. Wait seconds stay text so the input can be empty. */
@@ -358,9 +402,7 @@
 						}
 					: {})
 			});
-			kind = '';
-			draft = [];
-			applyTested = false;
+			stopEditing();
 		});
 	}
 
@@ -657,6 +699,16 @@
 				<h3 class="text-sm font-medium outline-none" tabindex="-1" bind:this={formHeading}>
 					{editBase ? `Edit “${label(editBase.kind)}”` : 'Add a schedule'}
 				</h3>
+				<!-- Hidden while a sequence is being written, so a click cannot discard its steps. -->
+				{#if !editBase && !formDirty && offeredRecipes.length}
+					<div class="flex flex-wrap gap-2" role="group" aria-label="Start from a common schedule">
+						{#each offeredRecipes as recipe (recipe.kind)}
+							<Button variant="outline" size="sm" onclick={() => useRecipe(recipe)}>
+								{recipe.label}
+							</Button>
+						{/each}
+					</div>
+				{/if}
 				<div class={['grid gap-2', editBase && 'hidden']}>
 					<Label for="schedule-kind">What to run</Label>
 					<Select.Root type="single" bind:value={kind}>
