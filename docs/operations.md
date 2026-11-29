@@ -164,9 +164,16 @@ built, explored or destroyed.
 
 ### Restore a backup
 
-To restore, stop the server, select an archive, and confirm the world name. Restore
+To restore, stop the server, select an archive, and confirm. Restore
 replaces the server's entire `worlds_local` directory and leaves the server stopped.
 Start it after checking the job result.
+
+The confirmation is a single click, because the world being replaced is backed up first. Once
+the restore finishes, its result offers **Undo**, which opens the restore of that backup.
+Importing a world, loading another world, deleting or resetting a world, and running a world
+tool work the same way. Deleting a backup or a server, which nothing can undo, and a rollback
+that also restores a world, whose Undo would bring back the world but not the mods, still ask
+you to type the server's name.
 
 When the archive's world was played with other mods than are installed, the confirmation warns
 that the world would start with mods it was not played with. If a mod history version holds the
@@ -533,7 +540,7 @@ The card is shown to administrators only, because the commands go over RCON unre
 | World clean     | Upgrade World | `world_clean start`           | Removes objects and locations of uninstalled mods, duplicates and extra saved data.  |
 | Run now         | FreshWorld    | `freshworld`                  | Restores zones, resources and locations as the mod's own config file describes.      |
 
-After you type the world's name to confirm, Valmin backs up the world as a **pre update**
+After you confirm, Valmin backs up the world as a **pre update**
 backup, starts the server, waits for the world to load, and sends the command over RCON. On a
 running server, which only someone who may stop it can do this for, the backup disconnects
 players and stops the server first, and archives nothing unless the game confirms the world was
@@ -542,7 +549,8 @@ The server keeps running. If a step fails, the job stops there and the server st
 step left it: stopped if the backup failed, running if the command could not be sent. The job
 ends once the command is sent; the mod then works for a while
 and reports its progress in the server log. The game saves the result at its next autosave or
-when the server stops. If the result is not what you wanted, restore the pre update backup.
+when the server stops. If the result is not what you wanted, choose **Undo** on the job result,
+which restores the pre update backup.
 
 Upgrade World operations ending in `_worldgen` are refused, because they move rivers and can
 destroy bases. Upgrade World accepts commands from the server console only while its

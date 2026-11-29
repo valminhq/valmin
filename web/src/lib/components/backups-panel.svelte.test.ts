@@ -8,6 +8,19 @@ import { FakeDaemon, backup, instance, job, permissions } from '#lib/testing/dae
 import BackupsPanel from './backups-panel.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
+const nav = vi.hoisted(() => ({
+	url: new URL('http://localhost/instances/inst-a/backups'),
+	goto: vi.fn()
+}));
+vi.mock('$app/state', () => ({
+	page: {
+		get url() {
+			return nav.url;
+		},
+		state: {}
+	}
+}));
+vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 
 const list = '/instances/inst-a/backups';
 let daemon: FakeDaemon;
@@ -62,6 +75,13 @@ async function open(
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
+
+/** Presses the open confirmation's confirm button, which asks for no typed name. */
+async function confirmPlain(confirmLabel: string) {
+	const dialog = await screen.findByRole('dialog');
+	expect(within(dialog).queryByLabelText(/to confirm/), 'no name to type').toBeNull();
+	await click(within(dialog).getByRole('button', { name: confirmLabel }));
+}
 
 /** Types `name` into the open confirmation and presses its confirm button. */
 async function confirmTyping(name: string, confirmLabel: string) {
@@ -418,9 +438,52 @@ describe('the backups panel', () => {
 		expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
 	});
 
-	// A restore replaces the world this server loads, so the world's name is typed back
-	// and nothing is sent until it is.
-	it('restores the chosen archive only after the world name is typed back', async () => {
+	// A job's Undo links here with the backup it took first, which opens that restore.
+	it('opens the restore of the backup a link names, and says when it is gone', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=older');
+		try {
+			await open([actions.backupsList, actions.backupsRestore], {
+				archives: [
+					backup({ id: 'newest' }),
+					backup({ id: 'older', created_at: '2026-09-19T12:00:00Z' })
+				]
+			});
+			const dialog = await screen.findByRole('dialog');
+			expect(dialog.textContent).toContain('Restore backup for MyWorld?');
+			expect(nav.goto).toHaveBeenCalled();
+			expect(String(nav.goto.mock.calls[0][0])).not.toContain('restore=');
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
+	});
+
+	it('opens nothing from a link while the row could not restore either', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=older');
+		try {
+			await open([actions.backupsList, actions.backupsRestore], {
+				archives: [backup({ id: 'older' })],
+				row: instance({ state: 'running' })
+			});
+			await vi.waitFor(() => expect(nav.goto).toHaveBeenCalled());
+			expect(screen.queryByRole('dialog')).toBeNull();
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
+	});
+
+	it('says a linked backup is no longer kept instead of opening anything', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=pruned');
+		try {
+			await open([actions.backupsList, actions.backupsRestore], { archives: [backup()] });
+			expect(await screen.findByText(/That backup is no longer kept/)).toBeTruthy();
+			expect(screen.queryByRole('dialog')).toBeNull();
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
+	});
+
+	// A restore archives the world it replaces first, so one click confirms it.
+	it('restores the chosen archive once confirmed', async () => {
 		await open([actions.backupsList, actions.backupsRestore], {
 			archives: [backup({ id: 'newest' }), backup({ id: 'older' })]
 		});
@@ -433,7 +496,7 @@ describe('the backups panel', () => {
 		expect((await screen.findByRole('dialog')).textContent).toContain(
 			'Restore backup for MyWorld?'
 		);
-		await confirmTyping('MyWorld', 'Restore backup');
+		await confirmPlain('Restore backup');
 
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/backups/older/restore')).toHaveLength(1)
@@ -548,7 +611,7 @@ describe('the backups panel', () => {
 		const dialog = await screen.findByRole('dialog');
 		expect(dialog.textContent).toContain('Connected players are disconnected');
 		expect(within(dialog).getByLabelText('Start the server again when done')).toBeTruthy();
-		await confirmTyping('MyWorld', 'Stop and restore');
+		await confirmPlain('Stop and restore');
 
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/backups/bk-1/restore')[0]?.body).toEqual({
@@ -572,7 +635,7 @@ describe('the backups panel', () => {
 		const dialog = await screen.findByRole('dialog');
 		const start = within(dialog).getByLabelText('Start the server again when done');
 		expect(start.getAttribute('aria-checked')).toBe('false');
-		await confirmTyping('MyWorld', 'Stop and restore');
+		await confirmPlain('Stop and restore');
 
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/backups/bk-1/restore')[0]?.body).toEqual({
@@ -739,7 +802,7 @@ describe('worlds on disk', () => {
 
 		await click(await screen.findByRole('button', { name: 'Stop and restore this backup' }));
 		expect(screen.queryByText('Stop the server to restore one of these.')).toBeNull();
-		await confirmTyping(instance().name, 'Stop and replace the world');
+		await confirmPlain('Stop and replace the world');
 
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', path)[0]?.body).toEqual({ stop: true, start: true })

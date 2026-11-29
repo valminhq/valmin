@@ -41,9 +41,12 @@ type Job struct {
 	ErrorCode   *string
 	Error       *string
 	Log         *string
-	CreatedAt   time.Time
-	StartedAt   *time.Time
-	FinishedAt  *time.Time
+	// SnapshotBackupID is the backup the job took of the world before changing it, nil when it
+	// took none.
+	SnapshotBackupID *string
+	CreatedAt        time.Time
+	StartedAt        *time.Time
+	FinishedAt       *time.Time
 }
 
 // JobConflict reports that lock_key is already held. ADR-030: reject, don't queue — the
@@ -267,25 +270,28 @@ func (db *DB) RequestJobCancel(ctx context.Context, jobID string, now time.Time)
 
 const jobColumns = `id, kind, status, lock_key, instance_id, instance_name, schedule_id, scheduled, payload,
 	checkpoint, resume_after, progress, message, lease_owner, lease_until, cancel_requested_at,
-	clean, requested_by, attempt, error_code, error, log, created_at, started_at, finished_at`
+	clean, requested_by, attempt, error_code, error, log, snapshot_backup_id, created_at, started_at,
+	finished_at`
 
 // jobListColumns is jobColumns with NULL in place of the log, for lists that never show it: the
 // log is the widest column and only one job's detail reads it.
 const jobListColumns = `id, kind, status, lock_key, instance_id, instance_name, schedule_id, scheduled, payload,
 	checkpoint, resume_after, progress, message, lease_owner, lease_until, cancel_requested_at,
-	clean, requested_by, attempt, error_code, error, NULL, created_at, started_at, finished_at`
+	clean, requested_by, attempt, error_code, error, NULL, snapshot_backup_id, created_at, started_at,
+	finished_at`
 
 func scanJob(s scanner) (Job, error) {
 	var j Job
 	var instanceID, scheduleID, checkpoint, message, leaseOwner, leaseUntil, cancelAt sql.NullString
-	var requestedBy, errorCode, errMsg, logVal, startedAt, finishedAt sql.NullString
+	var requestedBy, errorCode, errMsg, logVal, snapshot, startedAt, finishedAt sql.NullString
 	var clean sql.NullBool
 	var createdAt string
 
 	if err := s.Scan(
 		&j.ID, &j.Kind, &j.Status, &j.LockKey, &instanceID, &j.InstanceName, &scheduleID, &j.Scheduled, &j.Payload,
 		&checkpoint, &j.ResumeAfter, &j.Progress, &message, &leaseOwner, &leaseUntil, &cancelAt,
-		&clean, &requestedBy, &j.Attempt, &errorCode, &errMsg, &logVal, &createdAt, &startedAt, &finishedAt,
+		&clean, &requestedBy, &j.Attempt, &errorCode, &errMsg, &logVal, &snapshot, &createdAt, &startedAt,
+		&finishedAt,
 	); err != nil {
 		return Job{}, fmt.Errorf("scan job row: %w", err)
 	}
@@ -310,6 +316,7 @@ func scanJob(s scanner) (Job, error) {
 		{errorCode, &j.ErrorCode},
 		{errMsg, &j.Error},
 		{logVal, &j.Log},
+		{snapshot, &j.SnapshotBackupID},
 	} {
 		if f.ns.Valid {
 			v := f.ns.String
@@ -329,6 +336,25 @@ func scanJob(s scanner) (Job, error) {
 		}
 	}
 	return j, nil
+}
+
+// TxSetJobSnapshot records backupID as the backup job took of the world before changing it, in
+// the caller's transaction.
+func TxSetJobSnapshot(ctx context.Context, tx *sql.Tx, jobID, backupID string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE job_runs SET snapshot_backup_id = ? WHERE id = ?`, backupID, jobID); err != nil {
+		return fmt.Errorf("record the snapshot of job %s: %w", jobID, err)
+	}
+	return nil
+}
+
+// SetJobSnapshot records backupID as the backup job took of the world before changing it.
+func (db *DB) SetJobSnapshot(ctx context.Context, jobID, backupID string) error {
+	if _, err := db.Writer.ExecContext(ctx,
+		`UPDATE job_runs SET snapshot_backup_id = ? WHERE id = ?`, backupID, jobID); err != nil {
+		return fmt.Errorf("record the snapshot of job %s: %w", jobID, err)
+	}
+	return nil
 }
 
 // JobByID reads one job row, for GET /jobs/{id} and for cancellation. A missing job is

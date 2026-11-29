@@ -8,6 +8,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
+	import JobProgress from '#lib/components/job-progress.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import History from '@lucide/svelte/icons/history';
@@ -22,6 +23,8 @@
 	let doomed = $state<WorldOnDisk | null>(null);
 	let confirmingDelete = $state(false);
 	let failure = $state<unknown>(null);
+	/** The replace or delete job last started here, shown until another starts. */
+	let jobId = $state<string | null>(null);
 	let loadFailure = $state<unknown>(null);
 
 	const allowed = $derived(session.allowed(instance.id));
@@ -40,7 +43,7 @@
 	async function remove(world: WorldOnDisk) {
 		failure = null;
 		try {
-			await instances.deleteWorldOnDisk(instance.id, world.name);
+			jobId = (await instances.deleteWorldOnDisk(instance.id, world.name)).job_id;
 			await load(instance.id);
 			onchange?.();
 		} catch (err) {
@@ -52,7 +55,7 @@
 		failure = null;
 		try {
 			const around = pickedStops ? { stop: true, start: startAfter && canStart } : undefined;
-			await instances.restoreWorldOnDisk(instance.id, world.name, around);
+			jobId = (await instances.restoreWorldOnDisk(instance.id, world.name, around)).job_id;
 			await load(instance.id);
 			onchange?.();
 		} catch (err) {
@@ -177,6 +180,18 @@
 		{/if}
 
 		<Problem error={failure} />
+		{#if jobId}
+			<div class="rounded-lg border p-4">
+				<JobProgress
+					{jobId}
+					onfinish={() => {
+						void load(instance.id);
+						onchange?.();
+					}}
+					undo={allowed.includes(actions.backupsRestore)}
+				/>
+			</div>
+		{/if}
 
 		<!--
 			The game keeps rolling saves beside the live world, and until now going back to one
@@ -187,9 +202,8 @@
 			{@const world = picked}
 			<DestructiveConfirm
 				bind:open={confirming}
-				name={instance.name}
 				title="Replace this server's world?"
-				description={`${pickedStops ? `Connected players are disconnected while ${instance.name} saves its world and stops. Then it` : instance.name} will load ${world.name} in place of its current ${instance.world_name}. The world it is replacing is backed up first, so this can be undone from the backups list. Type the server's name to confirm.`}
+				description={`${pickedStops ? `Connected players are disconnected while ${instance.name} saves its world and stops. Then it` : instance.name} will load ${world.name} in place of its current ${instance.world_name}. The world it is replacing is backed up first, so this can be undone.`}
 				confirmLabel={pickedStops ? 'Stop and replace the world' : 'Replace the world'}
 				onconfirm={() => {
 					confirming = false;
@@ -209,15 +223,14 @@
 
 		<!--
 			Deleting the world a server loads is how it is reset: the next start generates a fresh
-			one. The savedir is archived first, so it is undoable from the backups list.
+			one. The savedir is archived first, so the result offers Undo.
 		-->
 		{#if doomed}
 			{@const world = doomed}
 			<DestructiveConfirm
 				bind:open={confirmingDelete}
-				name={instance.name}
 				title={world.loaded ? "Reset this server's world?" : 'Delete this world?'}
-				description={`${world.name} is removed from ${instance.name}'s save directory. Everything in the directory is backed up first, so this can be undone from the backups list.${world.loaded ? ` ${instance.name} loads this world, so it will generate a new one the next time it starts.` : ''} Type the server's name to confirm.`}
+				description={`${world.name} is removed from ${instance.name}'s save directory. Everything in the directory is backed up first, so this can be undone.${world.loaded ? ` ${instance.name} loads this world, so it will generate a new one the next time it starts.` : ''}`}
 				confirmLabel={world.loaded ? 'Reset the world' : 'Delete the world'}
 				onconfirm={() => {
 					confirmingDelete = false;

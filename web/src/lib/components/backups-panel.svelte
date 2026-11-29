@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { deferral, scheduleKinds, formatInstant } from '#lib/api/schedules.js';
 	import { followWait } from '#lib/state/player-waits.svelte.js';
 	import PlayerWaitFields from '#lib/components/player-wait-fields.svelte';
@@ -96,6 +99,31 @@
 
 	$effect(() => {
 		if (canList) void load(instance.id);
+	});
+
+	/** Why a backup a link named to restore was not opened, or null. */
+	let restoreMissing = $state<string | null>(null);
+
+	// A link naming a backup to restore, as a job's Undo does, opens that restore once the first
+	// page of the list is in; the backup a job took first is usually among the newest. A restore
+	// the row could not start right now is not opened either; the row says why.
+	$effect(() => {
+		const wanted = page.url.searchParams.get('restore');
+		if (!wanted || loading || !canRestore) return;
+		untrack(() => {
+			const url = new URL(page.url.href);
+			url.searchParams.delete('restore');
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
+			void goto(url, { shallow: true, replace: true });
+			if (loadFailure) return;
+			const archive = list.find((b) => b.id === wanted);
+			restoreMissing = archive
+				? null
+				: cursor
+					? 'That backup is older than the ones shown. Load more to find it.'
+					: 'That backup is no longer kept, so it cannot be restored.';
+			if (archive && !restoreBlocked) askRestore(archive);
+		});
 	});
 
 	async function load(id: string) {
@@ -413,6 +441,9 @@
 				{/if}
 
 				<Problem error={failure} />
+				{#if restoreMissing}
+					<p class="text-sm text-muted-foreground" role="status">{restoreMissing}</p>
+				{/if}
 
 				{#if jobId}
 					<!--
@@ -421,7 +452,7 @@
 					daemon's own job, not a bar that runs ahead of it.
 				-->
 					<div class="rounded-lg border p-4">
-						<JobProgress {jobId} onfinish={finished} />
+						<JobProgress {jobId} onfinish={finished} undo={canRestore} />
 					</div>
 				{/if}
 
@@ -740,13 +771,12 @@
 	/>
 </DestructiveConfirm>
 <!--
-	A restore replaces the entire world-save directory, so the operator types the world's name
-	back. What is there is archived first. A running server is stopped first for a member who may
+	A restore replaces the entire world-save directory, but what is there is archived first and
+	the result offers Undo, so a click confirms it. A running server is stopped first for a member who may
 	stop it, and started again when they leave the switch on.
 -->
 <DestructiveConfirm
 	bind:open={restoreOpen}
-	name={instance.world_name}
 	title="Restore backup for {instance.world_name}?"
 	description="{restoreStops
 		? 'Connected players are disconnected while the server saves the world and stops. Then the'

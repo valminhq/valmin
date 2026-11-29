@@ -135,8 +135,9 @@ func checkArchive(b *store.Backup) error {
 }
 
 // keepHeld returns the finish step that records row, or keeps held when it is not nil and still
-// catalogued, and leaves row.ID naming whichever holds the world for the steps after it. The
-// archive row names is removed once the finish has committed, when it was not recorded.
+// catalogued, and leaves row.ID naming whichever holds the world for the steps after it. A
+// snapshot is also recorded on the job as the backup that puts its world back. The archive row
+// names is removed once the finish has committed, when it was not recorded.
 func keepHeld(jh *jobs.Handle, row, held *store.Backup) func(context.Context, *sql.Tx) error {
 	heldID := ""
 	if held != nil {
@@ -161,6 +162,9 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup) func(context.Context, *s
 			return fmt.Errorf("record the %s backup: %w", row.Trigger, err)
 		}
 		row.ID = kept
+		if store.SnapshotTrigger(row.Trigger) {
+			return store.TxSetJobSnapshot(ctx, tx, jh.ID(), kept)
+		}
 		return nil
 	}
 }

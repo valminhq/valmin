@@ -1,11 +1,22 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { isTerminal, watchJob } from '#lib/api/jobs.js';
 	import type { Job } from '#lib/api/types.js';
 	import { jobMessage } from '#lib/job-history.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 
-	let { jobId, onfinish }: { jobId: string; onfinish?: (job: Job) => void } = $props();
+	let {
+		jobId,
+		onfinish,
+		undo = false
+	}: {
+		jobId: string;
+		onfinish?: (job: Job) => void;
+		/** Offer to restore the backup the job took of the world first, once it has succeeded. The
+		 * caller passes it only to someone who may restore backups. */
+		undo?: boolean;
+	} = $props();
 
 	let job = $state<Job | null>(null);
 	let done = $state(false);
@@ -43,6 +54,17 @@
 		</p>
 		{#if job.error}
 			<p class="text-sm text-destructive">{job.error}</p>
+		{/if}
+		{#if undo && job.status === 'succeeded' && job.snapshot_backup_id && job.instance_id}
+			<p class="text-sm" data-testid="job-undo">
+				The world from before was backed up.
+				<a
+					class="font-medium underline underline-offset-4 hover:text-foreground"
+					href="{resolve('/instances/[id]/backups', {
+						id: job.instance_id
+					})}?restore={encodeURIComponent(job.snapshot_backup_id)}">Undo</a
+				>
+			</p>
 		{/if}
 	</div>
 {:else}

@@ -690,7 +690,7 @@ older save. A backup that holds several worlds is refused; import one world at a
 Keep the complete folder for saves that include
 chunk files. The files are checked before anything is written and renamed to the
 server's world name. On an existing server, the current world is backed up first, so
-an import can be undone from the backups list. Type the world's name to confirm.
+the import's result offers **Undo** to those who may restore backups, which restores that backup.
 
 The game keeps its own older saves, such as `.old` files. The importer refuses those
 unless you turn on **Import an older game backup**, which restores the world to that
@@ -727,8 +727,8 @@ stop it, stop the server first. How many rolling saves the game keeps is set und
 Stop the server, then use **Delete** beside a world to remove it. Deleting the world
 the server loads resets it: the server generates a new world the next time it starts.
 
-The whole save directory is backed up before anything is removed, so a deletion can
-be undone from the backups list. A restore brings back the worlds only. The archive
+The whole save directory is backed up before anything is removed, so the deletion's
+result offers **Undo** to those who may restore backups, which restores that backup. A restore brings back the worlds only. The archive
 also holds the player lists, but a restore leaves the current ones as they are.
 
 If the server was started outside the panel, for example with `docker start`,

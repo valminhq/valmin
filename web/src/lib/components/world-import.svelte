@@ -80,7 +80,11 @@
 					(F4).
 				-->
 				<div class="rounded-lg border p-4">
-					<JobProgress {jobId} onfinish={() => (jobRunning = false)} />
+					<JobProgress
+						{jobId}
+						onfinish={() => (jobRunning = false)}
+						undo={allowed.includes(actions.backupsRestore)}
+					/>
 				</div>
 			{/if}
 
@@ -102,14 +106,13 @@
 </Card.Root>
 
 <!--
-	An import overwrites the world this server loads, so the operator types its name back rather
-	than dismissing a dialog by reflex (F5).
+	An import overwrites the world this server loads. What is there is archived first and the
+	result offers Undo, so a click confirms it.
 -->
 <DestructiveConfirm
 	bind:open={confirming}
-	name={instance.world_name}
 	title="Replace {instance.world_name}?"
-	description="The world this server loads is replaced by the upload, and the panel archives what is there now before it moves anything — it will be in Backups. The imported files are renamed to {instance.world_name}, because that is the world this server starts with."
+	description="The world this server loads is replaced by the upload, and the panel archives what is there now before it moves anything, so Undo can put it back. The imported files are renamed to {instance.world_name}, because that is the world this server starts with."
 	confirmLabel="Import world"
 	onconfirm={start}
 />

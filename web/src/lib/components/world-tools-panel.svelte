@@ -254,7 +254,11 @@
 
 			{#if jobId}
 				<div class="rounded-lg border p-4">
-					<JobProgress {jobId} onfinish={finished} />
+					<JobProgress
+						{jobId}
+						onfinish={finished}
+						undo={session.allowed(instance.id).includes(actions.backupsRestore)}
+					/>
 				</div>
 			{/if}
 		</Card.Content>
@@ -262,7 +266,6 @@
 
 	<DestructiveConfirm
 		bind:open={confirmOpen}
-		name={instance.world_name}
 		title="{pending?.title ?? ''} on {instance.world_name}?"
 		description="{pending?.effect ?? ''}{confirmStops
 			? ' Connected players are disconnected while the server saves the world and stops.'

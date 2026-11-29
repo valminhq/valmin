@@ -65,4 +65,23 @@ describe('job progress', () => {
 		await screen.findByText('Done');
 		expect(screen.queryByRole('progressbar')).toBeNull();
 	});
+
+	// The backup a job took first is the way back, offered only to a caller who may restore it.
+	it('links Undo to the restore of the backup the job took first, when asked to', async () => {
+		const finished = job({
+			status: 'succeeded',
+			instance_id: 'inst-a',
+			snapshot_backup_id: 'bk-before'
+		});
+		daemon.on('GET', '/jobs/job-1', () => Response.json(finished));
+		const view = render(JobProgress, { jobId: 'job-1', undo: true });
+
+		const undo = await screen.findByRole('link', { name: 'Undo' });
+		expect(undo.getAttribute('href')).toBe('/instances/inst-a/backups?restore=bk-before');
+		view.unmount();
+
+		render(JobProgress, { jobId: 'job-1' });
+		await screen.findByText('succeeded');
+		expect(screen.queryByRole('link', { name: 'Undo' })).toBeNull();
+	});
 });

@@ -165,12 +165,18 @@ func TestRestoreSnapshotsTheWorldItReplaces(t *testing.T) {
 
 	backupID := takeBackup(t, rt, admin)
 	playWorld(t, db, "played since the backup")
-	if final := runRestoreJob(t, rt, admin, backupID); final.Status != "succeeded" {
+	final := runRestoreJob(t, rt, admin, backupID)
+	if final.Status != "succeeded" {
 		t.Fatalf("restore job = %+v", final)
 	}
 
-	if snaps := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore); len(snaps) != 1 {
-		t.Errorf("catalogue holds %d pre_restore archives, want 1", len(snaps))
+	snaps := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore)
+	if len(snaps) != 1 {
+		t.Fatalf("catalogue holds %d pre_restore archives, want 1", len(snaps))
+	}
+	if final.SnapshotBackupID == nil || *final.SnapshotBackupID != snaps[0] {
+		t.Errorf("job snapshot_backup_id = %v, want the pre_restore archive %s",
+			final.SnapshotBackupID, snaps[0])
 	}
 }
 
@@ -184,8 +190,13 @@ func TestRestoringAgainKeepsTheBackupHoldingTheWorld(t *testing.T) {
 
 	backupID := takeBackup(t, rt, admin)
 	for range 2 {
-		if final := runRestoreJob(t, rt, admin, backupID); final.Status != "succeeded" {
+		final := runRestoreJob(t, rt, admin, backupID)
+		if final.Status != "succeeded" {
 			t.Fatalf("restore job = %+v", final)
+		}
+		if final.SnapshotBackupID == nil || *final.SnapshotBackupID != backupID {
+			t.Errorf("job snapshot_backup_id = %v, want the backup holding the world %s",
+				final.SnapshotBackupID, backupID)
 		}
 	}
 
@@ -414,8 +425,12 @@ func TestStopAndRestoreOfARunningServer(t *testing.T) {
 	if stub.Kind != "stop_and_restore" {
 		t.Errorf("kind = %q, want stop_and_restore", stub.Kind)
 	}
-	if final := waitJob(t, w.rt, w.admin, stub.JobID); final.Status != "succeeded" {
+	final := waitJob(t, w.rt, w.admin, stub.JobID)
+	if final.Status != "succeeded" {
 		t.Fatalf("stop_and_restore job = %+v", final)
+	}
+	if final.SnapshotBackupID == nil {
+		t.Error("stop_and_restore job names no snapshot; it carries its restore step's")
 	}
 	if got := worldFiles(t, w.db); !equalFiles(got, before) {
 		t.Errorf("world after restore = %v, want the archived world", keysOf(got))

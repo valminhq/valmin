@@ -54,6 +54,9 @@ type jobView struct {
 	Scheduled bool `json:"scheduled"`
 	// Changes lists the packages a mod job was asked to change.
 	Changes []jobChange `json:"changes,omitempty"`
+	// SnapshotBackupID is the backup the job took of the world before changing it. Restoring it
+	// undoes the job's change to the world.
+	SnapshotBackupID *string `json:"snapshot_backup_id,omitempty"`
 }
 
 // jobChange is one package a mod job installs, updates, removes, enables or disables. The
@@ -125,7 +128,7 @@ func toJobView(j *store.Job) jobView {
 		JobID: j.ID, Kind: j.Kind, Status: j.Status, InstanceID: j.InstanceID,
 		Progress: j.Progress, Message: j.Message, ErrorCode: j.ErrorCode, Error: j.Error, Clean: j.Clean,
 		CreatedAt: j.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		Scheduled: j.Scheduled, Changes: jobChanges(j),
+		Scheduled: j.Scheduled, Changes: jobChanges(j), SnapshotBackupID: j.SnapshotBackupID,
 	}
 	if j.StartedAt != nil {
 		s := j.StartedAt.UTC().Format("2006-01-02T15:04:05Z")
