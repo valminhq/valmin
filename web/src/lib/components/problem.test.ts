@@ -4,7 +4,7 @@ import { ApiError, NetworkError } from '#lib/api/errors.js';
 import Problem from './problem.svelte';
 
 describe('visible errors', () => {
-	it('renders validation details and a support reference', () => {
+	it('renders validation details without a support reference', () => {
 		const error = new ApiError(422, {
 			code: 'validation_failed',
 			message: 'Some values are invalid. Check the validation details.',
@@ -20,8 +20,25 @@ describe('visible errors', () => {
 		expect(body).toContain('server name:');
 		expect(body).toContain('Enter a server name.');
 		expect(body).toContain('Use at least 5 characters.');
-		expect(body).toContain('Request ID:');
-		expect(body).toContain('req-validation');
+		expect(body).not.toContain('Request ID:');
+	});
+
+	it('gives a server error a support reference and a refusal none', () => {
+		const failed = new ApiError(500, {
+			code: 'internal',
+			message: 'Valmin could not complete the action.',
+			request_id: 'req-internal'
+		});
+		expect(render(Problem, { props: { error: failed } }).body).toContain('req-internal');
+
+		const refused = new ApiError(409, {
+			code: 'invalid_state',
+			message: 'This server has no world on disk.',
+			request_id: 'req-refused'
+		});
+		const { body } = render(Problem, { props: { error: refused } });
+		expect(body).toContain('This server has no world on disk.');
+		expect(body).not.toContain('Request ID:');
 	});
 
 	it('explains connection failures without exposing their cause', () => {

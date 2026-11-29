@@ -12,9 +12,8 @@
 </script>
 
 <!--
-	The request id is shown, always. The message is generic by design (D10, `11 §2.1`) —
-	the wrapped chain that explains it is in the daemon's log under this id — so an operator
-	reporting "it said something went wrong" can be answered instead of guessed at.
+	A server error's message is generic, and the chain that explains it is in the daemon's log
+	under its request id, so the id is shown for those. A refusal explains itself and shows none.
 -->
 {#if error}
 	<Alert.Root variant="destructive">
@@ -34,7 +33,7 @@
 				</ul>
 			</Alert.Description>
 		{/if}
-		{#if api?.requestId}
+		{#if api?.requestId && api.status >= 500}
 			<Alert.Description>
 				<span class="text-xs"
 					>Request ID: <span class="font-mono">{api.requestId}</span>. Share this ID with an
