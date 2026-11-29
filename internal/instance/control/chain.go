@@ -24,6 +24,8 @@ const (
 	StepStart      = "start"
 	StepRestart    = "restart"
 	StepGameUpdate = "game_update"
+	// StepJob submits a job the code that builds the chain supplies. No request can name it.
+	StepJob = "job"
 )
 
 // The conditions a wait_for step can wait on.
@@ -51,6 +53,16 @@ type ChainStep struct {
 	// Trigger names the backup trigger of a backup step. Set only by code that builds a chain
 	// itself, never read from a request.
 	Trigger string `json:"-"`
+	// RequireSave fails a stop step whose server stopped without confirming its world was saved,
+	// so nothing after it acts on that world. Set only by code that builds a chain itself.
+	RequireSave bool `json:"-"`
+	// Confirmed lets a game_update step update a modded server: a person confirmed it. Set only
+	// by code that builds a chain itself, never read from a request.
+	Confirmed bool `json:"-"`
+	// Job submits a StepJob step's job against the instance as it is when the step runs, and
+	// Label names the step in the chain's progress. Set only by code that builds a chain itself.
+	Job   func(ctx context.Context, inst *store.Instance) (*store.Job, error) `json:"-"`
+	Label string                                                              `json:"-"`
 }
 
 // ChainPayload is what a chain schedule stores and a chain job records.
@@ -186,6 +198,8 @@ func (s ChainStep) String() string {
 			return fmt.Sprintf("wait up to %d seconds for no players", s.Seconds)
 		}
 		return fmt.Sprintf("wait up to %d seconds for the server to be ready", s.Seconds)
+	case StepJob:
+		return s.Label
 	default:
 		return s.Type
 	}
@@ -194,6 +208,15 @@ func (s ChainStep) String() string {
 var (
 	errWrongState    = errors.New("the server is not in a state this step can run from")
 	errCommandFailed = errors.New("the command was not delivered")
+	// errUnsavedStop is a stop step that requires a save whose server stopped without confirming one.
+	errUnsavedStop = errors.New(
+		"the server stopped without confirming it had written the world, so nothing after the stop ran",
+	)
+	// errStoppedElsewhere is a stop step that requires a save finding the server already stopped
+	// by something other than the chain.
+	errStoppedElsewhere = errors.New(
+		"the server was stopped by something else while this began, so its world save could not be checked; run it again now that the server is stopped",
+	)
 	// ErrNoWorld is a backup of a stopped server whose save directory holds no files.
 	ErrNoWorld = errors.New("the server has no world on disk, so there is nothing to back up")
 )
@@ -252,17 +275,16 @@ type ChainSubmission struct {
 	From instance.State
 }
 
-// Submit queues the chain. A chain with a game update step is refused for a modded server,
-// which an update needs a person to confirm.
+// Submit queues the chain. A game update step is refused for a modded server unless a person
+// confirmed it.
 func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, error) {
 	for _, s := range in.Steps {
 		if s.Type != StepGameUpdate {
 			continue
 		}
-		if err := ConfirmModded(in.Instance, false); err != nil {
+		if err := ConfirmModded(in.Instance, s.Confirmed); err != nil {
 			return nil, err
 		}
-		break
 	}
 	id := in.Instance.ID
 	job, err := c.Engine.Submit(ctx, &jobs.Spec{
@@ -353,10 +375,12 @@ func chainFailureCode(err error) string {
 		return child.code
 	case errors.As(err, &conflict):
 		return errcode.JobInProgress.String()
-	case errors.Is(err, errWrongState):
+	case errors.Is(err, errWrongState), errors.Is(err, errStoppedElsewhere):
 		return errcode.InvalidState.String()
 	case errors.Is(err, errCommandFailed):
 		return errcode.Unavailable.String()
+	case errors.Is(err, errUnsavedStop):
+		return errcode.BackupUnverifiable.String()
 	default:
 		return errcode.Internal.String()
 	}

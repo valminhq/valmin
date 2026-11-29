@@ -50,7 +50,12 @@ func (c *Chainer) SubmitStep(
 	case StepRestart:
 		return c.submitRestart(ctx, inst, origin)
 	case StepGameUpdate:
-		return c.submitGameUpdate(ctx, inst, origin)
+		return c.submitGameUpdate(ctx, inst, step.Confirmed, origin)
+	case StepJob:
+		if step.Job == nil {
+			return nil, errors.New("a job step carries no job")
+		}
+		return step.Job(ctx, inst)
 	default:
 		return nil, fmt.Errorf("no job for chain step %q", step.Type)
 	}
@@ -116,14 +121,17 @@ func (c *Chainer) submitRestart(ctx context.Context, inst *store.Instance, origi
 	})
 }
 
-// submitGameUpdate updates the game on a stopped server.
-func (c *Chainer) submitGameUpdate(ctx context.Context, inst *store.Instance, origin StepOrigin) (*store.Job, error) {
+// submitGameUpdate updates the game on a stopped server; confirmed carries a person's consent to
+// update a modded one.
+func (c *Chainer) submitGameUpdate(
+	ctx context.Context, inst *store.Instance, confirmed bool, origin StepOrigin,
+) (*store.Job, error) {
 	if state := instance.State(inst.State); state != instance.StateStopped {
 		return nil, fmt.Errorf("%w: a game update needs a stopped server, and it is %s", errWrongState, state)
 	}
 	return c.GameUpdater.Submit(ctx, &GameUpdateSubmission{
-		Instance: inst, RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID,
-		Audit: origin.Audit,
+		Instance: inst, Confirmed: confirmed, RequestedBy: origin.RequestedBy,
+		ScheduleID: origin.ScheduleID, Audit: origin.Audit,
 	})
 }
 
@@ -149,8 +157,20 @@ func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmiss
 	if restartsAServerStoppedAllAlong(in, step, inst) {
 		return fmt.Errorf("%w: the server is not running", errStepSkipped)
 	}
-	job, err := c.SubmitStep(ctx, inst, step, origin)
+	submit := func() (*store.Job, error) { return c.SubmitStep(ctx, inst, step, origin) }
+	var job *store.Job
+	if step.Type == StepJob {
+		// A job the code supplies waits out another holding its lock, as a rollback's steps do.
+		job, err = submitStep(ctx, jh, submit)
+	} else {
+		job, err = submit()
+	}
 	if errors.Is(err, errSatisfied) {
+		if step.RequireSave {
+			// Something else stopped the server since the chain began, and its save is not this
+			// chain's to vouch for.
+			return errStoppedElsewhere
+		}
 		jh.Log(strings.TrimPrefix(err.Error(), errSatisfied.Error()+": "))
 		return nil
 	}
@@ -160,8 +180,21 @@ func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmiss
 	if err != nil {
 		return err
 	}
-	if err := c.waitChild(ctx, jh, job); err != nil {
+	return c.awaitStep(ctx, jh, step, inst, job)
+}
+
+// awaitStep waits for job, the job of step on inst as it was before the step, and for what the
+// step owes after it: a confirmed save for a stop that requires one, and the server running
+// again after the backup of a running one.
+func (c *Chainer) awaitStep(
+	ctx context.Context, jh *jobs.Handle, step *ChainStep, inst *store.Instance, job *store.Job,
+) error {
+	row, err := c.waitChildRow(ctx, jh, job)
+	if err != nil {
 		return err
+	}
+	if step.RequireSave && (row.Clean == nil || !*row.Clean) {
+		return errUnsavedStop
 	}
 	if step.Type == StepBackup && instance.State(inst.State) == instance.StateRunning {
 		return c.awaitState(ctx, jh, inst.ID, instance.StateRunning)

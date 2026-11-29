@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { Job } from './types';
+import type { AroundStop, Job } from './types';
 
 /**
  * One archive in the catalogue (`04 §3`). No path: the daemon keeps a filesystem path out of
@@ -112,8 +112,8 @@ export const backups = {
 	 * run for minutes. */
 	create: (instanceId: string, mode: BackupMode) =>
 		api.post<Job>(`/instances/${instanceId}/backups?mode=${mode}`),
-	restore: (instanceId: string, backupId: string) =>
-		api.post<Job>(`/instances/${instanceId}/backups/${backupId}/restore`),
+	restore: (instanceId: string, backupId: string, around?: AroundStop) =>
+		api.post<Job>(`/instances/${instanceId}/backups/${backupId}/restore`, around),
 	remove: (instanceId: string, backupId: string) =>
 		api.del<void>(`/instances/${instanceId}/backups/${backupId}`),
 	/** Accepts a flagged archive's world after the operator has checked it. */

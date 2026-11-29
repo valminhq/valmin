@@ -374,6 +374,133 @@ func TestRestoreOfARunningInstanceIsRefused(t *testing.T) {
 	}
 }
 
+// postRestoreBody posts a restore of backupID with a JSON body.
+func postRestoreBody(
+	t *testing.T,
+	rt *Server,
+	u *store.User,
+	backupID string,
+	body map[string]any,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	return as(rt, u, httptest.NewRequest(http.MethodPost, restorePath(backupID), jsonBody(t, body)))
+}
+
+// runningBackupWorld is a running instance with one backup of its world, taken by a real
+// backup job, whose world is then corrupted. before is the world the backup holds.
+func runningBackupWorld(t *testing.T) (w backupWorld, backupID string, before map[string]string) {
+	t.Helper()
+	w = newBackupWorld(t, "running")
+	savesOnStop(w.fake)
+	backupID = takeBackup(t, w.rt, w.admin)
+	waitUntilRunning(t, w.db)
+	before = worldFiles(t, w.db)
+	corruptTheWorld(t, w.db)
+	return w, backupID, before
+}
+
+// Asserts a restore asked to stop a running server stops it, restores the backup and starts it
+// again, as one stop_and_restore job.
+func TestStopAndRestoreOfARunningServer(t *testing.T) {
+	t.Parallel()
+	w, backupID, before := runningBackupWorld(t)
+
+	rec := postRestoreBody(t, w.rt, w.admin, backupID, map[string]any{"stop": true, "start": true})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("restore = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if stub.Kind != "stop_and_restore" {
+		t.Errorf("kind = %q, want stop_and_restore", stub.Kind)
+	}
+	if final := waitJob(t, w.rt, w.admin, stub.JobID); final.Status != "succeeded" {
+		t.Fatalf("stop_and_restore job = %+v", final)
+	}
+	if got := worldFiles(t, w.db); !equalFiles(got, before) {
+		t.Errorf("world after restore = %v, want the archived world", keysOf(got))
+	}
+	if got := stateOf(t, w.db); got != "running" {
+		t.Errorf("state = %q, want running", got)
+	}
+	if got := len(jobsOfKind(t, w.db, "restore")); got != 1 {
+		t.Errorf("restore jobs = %d, want 1", got)
+	}
+}
+
+// Asserts a stop that never confirms the world was saved ends the job before the restore, so
+// neither the world nor its pre-restore archive comes from a world the game may have left torn.
+func TestStopAndRestoreRestoresNothingAfterAnUnsavedStop(t *testing.T) {
+	t.Parallel()
+	w, backupID, _ := runningBackupWorld(t)
+	w.fake.OnStop = nil
+	preRestores := len(backupsWithTrigger(t, w.rt, w.admin, store.TriggerPreRestore))
+
+	rec := postRestoreBody(t, w.rt, w.admin, backupID, map[string]any{"stop": true, "start": true})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("restore = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	final := waitJob(t, w.rt, w.admin, stub.JobID)
+	if final.Status != "failed" || deref(final.ErrorCode) != "backup_unverifiable" {
+		t.Fatalf("stop_and_restore = %s %q, want failed backup_unverifiable", final.Status, deref(final.ErrorCode))
+	}
+	if n := len(jobsOfKind(t, w.db, "restore")); n != 0 {
+		t.Errorf("%d restore jobs after an unsaved stop, want 0", n)
+	}
+	if got := len(backupsWithTrigger(t, w.rt, w.admin, store.TriggerPreRestore)); got != preRestores {
+		t.Errorf("pre_restore archives = %d, want %d", got, preRestores)
+	}
+	if got := stateOf(t, w.db); got != "stopped" {
+		t.Errorf("state = %q, want stopped", got)
+	}
+}
+
+// Asserts a failed restore after the stop starts nothing, so the server stays parked for a
+// person to check.
+func TestStopAndRestoreStartsNothingAfterAFailedRestore(t *testing.T) {
+	t.Parallel()
+	w, _, _ := runningBackupWorld(t)
+	starts := len(jobsOfKind(t, w.db, "start"))
+	backupID := seedUnrestorableArchive(t, w.db, w.rt.instances.Cfg.Data.Root)
+
+	rec := postRestoreBody(t, w.rt, w.admin, backupID, map[string]any{"stop": true, "start": true})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("restore = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, w.rt, w.admin, stub.JobID); final.Status != "failed" {
+		t.Fatalf("stop_and_restore job = %+v, want failed", final)
+	}
+	if got := stateOf(t, w.db); got != "error" {
+		t.Errorf("state = %q, want error", got)
+	}
+	if got := len(jobsOfKind(t, w.db, "start")); got != starts {
+		t.Errorf("start jobs = %d, want %d: nothing starts after a failed restore", got, starts)
+	}
+}
+
+// Asserts stopping a running server for a restore needs the right to stop it, besides the right
+// to restore.
+func TestStopAndRestoreNeedsTheRightToStop(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	backupID := takeBackup(t, w.rt, w.admin)
+	seed(t, w.db, `UPDATE instances SET state = 'running' WHERE id = ?`, seededInstanceID)
+	seed(t, w.db, `UPDATE instance_grants SET role = 'viewer', perms = '["backups.restore"]'
+		WHERE user_id = 'u-member' AND instance_id = ?`, seededInstanceID)
+
+	rec := postRestoreBody(t, w.rt, w.member, backupID, map[string]any{"stop": true})
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("stop without instance.stop = %d, want 403 (%s)", rec.Code, rec.Body)
+	}
+	if got := stateOf(t, w.db); got != "running" {
+		t.Errorf("state = %q, want running", got)
+	}
+}
+
 // seedInterruptedSwap puts the instance's worlds directory into one of the states the two
 // renames can be interrupted in, each directory carrying a marker naming it.
 func seedInterruptedSwap(t *testing.T, db *store.DB, present ...string) string {

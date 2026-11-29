@@ -544,6 +544,52 @@ func TestRestoreAGameBackupFromDisk(t *testing.T) {
 	}
 }
 
+// TestRestoreAGameBackupOnARunningServer asserts a game backup restored with "stop" stops the
+// running server, installs the backup and starts the server again, as one stop_and_restore job;
+// without "stop" it is refused, and a name that is not there is a 404 before anything stops.
+func TestRestoreAGameBackupOnARunningServer(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "running")
+	savesOnStop(fake)
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 22, "current world")
+	auto := "World_backup_auto-20260914-081726"
+	writeWorldDir(t, filepath.Join(local, auto), 14, "older world")
+	path := "/api/v1/instances/inst-a/worlds/" + auto + "/restore"
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, path, http.NoBody))
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "instance_must_be_stopped" {
+		t.Errorf("without stop = %d %s, want 409 instance_must_be_stopped", rec.Code, rec.Body)
+	}
+	rec = as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/worlds/Nope/restore",
+		jsonBody(t, map[string]any{"stop": true})))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown world = %d %s, want 404", rec.Code, rec.Body)
+	}
+
+	rec = as(rt, admin, httptest.NewRequest(http.MethodPost, path,
+		jsonBody(t, map[string]any{"stop": true, "start": true})))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if stub.Kind != "stop_and_restore" {
+		t.Errorf("kind = %q, want stop_and_restore", stub.Kind)
+	}
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+		t.Fatalf("stop_and_restore = %s / %s", final.Status, deref(final.Error))
+	}
+	got, err := os.ReadFile(filepath.Join(local, "World", "_main.14.db2"))
+	if err != nil || !bytes.HasSuffix(got, []byte("older world")) {
+		t.Errorf("the backup is not the live world: %v", err)
+	}
+	if got := stateOf(t, db); got != "running" {
+		t.Errorf("state = %q, want running", got)
+	}
+}
+
 // A name that is not a world in this instance's savedir is a 404, and nothing is touched. The
 // lookup is an exact key into the scan, so a traversal attempt cannot match a world.
 func TestRestoreFromDiskRefusesAWorldThatIsNotThere(t *testing.T) {

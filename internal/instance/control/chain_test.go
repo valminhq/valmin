@@ -1,7 +1,10 @@
 package control
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -70,6 +73,7 @@ func TestValidateSteps(t *testing.T) {
 			[]string{"steps[0].command"},
 		},
 		{"unknown type", []ChainStep{{Type: "reboot"}}, []string{"steps[0].type"}},
+		{"code-built job", []ChainStep{{Type: StepJob}}, []string{"steps[0].type"}},
 		{
 			"every bad step is named",
 			[]ChainStep{{Type: StepWait}, {Type: StepStop}, {Type: "reboot"}},
@@ -258,6 +262,114 @@ func TestChainFailsWithTheCodeOfAFailedJob(t *testing.T) {
 	if w.fake.Runs() != runs {
 		t.Error("the start step ran after the stop failed")
 	}
+}
+
+// TestChainRunsACodeBuiltJob asserts a job step submits its job against the instance as the
+// previous step left it, and waits for that job before the next step.
+func TestChainRunsACodeBuiltJob(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateRunning)
+	var seen instance.State
+	job, err := submitChain(t, w, ChainStep{Type: StepStop}, ChainStep{
+		Type: StepJob, Label: "start it from the job step",
+		Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
+			seen = instance.State(inst.State)
+			return w.c.Starter.Submit(ctx, &StartSubmission{Instance: inst, ContainerID: deref(inst.ContainerID)})
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := awaitJob(t, w, job.ID)
+
+	if got.Status != jobs.StatusSucceeded {
+		t.Fatalf("chain status = %s (%v), want succeeded", got.Status, deref(got.Error))
+	}
+	if seen != instance.StateStopped {
+		t.Errorf("the job step saw the server %s, want stopped", seen)
+	}
+	if state := instanceState(t, w); state != instance.StateRunning {
+		t.Errorf("instance state = %s, want running: the chain did not wait for the job", state)
+	}
+}
+
+// TestChainStopsAtAFailedCodeBuiltJob asserts a job step that cannot submit its job fails the
+// chain under its label, and the start after it never runs.
+func TestChainStopsAtAFailedCodeBuiltJob(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateRunning)
+	runs := w.fake.Runs()
+	job, err := submitChain(t, w, ChainStep{Type: StepStop}, ChainStep{
+		Type: StepJob, Label: "restore the backup",
+		Job: func(context.Context, *store.Instance) (*store.Job, error) {
+			return nil, errors.New("injected submit failure")
+		},
+	}, ChainStep{Type: StepStart})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := awaitJob(t, w, job.ID)
+
+	if got.Status != jobs.StatusFailed || !strings.Contains(deref(got.Error), "step 2 of 3 (restore the backup)") {
+		t.Fatalf("chain = %s %q, want failed at the job step", got.Status, deref(got.Error))
+	}
+	if w.fake.Runs() != runs || instanceState(t, w) != instance.StateStopped {
+		t.Errorf("the server was started after a failed job step (state %s)", instanceState(t, w))
+	}
+}
+
+// TestChainStopThatRequiresASave asserts a stop step that requires a save fails the chain when
+// the stop does not confirm one, and when something else already stopped the server.
+func TestChainStopThatRequiresASave(t *testing.T) {
+	tests := []struct {
+		name  string
+		state instance.State
+	}{
+		{"stopped without a save", instance.StateRunning},
+		{"stopped by something else", instance.StateStopped},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, sender := chainWorld(t, tt.state)
+			job, err := submitChain(t, w,
+				ChainStep{Type: StepStop, RequireSave: true}, ChainStep{Type: StepCommand, Command: "save"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := awaitJob(t, w, job.ID)
+
+			if got.Status != jobs.StatusFailed || !strings.Contains(deref(got.Error), "step 1 of 2 (stop)") {
+				t.Fatalf("chain = %s %q, want failed at the stop", got.Status, deref(got.Error))
+			}
+			if len(sender.sent) != 0 {
+				t.Errorf("sent %q after a stop whose save was not confirmed", sender.sent)
+			}
+		})
+	}
+}
+
+// TestChainGameUpdateOfAModdedServerNeedsConfirmation asserts a chain that updates a modded
+// server is refused unless a person confirmed the update.
+func TestChainGameUpdateOfAModdedServerNeedsConfirmation(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateStopped)
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doorstop := filepath.Join(inst.DataDir, "server", "doorstop_libs", "libdoorstop_x64.so")
+	if err := os.MkdirAll(filepath.Dir(doorstop), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(doorstop, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := submitChain(t, w, ChainStep{Type: StepGameUpdate}); !errors.Is(err, ErrModdedNotConfirmed) {
+		t.Errorf("unconfirmed update = %v, want ErrModdedNotConfirmed", err)
+	}
+	job, err := submitChain(t, w, ChainStep{Type: StepStart}, ChainStep{Type: StepGameUpdate, Confirmed: true})
+	if err != nil {
+		t.Fatalf("confirmed update = %v, want accepted", err)
+	}
+	awaitJob(t, w, job.ID)
 }
 
 // TestChainSkipsWhatAStoppedServerCannotDo asserts a command is skipped and a stop is already

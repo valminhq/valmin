@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -57,6 +58,14 @@ func Decode(r *http.Request, v any) error {
 				Msg(fmt.Sprintf("The request has a field this endpoint does not accept: %s.", field)).Wrap(err)
 		}
 		return apierr.New(errcode.MalformedJSON).Wrap(err)
+	}
+	return nil
+}
+
+// DecodeOptional is Decode for a body a request may leave out: an empty body leaves v as it is.
+func DecodeOptional(r *http.Request, v any) error {
+	if err := Decode(r, v); err != nil && !stderrors.Is(err, io.EOF) {
+		return err
 	}
 	return nil
 }
