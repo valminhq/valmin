@@ -824,15 +824,15 @@
 							<div class="grid gap-1">
 								<p class="text-sm font-medium">Clone</p>
 								<p class="text-sm text-muted-foreground">
-									{instance.state === 'stopped'
+									{instance.state === 'stopped' || instance.state === 'running'
 										? 'Make a new server with a copy of this one: its world, mods and settings.'
-										: 'Stop this server to clone it.'}
+										: 'Wait for this server to stop or start before cloning it.'}
 								</p>
 							</div>
 							<Button
 								variant="outline"
 								size="sm"
-								disabled={instance.state !== 'stopped'}
+								disabled={instance.state !== 'stopped' && instance.state !== 'running'}
 								href={resolve('/instances/[id]/clone', { id })}
 							>
 								<Copy />

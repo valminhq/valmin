@@ -124,6 +124,9 @@ var (
 	// KindStopAndUpdate stops a running server, updates the game and starts it again if asked,
 	// each as its own job. It holds a chain lock, is never cancellable and never resumed.
 	KindStopAndUpdate = Kind{"stop_and_update"}
+	// KindStopAndClone stops a running server, clones it at rest and starts it again if asked,
+	// each as its own job. It holds a chain lock, is never cancellable and never resumed.
+	KindStopAndClone = Kind{"stop_and_clone"}
 	// KindExport writes an installation export. It is global, holds every instance's lock so
 	// no instance job changes the data it copies, and is never resumed.
 	KindExport = Kind{"export"}
@@ -150,6 +153,7 @@ var needsDiskRoom = map[Kind]bool{
 	KindRestore: true, KindGameUpdate: true, KindClone: true, KindSetupSave: true,
 	KindSetupRestore: true, KindWorldTool: true, KindUpdateTest: true, KindUpdateApply: true,
 	KindExport: true, KindSetupRollback: true, KindStopAndRestore: true, KindStopAndUpdate: true,
+	KindStopAndClone: true,
 
 	KindStart: false, KindStop: false, KindRestart: false, KindDelete: false,
 	KindThunderstoreSync: false, KindModUninstall: false, KindModToggle: false,
@@ -173,7 +177,7 @@ var allKinds = []Kind{
 	KindKeyRotate, KindWebhookDeliver, KindAlertScan, KindDiagnose,
 	KindRemoteCopy, KindRemoteTest, KindRemotePrune, KindRemoteCreate, KindWorldTool, KindChain,
 	KindUpdateTest, KindUpdateApply, KindExport, KindSetupRollback, KindCachePrune,
-	KindStopAndRestore, KindStopAndUpdate,
+	KindStopAndRestore, KindStopAndUpdate, KindStopAndClone,
 }
 
 // Kinds returns every kind this build knows, for tables that need a row per kind.

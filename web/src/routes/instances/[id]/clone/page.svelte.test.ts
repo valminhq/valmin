@@ -44,15 +44,49 @@ describe('the clone screen', () => {
 		expect(screen.getByText("You don't have permission to clone servers.")).toBeTruthy();
 	});
 
-	// A clone copies a world at rest. The panel never stops the source to get one.
-	it('refuses a running source, and says it will not stop it for you', async () => {
-		await open([actions.view, actions.clone], instance({ state: 'running' }));
+	// A clone copies a world at rest, so a running source is stopped for it.
+	it('stops a running source, clones it and opens the copy by its name', async () => {
+		await open(
+			[actions.view, actions.clone, actions.stop, actions.start],
+			instance({ state: 'running' })
+		);
+		daemon.on('POST', '/instances/inst-a/clone', () =>
+			Response.json(job({ kind: 'stop_and_clone', instance_id: 'inst-a' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(job({ kind: 'stop_and_clone', instance_id: 'inst-a' }))
+		);
+		daemon.on('GET', '/instances', () =>
+			Response.json({
+				items: [instance(), instance({ id: 'inst-b', name: 'inst-a copy' })],
+				next_cursor: null
+			})
+		);
 
-		expect(await screen.findByText('Stop inst-a first')).toBeTruthy();
-		expect(
-			screen.getByText('Cloning never disconnects players or stops the source server for you.')
-		).toBeTruthy();
-		expect(cloneButton().disabled).toBe(true);
+		expect(await screen.findByText('inst-a is stopped for the copy')).toBeTruthy();
+		const stopAndClone = screen.getByRole('button', {
+			name: 'Stop and clone'
+		}) as HTMLButtonElement;
+		expect(stopAndClone.disabled).toBe(false);
+		await click(stopAndClone);
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/clone')[0]?.body).toEqual({
+				name: 'inst-a copy',
+				stop: true,
+				start: true
+			})
+		);
+		expect(await screen.findByText(/inst-a is stopped and copied at rest/)).toBeTruthy();
+		socket.push('job.job-1', {
+			type: 'job',
+			id: 'job-1',
+			kind: 'stop_and_clone',
+			status: 'succeeded',
+			progress: 100,
+			message: 'All steps done'
+		});
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/instances/inst-b'));
 	});
 
 	it('says what is copied, what is fresh, and what stays separate', async () => {
@@ -96,6 +130,37 @@ describe('the clone screen', () => {
 			message: 'Done'
 		});
 		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/instances/inst-b'));
+	});
+
+	it('offers the copy when only the restart of the source failed', async () => {
+		await open(
+			[actions.view, actions.clone, actions.stop, actions.start],
+			instance({ state: 'running' })
+		);
+		daemon.on('POST', '/instances/inst-a/clone', () =>
+			Response.json(job({ kind: 'stop_and_clone', instance_id: 'inst-a' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(
+				job({
+					kind: 'stop_and_clone',
+					instance_id: 'inst-a',
+					status: 'failed',
+					error: 'start failed'
+				})
+			)
+		);
+		daemon.on('GET', '/instances', () =>
+			Response.json({
+				items: [instance(), instance({ id: 'inst-b', name: 'inst-a copy' })],
+				next_cursor: null
+			})
+		);
+
+		await click(await screen.findByRole('button', { name: 'Stop and clone' }));
+		const link = (await screen.findByText('Open inst-a copy')) as HTMLAnchorElement;
+		expect(link.getAttribute('href')).toBe('/instances/inst-b');
+		expect(goto).not.toHaveBeenCalled();
 	});
 
 	it('stays on the job when the clone fails', async () => {

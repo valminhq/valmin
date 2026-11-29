@@ -217,6 +217,7 @@ var cancelActions = map[jobs.Kind]authz.Action{
 	jobs.KindCachePrune:       authz.PanelSettings,
 	jobs.KindStopAndRestore:   authz.InstanceStop,
 	jobs.KindStopAndUpdate:    authz.InstanceStop,
+	jobs.KindStopAndClone:     authz.InstanceStop,
 }
 
 // canCancel reports whether u may cancel job, checking the action cancelActions requires for
