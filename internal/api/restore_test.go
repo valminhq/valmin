@@ -73,11 +73,12 @@ func runRestoreJob(t *testing.T, rt *Server, u *store.User, backupID string) job
 }
 
 // corruptTheWorld overwrites the live save with something no server could load, which is the
-// situation a restore exists for.
+// situation a restore exists for. It is large enough to pass a restore's size floors, so the
+// restore that replaces it can be undone.
 func corruptTheWorld(t *testing.T, db *store.DB) {
 	t.Helper()
 	path := filepath.Join(worldsDirOf(t, db), "worlds_local", seededWorldName+".db")
-	if err := os.WriteFile(path, []byte("corrupt"), 0o664); err != nil {
+	if err := os.WriteFile(path, bytes.Repeat([]byte("corrupt "), 200), 0o664); err != nil {
 		t.Fatal(err)
 	}
 }

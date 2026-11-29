@@ -510,7 +510,7 @@ func (s *SetupJobs) saveBeforeRestore(
 		}
 		if world != nil {
 			link := s.linkPending(ctx, jh, plan.Instance, world)
-			archived = joinFinish(keepArchive(ctx, jh, s.DB, world), link)
+			archived = joinFinish(keepArchive(ctx, jh, s.DB, plan.Instance, world), link)
 			before.world, before.linked = world, link != nil
 		}
 	}

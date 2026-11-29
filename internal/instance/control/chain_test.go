@@ -499,6 +499,46 @@ func TestChainBacksUpAStoppedServerOnlyWithAWorld(t *testing.T) {
 	}
 }
 
+// TestChainSnapshotIsOnlyARestorableWorld asserts a chain's pre-update backup step, as a world
+// tool runs, becomes the chain's snapshot only when it archived the server's world.
+func TestChainSnapshotIsOnlyARestorableWorld(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		world bool
+	}{
+		{name: "only a player list"},
+		{name: "the server's world", world: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := chainWorld(t, instance.StateStopped)
+			worlds := instance.WorldsDir(instance.DataDir(w.cfg.Data.HostRoot, seededInstanceID))
+			if err := os.MkdirAll(worlds, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			admins := filepath.Join(worlds, string(instance.AdminList))
+			if err := os.WriteFile(admins, []byte("1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.world {
+				seedWorldFiles(t, w)
+			}
+
+			job, err := submitChain(t, w, ChainStep{Type: StepBackup, Trigger: store.TriggerPreUpdate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := awaitJob(t, w, job.ID)
+
+			if got.Status != jobs.StatusSucceeded {
+				t.Fatalf("chain status = %s (%v), want succeeded", got.Status, deref(got.Error))
+			}
+			if recorded := got.SnapshotBackupID != nil; recorded != tc.world {
+				t.Errorf("chain snapshot recorded = %v, want %v", recorded, tc.world)
+			}
+		})
+	}
+}
+
 // TestChainSkipsACommandAServerCannotTake asserts a command refused because the container is not
 // running is skipped, so a crashed server does not stop the steps after it.
 func TestChainSkipsACommandAServerCannotTake(t *testing.T) {

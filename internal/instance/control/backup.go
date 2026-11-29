@@ -90,11 +90,14 @@ func (b *Backupper) Run(run *BackupRun) jobs.Runner {
 
 		jh.Progress(ctx, 90, "pruning old archives")
 		held, pruned := b.retention(ctx, jh, inst, row)
+		// A snapshot-trigger archive is not verified, so whether Undo can restore it is read
+		// from the save directory, which nothing has written since the copy.
+		snapshot := store.SnapshotTrigger(trigger) && holdsWorld(jh, inst)
 
 		jh.Progress(ctx, 100, backupMessage(consistent, held, len(pruned)))
 		return jobs.Outcome{
 			Status:   jobs.StatusSucceeded,
-			OnFinish: finishBackup(jh, inst.ID, quiescing, row, held, pruned),
+			OnFinish: finishBackup(jh, inst.ID, quiescing, row, held, pruned, snapshot),
 			// Files are removed only after their catalogue rows commit. The chained start of
 			// 12 §2.3 follows that cleanup after the lock is released (12 §9.3).
 			AfterFinish: chainAfterFinish((&Pruner{DB: b.DB}).Cleanup(inst.ID, pruned), resume),
@@ -307,12 +310,13 @@ func chainAfterFinish(callbacks ...func(context.Context)) func(context.Context) 
 
 // finishBackup writes the new catalogue row, or keeps held as keepHeld does, and removes the
 // pruned rows, alongside the state flip, in the job's own Finish transaction. A kept backup adds
-// no row, so nothing is pruned for it.
+// no row, so nothing is pruned for it. With snapshot set, the backup is also the job's snapshot.
 func finishBackup(
 	jh *jobs.Handle, instanceID string, quiescing bool, row, held *store.Backup, pruned []backup.Entry,
+	snapshot bool,
 ) func(context.Context, *sql.Tx) error {
 	written := row.ID
-	record := keepHeld(jh, row, held)
+	record := keepHeld(jh, row, held, snapshot)
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if err := record(ctx, tx); err != nil {
 			return fmt.Errorf("record backup for instance %s: %w", instanceID, err)
@@ -472,7 +476,7 @@ func (b *Backupper) archiveAfterStop(
 	}
 	pruner := &Pruner{DB: b.DB}
 	held, pruned := b.retention(ctx, jh, inst, row)
-	record := finishBackup(jh, inst.ID, false, row, held, pruned)
+	record := finishBackup(jh, inst.ID, false, row, held, pruned, false)
 	var unrecorded atomic.Bool
 	finish = func(ctx context.Context, tx *sql.Tx) error { return recordArchive(ctx, tx, record, &unrecorded) }
 	cleanup = func(ctx context.Context) {
