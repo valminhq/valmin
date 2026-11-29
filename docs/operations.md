@@ -180,9 +180,10 @@ you to type the server's name.
 When the archive's world was played with other mods than are installed, the confirmation warns
 that the world would start with mods it was not played with. If a mod history version holds the
 archive's mods and you may see the mod history, **Restore with its mods** on the archive's row,
-or **Roll back to** that version **with this world instead** in the confirmation, opens it on
-**Mod history** with the archive chosen under **World**, so the mods and the world go back
-together.
+or **Roll back to** that version **with this world instead** in the confirmation, opens the
+rollback to that version under the archive's row, with the archive chosen under **World**, so the
+mods and the world go back together. **Compare first** opens it on **Mod history** to see what
+the rollback changes.
 
 To put a world from one server's backup on another server, or from a deleted server's
 leftover archive, use [import a world](usage.md#import-a-world) on the target instead.

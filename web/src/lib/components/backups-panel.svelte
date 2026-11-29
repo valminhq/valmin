@@ -25,6 +25,7 @@
 	import { remoteBackups, type RemoteSummary } from '#lib/api/remote-backups.js';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import Problem from '#lib/components/problem.svelte';
+	import SetupRollback from '#lib/components/setup-rollback.svelte';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -66,6 +67,10 @@
 	let restoreOpen = $state(false);
 	let deleting = $state<Backup | null>(null);
 	let deleteOpen = $state(false);
+	/** The archive whose world is being rolled back with its mods, under its own row. */
+	let rollingBack = $state<{ archiveId: string; setup: { id: string; name: string } } | null>(null);
+	/** Whether that rollback is running, which holds it open. */
+	let rolling = $state(false);
 
 	let comparing = $state(false);
 	let pickedIds = $state<string[]>([]);
@@ -126,7 +131,19 @@
 		});
 	});
 
+	/** The server whose archives are listed. */
+	let loadedFor = '';
+
+	/** Reads the first page of server id's archives. */
 	async function load(id: string) {
+		// Another server's rows go at once; this server's stay while they are read again, so
+		// a rollback running under one of them is not torn down by the re-read.
+		if (id !== loadedFor) {
+			list = [];
+			rollingBack = null;
+			rolling = false;
+			loadedFor = id;
+		}
 		loading = true;
 		loadFailure = null;
 		moreFailure = null;
@@ -251,6 +268,11 @@
 		// A world played with other mods is better checked before players join it.
 		startAfter = archive.mods_match_current !== false;
 		restoreOpen = true;
+	}
+
+	/** Opens or closes the rollback to setup with archive's world under the archive's row. */
+	function toggleRollBack(archive: Backup, setup: { id: string; name: string }) {
+		rollingBack = rollingBack?.archiveId === archive.id ? null : { archiveId: archive.id, setup };
 	}
 
 	function askDelete(archive: Backup) {
@@ -460,13 +482,16 @@
 					<p class="text-sm text-muted-foreground">{busy}</p>
 				{/if}
 
-				{#if loading}
-					<p class="text-sm text-muted-foreground">Loading…</p>
-				{:else if loadFailure}
+				<!-- A failed re-read shows above the rows rather than instead of them, so a rollback
+				     running under one is not torn down. -->
+				{#if loadFailure}
 					<Problem error={loadFailure} />
 					<Button variant="outline" class="justify-self-start" onclick={() => load(instance.id)}
 						>Retry loading backups</Button
 					>
+				{/if}
+				{#if loading && list.length === 0}
+					<p class="text-sm text-muted-foreground">Loading…</p>
 				{:else if list.length > 0}
 					{#if restoreBlocked && canRestore && !busy}
 						<p class="text-sm text-muted-foreground">{restoreBlocked}</p>
@@ -656,11 +681,9 @@
 													variant="ghost"
 													size="sm"
 													title="Roll back to {version.name}, the mods this world was played with, and restore this world"
-													href="{resolve('/instances/[id]/setups', {
-														id: instance.id
-													})}?setup={encodeURIComponent(version.id)}&world={encodeURIComponent(
-														archive.id
-													)}"
+													aria-expanded={rollingBack?.archiveId === archive.id}
+													disabled={rolling}
+													onclick={() => toggleRollBack(archive, version)}
 												>
 													<History />
 													<span>Restore with its mods</span>
@@ -675,7 +698,7 @@
 												<Button
 													variant="ghost"
 													size="sm"
-													disabled={jobRunning || archive.kept_for_setup}
+													disabled={jobRunning || rolling || archive.kept_for_setup}
 													onclick={() => askDelete(archive)}
 												>
 													<Trash2 />
@@ -684,6 +707,44 @@
 											</span>
 										{/if}
 									</div>
+									{#if rollingBack?.archiveId === archive.id}
+										{@const setup = rollingBack.setup}
+										<section
+											class="grid gap-3 rounded-lg border p-4 md:col-span-full"
+											aria-label="Restore with its mods"
+											data-testid="restore-with-mods"
+										>
+											<p class="text-sm">
+												Roll back to <span class="font-medium">{setup.name}</span>, the mods this
+												world was played with, and restore this world.
+												<a
+													class="text-muted-foreground underline"
+													href="{resolve('/instances/[id]/setups', {
+														id: instance.id
+													})}?setup={encodeURIComponent(setup.id)}&world={encodeURIComponent(
+														archive.id
+													)}">Compare first</a
+												>
+											</p>
+											{#key setup.id}
+												<SetupRollback
+													{instance}
+													setupId={setup.id}
+													world={archive.id}
+													busy={jobRunning}
+													bind:rolling
+													onfinish={finished}
+												/>
+											{/key}
+											<Button
+												variant="ghost"
+												size="sm"
+												class="justify-self-start"
+												disabled={rolling}
+												onclick={() => (rollingBack = null)}>Close</Button
+											>
+										</section>
+									{/if}
 								</li>
 							{/each}
 						</ul>
@@ -808,10 +869,12 @@
 				<Button
 					variant="outline"
 					size="sm"
-					href="{resolve('/instances/[id]/setups', {
-						id: instance.id
-					})}?setup={encodeURIComponent(setup.id)}&world={encodeURIComponent(restoring.id)}"
-					>Roll back to {setup.name} with this world instead</Button
+					disabled={rolling}
+					onclick={() => {
+						if (!restoring) return;
+						restoreOpen = false;
+						rollingBack = { archiveId: restoring.id, setup };
+					}}>Roll back to {setup.name} with this world instead</Button
 				>
 			{/if}
 		</div>
