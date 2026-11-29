@@ -1063,7 +1063,7 @@ comes before, `null` for the panel's own change or a deleted account. `config_tr
 files directly in `BepInEx/config`, and restoring it changes only those. `configs_truncated` is
 `true` when the listing limits left files out of the setup; a restore leaves such files alone.
 `automatic` marks a setup the panel saved from the server just before it changed anything:
-a restore's, named `Before restoring <name>`, or a mod change's, named
+a restore's, named `Before rolling back`, or a mod change's, named
 `Before installing <mods>`, `Before removing <mods>`, `Before updating <mods>` or
 `Before changing mods` (see `setup_before_update`). It links the `pre_update` backup the job
 took first, when it took one: a restore that changes mods, an update, and an install that backs

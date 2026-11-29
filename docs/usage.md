@@ -1316,7 +1316,7 @@ or with another version chosen under **Compare with**. Under **Configuration fil
 comparison lists the files the restore removes and adds, and each changed file opens to a
 line-by-line comparison. Choose **Roll back to this version**, on a running or a stopped
 server. Valmin stops a running server, saves the current setup as an
-**Automatic** one named **Before restoring** and the setup's name, linked to the world backup it
+**Automatic** one named **Before rolling back**, linked to the world backup it
 takes when mods change, then applies the saved mod set, configuration, and settings together.
 Roll back to that automatic setup to undo the rollback. If installation fails, Valmin rolls
 back the changes and does nothing after it. The job is not cancellable.

@@ -234,7 +234,7 @@ files they ship lets the next update of those mods keep such files as they are; 
 updates follow the mod again.
 
 Before it changes anything, a restore saves the server's current setup as an
-**Automatic** one named **Before restoring** and the setup's name, linked to the pre-update
+**Automatic** one named **Before rolling back**, linked to the pre-update
 snapshot the restore takes of the world when it changes mods. Restore that setup to undo the
 restore.
 
