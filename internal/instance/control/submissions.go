@@ -26,8 +26,12 @@ type BackupSubmission struct {
 	Trigger string
 }
 
-// Submit queues a backup with its state claim and durable resume intent.
+// Submit queues a backup with its state claim and durable resume intent. A stopped server with
+// no world on disk is refused with ErrNoWorld before any job exists.
 func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store.Job, error) {
+	if err := backupHasWorld(input.Instance); err != nil {
+		return nil, err
+	}
 	id := input.Instance.ID
 	wasRunning := input.Instance.State == string(instance.StateRunning)
 	backupID := store.NewID()

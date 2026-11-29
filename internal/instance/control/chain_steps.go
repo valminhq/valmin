@@ -35,9 +35,6 @@ func (c *Chainer) SubmitStep(
 ) (*store.Job, error) {
 	switch step.Type {
 	case StepBackup:
-		if err := backupHasWorld(inst); err != nil {
-			return nil, err
-		}
 		return c.Backupper.Submit(ctx, &BackupSubmission{
 			Instance: inst, ContainerID: deref(inst.ContainerID), Mode: BackupQuiesced,
 			RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Trigger: step.Trigger,

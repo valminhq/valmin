@@ -640,6 +640,7 @@ func TestOperatorJobsWriteAnAuditEntryLinkedToTheJob(t *testing.T) {
 			t.Parallel()
 			rt, db, fake, admin, _ := lifecycleWorld(t)
 			seedInstance(t, rt, db, fake, tc.state)
+			seedWorldOnDisk(t, db)
 			savesOnStop(fake)
 
 			rec := as(rt, admin, httptest.NewRequest(tc.method, tc.target, http.NoBody))
@@ -780,6 +781,7 @@ func TestJobsNobodyRequestedWriteNoAuditEntry(t *testing.T) {
 			t.Parallel()
 			rt, db, fake, admin, _ := lifecycleWorld(t)
 			containerID := seedInstance(t, rt, db, fake, tc.state)
+			seedWorldOnDisk(t, db)
 			savesOnStop(fake)
 			inst, err := db.InstanceByID(t.Context(), seededInstanceID)
 			if err != nil || inst == nil {

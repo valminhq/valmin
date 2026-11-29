@@ -14,6 +14,9 @@ Open **Backups** on a server. Two buttons make a backup now:
 - **Back up without stopping** is best-effort: an active save can produce an
   incomplete archive that may not restore. Use it only when you cannot allow downtime.
 
+A stopped server with no world on disk, such as a new server that has never started, has
+nothing to back up. Both buttons say so instead of starting a backup.
+
 Each archive in the history shows when it was made, the world, whether it is
 **Consistent** or **Best-effort**, why it was made (manual, scheduled, pre update,
 pre restore or pre import), and its size. An archive that retention will remove at the next
@@ -445,7 +448,8 @@ complete. A run is **Skipped** when the server is busy with another task or is i
 the task cannot run from. A scheduled game update on a modded server is always skipped,
 because the update needs a person to confirm it. A scheduled backup of a stopped server whose
 save folder holds nothing but its player lists, as before its first start, is skipped with **the
-server has no world on disk**, and **Run now** says the same. A stopped server that has never
+server has no world on disk**. **Run now** and **Back up now** refuse it with the same
+reason, so no failed backup is recorded. A stopped server that has never
 been backed up raises no stale-backup alert while it has no world; one with backups whose world
 has gone still does. A **Failed** run started and did not
 finish. A **Cancelled** run was cancelled by a person, or stopped when Valmin shut down.
