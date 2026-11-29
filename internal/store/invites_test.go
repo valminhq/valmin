@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -23,9 +24,8 @@ func newInvite(t *testing.T, db *DB, id string, expiresAt time.Time) (tokenHash 
 	t.Helper()
 	tokenHash = "hash-" + id
 	role := GrantOperator
-	instanceID := "inst-a"
 	if err := db.CreateInvite(t.Context(), &Invite{
-		ID: id, CreatedBy: "u-admin", InstanceID: &instanceID, GrantRole: &role,
+		ID: id, CreatedBy: "u-admin", InstanceIDs: []string{"inst-a"}, GrantRole: &role,
 		ExpiresAt: expiresAt, CreatedAt: time.Now(),
 	}, tokenHash, `["backups.create"]`); err != nil {
 		t.Fatal(err)
@@ -47,8 +47,8 @@ func TestInviteRoundTrips(t *testing.T) {
 	if inv == nil {
 		t.Fatal("InviteByID returned nil for a live invite")
 	}
-	if inv.InstanceID == nil || *inv.InstanceID != "inst-a" {
-		t.Errorf("instance_id = %v, want inst-a", inv.InstanceID)
+	if inv.InstanceID == nil || *inv.InstanceID != "inst-a" || !slices.Equal(inv.InstanceIDs, []string{"inst-a"}) {
+		t.Errorf("instance_id = %v, instance_ids = %v, want inst-a", inv.InstanceID, inv.InstanceIDs)
 	}
 	if inv.GrantRole == nil || *inv.GrantRole != GrantOperator {
 		t.Errorf("grant_role = %v, want operator", inv.GrantRole)
@@ -58,6 +58,38 @@ func TestInviteRoundTrips(t *testing.T) {
 	}
 	if !inv.Live(time.Now()) {
 		t.Error("a fresh invite reports itself as not live")
+	}
+}
+
+// TestAnInviteGoesWithTheLastServerItNames asserts deleting one of an invite's servers keeps the
+// invite for the others, and deleting the last one deletes the invite.
+func TestAnInviteGoesWithTheLastServerItNames(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedAdminAndInstance(t, db)
+	seedInstance(t, db, "inst-b", 2459)
+	role := GrantViewer
+	if err := db.CreateInvite(t.Context(), &Invite{
+		ID: "inv1", CreatedBy: "u-admin", InstanceIDs: []string{"inst-a", "inst-b"}, GrantRole: &role,
+		ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
+	}, "hash-inv1", `[]`); err != nil {
+		t.Fatal(err)
+	}
+
+	deleteRow := func(id string) {
+		t.Helper()
+		if _, err := db.Writer.ExecContext(t.Context(), `DELETE FROM instances WHERE id = ?`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleteRow("inst-a")
+	inv, err := db.InviteByID(t.Context(), "inv1")
+	if err != nil || inv == nil || !slices.Equal(inv.InstanceIDs, []string{"inst-b"}) {
+		t.Fatalf("after deleting one server: invite = %+v, %v, want it naming inst-b", inv, err)
+	}
+	deleteRow("inst-b")
+	if inv, err := db.InviteByID(t.Context(), "inv1"); err != nil || inv != nil {
+		t.Errorf("after deleting the last server: invite = %+v, %v, want it gone", inv, err)
 	}
 }
 

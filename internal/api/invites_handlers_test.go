@@ -78,6 +78,49 @@ func TestIssueWithAGrant(t *testing.T) {
 	}
 }
 
+// TestIssueForSeveralServers asserts one invite grants its role on every server it names, and
+// that a server that does not exist refuses the whole invite.
+func TestIssueForSeveralServers(t *testing.T) {
+	t.Parallel()
+	rt, db, admin := bootstrappedRouter(t)
+	seedTestInstance(t, db, "inst-a", 2456)
+	seedTestInstance(t, db, "inst-b", 2459)
+
+	bad := send(rt, authenticated(httptest.NewRequest(http.MethodPost, "/api/v1/invites", jsonBody(t, map[string]any{
+		"instance_ids": []string{"inst-a", "inst-gone"}, "grant_role": "viewer",
+	})), admin))
+	if bad.Code != http.StatusUnprocessableEntity || !strings.Contains(bad.Body.String(), "instance_ids") {
+		t.Fatalf("issue naming a missing server = %d (%s), want 422 on instance_ids", bad.Code, bad.Body)
+	}
+
+	issue := send(rt, authenticated(httptest.NewRequest(http.MethodPost, "/api/v1/invites", jsonBody(t, map[string]any{
+		"instance_ids": []string{"inst-a", "inst-b"}, "grant_role": "viewer",
+	})), admin))
+	if issue.Code != http.StatusCreated {
+		t.Fatalf("issue = %d (%s)", issue.Code, issue.Body)
+	}
+	var issued struct{ Token string }
+	decodeInto(t, issue, &issued)
+
+	list := send(rt, authenticated(httptest.NewRequest(http.MethodGet, "/api/v1/invites", http.NoBody), admin))
+	if !strings.Contains(list.Body.String(), `"instance_ids":["inst-a","inst-b"]`) {
+		t.Errorf("invite list = %s, want both servers in order", list.Body)
+	}
+
+	member := send(rt, httptest.NewRequest(http.MethodPost, "/api/v1/invites/"+issued.Token+"/redeem",
+		jsonBody(t, map[string]string{"username": "newbie", "password": "a-fine-password"})))
+	if member.Code != http.StatusOK {
+		t.Fatalf("redeem = %d (%s)", member.Code, member.Body)
+	}
+	for _, id := range []string{"inst-a", "inst-b"} {
+		caps := send(rt, authenticated(httptest.NewRequest(http.MethodGet,
+			"/api/v1/instances/"+id+"/capabilities", http.NoBody), member))
+		if caps.Code != http.StatusOK {
+			t.Errorf("capabilities on %s = %d, want the invite's grant there too", id, caps.Code)
+		}
+	}
+}
+
 // TestIssueRejectsANeverGrantableCapability is 09 §3.3 at the point of request: an invite
 // must not be the loophole that smuggles instance.delete into someone's perms.
 func TestIssueRejectsANeverGrantableCapability(t *testing.T) {

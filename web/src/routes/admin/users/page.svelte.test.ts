@@ -181,6 +181,50 @@ describe('server access on each user', () => {
 	});
 });
 
+describe('giving a member access on several servers', () => {
+	it('adds, changes and removes grants as chosen, and only where the choice changed', async () => {
+		daemon.on('PUT', '/instances/inst-a/grants/u-a', () =>
+			Response.json(grant('u-a', 'inst-a', 'viewer'))
+		);
+		daemon.on('DELETE', '/instances/inst-b/grants/u-a', () => new Response(null, { status: 204 }));
+		daemon.on('PUT', '/instances/inst-a/grants/u-c', () =>
+			Response.json(grant('u-c', 'inst-a', 'operator'), { status: 201 })
+		);
+		await open();
+
+		await click(within(card('alice')).getByRole('button', { name: 'Give access' }));
+		const dialog = await screen.findByRole('dialog');
+		await fireEvent.change(within(dialog).getByLabelText('Alpha'), { target: { value: 'viewer' } });
+		await fireEvent.change(within(dialog).getByLabelText('Beta'), { target: { value: 'none' } });
+		await click(within(dialog).getByRole('button', { name: 'Save access' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('DELETE', '/instances/inst-b/grants/u-a')).toHaveLength(1)
+		);
+		const changed = daemon.requests('PUT', '/instances/inst-a/grants/u-a')[0];
+		expect(changed.body).toEqual({ role: 'viewer', perms: [] });
+		expect(changed.headers['If-Match']).toBe('"v1"');
+
+		await click(within(card('carol')).getByRole('button', { name: 'Give access' }));
+		const second = await screen.findByRole('dialog');
+		await fireEvent.change(within(second).getByLabelText('Alpha'), {
+			target: { value: 'operator' }
+		});
+		await click(within(second).getByRole('button', { name: 'Save access' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('PUT', '/instances/inst-a/grants/u-c')).toHaveLength(1)
+		);
+		const added = daemon.requests('PUT', '/instances/inst-a/grants/u-c')[0];
+		expect(added.body).toEqual({ role: 'operator', perms: [] });
+		expect(added.headers['If-None-Match']).toBe('*');
+		expect(daemon.requests('PUT', '/instances/inst-b/grants/u-c')).toHaveLength(0);
+	});
+
+	it('offers nothing to an administrator, who reaches every server already', async () => {
+		await open();
+		expect(within(card('root')).queryByRole('button', { name: 'Give access' })).toBeNull();
+	});
+});
+
 describe('after creating a user', () => {
 	it('offers each server as a link that preselects the new member', async () => {
 		await open();

@@ -9,12 +9,15 @@ import (
 	"time"
 )
 
-// Invite is a row of 09 §5: single-use, expiring, optionally pre-bound to an instance and
-// grant. The plaintext code is never stored — only its hash, and only this package ever
-// reads token_hash back out.
+// Invite is a row of 09 §5: single-use, expiring, optionally pre-bound to servers and one
+// grant for all of them. The plaintext code is never stored — only its hash, and only this
+// package ever reads token_hash back out.
 type Invite struct {
-	ID         string     `json:"id"`
-	CreatedBy  string     `json:"created_by"`
+	ID        string `json:"id"`
+	CreatedBy string `json:"created_by"`
+	// InstanceIDs are the servers the invite gives access to, in the order they were named.
+	InstanceIDs []string `json:"instance_ids"`
+	// InstanceID is the first of InstanceIDs, kept for clients that read one server.
 	InstanceID *string    `json:"instance_id"`
 	GrantRole  *GrantRole `json:"grant_role"`
 	GrantPerms []string   `json:"grant_perms"`
@@ -47,13 +50,18 @@ func createInvite(
 	}
 	_, err := execer.ExecContext(ctx, `
 		INSERT INTO invites (
-			id, token_hash, created_by, instance_id, grant_role, grant_perms,
-			expires_at, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		inv.ID, tokenHash, inv.CreatedBy, inv.InstanceID, grantRole, permsJSON,
+			id, token_hash, created_by, grant_role, grant_perms, expires_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		inv.ID, tokenHash, inv.CreatedBy, grantRole, permsJSON,
 		FormatTime(inv.ExpiresAt), FormatTime(inv.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("create invite: %w", err)
+	}
+	for _, id := range inv.InstanceIDs {
+		if _, err := execer.ExecContext(ctx,
+			`INSERT INTO invite_instances (invite_id, instance_id) VALUES (?, ?)`, inv.ID, id); err != nil {
+			return fmt.Errorf("create invite: name server %s: %w", id, err)
+		}
 	}
 	return nil
 }
@@ -70,19 +78,22 @@ func (db *DB) CreateInviteAudited(
 	})
 }
 
-const inviteColumns = `id, created_by, instance_id, grant_role, grant_perms,
-	expires_at, created_at, redeemed_at, redeemed_by, revoked_at`
+// inviteColumns reads an invite's servers as a JSON array, in the order they were named.
+const inviteColumns = `id, created_by,
+	(SELECT json_group_array(instance_id) FROM (
+		SELECT instance_id FROM invite_instances WHERE invite_id = invites.id ORDER BY rowid)),
+	grant_role, grant_perms, expires_at, created_at, redeemed_at, redeemed_by, revoked_at`
 
 // scanInvite reads one inviteColumns row. When tokenHash is non-nil it must be the first
 // column selected, since Scan takes every destination in one call and cannot be run twice on
 // the same row.
 func scanInvite(s scanner, tokenHash *string) (Invite, error) {
 	var inv Invite
-	var instanceID, grantRole, permsJSON, redeemedAt, redeemedBy, revokedAt sql.NullString
+	var instanceIDs, grantRole, permsJSON, redeemedAt, redeemedBy, revokedAt sql.NullString
 	var expiresAt, createdAt string
 
 	dest := []any{
-		&inv.ID, &inv.CreatedBy, &instanceID, &grantRole, &permsJSON,
+		&inv.ID, &inv.CreatedBy, &instanceIDs, &grantRole, &permsJSON,
 		&expiresAt, &createdAt, &redeemedAt, &redeemedBy, &revokedAt,
 	}
 	if tokenHash != nil {
@@ -99,8 +110,8 @@ func scanInvite(s scanner, tokenHash *string) (Invite, error) {
 	if inv.CreatedAt, err = ParseTime(createdAt); err != nil {
 		return Invite{}, fmt.Errorf("created_at: %w", err)
 	}
-	if instanceID.Valid {
-		inv.InstanceID = &instanceID.String
+	if err := inv.setServers(instanceIDs); err != nil {
+		return Invite{}, err
 	}
 	if grantRole.Valid {
 		r := GrantRole(grantRole.String)
@@ -129,6 +140,21 @@ func scanInvite(s scanner, tokenHash *string) (Invite, error) {
 		inv.RevokedAt = &t
 	}
 	return inv, nil
+}
+
+// setServers fills InstanceIDs from the JSON array inviteColumns reads, and InstanceID with
+// its first entry.
+func (inv *Invite) setServers(ids sql.NullString) error {
+	inv.InstanceIDs = []string{}
+	if ids.Valid {
+		if err := json.Unmarshal([]byte(ids.String), &inv.InstanceIDs); err != nil {
+			return fmt.Errorf("instance_ids: %w", err)
+		}
+	}
+	if len(inv.InstanceIDs) > 0 {
+		inv.InstanceID = &inv.InstanceIDs[0]
+	}
+	return nil
 }
 
 // InviteByID is what the issuing admin's own view (list, revoke) resolves by.
@@ -248,18 +274,27 @@ func (db *DB) RedeemInviteToUser(
 		if err := applyInviteGrant(ctx, tx, inv, userID, now); err != nil {
 			return err
 		}
-		return writeAuditLog(ctx, tx, audit, now)
+		// Each server's own audit log shows the redemption that gave access to it.
+		if len(inv.InstanceIDs) == 0 {
+			return writeAuditLog(ctx, tx, audit, now)
+		}
+		for _, id := range inv.InstanceIDs {
+			entry := *audit
+			entry.InstanceID = id
+			if err := writeAuditLog(ctx, tx, &entry, now); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
-// applyInviteGrant gives the new member the access the invite was pre-bound to. Perms were
-// validated as grantable when the invite was issued, so they are re-encoded, not re-checked.
+// applyInviteGrant gives the new member the access the invite was pre-bound to, on each of its
+// servers that still exists, read inside tx. Perms were validated as grantable when the invite
+// was issued, so they are re-encoded, not re-checked.
 func applyInviteGrant(ctx context.Context, tx *sql.Tx, inv *Invite, userID string, now time.Time) error {
-	if inv.InstanceID == nil {
-		return nil
-	}
 	if inv.GrantRole == nil {
-		return fmt.Errorf("redeem invite: instance grant role is missing")
+		return nil
 	}
 	permsJSON, err := json.Marshal(inv.GrantPerms)
 	if err != nil {
@@ -267,9 +302,10 @@ func applyInviteGrant(ctx context.Context, tx *sql.Tx, inv *Invite, userID strin
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO instance_grants (user_id, instance_id, role, perms, granted_by, granted_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, userID, *inv.InstanceID, string(*inv.GrantRole), string(permsJSON),
-		inv.CreatedBy, FormatTime(now)); err != nil {
-		return fmt.Errorf("redeem invite: create grant: %w", err)
+		SELECT ?, instance_id, ?, ?, ?, ? FROM invite_instances WHERE invite_id = ?`,
+		userID, string(*inv.GrantRole), string(permsJSON), inv.CreatedBy, FormatTime(now), inv.ID,
+	); err != nil {
+		return fmt.Errorf("redeem invite: create grants: %w", err)
 	}
 	return nil
 }

@@ -24,7 +24,8 @@
 	let people = $state<User[]>([]);
 	let servers = $state<Instance[]>([]);
 	let vocabulary = $state<GrantPage | null>(null);
-	let selectedInstance = $state('none');
+	/** The servers the new invite gives access to; none makes a member with an empty dashboard. */
+	let selectedServers = $state<string[]>([]);
 	let grantRole = $state<GrantRole>('viewer');
 	let grantPerms = $state<string[]>([]);
 	let issued = $state<IssuedInvite | null>(null);
@@ -56,12 +57,10 @@
 	});
 
 	// The role and extra-capability vocabulary is daemon-owned and the same for every
-	// instance, so it is fetched once and reused. Only the selection resets.
+	// instance, so it is fetched once, through the first server picked, and reused.
 	$effect(() => {
-		const instanceId = selectedInstance;
-		grantRole = 'viewer';
-		grantPerms = [];
-		if (instanceId !== 'none' && !vocabulary) void loadVocabulary(instanceId);
+		const first = selectedServers[0];
+		if (first && !vocabulary) void loadVocabulary(first);
 	});
 
 	async function load() {
@@ -84,7 +83,14 @@
 	/** Selects the server a ?instance= link names in the create form, when the caller can see it. */
 	function preselect() {
 		const wanted = page.url.searchParams.get('instance');
-		if (wanted && servers.some((server) => server.id === wanted)) selectedInstance = wanted;
+		if (wanted && servers.some((server) => server.id === wanted)) selectedServers = [wanted];
+	}
+
+	/** Adds a server to the new invite or takes it off. */
+	function pickServer(id: string, checked: boolean) {
+		selectedServers = checked
+			? [...selectedServers.filter((item) => item !== id), id]
+			: selectedServers.filter((item) => item !== id);
 	}
 
 	async function loadVocabulary(instanceId: string) {
@@ -105,10 +111,11 @@
 		failure = null;
 		issued = null;
 		try {
+			const any = selectedServers.length > 0;
 			issued = await inviteAdmin.issue({
-				instance_id: selectedInstance === 'none' ? null : selectedInstance,
-				grant_role: selectedInstance === 'none' ? null : grantRole,
-				grant_perms: selectedInstance === 'none' ? [] : grantPerms
+				instance_ids: selectedServers,
+				grant_role: any ? grantRole : null,
+				grant_perms: any ? grantPerms : []
 			});
 			await load();
 		} catch (err) {
@@ -136,9 +143,14 @@
 		return people.find((person) => person.id === id)?.username ?? id;
 	}
 
-	function instanceName(id: string | null): string {
-		if (!id) return 'Panel access only';
+	function instanceName(id: string): string {
 		return servers.find((server) => server.id === id)?.name ?? id;
+	}
+
+	/** The servers an invite gives access to, by name, or that it gives none. */
+	function serverNames(invite: Invite): string {
+		const ids = invite.instance_ids ?? (invite.instance_id ? [invite.instance_id] : []);
+		return ids.length ? ids.map(instanceName).join(', ') : 'Panel access only';
 	}
 
 	/** A timestamp in the viewer's locale. */
@@ -184,25 +196,26 @@
 		<h2 id="issue-invite" class="text-lg font-semibold">Create invite</h2>
 		<Card.Root>
 			<Card.Content class="grid gap-5">
-				<div class="grid gap-2">
-					<Label for="invite-instance">Initial server access</Label>
-					<Select.Root type="single" bind:value={selectedInstance}>
-						<Select.Trigger id="invite-instance">
-							{selectedInstance === 'none' ? 'No server yet' : instanceName(selectedInstance)}
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Item value="none">No server yet</Select.Item>
-							{#each servers as server (server.id)}
-								<Select.Item value={server.id}>{server.name}</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
+				<fieldset class="grid gap-2">
+					<legend class="text-sm font-medium">Server access</legend>
+					{#each servers as server (server.id)}
+						<Label class="gap-3 font-normal">
+							<input
+								type="checkbox"
+								class="size-4 accent-primary"
+								checked={selectedServers.includes(server.id)}
+								onchange={(event) => pickServer(server.id, event.currentTarget.checked)}
+							/>
+							{server.name}
+						</Label>
+					{/each}
 					<p class="text-sm text-muted-foreground">
-						An invite without a server creates a member with an empty dashboard.
+						The access below applies on every server picked. An invite without a server creates a
+						member with an empty dashboard.
 					</p>
-				</div>
+				</fieldset>
 
-				{#if selectedInstance !== 'none'}
+				{#if selectedServers.length > 0}
 					<div class="grid gap-2 sm:max-w-xs">
 						<Label for="invite-role">Base access</Label>
 						<Select.Root type="single" bind:value={grantRole} disabled={!vocabulary}>
@@ -236,7 +249,7 @@
 			</Card.Content>
 			<Card.Footer>
 				<Button
-					disabled={busy === 'issue' || (selectedInstance !== 'none' && !vocabulary)}
+					disabled={busy === 'issue' || (selectedServers.length > 0 && !vocabulary)}
 					onclick={issueInvite}
 				>
 					<Link /> Create invite
@@ -283,7 +296,7 @@
 			{@const standing = inviteStatus(invite, now)}
 			<Card.Root>
 				<Card.Header>
-					<Card.Title class="text-base">{instanceName(invite.instance_id)}</Card.Title>
+					<Card.Title class="text-base">{serverNames(invite)}</Card.Title>
 					<Card.Description>
 						Issued by {userName(invite.created_by)} on {when(invite.created_at)}
 					</Card.Description>

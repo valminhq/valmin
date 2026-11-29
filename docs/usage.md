@@ -1491,6 +1491,10 @@ panel's pages enforce this; the API does not refuse other requests for it. An ac
 from an invite, one recovered from the command line, and a member signed in by a
 [trusted proxy](#sign-in-with-single-sign-on) are not asked.
 
+**Give access** on a member opens one list of the servers, where you choose **No access**,
+**Viewer** or **Operator** on each and save them together. Extra capabilities a server already
+gives that member stay as they are; set those on the server's **Panel access** page.
+
 Making someone an administrator, disabling their sign-in and resetting their password each
 ask you to confirm first, and each ends that account's sessions. Changing an administrator
 back to a member, and enabling sign-in again, apply at once.
@@ -1501,9 +1505,9 @@ records the account itself, not only its name.
 ### Invite someone
 
 Instead of creating the account yourself, open **Invites** to create a single-use link
-with which someone chooses their own username and password. Pick the **Initial server
-access**, or **No server yet** for a member with an empty dashboard, then the base
-access and any extra capabilities, and choose **Create invite**.
+with which someone chooses their own username and password. Tick each server under
+**Server access**, or none for a member with an empty dashboard, then the base access and any
+extra capabilities, which apply on every server ticked, and choose **Create invite**.
 
 The link and its code are shown once. Copy one and send it to the person. An invite
 expires after seven days by default; the expiry is shown when it is created. The

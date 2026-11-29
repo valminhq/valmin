@@ -59,11 +59,12 @@ func TestRedeemAppliesThePreBoundGrant(t *testing.T) {
 	useFastArgon2Params(t, db)
 	admin := seedInviter(t, db)
 	seedGrantableInstance(t, db, "inst-a")
+	seedGrantableInstance(t, db, "inst-b")
 	invites := NewInvites(db, time.Hour)
 
-	instanceID := "inst-a"
 	role := store.GrantOperator
-	issued, err := invites.Issue(t.Context(), admin, &instanceID, &role, `["backups.create"]`, "")
+	servers := []string{"inst-a", "inst-b"}
+	issued, err := invites.Issue(t.Context(), admin, servers, &role, `["backups.create"]`, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,18 +74,20 @@ func TestRedeemAppliesThePreBoundGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	grant, err := db.GrantFor(t.Context(), u.ID, instanceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if grant == nil {
-		t.Fatal("redeeming a pre-bound invite created no grant")
-	}
-	if grant.Role != store.GrantOperator {
-		t.Errorf("grant role = %q, want operator", grant.Role)
-	}
-	if len(grant.Perms) != 1 || grant.Perms[0] != "backups.create" {
-		t.Errorf("grant perms = %v, want [backups.create]", grant.Perms)
+	for _, instanceID := range servers {
+		grant, err := db.GrantFor(t.Context(), u.ID, instanceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if grant == nil {
+			t.Fatalf("redeeming a pre-bound invite created no grant on %s", instanceID)
+		}
+		if grant.Role != store.GrantOperator {
+			t.Errorf("%s grant role = %q, want operator", instanceID, grant.Role)
+		}
+		if len(grant.Perms) != 1 || grant.Perms[0] != "backups.create" {
+			t.Errorf("%s grant perms = %v, want [backups.create]", instanceID, grant.Perms)
+		}
 	}
 }
 
