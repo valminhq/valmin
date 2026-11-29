@@ -52,6 +52,13 @@ export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancell
  * spellings for one value is not a mistake to tidy: both are the specification, and the one
  * place that has to know is the reconciliation in jobs.ts.
  */
+/** Lets an action that needs a stopped server stop a running one first, and start it again
+ * once done when `start` is set. Ignored on a stopped server. */
+export interface AroundStop {
+	stop?: boolean;
+	start?: boolean;
+}
+
 export interface Job {
 	job_id: string;
 	kind: string;

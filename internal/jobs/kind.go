@@ -117,6 +117,13 @@ var (
 	// restores the setup and, if asked, its linked world, and starts the server again if asked,
 	// each as its own job. It holds a chain lock, is never cancellable and never resumed.
 	KindSetupRollback = Kind{"setup_rollback"}
+	// KindStopAndRestore stops a running server, replaces its world with a backup or a world
+	// from its save folder and starts it again if asked, each as its own job. It holds a chain
+	// lock, is never cancellable and never resumed.
+	KindStopAndRestore = Kind{"stop_and_restore"}
+	// KindStopAndUpdate stops a running server, updates the game and starts it again if asked,
+	// each as its own job. It holds a chain lock, is never cancellable and never resumed.
+	KindStopAndUpdate = Kind{"stop_and_update"}
 	// KindExport writes an installation export. It is global, holds every instance's lock so
 	// no instance job changes the data it copies, and is never resumed.
 	KindExport = Kind{"export"}
@@ -142,7 +149,7 @@ var needsDiskRoom = map[Kind]bool{
 	KindProvision: true, KindWorldImport: true, KindModInstall: true, KindBackup: true,
 	KindRestore: true, KindGameUpdate: true, KindClone: true, KindSetupSave: true,
 	KindSetupRestore: true, KindWorldTool: true, KindUpdateTest: true, KindUpdateApply: true,
-	KindExport: true, KindSetupRollback: true,
+	KindExport: true, KindSetupRollback: true, KindStopAndRestore: true, KindStopAndUpdate: true,
 
 	KindStart: false, KindStop: false, KindRestart: false, KindDelete: false,
 	KindThunderstoreSync: false, KindModUninstall: false, KindModToggle: false,
@@ -166,6 +173,7 @@ var allKinds = []Kind{
 	KindKeyRotate, KindWebhookDeliver, KindAlertScan, KindDiagnose,
 	KindRemoteCopy, KindRemoteTest, KindRemotePrune, KindRemoteCreate, KindWorldTool, KindChain,
 	KindUpdateTest, KindUpdateApply, KindExport, KindSetupRollback, KindCachePrune,
+	KindStopAndRestore, KindStopAndUpdate,
 }
 
 // Kinds returns every kind this build knows, for tables that need a row per kind.

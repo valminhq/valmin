@@ -144,7 +144,9 @@ const nextActions: Record<string, NextAction> = {
 	setup_restore: failedSetups,
 	setup_rollback: failedRollback,
 	setup_delete: failedSetups,
-	game_update: failedUpdate
+	game_update: failedUpdate,
+	stop_and_restore: failedBackups,
+	stop_and_update: failedUpdate
 };
 
 /** Where to go after a failure, or null when the kind has no screen that helps. */

@@ -1,6 +1,6 @@
 import { api } from './client';
 import type { ModSource } from './mods';
-import type { Job } from './types';
+import type { AroundStop, Job } from './types';
 
 /** One line of `GET /instances/{id}/logs`. No `seq`: these come from Docker, while sequence
  * numbers belong to the panel's ring buffer, so the two cannot be spliced together. */
@@ -563,8 +563,8 @@ export const instances = {
 	acknowledge: (id: string) => api.post<Instance>(`/instances/${id}/acknowledge`),
 	/** Roll the server's world back to another world already in its savedir — the game's own
 	 * rolling saves, in practice. The daemon snapshots what it replaces before it swaps. */
-	restoreWorldOnDisk: (id: string, name: string) =>
-		api.post<Job>(`/instances/${id}/worlds/${encodeURIComponent(name)}/restore`),
+	restoreWorldOnDisk: (id: string, name: string, around?: AroundStop) =>
+		api.post<Job>(`/instances/${id}/worlds/${encodeURIComponent(name)}/restore`, around),
 	/** Delete one world from the server's savedir. The daemon archives the savedir first, so
 	 * deleting the loaded world resets the server and is still undoable. */
 	deleteWorldOnDisk: (id: string, name: string) =>

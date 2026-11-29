@@ -674,8 +674,11 @@ you import one under that name.
 
 **Load this one instead** replaces the loaded world with another world from the list.
 The game's own rolling saves are listed separately under **Game backups**, newest first,
-each with **Restore this backup**. Either way the server must be stopped, and the current
-world is backed up first. How many rolling saves the game keeps is set under
+each with **Restore this backup**. Either way the current world is backed up first. On a
+running server, someone who may stop it gets **Stop and load this one** and **Stop and restore
+this backup**: the server is stopped, the world replaced and, with **Start the server again when
+done** left on, the server started again, as one **Stop and restore** job. Without the right to
+stop it, stop the server first. How many rolling saves the game keeps is set under
 [Gameplay](#gameplay).
 
 ### Delete a world or start one over

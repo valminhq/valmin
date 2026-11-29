@@ -59,6 +59,60 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 	apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 }
 
+// aroundStop is the part of a request that lets an action which needs a stopped server stop a
+// running one first. Start starts it again once the action is done.
+type aroundStop struct {
+	Stop  bool `json:"stop,omitempty"`
+	Start bool `json:"start,omitempty"`
+}
+
+// stopsFirst reports whether the action on inst runs around a stop: inst runs and req allows
+// it. A server in any other state than stopped, or running without req.Stop, is answered 409
+// instance_must_be_stopped, a caller who may not stop it, or start it when req asks, 403, and an
+// open operation as operationSettled answers it; ok is false then.
+func (h *Instances) stopsFirst(
+	w http.ResponseWriter, r *http.Request, u *store.User, inst *store.Instance, req aroundStop,
+) (around, ok bool) {
+	switch state := instance.State(inst.State); {
+	case state == instance.StateStopped:
+		return false, true
+	case state != instance.StateRunning || !req.Stop:
+		apierr.Write(w, r, apierr.New(errcode.InstanceMustBeStopped).With("state", inst.State))
+		return false, false
+	}
+	ctx := r.Context()
+	if !h.Authz.Can(ctx, u, authz.InstanceStop, inst.ID) ||
+		(req.Start && !h.Authz.Can(ctx, u, authz.InstanceStart, inst.ID)) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return false, false
+	}
+	return true, operationSettled(w, r, h.DB, inst.ID)
+}
+
+// aroundStopJob is one action queued on a running server as a job of Kind: stop, Work, and a
+// start when Start is set.
+type aroundStopJob struct {
+	Kind        jobs.Kind
+	Work        control.ChainStep
+	Start       bool
+	RequestedBy string
+	Payload     any
+	Audit       *store.AuditEntry
+}
+
+// submitAroundStop queues a on the running inst. A stop that does not confirm the world was saved
+// ends the job, so nothing archives or replaces a world the game may have left half-written.
+func (h *Instances) submitAroundStop(ctx context.Context, inst *store.Instance, a *aroundStopJob) (*store.Job, error) {
+	steps := []control.ChainStep{{Type: control.StepStop, RequireSave: true}, a.Work}
+	if a.Start {
+		steps = append(steps, control.ChainStep{Type: control.StepStart})
+	}
+	return h.ctl.Chainer.Submit(ctx, &control.ChainSubmission{
+		Instance: inst, Steps: steps, Kind: a.Kind, From: instance.StateRunning,
+		RequestedBy: a.RequestedBy, Payload: a.Payload, Audit: a.Audit,
+	})
+}
+
 // start is POST /instances/{id}/start (04 §3, ADR-028): `stopped` only — `start` from
 // `error` is not permitted (12 §2.4), because a parked instance has probable world damage.
 func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
