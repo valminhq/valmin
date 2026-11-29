@@ -387,7 +387,7 @@ describe('Saved setups', () => {
 		daemon.on('GET', '/instances/inst-a/setups', () =>
 			Response.json({
 				items: [
-					{ ...saved, id: 'auto', name: 'Before restoring x', automatic: true, light: true },
+					{ ...saved, id: 'auto', name: 'Before rolling back', automatic: true, light: true },
 					{ ...saved, id: 'old', name: 'Old', config_tree: false, configs_truncated: true }
 				]
 			})

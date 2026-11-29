@@ -740,7 +740,7 @@ func TestSetupRestoresTheWholeConfigTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 2 || !rows[0].Automatic || rows[0].Name != "Before restoring tree" {
+	if len(rows) != 2 || !rows[0].Automatic || rows[0].Name != "Before rolling back" {
 		t.Fatalf("setups after restore = %+v, want an automatic one first", rows)
 	}
 	undo := setupTestPreview(t, rt, admin, rows[0].ID)
@@ -991,8 +991,8 @@ func TestSetupRestoreLinksTheWorldItBacksUp(t *testing.T) {
 	if len(backups) != 1 || len(setups) != 1 {
 		t.Fatalf("pre_update backups = %v, automatic setups = %+v, want one of each", backups, setups)
 	}
-	if setups[0].Name != "Before restoring one" || setups[0].BackupID != backups[0] {
-		t.Errorf("automatic setup = %q linked to %q, want \"Before restoring one\" linked to %q",
+	if setups[0].Name != "Before rolling back" || setups[0].BackupID != backups[0] {
+		t.Errorf("automatic setup = %q linked to %q, want \"Before rolling back\" linked to %q",
 			setups[0].Name, setups[0].BackupID, backups[0])
 	}
 }

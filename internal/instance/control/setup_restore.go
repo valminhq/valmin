@@ -499,7 +499,7 @@ func (s *SetupJobs) saveBeforeRestore(
 	staging, requestedBy string,
 ) (archived, saveBefore func(context.Context, *sql.Tx) error, err error) {
 	before := automaticSetup{
-		name: "Before restoring " + row.Name, createdBy: requestedBy, spare: row.ID,
+		name: "Before rolling back", createdBy: requestedBy, spare: row.ID,
 		staging: filepath.Join(staging, "before"), before: "restore",
 	}
 	if plan.ModsChanged {
