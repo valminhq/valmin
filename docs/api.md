@@ -464,7 +464,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
 | `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
 | `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes` and `world_attention`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
-| `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. |
+| `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. A stopped server with no world on disk is `409 invalid_state`. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
 | `GET`    | `/backups/orphaned`                       | World archives left by deleted servers; administrators only.          |

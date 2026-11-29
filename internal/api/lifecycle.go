@@ -41,6 +41,12 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 		)
 		return
 	}
+	if errors.Is(err, control.ErrNoWorld) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
+			"This server has no world on disk, so there is nothing to back up. A new server writes its world when it first starts."),
+		)
+		return
+	}
 	if errors.Is(err, jobs.ErrShuttingDown) {
 		apierr.Write(w, r, apierr.New(errcode.Unavailable))
 		return

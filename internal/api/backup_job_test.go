@@ -283,6 +283,30 @@ func TestBackupRefusesAnArchiveThatDoesNotVerify(t *testing.T) {
 	}
 }
 
+// TestBackupRefusesAStoppedServerWithNoWorld asserts a backup of a stopped server whose save
+// directory is empty is refused with 409 invalid_state and queues no job.
+func TestBackupRefusesAStoppedServerWithNoWorld(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	removeWorldFromDisk(t, w.db)
+
+	path := "/api/v1/instances/" + seededInstanceID + "/backups"
+	rec := as(w.rt, w.admin, httptest.NewRequest(http.MethodPost, path, http.NoBody))
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "invalid_state" {
+		t.Fatalf("create backup = %d %s, want 409 invalid_state", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), "no world on disk") {
+		t.Errorf("body = %s, want it to say the server has no world on disk", rec.Body)
+	}
+	jobs, err := w.db.ListJobsForInstance(t.Context(), seededInstanceID, "", "", 10, store.JobFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 0 {
+		t.Errorf("a refused backup left jobs %+v", jobs)
+	}
+}
+
 // TestABackupOfAnUnchangedWorldKeepsTheOneHoldingIt asserts a backup of a world an earlier backup
 // already holds records no new archive and leaves no second file, says so, marks the earlier one
 // current, and keeps it from retention, while a backup of a changed world is recorded.
