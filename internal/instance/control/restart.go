@@ -18,12 +18,12 @@ type Restarter struct {
 	Starter   *Starter
 	Stopper   *Stopper
 	Backupper *Backupper
-	// ModQueue may be nil, in which case a restart ignores queued mod installs.
+	// ModQueue may be nil, in which case a restart ignores queued mod changes.
 	ModQueue *ModQueue
 }
 
-// Run stops the server and starts it again. With mod installs queued it stops there instead,
-// and the mod queue installs them and gives the server the start it is owed. A stop that ended
+// Run stops the server and starts it again. With mod changes queued it stops there instead,
+// and the mod queue applies them and gives the server the start it is owed. A stop that ended
 // in Docker's SIGKILL parks the server in error, unless the submission forces the start and the
 // container is shown to be down. plan is the archive an instance that archives on restart takes
 // between the stop and the start.
@@ -83,17 +83,17 @@ func (r *Restarter) Run(input *RestartSubmission, plan ArchivePlan) jobs.Runner 
 }
 
 // stopForQueue finishes a restart as a stop that owes the server a start, so the mod queue
-// can install between the two.
+// can apply its changes between the two.
 func (r *Restarter) stopForQueue(
 	ctx context.Context, jh *jobs.Handle, instanceID, requestedBy string, queued int, clean bool,
 	archived func(context.Context, *sql.Tx) error, pruneCleanup func(context.Context),
 ) jobs.Outcome {
 	settleConfigs(ctx, r.Starter.DB, jh, instanceID)
-	mods := "1 queued mod"
+	changes := "1 queued mod change"
 	if queued != 1 {
-		mods = fmt.Sprintf("%d queued mods", queued)
+		changes = fmt.Sprintf("%d queued mod changes", queued)
 	}
-	jh.Progress(ctx, 100, "Stopped; installing "+mods+", then starting")
+	jh.Progress(ctx, 100, "Stopped; applying "+changes+", then starting")
 	finish := func(ctx context.Context, tx *sql.Tx) error {
 		ok, err := instance.SetStateTx(ctx, tx, instanceID, instance.StateStopping, instance.StateStopped)
 		if err != nil {

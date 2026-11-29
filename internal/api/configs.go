@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +26,6 @@ import (
 	"github.com/valminhq/valmin/internal/jobs"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
 	"github.com/valminhq/valmin/internal/mods/fsutil"
-	"github.com/valminhq/valmin/internal/mods/installer"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -219,7 +217,7 @@ func (h *Instances) withInstalledMods(w http.ResponseWriter, r *http.Request, id
 	for _, item := range items {
 		plugins[item.File] = item.Plugin
 	}
-	claims := instance.ConfigClaims(installedManifests(rows), plugins)
+	claims := instance.ConfigClaims(instance.InstalledManifests(rows), plugins)
 	for i := range items {
 		items[i].InstalledMods = claims[items[i].File]
 		if items[i].InstalledMods == nil {
@@ -257,54 +255,6 @@ func configListEntry(root *os.Root, name string) (item configFileView, skip bool
 		Plugin: modconfig.Parse(raw).Schema(name).Plugin,
 		Bytes:  info.Size(),
 	}, false, nil
-}
-
-// configPlugins maps each config file to the plugin its header names. A server with no config
-// directory has none.
-func configPlugins(dataDir string) (map[string]string, error) {
-	root, err := instance.OpenConfigDir(dataDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	entries, err := fs.ReadDir(root.FS(), ".")
-	if err != nil {
-		return nil, fmt.Errorf("list config files: %w", err)
-	}
-	plugins := map[string]string{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".cfg") {
-			continue
-		}
-		item, skip, err := configListEntry(root, e.Name())
-		if err != nil {
-			return nil, err
-		}
-		if !skip {
-			plugins[e.Name()] = item.Plugin
-		}
-	}
-	return plugins, nil
-}
-
-// installedManifests maps each installed package to its manifest paths.
-func installedManifests(rows []store.InstanceMod) map[string][]string {
-	manifests := make(map[string][]string, len(rows))
-	for i := range rows {
-		manifests[rows[i].FullName] = manifestPaths(rows[i].FileManifest)
-	}
-	return manifests
-}
-
-// manifestPaths is the paths of a stored file manifest. One that will not decode has none, so
-// its package claims config files by name only.
-func manifestPaths(raw string) []string {
-	var manifest []installer.ManifestEntry
-	_ = json.Unmarshal([]byte(raw), &manifest)
-	return installer.Paths(manifest)
 }
 
 // readConfig handles GET /instances/{id}/configs/{file}, serving 04 §3's typed schema.
@@ -712,7 +662,7 @@ func (h *Instances) configClaimedBy(ctx context.Context, id, name string, raw []
 		return nil, fmt.Errorf("read installed mods: %w", err)
 	}
 	plugin := modconfig.Parse(raw).Schema(name).Plugin
-	return instance.ConfigClaims(installedManifests(rows), map[string]string{name: plugin})[name], nil
+	return instance.ConfigClaims(instance.InstalledManifests(rows), map[string]string{name: plugin})[name], nil
 }
 
 // recordConfigDelete audits a config deletion and, when installed mods used the file, marks the

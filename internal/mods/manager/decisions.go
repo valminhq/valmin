@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/valminhq/valmin/internal/instance"
 	modresolver "github.com/valminhq/valmin/internal/mods/resolver"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -25,6 +26,29 @@ func (e *RequiredByError) Error() string {
 type NotInstalledError struct{ FullName string }
 
 func (e *NotInstalledError) Error() string { return e.FullName + " is not installed" }
+
+// PlanUninstall is what an uninstall of fullName removes: its RemovalSet and, when asked, the
+// config files that belong to those packages and to no other installed one.
+func (p *Planner) PlanUninstall(
+	ctx context.Context, inst *store.Instance, fullName string, removeOrphans, removeConfigs bool,
+) (names, configs []string, err error) {
+	if names, err = p.RemovalSet(ctx, inst.ID, fullName, removeOrphans); err != nil || !removeConfigs {
+		return names, nil, err
+	}
+	rows, err := p.DB.InstanceMods(ctx, inst.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read installed mods: %w", err)
+	}
+	plugins, err := instance.ConfigPlugins(inst.DataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	owned := instance.ConfigOwners(instance.InstalledManifests(rows), plugins)
+	for _, name := range names {
+		configs = append(configs, owned[name]...)
+	}
+	return names, configs, nil
+}
 
 // RemovalSet is what an uninstall will actually remove: the named package, plus the dependencies
 // nothing else needs if the request asked for them.
@@ -144,6 +168,30 @@ type ToggleRefusal struct {
 }
 
 func (e *ToggleRefusal) Error() string { return e.Reason }
+
+// PlanToggle reads fullName's installed row and decides whether it may move to enable, as
+// CheckToggle does. A row already in that state is returned without a check, for the caller to
+// treat as nothing to do. A package that is not installed is a *NotInstalledError.
+func (p *Planner) PlanToggle(
+	ctx context.Context, instanceID, fullName string, enable bool,
+) (*store.InstanceMod, error) {
+	rows, err := p.DB.InstanceMods(ctx, instanceID)
+	if err != nil {
+		return nil, fmt.Errorf("read installed mods: %w", err)
+	}
+	i := slices.IndexFunc(rows, func(m store.InstanceMod) bool { return m.FullName == fullName })
+	if i < 0 {
+		return nil, &NotInstalledError{FullName: fullName}
+	}
+	row := &rows[i]
+	if row.Enabled == enable {
+		return row, nil
+	}
+	if err := p.CheckToggle(ctx, rows, fullName, enable); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
 
 // CheckToggle decides whether fullName may move to enable. Disabling is refused for the mod
 // loader itself, and while an enabled mod depends on the package; enabling is refused while the

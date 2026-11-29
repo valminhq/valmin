@@ -724,14 +724,19 @@ own computers. The address names the open tab, so a reload or a shared link open
 same one.
 
 Search the catalogue, choose **Install**, review the dependency plan, and apply it.
-Mods change only on a stopped server, but you can install one while the server runs.
-The install then waits in **Waiting for the server to stop** on the **Mods** page, and
-you can remove it from there until it runs. Queued installs run once the server stops,
-and the section then reads **Installing queued mods** until they finish. Updates you
-queued together run as one update; other installs run one at a time. **Restart** does
-this for you: it stops the server, runs the queued installs, and starts the server
-again, even when one of them fails. **Update all mods** queues the same way. Removing
-and turning mods on or off still need a stopped server.
+Mods change only on a stopped server, but you can install, remove, disable or enable
+one while the server runs. The change then waits in **Waiting for the server to stop**
+on the **Mods** page, and you can remove it from there until it runs. A mod has one
+queued change at a time: a newer one replaces the last, and choosing **Enable** on a
+mod whose disable is queued cancels it. Queued changes run once the server stops, and
+the section then reads **Applying queued mod changes** until they finish. Updates you
+queued together run as one update; other changes run one at a time. **Restart** does
+this for you: it stops the server, applies the queued changes, and starts the server
+again, even when one of them fails. With **Wait until no players are connected** on,
+the restart waits for the players first, and changes you queue while it waits are
+applied too. **Update all mods** queues the same way. Each change is checked again when
+it runs; one that no longer applies, such as removing a mod another mod now needs, is
+dropped from the queue.
 
 If a mod would overwrite files on the server that no installed mod owns, such as a plugin
 you copied in by hand, nothing is installed and Valmin lists those files. Choose **Keep
@@ -956,8 +961,9 @@ A copy made by **Test an update on a copy** never saves one.
 
 ### Disable a mod without removing it
 
-To find out which mod is causing a problem, stop the server and choose **Disable** on
-a mod. Valmin moves the mod's files out of the server into a `mods-disabled` folder
+To find out which mod is causing a problem, choose **Disable** on a mod. On a running
+server the disable is queued; **Restart** applies it and starts the server again
+without that mod. Valmin moves the mod's files out of the server into a `mods-disabled` folder
 beside it, so the mod loader cannot load it. The mod's settings stay in place. Start
 the server to test without that mod, then choose **Enable** to put the same files back.
 A disabled mod is left out of **Update all mods** and the player modpack.
@@ -968,8 +974,9 @@ BepInEx itself cannot be disabled; disable the mods instead.
 
 ### Remove a mod
 
-Choose **Remove** on a stopped server. Valmin deletes exactly the files the mod
-installed; the world is not touched. Two options in the dialog control what else goes:
+Choose **Remove**. On a running server the dialog's button reads **Remove when
+stopped** and queues the removal, with the options you chose, for the next stop or
+restart. Valmin deletes exactly the files the mod installed; the world is not touched. Two options in the dialog control what else goes:
 
 - **Remove unused dependencies too** also removes the dependencies that no other mod
   still needs.

@@ -50,7 +50,7 @@ type Supervisor struct {
 	Stopper *Stopper
 	// Restarter submits the restarts the watchdog owes.
 	Restarter *Restarter
-	// ModQueue may be nil, in which case queued mod installs wait.
+	// ModQueue may be nil, in which case queued mod changes wait.
 	ModQueue  *ModQueue
 	idle      idleClock
 	hang      hangWatch

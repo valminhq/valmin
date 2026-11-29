@@ -269,9 +269,9 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 func leftoverConfigs(ctx context.Context, inst *store.Instance, mods []store.CataloguedMod) map[string][]string {
 	manifests := make(map[string][]string, len(mods))
 	for i := range mods {
-		manifests[mods[i].FullName] = manifestPaths(mods[i].FileManifest)
+		manifests[mods[i].FullName] = instance.ManifestPaths(mods[i].FileManifest)
 	}
-	plugins, err := configPlugins(inst.DataDir)
+	plugins, err := instance.ConfigPlugins(inst.DataDir)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the config directory to match configs to mods",
 			slog.String("instance_id", inst.ID), slog.Any("error", err))
@@ -384,6 +384,15 @@ func decodePackageRequest(w http.ResponseWriter, r *http.Request) (resolveReques
 		apierr.Write(w, r, err)
 		return body, false
 	}
+	if err := validatePackageRequest(&body); err != nil {
+		apierr.Write(w, r, err)
+		return body, false
+	}
+	return body, true
+}
+
+// validatePackageRequest checks the fields every install-shaped body carries.
+func validatePackageRequest(body *resolveRequest) error {
 	var val apierr.Validation
 	if strings.TrimSpace(body.FullName) == "" {
 		val.Add("full_name", apierr.FieldRequired, "full_name is required.")
@@ -399,9 +408,5 @@ func decodePackageRequest(w http.ResponseWriter, r *http.Request) (resolveReques
 	if !body.Unowned.Valid() {
 		val.Add("unowned", apierr.FieldNotAnOption, `unowned must be "keep" or "replace".`)
 	}
-	if err := val.Err(); err != nil {
-		apierr.Write(w, r, err)
-		return body, false
-	}
-	return body, true
+	return val.Err()
 }

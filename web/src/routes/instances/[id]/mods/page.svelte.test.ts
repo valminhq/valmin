@@ -234,18 +234,97 @@ describe('the mod screen', () => {
 		expect(screen.queryByRole('button', { name: /Install/ })).toBeNull();
 	});
 
-	// B11 / C19. The daemon refuses removals and toggles on a running server; the screen says
-	// why those buttons are dead before the click, and keeps install, which queues.
-	it('disables removals on a running server, says why, and keeps install', async () => {
+	// Mods change only on a stopped server, so on a running one every change is queued for the
+	// next stop or restart, and the screen says so before the click.
+	it('queues a disable on a running server instead of starting a job', async () => {
 		await open(manage, { row: instance({ state: 'running' }) });
-
 		expect(screen.getByTestId('mod-actions-blocked').textContent).toContain(
-			'Installs and updates wait until it stops or restarts'
+			'Mod changes wait until it stops or restarts'
 		);
-		expect(disabled(button('Disable Author-Sailing'))).toBe(true);
-		expect(disabled(button('Remove Author-Sailing'))).toBe(true);
-		await browse();
-		expect(disabled(button(/Install/))).toBe(false);
+		const entry = {
+			full_name: 'Author-Sailing',
+			action: 'disable',
+			version: '',
+			source: '',
+			created_at: '2026-10-07T12:00:00Z'
+		};
+		daemon.on('POST', `${base}/queue`, () => Response.json(entry, { status: 201 }));
+		daemon.on('GET', `${base}/queue`, () => Response.json({ queued: [entry] }));
+
+		await click(button('Disable Author-Sailing'));
+
+		await vi.waitFor(() => expect(daemon.requests('POST', `${base}/queue`)).toHaveLength(1));
+		expect(daemon.requests('POST', `${base}/queue`)[0].body).toEqual({
+			action: 'disable',
+			full_name: 'Author-Sailing'
+		});
+		expect(
+			daemon.requests('PATCH', `${base}/Author-Sailing`),
+			'no toggle job on a running server'
+		).toHaveLength(0);
+		const queue = await screen.findByTestId('mod-queue');
+		expect(queue.textContent).toContain('Author-Sailing');
+		expect(queue.textContent).toContain('Disable');
+	});
+
+	it('offers to enable a mod whose disable is queued, which withdraws it', async () => {
+		await open(manage, {
+			row: instance({ state: 'running' }),
+			queued: [
+				{
+					full_name: 'Author-Sailing',
+					action: 'disable',
+					version: '',
+					source: '',
+					created_at: '2026-10-07T12:00:00Z'
+				}
+			]
+		});
+		daemon.on('POST', `${base}/queue`, () => new Response(null, { status: 204 }));
+		daemon.on('GET', `${base}/queue`, () => Response.json({ queued: [] }));
+
+		await click(button('Enable Author-Sailing'));
+
+		await vi.waitFor(() => expect(screen.queryByTestId('mod-queue')).toBeNull());
+		expect(daemon.requests('POST', `${base}/queue`)[0].body).toEqual({
+			action: 'enable',
+			full_name: 'Author-Sailing'
+		});
+		expect(button('Disable Author-Sailing')).toBeTruthy();
+	});
+
+	it('queues a removal on a running server with the options chosen', async () => {
+		await open(manage, { row: instance({ state: 'running' }) });
+		daemon.on('POST', `${base}/queue`, () =>
+			Response.json(
+				{
+					full_name: 'Author-Sailing',
+					action: 'uninstall',
+					version: '',
+					source: '',
+					remove_orphans: true,
+					created_at: '2026-10-07T12:00:00Z'
+				},
+				{ status: 201 }
+			)
+		);
+
+		await click(button('Remove Author-Sailing'));
+		const dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByLabelText(/Remove unused dependencies too/));
+		await click(within(dialog).getByRole('button', { name: 'Remove when stopped' }));
+
+		await vi.waitFor(() => expect(daemon.requests('POST', `${base}/queue`)).toHaveLength(1));
+		expect(daemon.requests('POST', `${base}/queue`)[0].body).toEqual({
+			action: 'uninstall',
+			full_name: 'Author-Sailing',
+			remove_orphans: true,
+			remove_configs: false
+		});
+		expect(
+			daemon.requests('DELETE', `${base}/Author-Sailing`),
+			'no uninstall job on a running server'
+		).toHaveLength(0);
 	});
 
 	// A confirmed install on a running server is queued, never sent as a job.
@@ -254,6 +333,7 @@ describe('the mod screen', () => {
 		daemon.on('POST', `${base}/resolve`, () => Response.json({ ...noChange, nodes: [node()] }));
 		const entry = {
 			full_name: 'Author-Farming',
+			action: 'install',
 			version: '2.1.0',
 			source: 'thunderstore',
 			created_at: '2026-10-07T12:00:00Z'
@@ -283,6 +363,7 @@ describe('the mod screen', () => {
 			queued: [
 				{
 					full_name: 'Author-Farming',
+					action: 'install',
 					version: '2.1.0',
 					source: 'thunderstore',
 					created_at: '2026-10-07T12:00:00Z'
@@ -303,13 +384,14 @@ describe('the mod screen', () => {
 			queued: [
 				{
 					full_name: 'Author-Farming',
+					action: 'install',
 					version: '2.1.0',
 					source: 'thunderstore',
 					created_at: '2026-10-07T12:00:00Z'
 				}
 			]
 		});
-		expect(screen.getByTestId('mod-queue').textContent).toContain('Installing queued mods');
+		expect(screen.getByTestId('mod-queue').textContent).toContain('Applying queued mod changes');
 
 		daemon.on('GET', `${base}/queue`, () => Response.json({ queued: [] }));
 		socket.push('instance.inst-a.state', { type: 'mods', instance: 'inst-a' });
@@ -675,7 +757,11 @@ describe('the mod screen', () => {
 			backup: true,
 			setup: true
 		};
-		const queued = preview.targets.map((t) => ({ ...t, created_at: '2026-10-08T12:00:00Z' }));
+		const queued = preview.targets.map((t) => ({
+			...t,
+			action: 'install',
+			created_at: '2026-10-08T12:00:00Z'
+		}));
 		daemon.on('POST', `${base}/updates/resolve`, () => Response.json(preview));
 		daemon.on('POST', `${base}/updates/queue`, () => Response.json({ queued }, { status: 201 }));
 

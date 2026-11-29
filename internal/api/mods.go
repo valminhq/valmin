@@ -90,7 +90,7 @@ func modRoutes(rt *routeTable, m *Mods) {
 	rt.Handle("POST /api/v1/instances/{id}/mods/updates", http.HandlerFunc(m.applyUpdates))
 	rt.Handle("POST /api/v1/instances/{id}/mods/updates/queue", http.HandlerFunc(m.queueModUpdates))
 	rt.Handle("GET /api/v1/instances/{id}/mods/queue", http.HandlerFunc(m.listModQueue))
-	rt.Handle("POST /api/v1/instances/{id}/mods/queue", http.HandlerFunc(m.queueModInstall))
+	rt.Handle("POST /api/v1/instances/{id}/mods/queue", http.HandlerFunc(m.queueModChange))
 	rt.Handle("DELETE /api/v1/instances/{id}/mods/queue/{full_name}", http.HandlerFunc(m.unqueueModInstall))
 }
 
