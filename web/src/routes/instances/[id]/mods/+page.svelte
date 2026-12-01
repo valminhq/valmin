@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withLive } from '#lib/state/instances.svelte.js';
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatInstant } from '#lib/format.js';
@@ -362,12 +363,7 @@
 			}
 			if (m.type !== 'state' || !instance) return;
 			const changed = m.state !== instance.state;
-			instance = {
-				...instance,
-				state: m.state,
-				restart_required: m.restart_required,
-				pending_restart: m.pending_restart
-			};
+			instance = withLive(instance, m);
 			// A stop is when the queue runs, and each install it runs changes this list.
 			if (changed) void refresh();
 		});

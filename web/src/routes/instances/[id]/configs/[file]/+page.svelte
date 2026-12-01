@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withLive } from '#lib/state/instances.svelte.js';
 	import { formatInstant } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -137,12 +138,7 @@
 	$effect(() => {
 		const off = socket.subscribe(topics.state(id), (m: ServerMessage) => {
 			if (m.type !== 'state' || !instance) return;
-			instance = {
-				...instance,
-				state: m.state,
-				restart_required: m.restart_required,
-				pending_restart: m.pending_restart
-			};
+			instance = withLive(instance, m);
 		});
 		void load(id, file);
 		return off;

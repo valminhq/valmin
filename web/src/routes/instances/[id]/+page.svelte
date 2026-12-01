@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withLive } from '#lib/state/instances.svelte.js';
 	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -126,19 +127,10 @@
 		if (!session.ready) return;
 		const off = socket.subscribe(topics.state(id), (m: ServerMessage) => {
 			if (!instance) return;
-			// The code is latched from the log seconds after the server reaches running, so
-			// nothing the page fetched on load carries it (Q25).
-			if (m.type === 'join_code') {
-				instance = { ...instance, crossplay_join_code: m.code };
-				return;
-			}
+			// The join code is latched from the log seconds after the server reaches running, so
+			// nothing the page fetched on load carries it.
+			instance = withLive(instance, m);
 			if (m.type !== 'state') return;
-			instance = {
-				...instance,
-				state: m.state,
-				restart_required: m.restart_required,
-				pending_restart: m.pending_restart
-			};
 			// A transition finished; the job that drove it is what carries the warning.
 			loadHistory().catch((err) => (failure = err));
 		});
