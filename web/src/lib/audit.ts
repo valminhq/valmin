@@ -1,5 +1,5 @@
 import type { AuditEntry, AuditOutcome } from '#lib/api/admin.js';
-import { describeSteps, type ChainStep } from '#lib/api/schedules.js';
+import { describeSteps, formatInstant, type ChainStep } from '#lib/api/schedules.js';
 import type { BadgeVariant } from '#lib/components/ui/badge/index.js';
 
 type Detail = Record<string, unknown>;
@@ -60,7 +60,29 @@ const LABELS: Record<string, string> = {
 	'instances.password.read': 'Server password viewed',
 	'panel.settings': 'Panel settings',
 	'orphans.remove': 'Orphan container removed',
-	'leftovers.delete': "Deleted server's data removed"
+	'leftovers.delete': "Deleted server's data removed",
+	'instances.grants.write': 'Access given',
+	'instances.grants.delete': 'Access removed',
+	'invites.issue': 'Invite created',
+	'invites.redeem': 'Invite used',
+	'invites.revoke': 'Invite revoked',
+	'instance.adopt': 'Container adopted',
+	'instances.backups.remote_copy': 'Remote upload started',
+	'instances.backups.remote_retry': 'Remote upload retried',
+	'instances.backups.remote_cancel': 'Remote upload cancelled',
+	'instances.backups.acknowledge_world': 'Backup warning acknowledged',
+	'instances.acknowledge': 'Error state cleared',
+	'instances.worlds.import_backup': "World imported from a server's backup",
+	'instances.world_tools.run': 'World tool run',
+	'instances.status.update': 'Status page changed',
+	'instances.status.published': 'Status page published',
+	'instances.status.unpublished': 'Status page unpublished',
+	'remote_backups.destination.update': 'Remote destination changed',
+	'remote_backups.destination.test': 'Remote destination tested',
+	'remote_backups.connection.create': 'Rclone connection set up',
+	'shutdowns.create': 'Host shutdown scheduled',
+	'shutdowns.delete': 'Host shutdown cancelled',
+	'notifications.manage': 'Notifications changed'
 };
 
 const OUTCOMES: Record<AuditOutcome, { label: string; variant: BadgeVariant }> = {
@@ -184,15 +206,53 @@ const clip = (raw: string, max = 120) => (raw.length > max ? `${raw.slice(0, max
 
 /**
  * Builds the phrase that follows the actor, or "" to fall back to the raw detail. `server` is the name to say for the server the
- * entry is about, empty when there is none; `on` is the same as a trailing " on X".
+ * entry is about, empty when there is none; `on` is the same as a trailing " on X". `who` names
+ * a user id the detail carries.
  */
-type Phrase = (d: Detail, server: string, on: string) => string;
+type Phrase = (d: Detail, server: string, on: string, who: (id: unknown) => string) => string;
+
+/** Channel and rule changes, audited as notifications.manage for one server and as
+ * panel.settings for the shared ones. */
+const NOTIFY_OPERATIONS: Record<string, string> = {
+	alert_rule_create: 'added a notification rule',
+	alert_rule_update: 'changed a notification rule',
+	alert_rule_delete: 'deleted a notification rule',
+	alert_rule_test: 'sent a test notification',
+	webhook_create: 'added a notification channel',
+	webhook_update: 'changed a notification channel',
+	webhook_delete: 'deleted a notification channel',
+	webhook_test: 'tested a notification channel'
+};
 
 /** The panel operations audited under panel.settings that read as a sentence. */
-const PANEL_OPERATIONS: Record<string, string> = {
-	deep_checks: 'ran the deep checks',
-	cache_prune: 'pruned the unused cache'
+const PANEL_OPERATIONS: Record<string, Phrase> = {
+	deep_checks: () => 'ran the deep checks',
+	cache_prune: () => 'pruned the unused cache',
+	discord_update: () => 'changed the Discord bot settings',
+	discord_delete: () => 'removed the Discord bot',
+	key_rotate: () => 'rotated the master key',
+	export: (d) => `exported the panel${text(d.mode) ? ` (${text(d.mode)})` : ''}`,
+	export_download: (d) => `downloaded the panel export ${text(d.filename)}`.trim(),
+	support_bundle: () => 'downloaded a support bundle',
+	// Without a server the channel or rule is a shared one; a test names a single channel.
+	...Object.fromEntries(
+		Object.entries(NOTIFY_OPERATIONS).map(([op, said]) => [
+			op,
+			() =>
+				op.endsWith('_test') ? said : said.replace(' a notification ', ' a shared notification ')
+		])
+	)
 };
+
+/** World tool actions by what they do. */
+const WORLD_TOOLS: Record<string, (d: Detail) => string> = {
+	zones_reset: () => 'reset zones',
+	world_clean: () => 'cleaned the world',
+	upgrade: (d) => `ran the Upgrade World operation ${text(d.operation)}`.trim(),
+	run: () => 'ran FreshWorld'
+};
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const PHRASES: Record<string, Phrase> = {
 	'orphans.remove': (d) =>
@@ -312,23 +372,80 @@ const PHRASES: Record<string, Phrase> = {
 	'users.session.revoke': () => 'signed one of their devices out',
 	'auth.login.blocked': (d) =>
 		`blocked sign-ins to ${text(d.username) || 'an account'} after repeated failures`,
+	'users.password.change': (d) => (text(d.target_user_id) ? 'changed their password' : ''),
+	'instances.grants.write': (d, s, _, who) => {
+		const extras = Array.isArray(d.perms) ? d.perms.length : 0;
+		return `gave ${who(d.user_id)} ${text(d.role) || 'some'} access to ${s || 'a server'}${
+			extras ? ` with ${count(extras, 'extra capability', 'extra capabilities')}` : ''
+		}`;
+	},
+	'instances.grants.delete': (d, s, _, who) =>
+		`removed the access of ${who(d.user_id)} to ${s || 'a server'}`,
+	'invites.issue': (d) => {
+		const servers = Array.isArray(d.instance_ids) ? d.instance_ids.length : 0;
+		return `created an invite${servers ? ` to ${count(servers, 'server', 'servers')}` : ''}${
+			text(d.grant_role) ? ` as ${text(d.grant_role)}` : ''
+		}`;
+	},
+	'invites.redeem': () => 'joined with an invite',
+	'invites.revoke': () => 'revoked an invite',
+	'instance.adopt': (_, s) => `adopted the existing container of ${s || 'a server'}`,
+	'instances.backups.remote_copy': (_, __, on) => `started uploading a backup${on}`,
+	'instances.backups.remote_retry': (_, __, on) => `retried a remote upload${on}`,
+	'instances.backups.remote_cancel': (_, __, on) => `cancelled a remote upload${on}`,
+	'instances.backups.acknowledge_world': (_, __, on) => `acknowledged the warning on a backup${on}`,
+	'instances.acknowledge': (_, s) => `cleared the error state of ${s || 'a server'}`,
+	'instances.worlds.import_backup': (d, _, on) =>
+		`imported world ${text(d.world) || '(unnamed)'} from a server's backup${on}`,
+	'instances.world_tools.run': (d, _, on) => {
+		const tool = own(WORLD_TOOLS, text(d.action));
+		return tool ? `${tool(d)}${on}` : '';
+	},
+	'instances.status.update': (d, _, on) => {
+		const rows = objects(d.changes).map(rowOf);
+		return rows.length
+			? `changed the status page${on}: ${listed(rows.map(changePhrase))}`
+			: `changed the status page${on}`;
+	},
+	'instances.status.published': (_, s) => `published the status page of ${s || 'a server'}`,
+	'instances.status.unpublished': (_, s) => `unpublished the status page of ${s || 'a server'}`,
+	'remote_backups.destination.update': (d) =>
+		`changed the remote backup destination${
+			typeof d.enabled === 'boolean' ? `, ${d.enabled ? 'on' : 'off'}` : ''
+		}`,
+	'remote_backups.destination.test': () => 'tested the remote backup destination',
+	'remote_backups.connection.create': (d) =>
+		`set up the rclone connection ${text(d.name) || '(unnamed)'}${
+			text(d.provider) ? ` (${text(d.provider)})` : ''
+		}`,
+	'shutdowns.create': (d) =>
+		text(d.power_off_at)
+			? `scheduled a host shutdown for ${formatInstant(text(d.power_off_at))}`
+			: 'scheduled a host shutdown',
+	'shutdowns.delete': () => 'cancelled a scheduled host shutdown',
+	'notifications.manage': (d, _, on) => {
+		const said = own(NOTIFY_OPERATIONS, text(d.operation));
+		return said ? `${said}${on}` : '';
+	},
 	// Only operations with a sentence; the rest keep their raw detail, which names them.
-	'panel.settings': (d) => PANEL_OPERATIONS[text(d.operation)] ?? ''
+	'panel.settings': (d, s, on, who) =>
+		own(PANEL_OPERATIONS, text(d.operation))?.(d, s, on, who) ?? ''
 };
 
 /**
  * One sentence for an entry: who did what to which server. An action this file does not know,
  * or a detail that is not the JSON object the action records, reads as the action's name and
- * the detail as stored.
+ * the detail as stored. `names` maps user ids to usernames, for a user the detail names.
  */
-export function describe(entry: AuditEntry): string {
+export function describe(entry: AuditEntry, names?: ReadonlyMap<string, string>): string {
 	// A username is kept as written; only the stand-ins for a missing one are capitalised.
 	const actor = entry.actor ?? upperFirst(actorName(entry));
 	const phrase = own(PHRASES, entry.action);
 	const detail = phrase ? parse(entry.detail) : null;
 	if (phrase && detail) {
 		const server = entry.instance ?? (entry.instance_id ? 'a deleted server' : '');
-		const said = phrase(detail, server, server ? ` on ${server}` : '');
+		const who = (id: unknown) => names?.get(text(id)) || 'a user';
+		const said = phrase(detail, server, server ? ` on ${server}` : '', who);
 		if (said) return `${actor} ${said}`;
 	}
 	const raw = entry.detail ? `: ${clip(entry.detail)}` : '';

@@ -54,8 +54,9 @@ async function open(
 	await vi.waitFor(() => expect(daemon.requests('GET', '/instances/inbox')).toHaveLength(1));
 }
 
+/** The card of one server, found by its name link. */
 const card = (name: string) => {
-	const root = screen.getByRole('link', { name }).closest<HTMLElement>('[data-slot="card"]');
+	const root = screen.getByRole('link', { name }).closest<HTMLElement>('li');
 	if (!root) throw new Error(`no card for ${name}`);
 	return root;
 };
@@ -99,12 +100,11 @@ describe('the server list', () => {
 		expect(screen.queryByRole('link', { name: /New/ })).toBeNull();
 	});
 
-	it('opens every server from its card, whatever its state and the member may do', async () => {
+	it('opens every server from its name, whatever its state and the member may do', async () => {
 		await open(grants([]), { servers: [instance({ state: 'stopped' })] });
-		await screen.findByRole('link', { name: 'inst-a' });
-		expect(
-			within(card('inst-a')).getByRole('link', { name: 'Open server' }).getAttribute('href')
-		).toBe('/instances/inst-a');
+		const link = await screen.findByRole('link', { name: 'inst-a' });
+		expect(link.getAttribute('href')).toBe('/instances/inst-a');
+		expect(within(card('inst-a')).getAllByRole('link')).toEqual([link]);
 	});
 
 	it('says what an errored or unfinished server needs on its card', async () => {
@@ -136,7 +136,7 @@ describe('the server list', () => {
 		expect(within(card('inst-a')).queryByRole('button', { name: 'Delete' })).toBeNull();
 	});
 
-	// Q25: the join code is on the card only while the daemon has one, and follows it live.
+	// The join code is on the card only while the daemon has one, and follows it live.
 	it('shows a crossplay join code on the card, and follows it as it changes', async () => {
 		await open(grants([]), {
 			servers: [instance({ state: 'running', crossplay: true, crossplay_join_code: '111222' })]
@@ -167,6 +167,48 @@ describe('the server list conditions', () => {
 		expect(onCard).toMatch(/disk/i);
 		expect(outside).toMatch(/backup/i);
 		expect(onCard).not.toMatch(/backup/i);
+	});
+
+	it('explains a server’s conditions inside its card', async () => {
+		await open(grants([]), {
+			conditions: [condition({ kind: 'low_disk', instance_id: 'inst-a' })]
+		});
+
+		await screen.findByRole('link', { name: 'inst-a' });
+		const server = card('inst-a');
+		const toggle = await within(server).findByRole('button', { name: /What this means/ });
+		expect(screen.queryByText(/running out of disk space/)).toBeNull();
+
+		await click(toggle);
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		const explanation = within(server).getByText(/running out of disk space/);
+		expect(explanation.closest(`#${toggle.getAttribute('aria-controls')}`)).not.toBeNull();
+
+		await click(toggle);
+		expect(screen.queryByText(/running out of disk space/)).toBeNull();
+	});
+
+	it('starts a returning condition closed after it cleared', async () => {
+		let items = [condition({ kind: 'low_disk', instance_id: 'inst-a' })];
+		await open(grants([]), { conditions: items });
+		daemon.on('GET', '/instances/inbox', () => Response.json({ items, next_cursor: null }));
+		await click(await screen.findByRole('button', { name: /What this means/ }));
+		expect(screen.getByText(/running out of disk space/)).toBeTruthy();
+
+		items = [];
+		await click(screen.getByRole('button', { name: 'Refresh' }));
+		await vi.waitFor(() => {
+			expect(screen.queryByRole('button', { name: /What this means/ })).toBeNull();
+			expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(
+				false
+			);
+		});
+
+		items = [condition({ kind: 'low_disk', instance_id: 'inst-a' })];
+		await click(screen.getByRole('button', { name: 'Refresh' }));
+		const toggle = await screen.findByRole('button', { name: /What this means/ });
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(screen.queryByText(/running out of disk space/)).toBeNull();
 	});
 
 	// An attention summary that could not load must not read as a clear one.

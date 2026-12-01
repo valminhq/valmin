@@ -30,6 +30,7 @@
 	import { mods, type ModSummary } from '#lib/api/mods.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import { memoryProblem } from '#lib/limits.js';
 
 	let options = $state<GameOptions | null>(null);
 	let failure = $state<unknown>(null);
@@ -144,9 +145,8 @@
 		} else if (passwordInName(password, serverName.trim(), worldName.trim())) {
 			problems.password = 'Must not appear inside the server name or the world name.';
 		}
-		if (options && memLimitMB < options.min_memory_limit_mb) {
-			problems.mem_limit_mb = `Use at least ${options.min_memory_limit_mb} MB.`;
-		}
+		const memory = memoryProblem(memLimitMB, options?.min_memory_limit_mb);
+		if (memory) problems.mem_limit_mb = memory;
 		if (options && seedOn && worldFiles.length === 0) {
 			const valid = new RegExp(`^[A-Za-z0-9]{1,${options.custom_seed.max_length}}$`);
 			if (seed.trim() !== '' ? !valid.test(seed.trim()) : seedDirect) {
@@ -606,6 +606,7 @@
 						{#snippet children(field)}
 							<Input
 								id="mem"
+								class="w-32"
 								type="number"
 								min={options?.min_memory_limit_mb}
 								step="256"

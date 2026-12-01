@@ -104,8 +104,9 @@ describe("a server's notifications", () => {
 		const shared = screen.getByTestId('channel-wh-shared');
 		expect(within(own).getByRole('button', { name: 'Delete Friends' })).toBeTruthy();
 		expect(text(shared)).toContain('shared');
-		expect(text(shared)).toContain('Managed in Administration');
+		expect(text(shared)).not.toContain('Managed in Administration');
 		expect(within(shared).queryByRole('button')).toBeNull();
+		expect(screen.getAllByText(/Shared channels are managed in Administration/)).toHaveLength(1);
 	});
 
 	it('lists its own rules and the panel-wide ones it cannot change', async () => {
@@ -122,7 +123,7 @@ describe("a server's notifications", () => {
 		const panel = screen.getByTestId('panel-rules');
 		const wide = within(panel).getByTestId('rule-rule-2');
 		expect(within(wide).queryByRole('button', { name: /Edit/ })).toBeNull();
-		expect((within(wide).getByRole('switch') as HTMLButtonElement).disabled).toBe(true);
+		expect(within(wide).queryByRole('switch'), 'read-only rules show state by badge').toBeNull();
 		expect(text(panel)).toContain('A panel administrator manages these.');
 		expect(
 			within(panel).queryByTestId('rule-rule-3'),

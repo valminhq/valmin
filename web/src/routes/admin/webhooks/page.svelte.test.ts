@@ -259,7 +259,7 @@ describe('the rules for every server', () => {
 					params: { crash_count: 5, template: '{stops} stops' },
 					quiet_start_minutes: 1320,
 					quiet_end_minutes: 420,
-					quiet_timezone: 'Europe/Berlin'
+					quiet_timezone: 'Pacific/Chatham'
 				}),
 				rule({ id: 'rule-2', instance_id: 'inst-a', condition_kind: 'player_joined' })
 			]
@@ -268,7 +268,7 @@ describe('the rules for every server', () => {
 		expect(row).toContain('Crash loop');
 		expect(row).toContain('→ Ops channel');
 		expect(row).toContain('5 stops in 30 min');
-		expect(row).toContain('quiet 22:00–07:00 Europe/Berlin');
+		expect(row).toContain('quiet 22:00–07:00 Pacific/Chatham');
 		expect(row).toContain('{stops} stops');
 		expect(screen.queryByTestId('rule-rule-2'), 'a server’s rule is on its own tab').toBeNull();
 		expect(text(document.body)).toContain('1 rule');
@@ -420,11 +420,14 @@ describe('the deliveries', () => {
 		);
 
 		expect(await screen.findByText('The destination answered 404.')).toBeTruthy();
+		expect(text(screen.getByTestId('delivery-d-1').nextElementSibling)).toContain(
+			'The destination answered 404.'
+		);
+		const cells = [...(screen.getByTestId('delivery-d-1') as HTMLTableRowElement).cells].map(
+			(cell) => text(cell).trim()
+		);
+		expect(cells.slice(0, 5)).toEqual(['Backup failed', 'Ops channel', 'Midgard', 'Failed', '3']);
 		const row = text(screen.getByTestId('delivery-d-1'));
-		expect(row).toContain('Backup failed → Ops channel');
-		expect(row).toContain('Midgard');
-		expect(row).toContain('Failed');
-		expect(row).toContain('3 attempts');
 		expect(row).toContain(`created ${formatInstant('2026-09-24T10:00:00Z')}`);
 		expect(row).toContain(`updated ${formatInstant('2026-09-24T10:02:00Z')}`);
 	});
@@ -450,8 +453,9 @@ describe('the deliveries', () => {
 		['some_new_kind', 'some new kind']
 	])('names a %s delivery as “%s”', async (kind, label) => {
 		await open([actions.panelSettings], [delivery({ event_kind: kind })]);
-		const row = await screen.findByTestId('delivery-d-1');
-		expect(text(row)).toContain(`${label} → Ops channel`);
+		const row = (await screen.findByTestId('delivery-d-1')) as HTMLTableRowElement;
+		expect(text(row.cells[0]).trim()).toBe(label);
+		expect(text(row.cells[1]).trim()).toBe('Ops channel');
 	});
 
 	it('asks the daemon for one channel and one status', async () => {
@@ -515,7 +519,7 @@ describe('the deliveries', () => {
 		await open([actions.panelSettings], [delivery()], [rule()]);
 		const row = await screen.findByTestId('rule-rule-1');
 
-		await click(within(row).getByRole('button', { name: 'Deliveries' }));
+		await click(within(row).getByRole('button', { name: /^Deliveries of the / }));
 		await vi.waitFor(() => expect(lastDeliveryQuery().get('rule_id')).toBe('rule-1'));
 		const banner = screen.getByTestId('delivery-rule-filter');
 		expect(text(banner)).toContain('Only messages sent by the Crash loop rule.');

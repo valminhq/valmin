@@ -1,8 +1,15 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { instances } from '#lib/api/instances.js';
-	import { addToPlayerList, type PlayerListKind, type SeenPlayer } from '#lib/api/players.js';
+	import {
+		addToPlayerList,
+		sameID,
+		type PlayerListKind,
+		type SeenPlayer
+	} from '#lib/api/players.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Problem from '#lib/components/problem.svelte';
@@ -20,6 +27,7 @@
 		failure = null,
 		canKick = false,
 		crossplay = false,
+		listed = { admins: [], bans: [], permitted: [] },
 		onadded
 	}: {
 		instanceId: string;
@@ -30,17 +38,20 @@
 		canKick?: boolean;
 		/** Whether the server runs crossplay, which decides the form of id `kick` matches. */
 		crossplay?: boolean;
-		/** Called after an id was added to one of the lists. */
-		onadded: (kind: PlayerListKind) => void;
+		/** The ids on each list, bare or prefixed; an account on a list is shown as on it. */
+		listed?: Record<PlayerListKind, string[]>;
+		/** Called after an id was added to one of the lists, or found already on it. */
+		onadded: (kind: PlayerListKind, id: string) => void;
 	} = $props();
 
 	const lists: Record<
 		PlayerListKind,
-		{ verb: string; title: string; effect: string; icon: typeof Ban }
+		{ verb: string; title: string; on: string; effect: string; icon: typeof Ban }
 	> = {
 		bans: {
 			verb: 'Ban',
 			title: 'Banned',
+			on: 'Banned',
 			effect: 'They are refused when they try to join.',
 			icon: Ban
 		},
@@ -48,17 +59,20 @@
 			icon: ShieldPlus,
 			verb: 'Make admin',
 			title: 'Admins',
+			on: 'Admin',
 			effect: 'They may use in-game administrator commands.'
 		},
 		permitted: {
 			icon: UserCheck,
 			verb: 'Allow',
 			title: 'Allowlist',
+			on: 'Allowed',
 			effect:
 				'If the allowlist is empty, this turns it on, and only players on it may join this server.'
 		}
 	};
-	const kinds = Object.keys(lists) as PlayerListKind[];
+	/** The lists in the order their buttons appear, Ban last. */
+	const kinds: PlayerListKind[] = ['admins', 'permitted', 'bans'];
 
 	type Pending = { player: SeenPlayer; kind: PlayerListKind } | { player: SeenPlayer; kick: true };
 
@@ -67,6 +81,8 @@
 	let busy = $state(false);
 	// The outcome of the last action, shown on the row it was taken on.
 	let outcome = $state<{ id: string; text: string; failure: unknown } | null>(null);
+
+	const rowID = (id: string) => `seen-${id}`;
 
 	function label(player: SeenPlayer): string {
 		const name = player.names.find((n) => n.likely)?.name ?? player.name;
@@ -100,7 +116,10 @@
 					text: added ? `Added to ${list}.` : `Already on ${list}.`,
 					failure: null
 				};
-				onadded(action.kind);
+				onadded(action.kind, id);
+				// The button gives way to a spacer, so focus goes to the row rather than to the page.
+				await tick();
+				document.getElementById(rowID(id))?.focus();
 			}
 		} catch (err) {
 			outcome = { id, text: '', failure: err };
@@ -130,7 +149,11 @@
 		{:else}
 			<ul class="grid gap-3">
 				{#each players as player (player.platform_id)}
-					<li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+					<li
+						id={rowID(player.platform_id)}
+						tabindex="-1"
+						class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 outline-none"
+					>
 						<span class="grid gap-0.5">
 							<span class="flex flex-wrap items-baseline gap-2">
 								{#if player.names.length > 0}
@@ -139,6 +162,12 @@
 									<span class="text-sm">{player.name}</span>
 								{/if}
 								<span class="font-mono text-xs break-all">{player.platform_id}</span>
+								{#each kinds as kind (kind)}
+									{#if listed[kind].some((id) => sameID(id, player.platform_id))}
+										{@const Icon = lists[kind].icon}
+										<Badge variant="outline"><Icon aria-hidden="true" />{lists[kind].on}</Badge>
+									{/if}
+								{/each}
 							</span>
 							<span class="text-xs text-muted-foreground"
 								>last seen {formatInstant(player.last_seen_at)}</span
@@ -152,38 +181,48 @@
 								<span class="text-xs text-muted-foreground" role="status">{outcome.text}</span>
 							{/if}
 						</span>
-						<span class="flex flex-wrap gap-1">
+						<!-- Each action keeps one place down the list; a list the player is already on
+						     leaves a gap, and its badge sits by the ID instead. -->
+						<span class="flex items-center gap-1">
 							{#each kinds as kind (kind)}
-								<Button
-									variant="ghost"
-									size="sm"
-									disabled={busy}
-									aria-label="{lists[kind].verb} {player.platform_id}"
-									onclick={() => ask({ player, kind })}
-								>
+								{#if listed[kind].some((id) => sameID(id, player.platform_id))}
+									<span class="inline-block size-7" aria-hidden="true"></span>
+								{:else}
 									{@const Icon = lists[kind].icon}
-									<Icon />
-									<span>{lists[kind].verb}</span>
-								</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										class={kind === 'bans'
+											? 'hover:text-destructive focus-visible:text-destructive'
+											: undefined}
+										disabled={busy}
+										aria-label="{lists[kind].verb} {player.platform_id}"
+										title={lists[kind].verb}
+										onclick={() => ask({ player, kind })}
+									>
+										<Icon />
+									</Button>
+								{/if}
 							{/each}
 							{#if canKick}
 								<Button
 									variant="ghost"
-									size="sm"
+									size="icon-sm"
 									disabled={busy}
 									aria-label="Kick {player.platform_id}"
+									title="Kick"
 									onclick={() => ask({ player, kick: true })}
 								>
 									<UserX />
-									<span>Kick</span>
 								</Button>
 							{/if}
 							<CopyButton
 								value={player.platform_id}
 								label="Copy ID"
 								variant="ghost"
-								size="sm"
+								size="icon-sm"
 								ariaLabel="Copy {player.platform_id}"
+								iconOnly
 							/>
 						</span>
 						{#if outcome?.id === player.platform_id && outcome.failure}

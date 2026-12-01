@@ -16,6 +16,7 @@
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import Problem from '#lib/components/problem.svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Send from '@lucide/svelte/icons/send';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 
@@ -113,15 +114,13 @@
 								{#if server && c.instance_id === null}<Badge variant="secondary">shared</Badge>{/if}
 								{#if !c.enabled}<Badge variant="secondary">paused</Badge>{/if}
 							</div>
-							<p class="text-sm text-muted-foreground">
-								{#if editable(c)}
+							{#if editable(c)}
+								<p class="text-sm text-muted-foreground">
 									added {formatInstant(c.created_at)}{#if unrouted(c)}<span>
 											· No rule posts here yet</span
 										>{/if}
-								{:else}
-									Every server can post here. Managed in Administration › Notifications.
-								{/if}
-							</p>
+								</p>
+							{/if}
 						</div>
 						{#if editable(c)}
 							<Button variant="outline" size="sm" disabled={saving} onclick={() => test(c)}>
@@ -150,6 +149,12 @@
 				</div>
 			{/each}
 		</div>
+		{#if channels.some((c) => !editable(c))}
+			<p class="text-sm text-muted-foreground">
+				Every server can post to a shared channel. Shared channels are managed in Administration ›
+				Notifications.
+			</p>
+		{/if}
 	{/if}
 
 	{#if testJob}
@@ -158,7 +163,24 @@
 		</div>
 	{/if}
 
-	<div class="grid gap-3 border-t pt-4">
+	<!-- With no channel yet the form is shown as it is; after that it folds behind one line. -->
+	{#if channels.length === 0}
+		<div class="border-t pt-4">{@render addForm()}</div>
+	{:else}
+		<details class="group border-t pt-4">
+			<summary
+				class="flex cursor-pointer list-none items-center gap-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
+			>
+				<ChevronRight class="size-4 transition-transform group-open:rotate-90" aria-hidden="true" />
+				Add a channel
+			</summary>
+			<div class="mt-3">{@render addForm()}</div>
+		</details>
+	{/if}
+</div>
+
+{#snippet addForm()}
+	<div class="grid gap-3">
 		<div class="grid gap-3 sm:grid-cols-[1fr_10rem]">
 			<div class="grid gap-2">
 				<Label for="webhook-name">Name</Label>
@@ -198,7 +220,7 @@
 		</div>
 		<Button class="justify-self-start" disabled={!ready} onclick={add}>Add channel</Button>
 	</div>
-</div>
+{/snippet}
 
 <DestructiveConfirm
 	bind:open={deleteOpen}

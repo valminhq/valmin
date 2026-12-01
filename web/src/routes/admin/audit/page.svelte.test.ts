@@ -271,7 +271,7 @@ describe('the audit screen rows', () => {
 			'Alex changed ExampleMod from 2.4.0 to 2.3.1 on Viking World'
 		);
 		const row = summary.closest('tr') as HTMLElement;
-		expect(within(row).getByText('Completed')).toBeTruthy();
+		expect(within(row).queryByText('Completed'), 'success is not marked').toBeNull();
 		expect(within(row).getByText(new Date('2026-09-20T12:00:00Z').toLocaleString())).toBeTruthy();
 		await vi.waitFor(() =>
 			expect(within(row).getByRole('link', { name: 'Viking World' }).getAttribute('href')).toBe(
@@ -297,7 +297,6 @@ describe('the audit screen rows', () => {
 
 		const summary = await screen.findByText('Deleted user started a deleted server');
 		const row = summary.closest('tr') as HTMLElement;
-		expect(within(row).getAllByText('deleted user')).toHaveLength(1);
 		expect(within(row).getByText('deleted server')).toBeTruthy();
 		expect(within(row).queryByRole('link')).toBeNull();
 
@@ -322,8 +321,15 @@ describe('the audit screen rows', () => {
 		await open('', () => rows([entry({ instance_id: null, instance: null, outcome: null })]));
 
 		const row = (await screen.findByText('Alex started a server')).closest('tr') as HTMLElement;
-		expect(within(row).queryByText('Completed')).toBeNull();
 		expect(text(row)).not.toContain('deleted');
+		expect(within(row).queryByText('Failed')).toBeNull();
+	});
+
+	it('mark an outcome other than success', async () => {
+		await open('', () => rows([entry({ outcome: 'failed' })]));
+
+		const row = (await screen.findByText(/^Alex started /)).closest('tr') as HTMLElement;
+		expect(within(row).getByText('Failed')).toBeTruthy();
 	});
 
 	it('expand to the raw action, the changes and the job that ran', async () => {

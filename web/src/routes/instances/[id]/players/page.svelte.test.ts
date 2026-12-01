@@ -283,15 +283,21 @@ describe('the seen-players actions', () => {
 		await open([actions.view, actions.playersManage]);
 		await card('Banned');
 		daemon.on('PUT', '/instances/inst-a/bans', () => list([kari], '"b2"'));
+		// After the write, the editor's reload reads the list with the id on it.
+		daemon.on('GET', '/instances/inst-a/bans', () =>
+			bans().length ? list([kari], '"b2"') : list([], '"b1"')
+		);
 
 		await act('Ban', 'Ban');
 		await vi.waitFor(() => expect(bans()).toHaveLength(1));
 		expect(bans()[0].headers['If-Match']).toBe('"b1"');
 		expect(bans()[0].body).toEqual({ ids: [kari] });
 
-		daemon.on('GET', '/instances/inst-a/bans', () => list([kari], '"b2"'));
 		const notice = await screen.findByText('Added to Banned.');
 		expect(notice.closest('li')?.textContent, 'on the row acted on').toContain(kari);
+		const row = notice.closest('li')!;
+		expect(within(row).getByText('Banned'), 'the list it is on shows beside the ID').toBeTruthy();
+		expect(document.activeElement, 'focus stays on the row').toBe(row);
 	});
 
 	it('re-reads and appends once more when the list changed under it', async () => {
@@ -313,10 +319,23 @@ describe('the seen-players actions', () => {
 		expect(bans()[1].body).toEqual({ ids: ['other', kari] });
 	});
 
-	it('writes nothing for an id already on the list, even in its bare form', async () => {
+	it('shows a list the account is on instead of offering to add it, bare or prefixed', async () => {
+		await open([actions.view, actions.playersManage], { admins: ['76561198000000007'] });
+		await card('Admins');
+		const row = (await screen.findByRole('button', { name: `Ban ${kari}` })).closest('li')!;
+
+		expect(within(row).getByText('Admin')).toBeTruthy();
+		expect(within(row).queryByRole('button', { name: `Make admin ${kari}` })).toBeNull();
+		expect(
+			screen.getByRole('button', { name: 'Make admin Steam_76561198000000008' }),
+			'an account not on the list keeps the action'
+		).toBeTruthy();
+	});
+
+	it('writes nothing for an id added elsewhere since the page loaded', async () => {
 		await open([actions.view, actions.playersManage]);
-		daemon.on('GET', '/instances/inst-a/bans', () => list(['76561198000000007'], '"b1"'));
 		await card('Banned');
+		daemon.on('GET', '/instances/inst-a/bans', () => list(['76561198000000007'], '"b1"'));
 
 		await act('Ban', 'Ban');
 		expect(await screen.findByText('Already on Banned.')).toBeTruthy();

@@ -44,6 +44,7 @@
 			!Number.isFinite(nowReading.at) ||
 			clock - nowReading.at > 15_000
 	);
+	const charted = $derived(!!activity && activity.knownMs !== 0 && activity.peak !== 0);
 	const chartSeries = $derived.by(() => {
 		const groups: Array<{
 			key: string;
@@ -235,19 +236,20 @@
 
 <Card.Root>
 	<Card.Header>
-		<div class="flex items-start justify-between gap-3">
+		<!-- Holds the Now box's height, so the card does not shift as the reading comes and goes. -->
+		<div class="flex min-h-11.5 items-start justify-between gap-3">
 			<Card.Title>Player activity</Card.Title>
-			<div class="shrink-0 rounded-md border px-3 py-1 text-right">
-				<p class="text-xs text-muted-foreground">Now</p>
-				<p class="text-base leading-tight font-semibold tabular-nums">
-					{nowStale || nowReading?.players === null ? 'unknown' : nowReading?.players}
-				</p>
-				{#if nowStale}<p class="text-xs text-muted-foreground">stale</p>{/if}
-			</div>
+			{#if !nowStale && nowReading?.players != null}
+				<div class="shrink-0 rounded-md border px-3 py-1 text-right">
+					<p class="text-xs text-muted-foreground">Now</p>
+					<p class="text-base leading-tight font-semibold tabular-nums">{nowReading.players}</p>
+				</div>
+			{/if}
 		</div>
 		<Card.Description
-			>Estimated from counts reported while the panel watched the server log. “Not observed” means
-			the count is unknown, not zero.</Card.Description
+			>Estimated from counts reported while the panel watched the server log.{charted
+				? ' “Not observed” means the count is unknown, not zero.'
+				: ''}</Card.Description
 		>
 	</Card.Header>
 	<Card.Content class="grid gap-4">
@@ -293,6 +295,15 @@
 			<!-- Nothing observed: one line rather than empty tiles and a hatched chart. -->
 			<p class="text-sm text-muted-foreground">
 				No player counts were observed in this period. They are recorded while the server runs.
+			</p>
+		{:else if history && activity && activity.peak === 0}
+			<!-- Every observed count was zero: one line rather than zero tiles and a flat chart. -->
+			<p class="text-sm text-muted-foreground">
+				Nobody was online in this period. Observation coverage: {formatDuration(activity.knownMs)} ({(
+					activity.coverage * 100
+				).toFixed(1)}%){activity.coverage < 1
+					? ', so someone may have been online unobserved'
+					: ''}. Updated {updatedAt === null ? 'unknown' : formatTime(updatedAt)}.
 			</p>
 		{:else if history && activity}
 			<div class="grid grid-cols-2 gap-3 md:grid-cols-4">

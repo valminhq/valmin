@@ -16,10 +16,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import ConditionChips from '#lib/components/condition-chips.svelte';
+	import ConditionDetails from '#lib/components/condition-details.svelte';
 	import HostConditions from '#lib/components/host-conditions.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
 	import JoinCode from '#lib/components/join-code.svelte';
@@ -27,6 +27,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Upload from '@lucide/svelte/icons/upload';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import { warningBox } from '#lib/tone.js';
 
 	let failure = $state<unknown>(null);
 	let conditionFailure = $state<unknown>(null);
@@ -37,6 +38,8 @@
 	let refreshing = $state(false);
 	let query = $state('');
 	let stateFilter = $state<ServerStateFilter>('all');
+	/** Servers whose condition explanation is open, by id. */
+	let explained = $state<Record<string, boolean>>({});
 
 	/** How often the conditions are re-read while the page is visible. */
 	const CONDITIONS_PERIOD_MS = 60_000;
@@ -103,6 +106,11 @@
 		conditionsRead ??= inbox()
 			.then((items) => {
 				inboxItems = items;
+				// A server whose conditions cleared forgets its open explanation, so one that
+				// comes back later starts closed.
+				for (const id of Object.keys(explained)) {
+					if (!chipsFor(items, id).length) delete explained[id];
+				}
 				checkedAt = new Date();
 				conditionFailure = null;
 			})
@@ -202,7 +210,7 @@
 		<HostConditions items={hostItems} />
 
 		{#if orphaned.length > 0}
-			<Alert.Root>
+			<Alert.Root class={[warningBox, '*:data-[slot=alert-description]:text-current']}>
 				<TriangleAlert />
 				<Alert.Title>
 					{orphaned.length}
@@ -215,7 +223,7 @@
 							Review a container to recover management of the server.
 						</p>
 						{#each orphaned as orphan (orphan.container_id)}
-							<div class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
+							<div class="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
 								<span>
 									{orphan.name} · udp {orphan.base_port}–{orphan.base_port + 1}
 									{#if clash(orphan.base_port)}
@@ -280,55 +288,66 @@
 					{shown.length} of {instanceList.items.length} servers
 				</p>
 			{/if}
-			{#each shown as instance (instance.id)}
-				{@const allowed = session.allowed(instance.id)}
-				{@const need = needs(instance)}
-				<Card.Root>
-					<Card.Header>
-						<!-- Identity and state own the title row at every width. Conditions sit on
-						     their own line below it, where no number of them can squeeze the name. -->
-						<Card.Title class="flex items-center justify-between gap-3">
-							<a
-								class="min-w-0 wrap-anywhere hover:underline"
-								href={resolve('/instances/[id]', { id: instance.id })}
-							>
-								{instance.name}
-							</a>
-							<StateBadge
-								state={instance.state}
-								restartRequired={instance.restart_required}
-								pendingRestart={instance.pending_restart}
-							/>
-						</Card.Title>
-						<ConditionChips items={chipsFor(inboxItems, instance.id)} />
-						<Card.Description class="flex flex-wrap items-center gap-x-2 gap-y-1">
-							{#if instance.crossplay_join_code}
-								<JoinCode code={instance.crossplay_join_code} />
+			{#if shown.length}
+				<ul class="grid gap-3">
+					{#each shown as instance (instance.id)}
+						{@const need = needs(instance)}
+						{@const chips = chipsFor(inboxItems, instance.id)}
+						<!-- One card per server: who it is and what state it is in on the left, Start or
+						     Stop on the right, and what its conditions mean opened inside it. -->
+						<li class="grid gap-3 rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+							<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+								<div class="grid min-w-0 gap-1">
+									<div class="flex flex-wrap items-center gap-2">
+										<a
+											class="font-medium wrap-anywhere hover:underline"
+											href={resolve('/instances/[id]', { id: instance.id })}
+										>
+											{instance.name}
+										</a>
+										<StateBadge
+											state={instance.state}
+											restartRequired={instance.restart_required}
+											pendingRestart={instance.pending_restart}
+										/>
+										<ConditionChips
+											items={chips}
+											controls="conditions-{instance.id}"
+											bind:open={
+												() => !!explained[instance.id], (open) => (explained[instance.id] = open)
+											}
+										/>
+									</div>
+									<span
+										class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground tabular-nums"
+									>
+										<span
+											>{instance.server_name} · world {instance.world_name} · udp {instance.base_port}–{instance.base_port +
+												1}</span
+										>
+										{#if instance.crossplay_join_code}
+											<JoinCode code={instance.crossplay_join_code} />
+										{/if}
+									</span>
+									{#if need}
+										<span class="text-sm text-muted-foreground">{need}</span>
+									{/if}
+								</div>
+								<ServerControls
+									{instance}
+									allowed={session.allowed(instance.id)}
+									startVariant="outline"
+									onfailure={(error) => (failure = error)}
+								/>
+							</div>
+							{#if explained[instance.id] && chips.length}
+								<div id="conditions-{instance.id}" class="border-t pt-3">
+									<ConditionDetails items={chips} />
+								</div>
 							{/if}
-							<span>
-								{instance.server_name} · world {instance.world_name} · udp {instance.base_port}–{instance.base_port +
-									1}
-							</span>
-						</Card.Description>
-						{#if need}
-							<p class="text-sm text-muted-foreground">{need}</p>
-						{/if}
-					</Card.Header>
-					<Card.Footer class="flex flex-wrap gap-2">
-						<!-- One emphasised action per state: the thing to do with a stopped server is
-						     start it, and with any other it is to go to it. -->
-						<Button
-							variant={instance.state === 'stopped' && allowed.includes(actions.start)
-								? 'outline'
-								: 'default'}
-							size="sm"
-							href={resolve('/instances/[id]', { id: instance.id })}
-						>
-							Open server
-						</Button>
-						<ServerControls {instance} {allowed} onfailure={(error) => (failure = error)} />
-					</Card.Footer>
-				</Card.Root>
+						</li>
+					{/each}
+				</ul>
 			{:else}
 				<EmptyState title="No servers match">
 					No server matches this search and state.
@@ -336,7 +355,7 @@
 						<Button variant="outline" size="sm" onclick={clearFilters}>Clear filters</Button>
 					{/snippet}
 				</EmptyState>
-			{/each}
+			{/if}
 		{/if}
 	</main>
 </div>

@@ -15,6 +15,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import Problem from '#lib/components/problem.svelte';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import X from '@lucide/svelte/icons/x';
 
 	/** The scope's delivery history, newest first, filtered by channel, status or the rule that
@@ -128,12 +129,12 @@
 </script>
 
 <div class="grid gap-4">
-	<div class="grid gap-3 sm:grid-cols-2">
+	<div class="flex flex-wrap gap-3">
 		<div class="grid gap-2">
 			<Label for="delivery-destination">Channel</Label>
 			<Select.Root type="single" bind:value={channel}>
-				<Select.Trigger id="delivery-destination">
-					{channel === ANY ? 'Every channel' : named(channel)}
+				<Select.Trigger id="delivery-destination" class="w-52">
+					<span class="truncate">{channel === ANY ? 'Every channel' : named(channel)}</span>
 				</Select.Trigger>
 				<Select.Content>
 					<Select.Item value={ANY}>Every channel</Select.Item>
@@ -146,7 +147,7 @@
 		<div class="grid gap-2">
 			<Label for="delivery-status">Status</Label>
 			<Select.Root type="single" bind:value={status}>
-				<Select.Trigger id="delivery-status">
+				<Select.Trigger id="delivery-status" class="w-40">
 					{filter.status ? STATUS_LABEL[filter.status] : 'Any status'}
 				</Select.Trigger>
 				<Select.Content>
@@ -177,37 +178,52 @@
 	<Problem error={failure} />
 
 	{#if deliveries.length > 0}
-		<div class="grid gap-2">
-			{#each deliveries as d (d.id)}
-				<div class="grid gap-1 rounded-lg border p-3" data-testid="delivery-{d.id}">
-					<div class="flex flex-wrap items-center gap-2">
-						<span class="text-sm font-medium">{label(d.event_kind)}</span>
-						<span class="text-sm text-muted-foreground">→ {named(d.webhook_id)}</span>
-						{#if d.instance_id && serverName}
-							<Badge variant="outline">{serverName(d.instance_id)}</Badge>
+		<Table.Root>
+			<Table.Header>
+				<Table.Row>
+					<Table.Head>Event</Table.Head>
+					<Table.Head>Channel</Table.Head>
+					{#if serverName}<Table.Head>Server</Table.Head>{/if}
+					<Table.Head>Status</Table.Head>
+					<Table.Head class="text-right">Attempts</Table.Head>
+					<Table.Head>When</Table.Head>
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each deliveries as d (d.id)}
+					<Table.Row data-testid="delivery-{d.id}">
+						<Table.Cell class="font-medium">{label(d.event_kind)}</Table.Cell>
+						<Table.Cell>{named(d.webhook_id)}</Table.Cell>
+						{#if serverName}
+							<Table.Cell>{d.instance_id ? serverName(d.instance_id) : ''}</Table.Cell>
 						{/if}
-						<Badge
-							variant={d.status === 'delivered'
-								? 'outline'
-								: d.status === 'failed'
-									? 'destructive'
-									: 'secondary'}
-						>
-							{STATUS_LABEL[d.status] ?? d.status}
-						</Badge>
-					</div>
-					<p class="text-sm text-muted-foreground">
-						{d.attempts} attempt{d.attempts === 1 ? '' : 's'} · created {formatInstant(
-							d.created_at
-						)}
-						{#if d.updated_at !== d.created_at}· updated {formatInstant(d.updated_at)}{/if}
-					</p>
+						<Table.Cell>
+							<Badge
+								variant={d.status === 'delivered'
+									? 'outline'
+									: d.status === 'failed'
+										? 'destructive'
+										: 'secondary'}
+							>
+								{STATUS_LABEL[d.status] ?? d.status}
+							</Badge>
+						</Table.Cell>
+						<Table.Cell class="text-right tabular-nums">{d.attempts}</Table.Cell>
+						<Table.Cell class="text-xs whitespace-nowrap text-muted-foreground">
+							<span class="block">created {formatInstant(d.created_at)}</span>
+							{#if d.updated_at !== d.created_at}
+								<span class="block">updated {formatInstant(d.updated_at)}</span>
+							{/if}
+						</Table.Cell>
+					</Table.Row>
 					{#if d.status === 'failed' && d.last_error}
-						<p class="text-xs text-destructive">{d.last_error}</p>
+						<Table.Detail colspan={serverName ? 6 : 5}>
+							<p class="text-xs text-destructive">{d.last_error}</p>
+						</Table.Detail>
 					{/if}
-				</div>
-			{/each}
-		</div>
+				{/each}
+			</Table.Body>
+		</Table.Root>
 	{:else if !loading && !failure}
 		<p class="text-sm text-muted-foreground">
 			{filtered ? 'No deliveries match these filters.' : 'Nothing has been sent yet.'}
