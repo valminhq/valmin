@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import type { ChainStep, Schedule } from '#lib/api/schedules.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, permissions } from '#lib/testing/daemon.js';
+import { FakeDaemon, envelope, permissions, schedule } from '#lib/testing/daemon.js';
 import { click, flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import BackupScheduleNotice from './backup-schedule-notice.svelte';
@@ -12,30 +12,6 @@ vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 let daemon: FakeDaemon;
 let rows: Schedule[] = [];
-
-function schedule(overrides: Partial<Schedule> = {}): Schedule {
-	return {
-		id: 'sch-1',
-		instance_id: 'inst-a',
-		kind: 'backup',
-		cron: '00 04 * * *',
-		enabled: true,
-		last_run_at: null,
-		next_run_at: '2026-11-29T04:00:00Z',
-		created_by: null,
-		created_by_username: null,
-		timezone: 'UTC',
-		wait_for_empty: true,
-		max_deferral_seconds: 7200,
-		unknown_players: 'wait',
-		deferred_since: null,
-		deferred_until: null,
-		upcoming_runs: [],
-		steps: null,
-		apply: null,
-		...overrides
-	};
-}
 
 const chain = (...types: ChainStep['type'][]) =>
 	schedule({ kind: 'chain', steps: types.map((type) => ({ type })) });

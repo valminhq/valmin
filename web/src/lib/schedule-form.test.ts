@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { defaultCronForm, type CronForm } from '#lib/api/schedules.js';
+import { schedule } from '#lib/testing/daemon.js';
+import {
+	clashNote,
+	createBody,
+	runMinutes,
+	schedulePatch,
+	stepDraft,
+	stepValid,
+	toStep,
+	upcomingRuns,
+	type ScheduleForm
+} from './schedule-form';
+
+/** The form as it reads the default backup schedule, with some fields changed. */
+function described(change: Partial<ScheduleForm> = {}): ScheduleForm {
+	return {
+		cron: '00 04 * * *',
+		steps: null,
+		apply: null,
+		playerAware: true,
+		waitForEmpty: true,
+		maxDeferralSeconds: 7200,
+		unknownPlayers: 'wait',
+		...change
+	};
+}
+
+describe('the schedule form', () => {
+	it.each([
+		[{ type: 'command', command: '  say hi ' }, { type: 'command', command: 'say hi' }, true],
+		[{ type: 'command', command: ' ' }, { type: 'command', command: '' }, false],
+		[{ type: 'wait', seconds: 30 }, { type: 'wait', seconds: 30 }, true],
+		[{ type: 'wait', seconds: 3601 }, { type: 'wait', seconds: 3601 }, false],
+		[
+			{ type: 'wait_for', condition: 'ready', seconds: 0 },
+			{ type: 'wait_for', condition: 'ready', seconds: 0 },
+			false
+		],
+		[{ type: 'restart', command: 'ignored' }, { type: 'restart' }, true]
+	] as const)('writes the step %j as %j, valid: %s', (step, sent, valid) => {
+		const d = stepDraft(step, 1);
+		expect(toStep(d)).toEqual(sent);
+		expect(stepValid(d)).toBe(valid);
+	});
+
+	it('starts a step of type alone with a minute wait for the server to be ready', () => {
+		expect(stepDraft({ type: 'wait_for' }, 7)).toEqual({
+			id: 7,
+			type: 'wait_for',
+			command: '',
+			seconds: '60',
+			condition: 'ready'
+		});
+	});
+
+	it.each<[Partial<CronForm>, number[]]>([
+		[{ every: 'day', atTime: '04:30' }, [270]],
+		[{ every: 'month', atTime: '23:59' }, [1439]],
+		[{ every: 'custom' }, []],
+		[{ every: 'hours', everyHours: '6', startAt: '02:15' }, [135, 495, 855, 1215]],
+		[{ every: 'hours', everyHours: '12', startAt: '13:00' }, [60, 780]]
+	])('runs %j at minutes %j', (form, minutes) => {
+		expect(runMinutes({ ...defaultCronForm(), ...form })).toEqual(minutes);
+	});
+
+	it('says what each clock change does, skipped hours first', () => {
+		expect(
+			clashNote([
+				{ kind: 'repeated', start: 120, end: 180 },
+				{ kind: 'skipped', start: 120, end: 180 }
+			])
+		).toBe(
+			'On the day the clocks go forward over 02:00–03:00, the run happens once, when the clocks jump. ' +
+				'On the day the clocks go back over 02:00–03:00, the run happens once, the first time the clock reaches it.'
+		);
+	});
+
+	it('lists held runs first, then each enabled schedule’s next run, earliest first', () => {
+		const runs = upcomingRuns([
+			schedule({ id: 'late', upcoming_runs: ['2026-12-02T05:00:00Z'] }),
+			schedule({ id: 'paused', enabled: false, upcoming_runs: ['2026-12-01T00:00:00Z'] }),
+			schedule({
+				id: 'soon',
+				upcoming_runs: ['2026-12-02T01:00:00Z', '2026-12-03T01:00:00Z']
+			}),
+			schedule({
+				id: 'held',
+				deferred_since: '2026-12-01T04:00:00Z',
+				deferred_until: '2026-12-02T06:00:00Z',
+				upcoming_runs: ['2026-12-03T04:00:00Z']
+			}),
+			schedule({ id: 'none' })
+		]);
+		expect(runs.map((r) => [r.s.id, r.at, r.held, r.later])).toEqual([
+			['held', '2026-12-02T06:00:00Z', true, ['2026-12-03T04:00:00Z']],
+			['soon', '2026-12-02T01:00:00Z', false, ['2026-12-03T01:00:00Z']],
+			['late', '2026-12-02T05:00:00Z', false, []]
+		]);
+	});
+
+	it('lists at most three runs after the next', () => {
+		const runs = ['01', '02', '03', '04', '05'].map((d) => `2026-12-${d}T04:00:00Z`);
+		expect(upcomingRuns([schedule({ upcoming_runs: runs })])[0].later).toEqual(runs.slice(1, 4));
+	});
+
+	it('adds a schedule with only the fields its kind reads', () => {
+		expect(createBody('inst-a', 'backup', 'UTC', described())).toEqual({
+			instance_id: 'inst-a',
+			kind: 'backup',
+			cron: '00 04 * * *',
+			timezone: 'UTC',
+			wait_for_empty: true,
+			max_deferral_seconds: 7200,
+			unknown_players: 'wait'
+		});
+		const steps = [{ type: 'start' as const }];
+		expect(createBody('inst-a', 'chain', 'UTC', described({ steps, playerAware: false }))).toEqual({
+			instance_id: 'inst-a',
+			kind: 'chain',
+			cron: '00 04 * * *',
+			timezone: 'UTC',
+			steps
+		});
+	});
+
+	it.each<[string, Partial<ScheduleForm>, string | null, object]>([
+		['nothing', {}, null, {}],
+		['a new time', { cron: '30 5 * * *' }, null, { cron: '30 5 * * *' }],
+		['a move to another zone', {}, 'Europe/Oslo', { cron: '00 04 * * *', timezone: 'Europe/Oslo' }],
+		['no wait for players', { waitForEmpty: false }, null, { wait_for_empty: false }],
+		['a longer wait', { maxDeferralSeconds: 900 }, null, { max_deferral_seconds: 900 }],
+		[
+			'running when the player count is unknown',
+			{ unknownPlayers: 'run' },
+			null,
+			{ unknown_players: 'run' }
+		],
+		[
+			'a longer wait that is not waited',
+			{ waitForEmpty: false, maxDeferralSeconds: 900 },
+			null,
+			{ wait_for_empty: false }
+		],
+		[
+			'a run that no longer stops the server',
+			{ playerAware: false },
+			null,
+			{ wait_for_empty: false }
+		]
+	])('patches %s', (_, change, moveTo, patch) => {
+		expect(schedulePatch(schedule(), described(change), moveTo)).toEqual(patch);
+	});
+
+	it('leaves a time written without leading zeros unsent', () => {
+		expect(schedulePatch(schedule({ cron: '0 4 * * *' }), described(), null)).toEqual({});
+	});
+
+	it('patches a chain’s steps and an update test’s apply only when they change', () => {
+		const steps = [{ type: 'command' as const, command: 'save' }];
+		const chain = schedule({ kind: 'chain', steps, wait_for_empty: false });
+		const form = described({ steps, playerAware: false, waitForEmpty: false });
+		expect(schedulePatch(chain, form, null)).toEqual({});
+		expect(schedulePatch(chain, { ...form, steps: [{ type: 'start' }] }, null)).toEqual({
+			steps: [{ type: 'start' }]
+		});
+		const test = schedule({ kind: 'update_test', apply: null, wait_for_empty: false });
+		const applying = described({ apply: true, playerAware: false, waitForEmpty: false });
+		expect(schedulePatch(test, applying, null)).toEqual({ apply: true });
+		expect(schedulePatch(test, { ...applying, apply: false }, null)).toEqual({});
+	});
+});

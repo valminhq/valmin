@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Schedule } from '#lib/api/schedules.js';
-import { FakeDaemon } from '#lib/testing/daemon.js';
+import { FakeDaemon, schedule as scheduleRow } from '#lib/testing/daemon.js';
 import { text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import MaintenanceNotice from './maintenance-notice.svelte';
@@ -15,29 +15,13 @@ vi.mock('#lib/format.js', async (importOriginal) => ({
 let daemon: FakeDaemon;
 let rows: Schedule[] = [];
 
-function schedule(overrides: Partial<Schedule> = {}): Schedule {
-	return {
-		id: 'sch-1',
-		instance_id: 'inst-a',
+const schedule = (overrides: Partial<Schedule> = {}) =>
+	scheduleRow({
 		kind: 'restart',
 		cron: '0 4 * * *',
-		enabled: true,
-		last_run_at: null,
 		next_run_at: '2026-09-25T04:00:00Z',
-		created_by: null,
-		created_by_username: null,
-		timezone: 'UTC',
-		wait_for_empty: true,
-		max_deferral_seconds: 7200,
-		unknown_players: 'wait',
-		deferred_since: null,
-		deferred_until: null,
-		upcoming_runs: [],
-		steps: null,
-		apply: null,
 		...overrides
-	};
-}
+	});
 
 const held = (overrides: Partial<Schedule> = {}) =>
 	schedule({
