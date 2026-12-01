@@ -47,15 +47,15 @@ the browser session that started them, and do not survive a panel restart.
 OAuth providers accept only HTTPS callback URLs, or `http://localhost`. Set each app up
 as follows:
 
-- **Google**: create an OAuth client of type *Web application* and add the callback
+- **Google**: create an OAuth client of type _Web application_ and add the callback
   URL as an authorized redirect URI. Google does not accept an IP address there, so
-  reach the panel by domain name. Publish the app: while its status is *Testing*,
+  reach the panel by domain name. Publish the app: while its status is _Testing_,
   Google's authorization expires after seven days.
 - **Dropbox**: create an app, add the callback URL as a redirect URI, and enable the
   `files.metadata.write`, `files.content.write`, `files.content.read`, `sharing.write`
   and `account_info.read` permissions. **App Folder** access keeps backups separate.
 - **Microsoft**: register an app that allows personal Microsoft accounts, add the
-  callback URL as a *Web* redirect URI, and create a client secret.
+  callback URL as a _Web_ redirect URI, and create a client secret.
 
 The panel writes the connection to its rclone configuration, which it creates with
 directory mode `0700` and file mode `0600` when missing. It refuses an encrypted
@@ -141,7 +141,7 @@ Transient failures retry with jittered exponential backoff, capped at one hour.
 An attempt may run until the 24-hour retry window ends, so a large archive on a slow
 uplink can finish in one attempt; an attempt that stops making progress for two minutes
 ends and is retried. Failures rclone does not classify count as transient.
-The queue survives panel restarts. **Last successful copy** records transfer
+The queue survives panel restarts. Once a copy exists, **Last successful copy** records transfer
 completion; archive creation time shows how recent the backed-up world is.
 Size confirmation is not a full remote checksum verification.
 

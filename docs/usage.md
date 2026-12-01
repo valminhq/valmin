@@ -27,13 +27,16 @@ and power cuts are covered in [backups, restore, and upgrades](operations.md).
 
 ### The server list
 
-The start page lists every server you can access. Each card shows the server's state,
-its join code for a crossplay server, the server name players see, the world, and the
-UDP port pair. **Start**, **Stop** and **Restart** work from the card, so you do not
-have to open the server for a quick action.
+The start page shows every server you can access as a card of its own. The first line has
+the server's name, which opens it, with its state and any conditions. Under it are the
+server name players see, the world and the UDP port pair, and the join code of a crossplay
+server. **Start**, **Stop** and **Restart** work from the card, so you do not have to open
+the server for a quick action.
 
-Problems that need a look appear as chips on the card, and host-wide problems such as
-low disk space appear above the list. The line above the list says when these
+Conditions appear as chips beside the state: amber for a problem, red for a critical one,
+and neutral for a routine notice such as an available game update. Select the
+chips to read what they mean inside the card. Host-wide problems such as low disk space
+appear above the list. The line above the list says when these
 conditions were last checked; **Refresh** checks again.
 
 With more than six servers, a search box and a **State** filter appear. Filter by
@@ -312,7 +315,8 @@ asks first and can wait for the players as the one beside the server's name does
 
 ### The overview
 
-The **Join this server** card at the top lists what a player does to join, in order:
+The **Join this server** card at the top, beside **Resources**, lists what a player does to
+join, in order:
 
 1. **Install the mods**, on a server with mods labelled for players (see
    [tell players which mods they need](#tell-players-which-mods-they-need)). Players install
@@ -388,9 +392,12 @@ fills and does not report it, so free space before playing further.
 
 ### Operations
 
-The **Operations** card on a server's overview lists its recent operations, newest
-first: the ten latest, with **Show older operations** loading ten more each time. Each row
-names the operation, how it ended, and how long ago it ran. Expand a row for when it
+The **Operations** card on a server's overview holds what can run now and what has run.
+At the top are the game update and, on a modded server,
+[the test on a copy](#test-an-update-on-a-copy). Under them it lists the server's recent
+operations, newest first: the five latest, with **Show older operations** showing the next five and then
+loading ten more each time. Each row
+names the operation, how it ended when it did not succeed, and how long ago it ran. Expand a row for when it
 ran, who started it (a person, **Schedule** for a scheduled run, or **Panel** for system
 work or a user since deleted), how long it took, its outcome and message, and, for mod
 operations, the packages it was asked to change with their versions where known. A failed
@@ -405,7 +412,7 @@ permission that screen needs:
 | Start or restart                 | The console on the overview | `console.read`    |
 | Mod install, uninstall or toggle | **Mods**                    | `mods.list`       |
 | Backup or restore                | **Backups**                 | `backups.list`    |
-| Game update                      | The game update notice      | `instance.update` |
+| Game update                      | The game update above       | `instance.update` |
 
 Accounts that may read the audit log also get **View in the audit log**, which opens the
 audit log filtered to this server.
@@ -474,7 +481,7 @@ With the same mod, Valmin also warns players in chat before a
 Open **Settings**. Once you change something, a bar appears at the bottom of the page and
 counts the changes; **Save changes** stores them and **Discard changes** drops them. Saved settings
 reach the server on its next start. Accounts without permission to change settings
-see them read-only.
+see them read-only. A longer explanation shows its first sentence; **More** opens the rest.
 
 ### Names
 
@@ -564,8 +571,8 @@ administrators can bring a world back from those backups through
 
 ## Update the game
 
-When Steam publishes a newer dedicated server build, the overview shows **A newer game
-build is available** with the installed and the public build numbers. Otherwise it
+When Steam publishes a newer dedicated server build, the **Operations** card on the
+overview shows **A newer game build is available** with the installed and the public build numbers. Otherwise it
 shows the installed build and says it is current.
 
 Administrators choose **Update the game** and confirm. Valmin backs up the world,
@@ -591,17 +598,17 @@ first.
 Rebuilding the game runtime image does not download a new game build; only this action
 does.
 
-When a newer build is available, **Recent game patch notes** on the notice lists the
+When a newer build is available, **Recent game patch notes** under the update lists the
 game's latest patch posts from Steam, newest first, each with a link to its post on Steam.
 Steam does not say which patch a build number belongs to, so the list shows the latest
-patches, not only the ones this update adds. If Steam's news cannot be reached, the notice
+patches, not only the ones this update adds. If Steam's news cannot be reached, the list
 links to the game's news page instead. The panel asks for the notes only when you open the
 list, and keeps the answer for an hour.
 
 ### Test an update on a copy
 
-On a modded server, **Test an update on a copy** on the overview shows what an update would
-do before anything on the server changes. It needs permission to clone, update and manage
+On a modded server, **Test on a copy** in the **Operations** card, under the game build,
+shows what an update would do before anything on the server changes. It needs permission to clone, update and manage
 mods, which administrators have. Choose whether to try the new game build, the pending mod
 updates, or both, and choose **Test on a copy**. When the chosen parts have nothing to try,
 the test is refused instead of copying the server for nothing.
@@ -619,13 +626,13 @@ Valmin then:
 The copy is an ordinary server in the server list, named after the original with
 **update test** added, and a number after that when another server already has the name.
 It is not listed publicly and has crossplay off. It gets its own
-port, which the card shows, so you can join it with a game client to try the update
+port, which the test section shows, so you can join it with a game client to try the update
 yourself. It runs with the original's memory limit and half of its CPU limit, or half of the
 host's cores when the original has no limit. The test is refused when the host has less
 free memory than the copy may use. The copy stops itself after 10 minutes with nobody on
 it; its **Settings** can change that. A server has one copy at a time.
 
-The card then shows the copy's state, the game build before and after, and each mod
+The section then shows the copy's state, the game build before and after, and each mod
 that moved to another version, with a **Changelog** under it (see
 [Read what changed in a mod](#read-what-changed-in-a-mod)). Mods the loader said it could
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is
@@ -715,7 +722,7 @@ you import one under that name.
 
 **Load this one instead** replaces the loaded world with another world from the list.
 The game's own rolling saves are listed separately under **Game backups**, newest first,
-each with **Restore this backup**. Either way the current world is backed up first. On a
+each with **Restore**. Either way the current world is backed up first. On a
 running server, someone who may stop it gets **Stop and load this one** and **Stop and restore
 this backup**: the server is stopped, the world replaced and, with **Start the server again when
 done** left on, the server started again, as one **Stop and restore** job. Without the right to
@@ -740,6 +747,17 @@ Open **Mods**. The **Installed** tab lists what the server loads, **Browse mods*
 searches the catalogue, and **Player modpack** lists the mods players need on their
 own computers. The address names the open tab, so a reload or a shared link opens the
 same one.
+
+**Installed** is a table: each mod's name, with its author, files and install date under it,
+its version (with **Update** when a newer one exists), its status and its client requirement.
+The status names only what needs a look (disabled, failed to load, deprecated and so on); a mod
+that loaded shows none. When mods come from more than one registry, a **Source** column marks
+those not from the registry most of them use. **All**, **Updates**, **Disabled** and **Problems**
+above it show only those mods, with their counts (a count of problems in red), and **Filter by
+name** narrows it further. Icon buttons at the end of each row open the mod's config files and
+**Lock version**, **Change version**, **Disable** or **Enable**, and **Remove** it; a line above
+the table says what each icon on the rows does, and a screen reader reads each one's name. The dependencies other mods brought in
+are listed under their own row, opened when one of them is not loading.
 
 Search the catalogue, choose **Install**, review the dependency plan, and apply it.
 Mods change only on a stopped server, but you can install, remove, disable or enable
@@ -817,9 +835,9 @@ installed from it keep working and keep their details on this screen.
 
 ### Choose a mod version
 
-Choose **Version** on an installed mod to move it to another version, older ones
-included. The version list comes from the registry the mod was installed from. Before
-anything changes, Valmin shows every package that would be installed, updated,
+Choose **Change version** (the tag icon) on an installed mod's row to move it to another
+version, older ones included. The version list comes from the registry the mod was
+installed from. Before anything changes, Valmin shows every package that would be installed, updated,
 downgraded, or removed. If the change would break another installed mod, for example a
 downgrade below what that mod needs, Valmin names the mod and will not apply the change.
 
@@ -831,8 +849,8 @@ you can go back completely (see [Undo a mod update](#undo-a-mod-update)).
 
 ### Lock a mod version
 
-Choose **Lock** on a mod to keep it at its current version. **Update all mods** skips a
-locked mod, and an install never moves it: if another mod needs a different version of
+Choose **Lock** (the padlock) on a mod's row to keep it at its current version. **Update
+all mods** skips a locked mod, and an install never moves it: if another mod needs a different version of
 it, Valmin explains the conflict and does not apply the change. Choose **Unlock** to
 allow changes again. Locking works while the server is running, and every lock and unlock
 is recorded in the audit log. Installing a mod raises BepInEx to its newest version, so lock
@@ -842,7 +860,7 @@ BepInEx if you need to keep an older one.
 
 A modpack is a package that bundles other mods, each at a fixed version. The installed
 list marks it as a **modpack**, and each mod it includes says which modpack it belongs to.
-To update a modpack, choose **Update** or **Version** on the modpack's own row. The
+To update a modpack, choose **Update** or **Change version** on the modpack's own row. The
 preview shows how each of its mods changes:
 
 - A mod that still matches the modpack's version moves to the new modpack's version,
@@ -949,12 +967,12 @@ you saved just before the change, already holds the server's setup: an install o
 then needs nothing more, and an update links its world backup to that setup when it was saved
 to wait for one. The dialog before the change says what is saved.
 
-To undo a change, use the **Last mod change** line above the installed mods. It says what
-changed in the mods since the newest automatic version, and when and by whom that version was
-saved. A version you saved yourself after it, or without any automatic version, takes its place
-when it holds other mods than the installed ones; the line then starts **Since** and its name.
-Choose **Undo** to roll back right there: the same choices as on **Mod history** open under the
-line, then **Roll back to this version**. **Compare first** opens that version on **Mod history**
+To undo a change, use **Last mod change** above the installed mods. It says when and by whom
+the newest automatic version was saved, with **Undo** and **Compare first** beside it, and under
+it what changed in the mods since. A version you saved yourself after it, or without any
+automatic version, takes its place when it holds other mods than the installed ones; the title
+then reads **Since** and its name. Choose **Undo** to roll back right there: the same choices as
+on **Mod history** open under it, then **Roll back to this version**. **Compare first** opens that version on **Mod history**
 instead. The line is shown to those who may manage mods, and only while the mods differ from
 that version. You can also open **Mod history** and choose any version. The mods, their configuration files and settings go back as they were (see
 [Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the
@@ -962,8 +980,8 @@ world, choose one of the backups under **World** to put the world back in the sa
 
 Each server keeps its newest ten automatic setups, counting those a setup restore saves. The
 newest three that link a world backup keep it. A kept backup stays outside the backup retention
-counts until its setup is removed or lets it go, and **Backups** marks it **Kept with a version**
-with the setup's name. Saving the setup adds the time it takes to read every installed mod file
+counts until its setup is removed or lets it go, and **Backups** marks it **Kept with a version**,
+which opens the setup in Mod history. Saving the setup adds the time it takes to read every installed mod file
 to each change. Mods unchanged since the newest setup reuse the copy that setup kept.
 
 Under **Mod history** on the **Settings** page, an administrator can:
@@ -980,8 +998,8 @@ A copy made by **Test an update on a copy** never saves one.
 
 ### Disable a mod without removing it
 
-To find out which mod is causing a problem, choose **Disable** on a mod. On a running
-server the disable is queued; **Restart** applies it and starts the server again
+To find out which mod is causing a problem, choose **Disable** (the power icon) on a mod's
+row. On a running server the disable is queued; **Restart** applies it and starts the server again
 without that mod. Valmin moves the mod's files out of the server into a `mods-disabled` folder
 beside it, so the mod loader cannot load it. The mod's settings stay in place. Start
 the server to test without that mod, then choose **Enable** to put the same files back.
@@ -993,8 +1011,8 @@ BepInEx itself cannot be disabled; disable the mods instead.
 
 ### Remove a mod
 
-Choose **Remove**. On a running server the dialog's button reads **Remove when
-stopped** and queues the removal, with the options you chose, for the next stop or
+Choose **Remove** (the bin) on the mod's row. On a running server the dialog's button
+reads **Remove when stopped** and queues the removal, with the options you chose, for the next stop or
 restart. Valmin deletes exactly the files the mod installed; the world is not touched. Two options in the dialog control what else goes:
 
 - **Remove unused dependencies too** also removes the dependencies that no other mod
@@ -1051,6 +1069,11 @@ files, including those in subfolders of `BepInEx/config`, such as Expand World D
 other than `.cfg` are marked **Edited as text**. Its search box keeps the files whose name or plugin name contains what you
 type, ignoring case, and shows how many files match, for example `3 of 12 files`.
 Adding `?q=` and some text to the page address opens the list already filtered.
+A folder holding four or more of the listed files, such as a mod's folder of text snippets,
+folds into one line with its file count; open it to see the files. While a search matches four
+or more files in one folder, that folder opens on its own.
+**Delete** (the bin) on a file's row removes the file after you confirm, and warns first when an
+installed mod uses it; the file's history is kept.
 
 Some mods keep a `.cfg` at the root of the server installation instead, usually to hold a
 secret such as a bot token. The list shows such a file, marked **Server root**, when its
@@ -1149,12 +1172,14 @@ The summaries show the peak count, average concurrent count, time with at least 
 player, and observed player-hours. Average and player-hours weight each count by how
 long it lasted. **Observation coverage** shows how much of the selected period the
 panel could measure. Gaps marked **not observed** are excluded from the summaries;
-they do not mean that the server was empty. The panel retains 30 days of observations,
+they do not mean that the server was empty. A period in which every observed count was zero
+shows one line, **Nobody was online in this period**, with its coverage and update time,
+instead of the summaries, chart and observation list. The panel retains 30 days of observations,
 so a period without a retained starting count begins with unknown coverage.
 
 While the page is visible, the live period refreshes when the player count changes
-and every five minutes. **Now** comes from the live stats feed and shows **unknown**
-when its reading is missing or stale. The count history does not identify individual
+and every five minutes. **Now** shows the count from the live stats feed, and is left
+out while that reading is missing or stale, such as on a stopped server. The count history does not identify individual
 players or prove how long any one person played.
 
 ### Seen on this server
@@ -1164,21 +1189,23 @@ each account's name, platform ID and when it was last seen. Seen means the accou
 reached the server, not that it played or was let in. The server prints the same names
 and IDs in its log, so anyone who can read the console can see them there.
 
-Each account has these actions:
+Each account has these actions, as icon buttons named on hover and to a screen reader:
 
 | Action         | Does                                            |
 | -------------- | ----------------------------------------------- |
-| **Ban**        | Adds the ID to **Banned**.                      |
 | **Make admin** | Adds the ID to **Admins**.                      |
 | **Allow**      | Adds the ID to **Allowlist**.                   |
+| **Ban**        | Adds the ID to **Banned**.                      |
 | **Kick**       | Sends `kick` with the ID to the running server. |
 | **Copy ID**    | Copies the ID.                                  |
 
 Every action except **Copy ID** asks first. Ban, Make admin and Allow save the list
 the same way the editor below does. If someone changed the list in the meantime, the
 panel reads it once more and adds the ID to that version; a second change in that
-moment shows as an error. An ID already on the list, bare or with its prefix, is left
-as it is.
+moment shows as an error. An account already on a saved list, bare or with its prefix,
+shows **Banned**, **Admin** or **Allowed** beside its ID, and that action's button is left
+out. An ID someone else
+added since the page loaded is left as it is.
 An editor with no unsaved edits shows the change at once. If you have unsaved edits,
 saving them shows the conflict described under [Player lists](#player-lists).
 Allowing someone on an empty allowlist turns it on, so only players on it may join.
@@ -1305,13 +1332,15 @@ removed. Saving fails if a required package cannot be captured. Game
 build and world name appear in the comparison but do not change on restore. The server
 password and world files are excluded.
 
-The list shows when each setup was saved and by whom; an automatic setup names who made the
-change it comes before. **Worlds** says how many catalogued backups were taken with exactly the
-setup's mods, counting the kept one, and how old the newest is; **World kept** marks a setup
-with a kept backup. Under each one, **Then** says what changed in the mods after it: up to
-the next newer setup, and whether config files changed too, or for the newest up to the
-installed mods. Choose **Roll back or compare** on a version to open it under its row: the
-rollback choices come first, then **What changes**, which compares it with the current server,
+The list shows each setup's name, when it was saved and by whom; an automatic setup names who
+made the change it comes before. When every listed version is **Automatic**, that mark is left
+off the rows, and when every one left config files out, one note above the list says so instead
+of **Some configs left out** on each. Select a version to open it under its row. **Then** says
+what changed in the mods after it: up to the next newer setup, and whether config files changed
+too, or for the newest up to the installed mods. **Worlds** says how many catalogued backups
+were taken with exactly the setup's mods, counting the kept one, and how old the newest is;
+**World kept** marks a setup with a kept backup. The rollback choices come next,
+then **What changes**, which compares it with the current server,
 or with another version chosen under **Compare with**. Under **Configuration files**, the
 comparison lists the files the restore removes and adds, and each changed file opens to a
 line-by-line comparison. Choose **Roll back to this version**, on a running or a stopped
@@ -1474,8 +1503,10 @@ panel settings and the audit log.
 ### Create a user
 
 On **Users**, enter a username and choose a panel role. Two lines beside the role
-choice say what each role can do, and one line under each existing user's role choice
-does too.
+choice say what each role can do. Existing users are listed in a table below: name, last
+sign-in, panel role, server access, and icon buttons to give server access, reset the
+password, disable or enable sign-in, and delete the account. The owner's role shows as
+text and cannot be changed, and their row has no disable or delete button.
 
 Valmin generates the password and shows it once. After you create a member, that panel
 also lists every server as a link to its **Panel access** page with the new person
@@ -1491,9 +1522,10 @@ panel's pages enforce this; the API does not refuse other requests for it. An ac
 from an invite, one recovered from the command line, and a member signed in by a
 [trusted proxy](#sign-in-with-single-sign-on) are not asked.
 
-**Give access** on a member opens one list of the servers, where you choose **No access**,
-**Viewer** or **Operator** on each and save them together. Extra capabilities a server already
-gives that member stay as they are; set those on the server's **Panel access** page.
+**Give server access** (the server icon) on a member opens one list of the servers, where
+you choose **No access**, **Viewer** or **Operator** on each and save them together. Extra
+capabilities a server already gives that member stay as they are; set those on the
+server's **Panel access** page.
 
 Making someone an administrator, disabling their sign-in and resetting their password each
 ask you to confirm first, and each ends that account's sessions. Changing an administrator
@@ -1507,15 +1539,16 @@ records the account itself, not only its name.
 Instead of creating the account yourself, open **Invites** to create a single-use link
 with which someone chooses their own username and password. Tick each server under
 **Server access**, or none for a member with an empty dashboard, then the base access and any
-extra capabilities, which apply on every server ticked, and choose **Create invite**.
+extra capabilities, which apply on every server ticked, and choose **Create invite**. The
+form is the same as on a server's **Panel access** page, with the effective access beneath.
 
 The link and its code are shown once. Copy one and send it to the person. An invite
 expires after seven days by default; the expiry is shown when it is created. The
 person opens the link, chooses a username and a password of at least eight characters,
 and is signed in.
 
-**Invite history** lists every invite with who issued it and whether it is pending,
-redeemed, revoked or expired, with a filter for each. **Revoke invite** cancels a
+**Invite history** lists every invite with who issued it, the access it gives, and
+whether it is pending, redeemed, revoked or expired, with a filter for each. **Revoke invite** cancels a
 pending one after you confirm.
 
 ### Sign in with single sign-on
@@ -1529,36 +1562,38 @@ sign in with their password, under that same name.
 
 ### See which servers a user reaches
 
-Each user on **Users** has a **Server access:** line. A member's line lists their
-servers with the base role of each grant, for example `Alpha (operator), Beta (viewer)`.
-An administrator reads **Every server (administrator)**. A member with no access reads
-**No server access yet**, followed by a link to every server. Each server name links to
+The **Server access** column lists a member's servers with the base role of each grant,
+for example `Alpha (Operator), Beta (Viewer)`. An administrator reads **Every server
+(administrator)**, and a member with no access reads **None yet**. Each server name links to
 that server's **Panel access** page with the person already chosen. An expired grant does
 not count as access.
 
 The page reads every server's grants, in parallel, when it opens and again after each
 change, and only administrators can read them. If one server's grants cannot be read,
 the other servers still show, with a note naming the one that failed. If the server list
-cannot be loaded, the note reads **Server access could not be loaded.** and members show
-no summary line.
+cannot be loaded, the note reads **Server access could not be loaded.** and members' server
+access is left empty.
 
 ### Give access on a server
 
 Use the server's **Panel access** page to assign a role and extra permissions.
-**People with access** lists explicit grants only. Each grant shows:
+**People with access** is a table of explicit grants, one row per person:
 
-- **Base access**, **Viewer** or **Operator**, with a sentence saying what it allows.
-- **Extra capabilities**, each named in words with what it risks beneath it. Hover a
-  name to see the underlying action.
-- **Effective access**, one sentence combining the two.
+- **Base access**, **Viewer** or **Operator**.
+- One column per extra capability, ticked when the person holds it. A capability another
+  one includes, such as form editing under raw editing, shows ticked and can't be unticked
+  on its own.
+- **Save**, and **Revoke access** (the bin).
 
-**Unsaved changes** shows beside **Save access** while a grant differs from what is
-saved. Saving, overwriting, revoking, or adding one person leaves everyone else's unsaved
-edits alone. Only opening the page, switching to another server, and **Discard all access
-edits** in a conflict notice reset every grant.
+Under the table, each base access is described in one sentence and each extra capability
+with what it risks. While a row differs from what is saved, the line under the person's
+name reads **Unsaved changes** and **Save** is enabled. Saving, overwriting, revoking, or
+adding one person leaves everyone else's unsaved edits alone. Only opening the page,
+switching to another server, and **Discard all access edits** in a conflict notice reset
+every grant.
 
-**Give access** offers the members who have no grant on this server, with the same base
-access, extra capabilities, and effective access. A link from **Users**, which adds
+**Give access** offers the members who have no grant on this server, with a base access,
+the extra capabilities with their risks, and the effective access of both together. A link from **Users**, which adds
 `?user=` and the person's id to the page address, opens the page with that person
 already chosen, provided they are a member with no grant here. Otherwise the parameter
 is ignored and the first available person is chosen.
@@ -1566,7 +1601,8 @@ is ignored and the first available person is chosen.
 Administrators are not in the picker. They appear under **Administrators**, a read-only
 list of enabled administrators, which says they can use every server without a grant.
 Disabled administrators are not listed. A grant that still exists for someone who is now
-an administrator stays under **People with access**, with a note that it changes nothing.
+an administrator stays under **People with access**, with a note under the name that it
+changes nothing.
 
 ## Your account
 
@@ -1624,7 +1660,8 @@ browser, so each browser has its own.
 ## Read the audit log
 
 Administrators open **Audit log** in the header's **Administration** menu. Each entry says who
-did what to which server and how it ended: in progress, completed, failed or cancelled. Expand
+did what to which server. One still in progress, failed or cancelled is marked so; a completed
+one is not. Expand
 an entry to see the exact changes (old and new value of each setting or config key), the job
 behind it, and the IP address. Secret values, such as the game password, are recorded as
 changed but never shown.
@@ -1655,12 +1692,16 @@ its number of rules and own channels; select one to open its tab.
 The tab appears for administrators and for members granted `notifications.manage` on that
 server. Such a member can add the server's own channels and rules and post to the shared
 channels, but cannot change the shared channels or the rules for every server: those are
-listed on the tab read-only, under **Rules for every server, which also post about this one**.
+listed on the tab read-only, the shared channels marked **shared** and the rules under **Rules
+for every server, which also post about this one**, with no switch; a paused one is marked
+**paused**.
 
 ### Add a channel
 
 Under **Channels**, enter a name, choose the receiver and paste the webhook URL, then select
-**Add channel** and **Send test notification**. A Discord webhook URL is a password: the
+**Add channel** and **Send test notification**. Once the page has a channel, the form is
+folded under **Add a channel**; open it to add another. **Add rule** stays unavailable until
+the page has a channel to post to. A Discord webhook URL is a password: the
 panel stores it encrypted and never shows it again. It must be an `https://` address on the
 public internet. Names are unique among the shared channels and among each server's own.
 
@@ -1741,8 +1782,9 @@ Add as many rules as you like, including several for the same event: for example
 rules for the same event gets one message.
 
 Each rule in the list shows where it posts and its settings in brief. Its switch pauses it;
-nothing is deleted. **Deliveries** shows what it has sent in the last 30 days, **Duplicate**
-opens a copy to save as a new rule, the pencil edits it, and the bin deletes it.
+nothing is deleted. **Deliveries** (the clock) shows what it has sent in the last 30 days,
+**Duplicate** (the copy icon) opens a copy to save as a new rule, the pencil edits it, and
+the bin deletes it.
 
 A problem or maintenance event is sent when it starts. When it clears, Valmin edits that same
 Discord message: it turns green and its title reads **Resolved after 23 minutes: …**. If the
@@ -1767,8 +1809,10 @@ appear and clears once they are applied; it does not show on the server card. **
 updated** reports the new game build after a game update. Applying tested updates that also
 change the game build sends the build and the updated mods as two messages.
 
-**Recent deliveries**, at the bottom of both pages, lists every attempt, newest first, and
-can be filtered by channel and status. On a server's tab it lists only messages about that
+**Recent deliveries**, at the bottom of both pages, is a table of every message, newest
+first: its event, channel, server on the admin page, status, number of attempts, and when it
+was created and last updated. A failed one shows the error under its row. It can be filtered
+by channel and status. On a server's tab it lists only messages about that
 server.
 
 ### Message style

@@ -62,7 +62,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | See which names a player has used, on any server | [Names](usage.md#names), [Players across servers](usage.md#players-across-servers)                  |
 | Show server status to people without an account  | [Public status page](usage.md#public-status-page)                                                   |
 | Give friends access                              | [Share access](usage.md#share-access)                                                               |
-| Give one friend several servers at once          | [Invite someone](usage.md#invite-someone), or **Give access** under [Users](usage.md#create-a-user) |
+| Give one friend several servers at once          | [Invite someone](usage.md#invite-someone), or **Give server access** under [Users](usage.md#create-a-user) |
 | Show friends how to join a server                | [The overview](usage.md#the-overview), [Connections](usage.md#connections)                          |
 | Sign in with our SSO (Authelia, Authentik)       | [Sign in through a reverse proxy](configuration.md#sign-in-through-a-reverse-proxy)                 |
 | Restart or stop once players have left           | [Start, stop and restart](usage.md#start-stop-and-restart)                                          |
