@@ -69,7 +69,8 @@ async function open(
 	);
 	session.permissions = permissions('inst-a', held);
 	const view = render(BackupsPanel, { instance: row });
-	if (held.includes(actions.backupsList)) await screen.findByText('Newest backup');
+	if (held.includes(actions.backupsList))
+		await screen.findAllByText(archives.length ? 'Size' : 'Nothing has been backed up yet');
 	return view;
 }
 
@@ -107,8 +108,23 @@ async function expectRollbackWithWorld(archiveId: string) {
 	return panel;
 }
 
+/** Opens Restore on the row at index and takes the dialog's offer to roll back with its mods. */
+async function rollBackFromRestore(index = 0) {
+	await click(screen.getAllByRole('button', { name: 'Restore' })[index]);
+	const warning = within(await screen.findByRole('dialog')).getByTestId('restore-mods-warning');
+	await click(within(warning).getByRole('button', { name: /^Roll back to .* instead$/ }));
+	await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
+/** Every row's icon action whose accessible name matches, top row first, such as /^Download /. */
+const rowActions = (name: RegExp) =>
+	[...screen.queryAllByRole('button'), ...screen.queryAllByRole('link')].filter((el) =>
+		name.test(el.getAttribute('aria-label') ?? '')
+	);
+/** The top row's icon action whose accessible name matches, or null. */
+const rowAction = (name: RegExp): HTMLElement | null => rowActions(name)[0] ?? null;
 
 /** Presses the open confirmation's confirm button, which asks for no typed name. */
 async function confirmPlain(confirmLabel: string) {
@@ -151,10 +167,11 @@ describe('the backups panel', () => {
 		await open([actions.backupsList]);
 
 		expect(screen.getByText('Consistent')).toBeTruthy();
-		for (const name of ['Stop and back up', 'Back up without stopping', 'Restore', 'Delete']) {
+		for (const name of ['Stop and back up', 'Back up without stopping', 'Restore']) {
 			expect(screen.queryByRole('button', { name }), name).toBeNull();
 		}
-		expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+		expect(rowAction(/^Delete /)).toBeNull();
+		expect(rowAction(/^Download /)).toBeNull();
 		expect(screen.queryByText('Backup settings')).toBeNull();
 	});
 
@@ -176,11 +193,11 @@ describe('the backups panel', () => {
 		]);
 
 		expect(button('Stop and back up')).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe(
+		expect(rowAction(/^Download /)!.getAttribute('href')).toBe(
 			'/api/v1/instances/inst-a/backups/bk-1/download'
 		);
 		expect(button('Restore')).toBeTruthy();
-		expect(button('Delete')).toBeTruthy();
+		expect(rowAction(/^Delete /)).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
 			'/instances/inst-a/settings#backups'
 		);
@@ -190,12 +207,15 @@ describe('the backups panel', () => {
 		await open([actions.backupsList, actions.backupsRestore], {
 			archives: [backup({ kept_for_setup: true, linked_setups: [{ id: 's1', name: 'Working' }] })]
 		});
-		expect(screen.getByText('Kept with a version')).toBeTruthy();
-		expect(screen.getByText('Working')).toBeTruthy();
-		expect(disabled(button('Delete'))).toBe(true);
+		const kept = screen.getByRole('link', { name: 'Kept with a version' });
+		expect(kept.getAttribute('href')).toBe('/instances/inst-a/setups?setup=s1');
+		const del = rowAction(/^Delete /)!;
+		expect(disabled(del)).toBe(true);
+		const note = document.getElementById(del.getAttribute('aria-describedby') ?? '');
+		expect(note?.textContent).toContain('can be deleted once no version in Mod history keeps it');
 	});
 
-	it('offers Upload now only once an off-host destination is set up', async () => {
+	it('offers Upload now only once an off-host destination is set up and enabled', async () => {
 		const summary = { destination_id: null, enabled: false, pending: 0, failed: 0 };
 		daemon.on('GET', '/instances/inst-a/remote-copies', () =>
 			Response.json({ items: [], next_cursor: null, summary })
@@ -204,12 +224,23 @@ describe('the backups panel', () => {
 		await vi.waitFor(() =>
 			expect(daemon.requests('GET', '/instances/inst-a/remote-copies')).toHaveLength(1)
 		);
-		expect(screen.queryByRole('button', { name: 'Upload now' })).toBeNull();
+		expect(rowAction(/^Upload .* now$/)).toBeNull();
 		view.unmount();
 
 		summary.destination_id = 'dest-1' as never;
+		const disabledView = await open([actions.backupsList, actions.backupsCreate]);
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/remote-copies')).toHaveLength(2)
+		);
+		expect(rowAction(/^Upload .* now$/), 'not while remote storage is disabled').toBeNull();
+		disabledView.unmount();
+
+		summary.enabled = true as never;
 		await open([actions.backupsList, actions.backupsCreate]);
-		expect(await screen.findByRole('button', { name: 'Upload now' })).toBeTruthy();
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/remote-copies')).toHaveLength(3)
+		);
+		await vi.waitFor(() => expect(rowAction(/^Upload .* now$/)).toBeTruthy());
 	});
 
 	// The two controls are not two speeds of one thing: a quiesced archive
@@ -219,10 +250,10 @@ describe('the backups panel', () => {
 		daemon.on('POST', list, () => Response.json(job(), { status: 202 }));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		expect(screen.getByText(/offline for the whole backup/)).toBeTruthy();
 		expect(
-			screen.getByText(/may contain an incomplete save and may not be restorable/)
-		).toBeTruthy();
+			screen.queryByText(/half-written save/),
+			'a stopped server copies a still world'
+		).toBeNull();
 
 		await click(button('Stop and back up'));
 		await vi.waitFor(() => expect(daemon.requests('POST', list)).toHaveLength(1));
@@ -301,7 +332,8 @@ describe('the backups panel', () => {
 			}
 		});
 
-		expect(screen.getAllByText(/Retention then removes the backup from/)).toHaveLength(2);
+		// Both buttons remove the same backup, so it is said once.
+		expect(screen.getAllByText(/Retention then removes the backup from/)).toHaveLength(1);
 	});
 
 	it('sends hot for the best-effort copy', async () => {
@@ -326,9 +358,9 @@ describe('the backups panel', () => {
 
 		const rows = screen.getAllByRole('listitem').filter((li) => li.textContent?.includes('Size'));
 		expect(rows[0].textContent).toContain('Best-effort');
-		expect(rows[0].textContent).toContain('copied while running');
+		expect(rows[0].innerHTML, 'a copy that may not restore stands out').toContain('amber');
 		expect(rows[1].textContent).toContain('Consistent');
-		expect(rows[1].textContent).toContain('server was stopped');
+		expect(rows[1].innerHTML).not.toContain('amber');
 	});
 
 	it('says there is nothing to recover from when the catalogue is empty', async () => {
@@ -347,7 +379,7 @@ describe('the backups panel', () => {
 
 		it('advances the age while the page stays open', async () => {
 			await open([actions.backupsList], {
-				archives: [backup({ id: 'new', created_at: '2026-09-20T12:00:00Z' })]
+				archives: [backup({ id: 'new', created_at: '2026-09-20T12:00:00Z', consistent: false })]
 			});
 			const points = screen.getByTestId('recovery-points');
 			expect(points.textContent).toContain('3 hours ago');
@@ -356,7 +388,8 @@ describe('the backups panel', () => {
 			await vi.waitFor(() => expect(points.textContent).toContain('5 hours ago'));
 		});
 
-		it('states a consistent newest backup once, with its time and age', async () => {
+		// The first row says the same, so a summary would repeat it.
+		it('shows no summary when the newest backup is consistent', async () => {
 			await open([actions.backupsList], {
 				archives: [
 					backup({ id: 'new', created_at: '2026-09-20T12:00:00Z' }),
@@ -364,12 +397,23 @@ describe('the backups panel', () => {
 				]
 			});
 
-			const points = screen.getByTestId('recovery-points');
-			expect(within(points).getAllByText(/^Newest/)).toHaveLength(1);
-			expect(points.textContent).toContain('3 hours ago');
-			expect(points.textContent).toContain('also the newest consistent backup');
-			expect(screen.queryByText('Newest consistent backup')).toBeNull();
-			expect(screen.queryByTestId('no-consistent-backup')).toBeNull();
+			expect(screen.queryByTestId('recovery-points')).toBeNull();
+			expect(screen.queryByText('Newest backup')).toBeNull();
+		});
+
+		it('names the freshest backup when it is not the first row', async () => {
+			await open([actions.backupsList], {
+				archives: [
+					backup({ id: 'pre', created_at: '2026-09-20T13:00:00Z' }),
+					backup({
+						id: 'held',
+						created_at: '2026-09-20T10:00:00Z',
+						confirmed_at: '2026-09-20T14:00:00Z'
+					})
+				]
+			});
+
+			expect(screen.getByTestId('recovery-points').textContent).toContain('World unchanged as of');
 		});
 
 		it('names the older consistent backup when the newest one is best-effort', async () => {
@@ -483,7 +527,7 @@ describe('the backups panel', () => {
 				]
 			});
 			const dialog = await screen.findByRole('dialog');
-			expect(dialog.textContent).toContain('Restore backup for MyWorld?');
+			expect(dialog.textContent).toContain('Restore the backup from');
 			expect(nav.goto).toHaveBeenCalled();
 			expect(String(nav.goto.mock.calls[0][0])).not.toContain('restore=');
 		} finally {
@@ -527,9 +571,7 @@ describe('the backups panel', () => {
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
 		await click(screen.getAllByRole('button', { name: 'Restore' })[1]);
-		expect((await screen.findByRole('dialog')).textContent).toContain(
-			'Restore backup for MyWorld?'
-		);
+		expect((await screen.findByRole('dialog')).textContent).toContain('Restore the backup from');
 		await confirmPlain('Restore backup');
 
 		await vi.waitFor(() =>
@@ -538,7 +580,9 @@ describe('the backups panel', () => {
 		expect(daemon.requests('POST', '/instances/inst-a/backups/newest/restore')).toHaveLength(0);
 	});
 
-	it('says which mods each archive was played with', async () => {
+	// Which mods a world was played with matters when restoring it, which is where the Restore
+	// dialog says so; the row does not repeat it.
+	it('leaves the mods a backup was played with to the Restore dialog', async () => {
 		await open([actions.backupsList], {
 			archives: [
 				backup({ id: 'same', mods_match_current: true }),
@@ -551,17 +595,22 @@ describe('the backups panel', () => {
 				backup({ id: 'unrecorded', mods_match_current: null })
 			]
 		});
-		expect(screen.getAllByTestId('backup-mods').map((line) => line.textContent)).toEqual([
-			'Mods: same as now',
-			'Mods: as in Before updating Ns-A',
-			'Mods: differ from now'
-		]);
+		expect(text(document.body)).not.toMatch(/Mods: /);
+	});
+
+	it('names the world only on a backup of another world than the current one', async () => {
+		await open([actions.backupsList], {
+			archives: [backup({ id: 'same' }), backup({ id: 'other', world_name: 'OldWorld' })]
+		});
+		expect(screen.getAllByText('OldWorld')).toHaveLength(1);
+		const rows = screen.getAllByRole('listitem').filter((li) => li.textContent?.includes('Size'));
+		expect(rows[0].textContent).not.toContain('MyWorld');
 	});
 
 	it('says when a backup was found still holding the world', async () => {
 		await open([actions.backupsList], {
 			archives: [
-				backup({ id: 'kept', confirmed_at: '2026-09-21T12:00:00Z' }),
+				backup({ id: 'kept', confirmed_at: '2026-09-21T12:00:00Z', consistent: false }),
 				backup({ id: 'plain' })
 			]
 		});
@@ -601,11 +650,10 @@ describe('the backups panel', () => {
 		await expectRollbackWithWorld('older');
 	});
 
-	it('offers to restore a world with its mods straight from its row', async () => {
+	it('rolls back to a world with its mods from the Restore dialog, not a row button', async () => {
 		await open([actions.backupsList, actions.backupsRestore], {
 			archives: [
 				backup({ id: 'same', mods_match_current: true }),
-				backup({ id: 'other', mods_match_current: false }),
 				backup({
 					id: 'older',
 					mods_match_current: false,
@@ -614,11 +662,9 @@ describe('the backups panel', () => {
 			]
 		});
 
+		expect(rowActions(/ with its mods$/)).toHaveLength(0);
 		mockPreview();
-		const buttons = screen.getAllByRole('button', { name: 'Restore with its mods' });
-		expect(buttons).toHaveLength(1);
-		await click(buttons[0]);
-
+		await rollBackFromRestore(1);
 		const panel = await expectRollbackWithWorld('older');
 		expect(within(panel).getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=setup-1&world=older'
@@ -645,7 +691,7 @@ describe('the backups panel', () => {
 			)
 		);
 
-		await click(button('Restore with its mods'));
+		await rollBackFromRestore();
 		const panel = await expectRollbackWithWorld('older');
 		await click(within(panel).getByRole('button', { name: 'Roll back to this version' }));
 		await confirmTyping('inst-a', 'Roll back');
@@ -667,7 +713,7 @@ describe('the backups panel', () => {
 			]
 		});
 		mockPreview();
-		await click(button('Restore with its mods'));
+		await rollBackFromRestore();
 		const panel = await expectRollbackWithWorld('older');
 
 		daemon.on('GET', list, () =>
@@ -684,20 +730,26 @@ describe('the backups panel', () => {
 		expect(screen.getByTestId('restore-with-mods')).toBe(panel);
 	});
 
-	it('says what a restore replaces and what it leaves alone, on the page and in the confirmation', async () => {
+	it('says in the confirmation what a restore replaces and that it backs up first', async () => {
 		await open([actions.backupsList, actions.backupsRestore]);
-		const replaces = /entire world-save directory \(worlds_local\)/;
-		const leaves = 'Mods, configuration, server files and player lists are not touched';
-
 		const text = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
-
-		expect(text(screen.getByText(replaces))).toContain(leaves);
 
 		await click(button('Restore'));
 		const dialog = text(await screen.findByRole('dialog'));
-		expect(dialog).toMatch(replaces);
-		expect(dialog).toContain(leaves);
-		expect(dialog).toContain('first backs up what is there now');
+		expect(dialog).toContain('Every world on this server is replaced by this backup;');
+		expect(dialog).toContain('What is there now is backed up first.');
+		expect(dialog).toContain('The server stays stopped.');
+		expect(dialog).toContain('mods and player lists are not');
+	});
+
+	it('says the server stays stopped when the member may stop it but not start it', async () => {
+		await open([actions.backupsList, actions.backupsRestore, actions.stop], {
+			row: instance({ state: 'running' })
+		});
+		await click(button('Stop and restore'));
+		const dialog = await screen.findByRole('dialog');
+		expect(dialog.textContent).toContain('The server stays stopped.');
+		expect(within(dialog).queryByLabelText('Start the server again when done')).toBeNull();
 	});
 
 	it('stops, restores and starts a running server in one request for a member who may stop it', async () => {
@@ -711,7 +763,7 @@ describe('the backups panel', () => {
 
 		await click(button('Stop and restore'));
 		const dialog = await screen.findByRole('dialog');
-		expect(dialog.textContent).toContain('Connected players are disconnected');
+		expect(dialog.textContent).toContain('Players are disconnected while the server stops.');
 		expect(within(dialog).getByLabelText('Start the server again when done')).toBeTruthy();
 		await confirmPlain('Stop and restore');
 
@@ -774,7 +826,7 @@ describe('the backups panel', () => {
 			() => new Response(null, { status: 204 })
 		);
 
-		await click(button('Delete'));
+		await click(rowAction(/^Delete /)!);
 		expect((await screen.findByRole('dialog')).textContent).toContain(backup().filename);
 		await confirmTyping('inst-a', 'Delete backup');
 
@@ -881,7 +933,7 @@ describe('worlds on disk', () => {
 		await screen.findByText('Game backups');
 		const names = screen.getAllByText(/_backup_auto-/).map((el) => el.textContent);
 		expect(names).toEqual(['MyWorld_backup_auto-2', 'MyWorld_backup_auto-1']);
-		expect(screen.getAllByRole('button', { name: 'Restore this backup' })).toHaveLength(2);
+		expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(2);
 	});
 
 	it('asks to stop a running server before restoring a game backup', async () => {
@@ -891,7 +943,7 @@ describe('worlds on disk', () => {
 		});
 
 		expect(await screen.findByText('Stop the server to restore one of these.')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: 'Restore this backup' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
 	});
 
 	it('stops a running server to restore a game backup for a member who may stop it', async () => {
@@ -991,7 +1043,7 @@ describe('worlds on disk', () => {
 		);
 		session.permissions = permissions('inst-a', [actions.backupsList], [actions.auditRead]);
 		render(BackupsPanel, { instance: instance() });
-		await screen.findByText('Newest backup');
+		await screen.findAllByText('Size');
 
 		await click(button('Compare two backups'));
 		for (const box of screen.getAllByRole('checkbox')) await click(box);

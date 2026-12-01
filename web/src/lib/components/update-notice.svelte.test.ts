@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance, type UpdateStatus } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
@@ -60,11 +61,37 @@ describe('the update notice', () => {
 			expect(daemon.requests('GET', '/instances/inst-a/update-status')).toHaveLength(1)
 		);
 
-		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('region')).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Update the game' })).toBeNull();
 
 		answer(Response.json(status({ update_available: false })));
 		expect(await screen.findByText(/is the current public build\./)).toBeTruthy();
+	});
+
+	// The test on a copy reads the daemon when it mounts, so the status arriving must not
+	// rebuild it, and it comes before the update it tests.
+	it('builds the test on a copy once, and puts it before the update button', async () => {
+		let answer!: (r: Response) => void;
+		daemon.on(
+			'GET',
+			'/instances/inst-a/update-status',
+			() => new Promise<Response>((resolve) => (answer = resolve))
+		);
+		let mounts = 0;
+		const test = createRawSnippet(() => ({
+			render: () => '<p data-testid="copy-test">copy test</p>',
+			setup: () => void mounts++
+		}));
+		session.permissions = permissions('inst-a', [actions.view, actions.gameUpdate]);
+		render(UpdateNotice, { instance: instance({ modded: true }), test });
+		await vi.waitFor(() => expect(mounts).toBe(1));
+
+		answer(Response.json(status()));
+		const update = await screen.findByRole('button', { name: 'Update the game' });
+		expect(mounts).toBe(1);
+		const slot = screen.getByTestId('copy-test');
+		expect(slot.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(text(screen.getByTestId('modded-notice'))).toContain('Test it on a copy first.');
 	});
 
 	// An available update is a property of the server, stated beside it.
@@ -72,8 +99,8 @@ describe('the update notice', () => {
 		await open([actions.view], status());
 
 		expect(await screen.findByText('A newer game build is available')).toBeTruthy();
-		expect(text(screen.getByRole('alert'))).toContain('This server runs build 21981590');
-		expect(text(screen.getByRole('alert'))).toContain('the public branch is on 22110001');
+		expect(text(screen.getByRole('region'))).toContain('This server runs build 21981590');
+		expect(text(screen.getByRole('region'))).toContain('the public branch is on 22110001');
 	});
 
 	// Being on the current build is a fact about the server, not something to decide.
@@ -81,7 +108,7 @@ describe('the update notice', () => {
 		await open([actions.view, actions.gameUpdate], status({ update_available: false }));
 
 		expect(await screen.findByText(/is the current public build\./)).toBeTruthy();
-		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('region')).toBeNull();
 		expect(screen.getByRole('button', { name: 'Reinstall' })).toBeTruthy();
 	});
 
@@ -91,7 +118,7 @@ describe('the update notice', () => {
 			status({ branch: 'default_old', branch_build_id: '20460518' }),
 			instance({ game_branch: 'default_old' })
 		);
-		const alert = await screen.findByRole('alert');
+		const alert = await screen.findByRole('region');
 		expect(text(alert)).toContain('the default_old branch is on 20460518');
 		expect(text(alert)).toContain('Players need the same branch');
 	});
@@ -103,7 +130,7 @@ describe('the update notice', () => {
 			instance({ game_branch: 'public-test' })
 		);
 		expect(await screen.findByText(/Steam does not list this branch's builds/)).toBeTruthy();
-		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('region')).toBeNull();
 		expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
 	});
 
@@ -124,13 +151,13 @@ describe('the update notice', () => {
 		expect(await screen.findByText(/game build is unknown/)).toBeTruthy();
 		expect(screen.queryByText(/current public build/)).toBeNull();
 		expect(screen.queryByText(/No update check has completed yet/)).toBeNull();
-		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('region')).toBeNull();
 		expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
 	});
 
 	it('shows nothing to a member who cannot update a server that is current', async () => {
 		await open([actions.view], status({ update_available: false }));
-		await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+		await vi.waitFor(() => expect(screen.queryByRole('region')).toBeNull());
 		expect(screen.queryByText(/current public build/)).toBeNull();
 		expect(screen.queryByRole('button')).toBeNull();
 	});
@@ -142,7 +169,7 @@ describe('the update notice', () => {
 
 		expect(await screen.findByTestId('modded-notice')).toBeTruthy();
 		expect(text(screen.getByTestId('modded-notice'))).toContain(
-			'Nothing updates this server on its own — a schedule skips it and records the skip.'
+			'A new build can break a mod, and the panel cannot check which.'
 		);
 		await click(screen.getByRole('button', { name: 'Update the game' }));
 		const dialog = await screen.findByRole('dialog');

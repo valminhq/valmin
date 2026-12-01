@@ -9,6 +9,7 @@ import {
 	hourChoices,
 	monthDays,
 	readCron,
+	sameZone,
 	type CronForm,
 	formatInstant,
 	inClockChange,
@@ -257,5 +258,25 @@ describe('describeExpression', () => {
 		expect(describeCron({ ...defaultCronForm(), every: 'days', weekdays: [] })).toBe(
 			'Choose at least one day'
 		);
+	});
+});
+
+describe('sameZone', () => {
+	it('treats two names of one zone as the same', () => {
+		expect(sameZone('Europe/Kyiv', 'Europe/Kiev')).toBe(true);
+		expect(sameZone('Asia/Kolkata', 'Asia/Calcutta')).toBe(true);
+	});
+
+	it('tells apart zones whose clocks differ at any time in the next year', () => {
+		expect(sameZone('Europe/Berlin', 'Europe/London')).toBe(false);
+		expect(sameZone('America/New_York', 'America/Toronto')).toBe(true);
+		// Both on UTC in winter; only London moves its clocks.
+		expect(sameZone('Europe/London', 'Atlantic/Reykjavik')).toBe(false);
+		// The same offsets and dates, but Havana changes at midnight and New York at 02:00.
+		expect(sameZone('America/Havana', 'America/New_York')).toBe(false);
+	});
+
+	it('takes an unknown name as a different zone', () => {
+		expect(sameZone('Europe/Kyiv', 'Mars/Olympus')).toBe(false);
 	});
 });

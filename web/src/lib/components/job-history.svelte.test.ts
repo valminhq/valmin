@@ -44,7 +44,7 @@ describe('the operation history', () => {
 		expect(screen.getByText('Nothing has run yet.')).toBeTruthy();
 	});
 
-	it('names each operation, badges its outcome and says when it happened', () => {
+	it('names each operation, badges an outcome other than success and says when it happened', () => {
 		const at = hoursAgo(26);
 		open([
 			failedUpdate({ created_at: at }),
@@ -55,13 +55,13 @@ describe('the operation history', () => {
 		expect(text(failed)).toContain('Failed');
 		expect(text(failed)).toContain('yesterday');
 		expect(failed.querySelector('summary [title]')?.getAttribute('title')).toBe(formatInstant(at));
-		expect(text(row('Backup'))).toContain('Completed');
+		expect(text(row('Backup').querySelector('summary') as HTMLElement)).not.toContain('Completed');
 	});
 
 	it('marks a failed row apart from the rest', () => {
 		open([failedUpdate(), job({ job_id: 'job-2', kind: 'backup', status: 'succeeded' })]);
-		expect(row('Game update').className).toContain('border-destructive');
-		expect(row('Backup').className).not.toContain('border-destructive');
+		expect(row('Game update').className).toContain('border-l-destructive');
+		expect(row('Backup').className).not.toContain('border-l-destructive');
 	});
 
 	// The question this card exists to answer: which update failed, and why.
@@ -167,6 +167,22 @@ describe('older operations', () => {
 		expect(screen.queryByRole('button', { name: 'Show older operations' })).toBeNull();
 
 		await rerender({ instanceId: 'inst-a', jobs: [failedUpdate()], more: true, onmore });
+		await click(screen.getByRole('button', { name: 'Show older operations' }));
+		expect(onmore).toHaveBeenCalledOnce();
+	});
+
+	it('shows the folded rows before asking for more', async () => {
+		const onmore = vi.fn();
+		const jobs = Array.from({ length: 4 }, (_, i) =>
+			failedUpdate({ job_id: `job-${i}`, kind: i === 3 ? 'restart' : 'backup' })
+		);
+		open(jobs, [], [], { fold: 3, more: true, onmore });
+		expect(screen.getAllByRole('listitem')).toHaveLength(3);
+
+		await click(screen.getByRole('button', { name: 'Show older operations' }));
+		expect(screen.getAllByRole('listitem')).toHaveLength(4);
+		expect(onmore).not.toHaveBeenCalled();
+
 		await click(screen.getByRole('button', { name: 'Show older operations' }));
 		expect(onmore).toHaveBeenCalledOnce();
 	});

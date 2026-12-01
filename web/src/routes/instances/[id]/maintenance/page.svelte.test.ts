@@ -90,6 +90,29 @@ describe('the maintenance screen', () => {
 		expect(cancelled).toMatch(/Restart this server ?Cancelled/);
 	});
 
+	it('folds runs skipped for the same reason into one row with a count', async () => {
+		const skip = (n: number, day: string) =>
+			job({
+				job_id: `s-${n}`,
+				kind: 'game_update',
+				status: 'cancelled',
+				error_code: 'job_in_progress',
+				error: 'This scheduled run was skipped: the server is modded.',
+				finished_at: `2026-09-${day}T04:00:00Z`
+			});
+		await open([
+			skip(1, '25'),
+			job({ job_id: 'f-1', kind: 'game_update', status: 'failed', error: 'Steam was down.' }),
+			skip(2, '24'),
+			skip(3, '23')
+		]);
+
+		await vi.waitFor(() => expect(within(runsCard()).getAllByRole('listitem')).toHaveLength(2));
+		const [skipped, failed] = within(runsCard()).getAllByRole('listitem').map(text);
+		expect(skipped).toMatch(/Skipped ?3× since 9\/23/);
+		expect(failed).not.toContain('×');
+	});
+
 	it('says how many runs it looked at when none were missed', async () => {
 		await open([job({ status: 'succeeded' })]);
 

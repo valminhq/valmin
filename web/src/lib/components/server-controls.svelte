@@ -2,7 +2,7 @@
 	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import { cancelJob } from '#lib/api/jobs.js';
 	import { deferral } from '#lib/api/schedules.js';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { Button, type ButtonVariant } from '#lib/components/ui/button/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import PlayerWaitFields from '#lib/components/player-wait-fields.svelte';
 	import { followWait, playerWaits } from '#lib/state/player-waits.svelte.js';
@@ -16,6 +16,7 @@
 		allowed,
 		owes = false,
 		only,
+		startVariant = 'default',
 		onfailure
 	}: {
 		instance: Instance;
@@ -24,6 +25,8 @@
 		owes?: boolean;
 		/** Offer Restart alone, for a notice that asks for one. */
 		only?: 'restart';
+		/** How Start is drawn: outline where something else on the page is the main action. */
+		startVariant?: ButtonVariant;
 		/** Told each request's error, and null when a new request starts. */
 		onfailure: (error: unknown) => void;
 	} = $props();
@@ -107,6 +110,7 @@
 	>
 		{#if canStart}
 			<Button
+				variant={startVariant}
 				size="sm"
 				disabled={busy || owes}
 				onclick={() => run(() => instances.start(instance.id))}

@@ -444,6 +444,55 @@ function offsetMinutes(format: Intl.DateTimeFormat, ms: number): number {
 	return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
 }
 
+const alike = new Map<string, boolean>();
+
+/** The minutes at which the offset of format's zone changes over the year after from. */
+function changeMinutes(format: Intl.DateTimeFormat, from: number): number[] {
+	const out: number[] = [];
+	let before = offsetMinutes(format, from);
+	for (let day = 1; day <= 371; day++) {
+		const after = offsetMinutes(format, from + day * DAY);
+		if (after === before) continue;
+		let lo = Math.floor((from + (day - 1) * DAY) / MINUTE);
+		let hi = Math.floor((from + day * DAY) / MINUTE);
+		while (hi - lo > 1) {
+			const mid = Math.floor((lo + hi) / 2);
+			if (offsetMinutes(format, mid * MINUTE) === before) lo = mid;
+			else hi = mid;
+		}
+		out.push(hi);
+		before = after;
+	}
+	return out;
+}
+
+/**
+ * Whether zones a and b keep the same clock over the next year: the same offset now and
+ * changes at the same minutes. That holds for one zone under two names, such as Europe/Kyiv
+ * and Europe/Kiev, and for two zones whose rules agree. An unknown name matches nothing but
+ * itself.
+ */
+export function sameZone(a: string, b: string): boolean {
+	if (a === b) return true;
+	const key = `${a} ${b}`;
+	let same = alike.get(key);
+	if (same === undefined) {
+		// ponytail: looks one year ahead; a rule change after that shows once it comes closer.
+		try {
+			const fa = new Intl.DateTimeFormat('en-US', { timeZone: a, timeZoneName: 'longOffset' });
+			const fb = new Intl.DateTimeFormat('en-US', { timeZone: b, timeZoneName: 'longOffset' });
+			const from = Date.now();
+			same =
+				offsetMinutes(fa, from) === offsetMinutes(fb, from) &&
+				changeMinutes(fa, from).join() === changeMinutes(fb, from).join();
+		} catch {
+			same = false;
+		}
+		alike.set(key, same);
+	}
+	return same;
+}
+
 /**
  * The windows the clock changes of timeZone skip or repeat over the year after from, each
  * once. The scan runs 371 days because a weekday rule such as the last Sunday of October can

@@ -117,7 +117,7 @@
 					{#if stopsFirst}
 						{world.game_backup ? 'Stop and restore this backup' : 'Stop and load this one'}
 					{:else}
-						{world.game_backup ? 'Restore this backup' : 'Load this one instead'}
+						{world.game_backup ? 'Restore' : 'Load this one instead'}
 					{/if}
 				</Button>
 			{/if}
@@ -125,7 +125,7 @@
 				<Button
 					variant="ghost"
 					size="sm"
-					class="h-6 px-2 text-xs text-destructive hover:text-destructive"
+					class="h-6 px-2 text-xs hover:text-destructive focus-visible:text-destructive"
 					onclick={() => ((doomed = world), (confirmingDelete = true))}
 				>
 					<Trash2 />

@@ -199,7 +199,6 @@
 
 	{#if instance}
 		{@const inst = instance}
-		<ConnectionSummary instance={inst} />
 
 		{#if parked}
 			<!--
@@ -251,15 +250,9 @@
 
 		<BackupScheduleNotice instance={inst} />
 
-		<!--
-			An available update is a property of the instance, not a state it is in (`12 §2.5`):
-			the server keeps running and nothing changes until an operator says so.
-		-->
-		{#if !installOutstanding(operation)}
-			<UpdateNotice instance={inst} onchange={load} />
-			{#if inst.test_of}
-				<UpdateTestCard instance={inst} onchange={load} />
-			{/if}
+		<!-- On a test copy, the note that it is one and how it ends. -->
+		{#if !installOutstanding(operation) && inst.test_of}
+			<UpdateTestCard instance={inst} onchange={load} />
 		{/if}
 
 		{#if uncleanStop && !parked && operation?.state !== 'interrupted'}
@@ -278,7 +271,8 @@
 			</Alert.Root>
 		{/if}
 
-		<div class="grid gap-4 md:grid-cols-2 {inst.state === 'running' ? '' : 'items-start'}">
+		<div class="grid items-start gap-4 md:grid-cols-2">
+			<ConnectionSummary instance={inst} />
 			<Card.Root>
 				<Card.Header>
 					<Card.Title>Resources</Card.Title>
@@ -385,19 +379,30 @@
 					{/if}
 				</Card.Content>
 			</Card.Root>
-
-			<JobHistory
-				instanceId={inst.id}
-				jobs={history}
-				more={historyNext !== null}
-				loadingMore={loadingOlder}
-				onmore={loadOlder}
-			/>
 		</div>
 
-		{#if !installOutstanding(operation) && !inst.test_of}
+		<!-- What runs now and what ran: the update and its test on a copy above the history. -->
+		{#snippet updateTest()}
 			<UpdateTestCard instance={inst} onchange={load} />
-		{/if}
+		{/snippet}
+		<JobHistory
+			instanceId={inst.id}
+			jobs={history}
+			fold={5}
+			more={historyNext !== null}
+			loadingMore={loadingOlder}
+			onmore={loadOlder}
+		>
+			{#snippet actions()}
+				{#if !installOutstanding(operation)}
+					<UpdateNotice
+						instance={inst}
+						onchange={load}
+						test={inst.test_of ? undefined : updateTest}
+					/>
+				{/if}
+			{/snippet}
+		</JobHistory>
 
 		<Card.Root id="console">
 			<Card.Header>

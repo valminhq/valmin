@@ -26,6 +26,7 @@
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
+	import Upload from '@lucide/svelte/icons/upload';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -254,25 +255,12 @@
 		}
 	}
 
-	/** What the archive says about the mods its world was played with, '' when it recorded none. */
-	function modsLine(archive: Backup): string {
-		if (archive.mods_match_current === true) return 'Mods: same as now';
-		if (archive.mods_match_current !== false) return '';
-		const setup = archive.matching_setups?.[0];
-		return setup ? `Mods: as in ${setup.name}` : 'Mods: differ from now';
-	}
-
 	function askRestore(archive: Backup) {
 		restoring = archive;
 		restoreStops = stopsFirst;
 		// A world played with other mods is better checked before players join it.
 		startAfter = archive.mods_match_current !== false;
 		restoreOpen = true;
-	}
-
-	/** Opens or closes the rollback to setup with archive's world under the archive's row. */
-	function toggleRollBack(archive: Backup, setup: { id: string; name: string }) {
-		rollingBack = rollingBack?.archiveId === archive.id ? null : { archiveId: archive.id, setup };
 	}
 
 	function askDelete(archive: Backup) {
@@ -355,11 +343,7 @@
 	<Card.Root class="min-w-0">
 		<Card.Header>
 			<Card.Title>Backup history</Card.Title>
-			<Card.Description>
-				Archives of this server's world, newest first. Restoring one replaces the entire world-save
-				directory (worlds_local), including any other worlds in it. Mods, configuration, server
-				files and player lists are not touched.
-			</Card.Description>
+			<Card.Description>Archives of this server's world, newest first.</Card.Description>
 		</Card.Header>
 		<Card.Content class="grid gap-4">
 			{#if !canList}
@@ -368,42 +352,39 @@
 				</p>
 			{:else}
 				{#if !loading && !loadFailure}
-					{#if points.newest}
-						{@const sameArchive = points.newestConsistent?.id === points.newest.id}
-						<div
-							class="grid gap-3 {sameArchive ? '' : 'sm:grid-cols-2'}"
-							data-testid="recovery-points"
-						>
+					<!-- When the freshest backup is consistent and is the first row, the row says it all;
+					     otherwise the summary names the freshest and the freshest that can be relied on. -->
+					{#if points.newest && !(points.newestConsistent?.id === points.newest.id && list[0]?.id === points.newest.id)}
+						<div class="grid gap-3 sm:grid-cols-2" data-testid="recovery-points">
 							{@render point(
 								'Newest backup',
 								points.newest,
-								sameArchive
-									? 'Consistent, so also the newest consistent backup'
-									: 'Best-effort, copied while running'
+								points.newest.consistent ? 'Consistent' : 'Best-effort, copied while running'
 							)}
-							{#if !sameArchive}
-								{#if points.newestConsistent}
-									{@render point('Newest consistent backup', points.newestConsistent, 'Consistent')}
-								{:else}
-									<div
-										class={['grid gap-0.5 rounded-lg border p-4', warningBox]}
-										data-testid="no-consistent-backup"
-									>
-										<span class="text-xs">Newest consistent backup</span>
-										<span class="font-medium">None</span>
-										<span class="text-xs">
-											{#if cursor}
-												None among the backups loaded so far. Load older backups to look further.
-											{:else}
-												Every backup here was copied while the server was running and may not
-												restore.{canCreate ? ' Use Stop and back up to make one.' : ''}
-											{/if}
-										</span>
-									</div>
-								{/if}
+							{#if points.newestConsistent?.id === points.newest.id}
+								<!-- The freshest is the consistent one; nothing more to name. -->
+							{:else if points.newestConsistent}
+								{@render point('Newest consistent backup', points.newestConsistent, 'Consistent')}
+							{:else}
+								<div
+									class={['grid gap-0.5 rounded-lg border p-4', warningBox]}
+									data-testid="no-consistent-backup"
+								>
+									<span class="text-xs">Newest consistent backup</span>
+									<span class="font-medium">None</span>
+									<span class="text-xs">
+										{#if cursor}
+											None among the backups loaded so far. Load older backups to look further.
+										{:else}
+											Every backup here was copied while the server was running and may not restore.{canCreate
+												? ' Use Stop and back up to make one.'
+												: ''}
+										{/if}
+									</span>
+								</div>
 							{/if}
 						</div>
-					{:else}
+					{:else if !points.newest}
 						<div class="grid gap-0.5 rounded-lg border bg-muted/40 p-4">
 							<span class="text-xs text-muted-foreground">Newest backup</span>
 							<span class="font-medium">Nothing has been backed up yet</span>
@@ -414,51 +395,38 @@
 					{/if}
 				{/if}
 				{#if canCreate}
-					<!--
-					The two controls are not two speeds of the same thing, and the copy is the only
-					place that difference is visible. A quiesced archive stops the server, which is what
-					makes it trustworthy; a hot copy reads a world that is being written to, so it is
-					best-effort and never the recommended one.
-				-->
-					<div class="grid gap-3 sm:grid-cols-2">
-						<div class="grid gap-2 rounded-lg border p-4">
-							<p class="text-sm font-medium">Back up now</p>
-							<p class="text-sm text-muted-foreground">
-								A running server is stopped once its world has saved and started again afterwards;
-								it is offline for the whole backup. A stopped server stays stopped.
-							</p>
-							{#if consistentRemoval}
-								<p class="text-sm text-muted-foreground">{consistentRemoval}</p>
-							{/if}
+					<!-- The two are not two speeds of the same thing: stopping is what makes an archive
+					     trustworthy, and a copy taken while running reads a world being written to. -->
+					<div class="grid gap-2">
+						<div class="flex flex-wrap gap-2">
 							<Button
 								size="sm"
-								class="justify-self-start"
 								disabled={busy !== null}
 								onclick={() =>
 									instance.state === 'running' ? (confirmStop = true) : take('quiesced')}
 							>
 								Stop and back up
 							</Button>
-						</div>
-						<div class="grid gap-2 rounded-lg border p-4">
-							<p class="text-sm font-medium">Back up without stopping</p>
-							<p class="text-sm text-muted-foreground">
-								Copies the world while the server runs. The backup may contain an incomplete save
-								and may not be restorable.
-							</p>
-							{#if bestEffortRemoval}
-								<p class="text-sm text-muted-foreground">{bestEffortRemoval}</p>
-							{/if}
 							<Button
 								variant="outline"
 								size="sm"
-								class="justify-self-start"
 								disabled={busy !== null}
 								onclick={() => take('hot')}
 							>
 								Back up without stopping
 							</Button>
 						</div>
+						<p class="text-sm text-muted-foreground">
+							{#if instance.state === 'running'}
+								Without stopping, the copy can hold a half-written save that will not restore.
+							{/if}
+							{#if consistentRemoval && consistentRemoval === bestEffortRemoval}
+								{consistentRemoval}
+							{:else}
+								{#if consistentRemoval}Stop and back up: {consistentRemoval}{/if}
+								{#if bestEffortRemoval}Without stopping: {bestEffortRemoval}{/if}
+							{/if}
+						</p>
 					</div>
 				{/if}
 
@@ -526,7 +494,14 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="grid gap-2 md:grid-cols-[minmax(0,1.3fr)_9rem_minmax(0,1fr)_5rem]">
+					{#if canRestore && list.some((archive) => archive.kept_for_setup)}
+						<p id="backups-kept-note" class="text-sm text-muted-foreground">
+							A backup kept with a version can be deleted once no version in Mod history keeps it.
+						</p>
+					{/if}
+					<div
+						class="grid gap-2 md:grid-cols-[minmax(0,1.3fr)_8.5rem_minmax(0,1.6fr)_5.5rem] md:gap-0 lg:grid-cols-[11rem_8.5rem_minmax(8rem,1fr)_5.5rem_auto]"
+					>
 						<div
 							class="hidden gap-3 px-3 text-xs font-medium text-muted-foreground md:col-span-full md:grid md:grid-cols-subgrid"
 						>
@@ -534,11 +509,13 @@
 							<span>Consistency</span>
 							<span>Reason</span>
 							<span>Size</span>
+							<span class="sr-only">Actions</span>
 						</div>
 						<ul class="grid gap-2 md:contents">
 							{#each list as archive (archive.id)}
+								{@const name = `the backup from ${when(archive.created_at)}`}
 								<li
-									class="grid gap-3 rounded-lg border p-3 md:col-span-full md:grid-cols-subgrid md:items-baseline"
+									class="grid gap-3 rounded-lg border p-3 md:col-span-full md:grid-cols-subgrid md:items-baseline md:gap-y-2 md:rounded-none md:border-x-0 md:border-b-0 md:px-3 md:py-2"
 								>
 									<div class="grid gap-0.5">
 										<span class="text-xs text-muted-foreground md:hidden">Created</span>
@@ -555,8 +532,11 @@
 										{:else}
 											<span>{when(archive.created_at)}</span>
 										{/if}
-										<span class="font-mono text-xs text-muted-foreground">{archive.world_name}</span
-										>
+										{#if archive.world_name !== instance.world_name}
+											<span class="font-mono text-xs text-muted-foreground"
+												>{archive.world_name}</span
+											>
+										{/if}
 									</div>
 									<div class="grid justify-items-start gap-0.5">
 										<span class="text-xs text-muted-foreground md:hidden">Consistency</span>
@@ -565,11 +545,9 @@
 											restore, so it is on every row rather than only on the row that lacks it.
 										-->
 										{#if !archive.consistent}
-											<Badge variant="secondary">Best-effort</Badge>
-											<span class="text-xs text-muted-foreground">copied while running</span>
+											<Badge variant="warning-outline">Best-effort</Badge>
 										{:else}
 											<Badge variant="outline">Consistent</Badge>
-											<span class="text-xs text-muted-foreground">server was stopped</span>
 										{/if}
 									</div>
 									<div class="grid justify-items-start gap-0.5">
@@ -582,17 +560,23 @@
 											<span class="text-xs text-muted-foreground">removed at the next prune</span>
 										{/if}
 										{#if archive.kept_for_setup}
-											<Badge variant="outline">Kept with a version</Badge>
-											<span class="text-xs text-muted-foreground"
-												>{archive.linked_setups?.length
-													? archive.linked_setups.map((s) => s.name).join(', ')
-													: 'linked to a mod history version'}</span
-											>
-										{/if}
-										{#if modsLine(archive)}
-											<span class="text-xs text-muted-foreground" data-testid="backup-mods"
-												>{modsLine(archive)}</span
-											>
+											{@const linked = archive.linked_setups ?? []}
+											<!-- The versions are listed only to those who may open Mod history. -->
+											{#if linked.length > 0}
+												<Badge
+													variant="outline"
+													href="{resolve('/instances/[id]/setups', {
+														id: instance.id
+													})}{linked.length === 1
+														? `?setup=${encodeURIComponent(linked[0].id)}`
+														: ''}"
+													>{linked.length > 1
+														? `Kept with ${linked.length} versions`
+														: 'Kept with a version'}</Badge
+												>
+											{:else}
+												<Badge variant="outline">Kept with a version</Badge>
+											{/if}
 										{/if}
 										{#if archive.confirmed_at}
 											<span class="text-xs text-muted-foreground" data-testid="backup-unchanged"
@@ -602,9 +586,11 @@
 									</div>
 									<div class="grid gap-0.5">
 										<span class="text-xs text-muted-foreground md:hidden">Size</span>
-										<span class="tabular-nums">{formatBytes(archive.size_bytes)}</span>
+										<span class="whitespace-nowrap tabular-nums"
+											>{formatBytes(archive.size_bytes)}</span
+										>
 										{#if archive.world_bytes !== null}
-											<span class="text-xs text-muted-foreground tabular-nums"
+											<span class="text-xs whitespace-nowrap text-muted-foreground tabular-nums"
 												>world {formatBytes(archive.world_bytes)}</span
 											>
 										{/if}
@@ -642,69 +628,68 @@
 											{/if}
 										</div>
 									{/if}
-									<div class="flex flex-wrap gap-1 md:col-span-full md:justify-end">
-										{#if canCreate && remote?.destination_id}
-											<Button
-												variant="ghost"
-												size="sm"
-												disabled={uploading !== null}
-												onclick={() => uploadRemote(archive)}
+									<!-- On a wide screen, placed in the fifth column of the row's first line
+									     whatever follows it in the markup; narrower, on a line of its own.
+									     Restore leads; the icon actions follow at fixed places, Delete last. -->
+									<div
+										class="flex flex-wrap items-center gap-1 md:col-span-full md:justify-end lg:col-span-1 lg:col-start-5 lg:row-start-1"
+									>
+										{#if uploading === archive.id}
+											<span class="text-xs text-muted-foreground" role="status"
+												>Queuing upload…</span
 											>
-												{uploading === archive.id ? 'Queuing…' : 'Upload now'}
-											</Button>
-										{/if}
-										{#if canDownload}
-											<Button
-												variant="ghost"
-												size="sm"
-												href={backups.downloadUrl(instance.id, archive.id)}
-												download={archive.filename}
-											>
-												<Download />
-												<span>Download</span>
-											</Button>
 										{/if}
 										{#if canRestore}
 											<Button
 												variant="ghost"
 												size="sm"
 												disabled={restoreBlocked !== null}
-												title={restoreBlocked ?? undefined}
 												onclick={() => askRestore(archive)}
 											>
 												<History />
 												<span>{stopsFirst ? 'Stop and restore' : 'Restore'}</span>
 											</Button>
-											{#if archive.mods_match_current === false && archive.matching_setups?.[0]}
-												{@const version = archive.matching_setups[0]}
-												<Button
-													variant="ghost"
-													size="sm"
-													title="Roll back to {version.name}, the mods this world was played with, and restore this world"
-													aria-expanded={rollingBack?.archiveId === archive.id}
-													disabled={rolling}
-													onclick={() => toggleRollBack(archive, version)}
-												>
-													<History />
-													<span>Restore with its mods</span>
-												</Button>
-											{/if}
-											<!-- The title sits on a wrapper: a disabled button takes no pointer events. -->
-											<span
-												title={archive.kept_for_setup
-													? 'A mod history version keeps this backup. Delete that version first.'
-													: undefined}
+										{/if}
+										{#if canDownload}
+											<!-- A download from the API, not a page of the app. -->
+											<!-- eslint-disable svelte/no-navigation-without-resolve -->
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												href={backups.downloadUrl(instance.id, archive.id)}
+												download={archive.filename}
+												aria-label="Download {name}"
+												title="Download"
 											>
-												<Button
-													variant="ghost"
-													size="sm"
-													disabled={jobRunning || rolling || archive.kept_for_setup}
-													onclick={() => askDelete(archive)}
-												>
-													<Trash2 />
-													<span>Delete</span>
-												</Button>
-											</span>
+												<Download />
+											</Button>
+											<!-- eslint-enable svelte/no-navigation-without-resolve -->
+										{/if}
+										{#if canCreate && remote?.destination_id && remote.enabled}
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												disabled={uploading !== null}
+												aria-label="Upload {name} now"
+												title="Upload now"
+												onclick={() => uploadRemote(archive)}
+											>
+												<Upload />
+											</Button>
+										{/if}
+										{#if canRestore}
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												class="hover:text-destructive focus-visible:text-destructive"
+												disabled={jobRunning || rolling || archive.kept_for_setup}
+												aria-describedby={archive.kept_for_setup ? 'backups-kept-note' : undefined}
+												aria-label="Delete {name}"
+												title="Delete"
+												onclick={() => askDelete(archive)}
+											>
+												<Trash2 />
+											</Button>
 										{/if}
 									</div>
 									{#if rollingBack?.archiveId === archive.id}
@@ -838,14 +823,13 @@
 -->
 <DestructiveConfirm
 	bind:open={restoreOpen}
-	title="Restore backup for {instance.world_name}?"
+	title="Restore the backup from {restoring ? when(restoring.created_at) : ''}?"
 	description="{restoreStops
-		? 'Connected players are disconnected while the server saves the world and stops. Then the'
-		: 'The'} entire world-save directory (worlds_local), including any other worlds in it, is replaced by the archive taken {restoring
-		? when(restoring.created_at)
-		: ''}. Mods, configuration, server files and player lists are not touched. The panel first backs up what is there now, if anything, as a pre restore backup{restoreStops
-		? ', so play up to the stop can be restored again.'
-		: ', and leaves this server stopped afterwards so you can check it before starting.'}"
+		? 'Players are disconnected while the server stops. '
+		: ''}Every world on this server is replaced by this backup; mods and player lists are not. What is there now is backed up first.{restoreStops &&
+	canStart
+		? ''
+		: ' The server stays stopped.'}"
 	confirmLabel={restoreStops ? 'Stop and restore' : 'Restore backup'}
 	onconfirm={restore}
 >
@@ -861,10 +845,7 @@
 			class={['grid justify-items-start gap-2 rounded-md border p-3 text-sm', warningBox]}
 			data-testid="restore-mods-warning"
 		>
-			<span
-				>This world was played with other mods than are installed now, so it would start with mods
-				it was not played with.</span
-			>
+			<span>This world was played with other mods than are installed now.</span>
 			{#if setup}
 				<Button
 					variant="outline"

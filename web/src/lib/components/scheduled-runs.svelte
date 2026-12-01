@@ -17,6 +17,21 @@
 	let failure = $state<unknown>(null);
 
 	const missed = $derived(runs.filter((j) => j.status === 'failed' || j.status === 'cancelled'));
+	// Runs of one kind that ended the same way for the same reason, as one row: the newest run,
+	// how many there were, and the earliest time among them. Newest group first.
+	const groups = $derived.by(() => {
+		const byReason: Record<string, { run: Job; count: number; since: string }> = {};
+		for (const run of missed) {
+			const key = [run.kind, outcome(run).text, run.error ?? ''].join('\u0000');
+			const at = run.finished_at ?? run.created_at;
+			const group = byReason[key];
+			if (group) {
+				group.count++;
+				if (at < group.since) group.since = at;
+			} else byReason[key] = { run, count: 1, since: at };
+		}
+		return Object.values(byReason);
+	});
 
 	$effect(() => {
 		const id = instanceId;
@@ -75,13 +90,16 @@
 			</p>
 		{:else}
 			<ul class="max-h-72 divide-y overflow-y-auto rounded-lg border">
-				{#each missed as run (run.job_id)}
+				{#each groups as { run, count, since } (run.job_id)}
 					{@const result = outcome(run)}
 					{@const at = run.finished_at ?? run.created_at}
 					<li class="grid gap-0.5 px-3 py-1.5 text-sm">
 						<div class="flex flex-wrap items-center gap-x-2">
 							<span class="font-medium">{kindLabel(run.kind)}</span>
 							<Badge variant={result.variant}>{result.text}</Badge>
+							{#if count > 1}
+								<span class="text-muted-foreground">{count}× since {inZone(since, viewer)}</span>
+							{/if}
 							<span class="ml-auto text-muted-foreground">{inZone(at, viewer)} {viewer}</span>
 						</div>
 						{#if run.error}<p class="text-xs text-muted-foreground">{run.error}</p>{/if}

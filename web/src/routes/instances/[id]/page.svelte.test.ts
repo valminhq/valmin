@@ -403,6 +403,8 @@ describe('the operation history', () => {
 				next_cursor: null
 			})
 		);
+		// The first click shows the loaded rows the overview folds away; the second fetches.
+		await click(screen.getByRole('button', { name: 'Show older operations' }));
 		await click(screen.getByRole('button', { name: 'Show older operations' }));
 		expect(await screen.findByText('Game update')).toBeTruthy();
 

@@ -148,7 +148,7 @@
 				{@render reason(upgradeBlocked)}
 				{#if !upgradeBlocked?.install}
 					<div class="grid gap-3">
-						<div class="grid gap-2 rounded-lg border p-4">
+						<div class="grid gap-2 rounded-lg bg-muted p-4">
 							<p class="text-sm font-medium">Reset zones</p>
 							<p class="text-sm text-muted-foreground">
 								Removes everything in generated zones away from player bases, so they generate again
@@ -168,6 +168,7 @@
 							</div>
 							<Button
 								size="sm"
+								variant="destructive"
 								class="justify-self-start"
 								disabled={upgradeBlocked !== null || !distanceValid}
 								onclick={() =>
@@ -182,7 +183,7 @@
 									)}>Reset zones</Button
 							>
 						</div>
-						<div class="grid gap-2 rounded-lg border p-4">
+						<div class="grid gap-2 rounded-lg bg-muted p-4">
 							<p class="text-sm font-medium">Content upgrade</p>
 							<p class="text-sm text-muted-foreground">
 								Adds content from a game update to areas that were already explored.
@@ -193,6 +194,7 @@
 							</div>
 							<Button
 								size="sm"
+								variant="outline"
 								class="justify-self-start"
 								disabled={upgradeBlocked !== null || !operationValid}
 								onclick={() =>
@@ -203,7 +205,7 @@
 									)}>Upgrade</Button
 							>
 						</div>
-						<div class="grid gap-2 rounded-lg border p-4">
+						<div class="grid gap-2 rounded-lg bg-muted p-4">
 							<p class="text-sm font-medium">World clean</p>
 							<p class="text-sm text-muted-foreground">
 								Removes objects and locations left by uninstalled mods, duplicates, and extra saved
@@ -211,6 +213,7 @@
 							</p>
 							<Button
 								size="sm"
+								variant="destructive"
 								class="justify-self-start"
 								disabled={upgradeBlocked !== null}
 								onclick={() =>
@@ -229,7 +232,7 @@
 				<h3 id="fresh-world" class="text-sm font-semibold">FreshWorld</h3>
 				{@render reason(freshBlocked)}
 				{#if !freshBlocked?.install}
-					<div class="grid gap-2 rounded-lg border p-4">
+					<div class="grid gap-2 rounded-lg bg-muted p-4">
 						<p class="text-sm font-medium">Run now</p>
 						<p class="text-sm text-muted-foreground">
 							Restores zones, resources and locations the way the mod's own settings describe,
@@ -237,6 +240,7 @@
 						</p>
 						<Button
 							size="sm"
+							variant="destructive"
 							class="justify-self-start"
 							disabled={freshBlocked !== null}
 							onclick={() =>
