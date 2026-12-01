@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { importBlocked } from '#lib/blocked.js';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { onMount } from 'svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import { latestCall } from '#lib/latest.js';
 	import { backups, type Backup, type OrphanedBackup } from '#lib/api/backups.js';
-	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
+	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -53,14 +54,7 @@
 	);
 
 	// The same refusal the upload card gives: the daemon only imports into a stopped server.
-	const blocked = $derived.by(() => {
-		if (jobRunning || sending) return 'An import is running. Wait for it to finish.';
-		if (instance.state === 'running') return 'This server is running. Stop it to import a world.';
-		if (instance.state !== 'stopped') {
-			return `${stateSentence(instance.state)} A world is imported into a stopped server.`;
-		}
-		return null;
-	});
+	const blocked = $derived(importBlocked({ state: instance.state, busy: jobRunning || sending }));
 	const ready = $derived(
 		canImport && blocked === null && archive !== '' && (candidates.length === 0 || world !== '')
 	);

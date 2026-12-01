@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { worldToolBlocked } from '#lib/blocked.js';
 	import { stopsFirstFor } from '#lib/nav.js';
 	import { resolve } from '$app/paths';
 	import {
 		actions,
 		instances,
-		stateSentence,
 		type CommandCapabilities,
 		type Instance,
 		type WorldToolRequest
@@ -21,11 +21,6 @@
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
 	type Tool = WorldToolRequest['tool'];
-
-	/** The catalogue search for a mod: its name without the author. */
-	function install(fullName: string) {
-		return { name: fullName, query: fullName.slice(fullName.indexOf('-') + 1) };
-	}
 
 	let caps = $state<CommandCapabilities | null>(null);
 	let failure = $state<unknown>(null);
@@ -54,27 +49,13 @@
 	}
 
 	/** Why a tool's actions cannot run, with the mod to install when that is the reason. */
-	function blocked(tool: Tool): { text: string; install?: { name: string; query: string } } | null {
-		if (!caps) return { text: 'Checking which mods this server has.' };
-		if (!caps.world_tools[tool]) {
-			const mod = caps.packages[tool];
-			return { text: `Install ${mod} to use these actions.`, install: install(mod) };
-		}
-		if (caps.command_channel !== 'rcon') {
-			return {
-				text: `Install ${caps.packages.rcon}: Valmin sends the command over RCON.`,
-				install: install(caps.packages.rcon)
-			};
-		}
-		if (jobRunning || sending) return { text: 'A world tool is running. Wait for it to finish.' };
-		if (instance.state !== 'stopped' && !stopsFirst) {
-			const now = instance.state === 'running' ? '' : `${stateSentence(instance.state)} `;
-			return {
-				text: `${now}Stop the server first: Valmin backs up the world, starts the server, and runs the command.`
-			};
-		}
-		return null;
-	}
+	const blocked = (tool: Tool) =>
+		worldToolBlocked(tool, {
+			caps,
+			busy: jobRunning || sending,
+			state: instance.state,
+			stopsFirst
+		});
 
 	/** A tool on a running server stops it first, for a member who may stop it. */
 	const stopsFirst = $derived(stopsFirstFor(instance.state, session.allowed(instance.id)));

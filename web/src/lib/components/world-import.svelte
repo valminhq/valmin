@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
+	import { importBlocked } from '#lib/blocked.js';
+	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -30,14 +31,7 @@
 	 * Why an import cannot start right now, or null when it can. The daemon refuses an import
 	 * into a server that is not stopped (C19); this makes the refusal legible before the click.
 	 */
-	const blocked = $derived.by(() => {
-		if (jobRunning || sending) return 'An import is running. Wait for it to finish.';
-		if (instance.state === 'running') return 'This server is running. Stop it to import a world.';
-		if (instance.state !== 'stopped') {
-			return `${stateSentence(instance.state)} A world is imported into a stopped server.`;
-		}
-		return null;
-	});
+	const blocked = $derived(importBlocked({ state: instance.state, busy: jobRunning || sending }));
 	const ready = $derived(canImport && blocked === null && files.length > 0);
 
 	async function start() {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rollbackBlocked, rollbackDescription } from '#lib/blocked.js';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
 	import { warningBox } from '#lib/tone.js';
@@ -75,30 +76,19 @@
 	const withWorld = $derived(chosenWorld !== null && canRestoreWorld);
 	const modsOnly = $derived(!(canManage && restoreSettings));
 
-	const blocked = $derived.by(() => {
-		if (busy || rolling) return 'Wait for the current task to finish.';
-		if (!stopped && !running) {
-			return instance.state === 'error'
-				? 'This server needs a check first; open its overview.'
-				: 'Wait for this server to finish starting or stopping.';
-		}
-		if (running && !canStop)
-			return "You can't stop this server, so it can't be rolled back while it runs.";
-		if (!preview) return 'Load a current preview before rolling back.';
-		if (!preview.ready) return 'Resolve the preview problems before rolling back.';
-		return null;
-	});
+	const blocked = $derived(
+		rollbackBlocked({ busy: busy || rolling, state: instance.state, canStop, preview })
+	);
 
 	const description = $derived(
-		"This replaces the server's managed mods and configuration files" +
-			(modsOnly ? '' : ', and its launch and backup settings,') +
-			' with this version, after saving the current one as an automatic version, so the rollback can be undone.' +
-			(withWorld && chosenWorld
-				? ` It also replaces the current world with the backup taken ${formatInstant(chosenWorld.created_at)}, after archiving it. Everything played since then is lost.` +
-					(chosenWorld.mods_match === false ? ' That world was played with other mods.' : '')
-				: ' World files are unchanged.') +
-			(running ? ' The server is stopped first.' : '') +
-			' Valmin rolls the change back if it fails to apply.'
+		rollbackDescription({
+			modsOnly,
+			world:
+				withWorld && chosenWorld
+					? { at: formatInstant(chosenWorld.created_at), modsMatch: chosenWorld.mods_match }
+					: null,
+			running
+		})
 	);
 
 	// Keyed on the id, so a re-read of the same server's row does not read the preview again.
