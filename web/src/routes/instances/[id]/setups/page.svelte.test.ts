@@ -309,6 +309,27 @@ describe('Saved setups', () => {
 		});
 	});
 
+	// Save version has no confirmation in front of it, so a second click must not save twice.
+	it('holds Save version until the daemon answers', async () => {
+		serve();
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		daemon.on('POST', '/instances/inst-a/setups', async () => {
+			await answered;
+			return Response.json(job());
+		});
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
+		await open();
+		const save = screen.getByRole('button', { name: 'Save version' }) as HTMLButtonElement;
+
+		await fireEvent.click(save);
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/setups')).toHaveLength(1)
+		);
+		expect(save.disabled).toBe(true);
+		answer();
+	});
+
 	it('backs up the world now and links it when chosen', async () => {
 		session.permissions = permissions('inst-a', [actions.setupsManage, actions.backupsCreate]);
 		serve();

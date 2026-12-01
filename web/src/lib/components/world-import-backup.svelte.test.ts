@@ -113,6 +113,25 @@ describe('the import from a backup panel', () => {
 		expect(await screen.findByText(/Archiving the old world/)).toBeTruthy();
 	});
 
+	it('cannot be started again before the daemon answers', async () => {
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		daemon.on('POST', target, async () => {
+			await answered;
+			return Response.json(job(), { status: 202 });
+		});
+		open();
+		await choose('Server', 'live:inst-b');
+		await choose('Backup', 'bk-9');
+		await confirmImport();
+		await waitFor(() => expect(daemon.requests('POST', target)).toHaveLength(1));
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		const again = screen.getByRole('button', { name: 'Import backup' }) as HTMLButtonElement;
+		expect(again.disabled).toBe(true);
+		answer();
+	});
+
 	// Deleted servers are an administrator's list, and name the archive by filename.
 	it('offers the archives of deleted servers to an administrator only', async () => {
 		open({ admin: true });

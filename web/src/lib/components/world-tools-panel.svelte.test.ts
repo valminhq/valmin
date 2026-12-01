@@ -117,6 +117,26 @@ describe('the world tools panel', () => {
 		});
 	});
 
+	it('cannot run a tool again before the daemon answers', async () => {
+		capabilities({ upgrade_world: true, fresh_world: false });
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		daemon.on('POST', '/instances/inst-a/world-tools', async () => {
+			await answered;
+			return Response.json(job({ kind: 'world_tool', status: 'queued' }), { status: 202 });
+		});
+		await open();
+		await vi.waitFor(() => expect(button('Clean world').disabled).toBe(false));
+		await click(button('Clean world'));
+		await click(await screen.findByRole('button', { name: 'Clean the world' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/world-tools')).toHaveLength(1)
+		);
+
+		expect(button('Clean world').disabled).toBe(true);
+		answer();
+	});
+
 	it('stops a running server first for a member who may stop it', async () => {
 		capabilities({ upgrade_world: true, fresh_world: false });
 		daemon.on('POST', '/instances/inst-a/world-tools', () =>

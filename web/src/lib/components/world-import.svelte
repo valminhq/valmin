@@ -16,6 +16,8 @@
 	let confirming = $state(false);
 	let jobId = $state<string | null>(null);
 	let jobRunning = $state(false);
+	/** True from a confirmed start until the daemon answers, so the start cannot be sent twice. */
+	let sending = $state(false);
 	let failure = $state<unknown>(null);
 
 	// Both pickers feed one upload. An operator uses one or the other; if they use both, the
@@ -29,7 +31,7 @@
 	 * into a server that is not stopped (C19); this makes the refusal legible before the click.
 	 */
 	const blocked = $derived.by(() => {
-		if (jobRunning) return 'An import is running. Wait for it to finish.';
+		if (jobRunning || sending) return 'An import is running. Wait for it to finish.';
 		if (instance.state === 'running') return 'This server is running. Stop it to import a world.';
 		if (instance.state !== 'stopped') {
 			return `${stateSentence(instance.state)} A world is imported into a stopped server.`;
@@ -39,6 +41,8 @@
 	const ready = $derived(canImport && blocked === null && files.length > 0);
 
 	async function start() {
+		if (sending) return;
+		sending = true;
 		failure = null;
 		try {
 			const job = await instances.importWorld(instance.id, files, allowBackupVariant);
@@ -46,6 +50,8 @@
 			jobRunning = true;
 		} catch (err) {
 			failure = err;
+		} finally {
+			sending = false;
 		}
 	}
 </script>

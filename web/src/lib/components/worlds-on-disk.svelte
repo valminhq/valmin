@@ -40,7 +40,13 @@
 	/** Deleting a world is the same capability as replacing one, on a stopped server only. */
 	const canDelete = $derived(mayRestore && instance.state === 'stopped');
 
+	/** True from a confirmed restore or delete until the list is read again, so neither can be
+	 * sent twice. */
+	let sending = $state(false);
+
 	async function remove(world: WorldOnDisk) {
+		if (sending) return;
+		sending = true;
 		failure = null;
 		try {
 			jobId = (await instances.deleteWorldOnDisk(instance.id, world.name)).job_id;
@@ -48,10 +54,14 @@
 			onchange?.();
 		} catch (err) {
 			failure = err;
+		} finally {
+			sending = false;
 		}
 	}
 
 	async function restore(world: WorldOnDisk) {
+		if (sending) return;
+		sending = true;
 		failure = null;
 		try {
 			const around = pickedStops ? { stop: true, start: startAfter && canStart } : undefined;
@@ -60,6 +70,8 @@
 			onchange?.();
 		} catch (err) {
 			failure = err;
+		} finally {
+			sending = false;
 		}
 	}
 
@@ -111,6 +123,7 @@
 					variant="ghost"
 					size="sm"
 					class="h-6 px-2 text-xs"
+					disabled={sending}
 					onclick={() => ((picked = world), (pickedStops = stopsFirst), (confirming = true))}
 				>
 					<History />
@@ -126,6 +139,7 @@
 					variant="ghost"
 					size="sm"
 					class="h-6 px-2 text-xs hover:text-destructive focus-visible:text-destructive"
+					disabled={sending}
 					onclick={() => ((doomed = world), (confirmingDelete = true))}
 				>
 					<Trash2 />
