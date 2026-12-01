@@ -29,6 +29,7 @@
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import WorldModifiers from '#lib/components/world-modifiers.svelte';
+	import { setModifiers } from '#lib/modifiers.js';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 
 	const containerID = $derived(page.params.container_id ?? '');
@@ -121,9 +122,6 @@
 		if (!ready) return;
 		busy = true;
 		failure = null;
-		const setModifiers = Object.fromEntries(
-			Object.entries(modifiers).filter(([, value]) => value.trim() !== '')
-		);
 		const body: AdoptInstance = {
 			name: name.trim(),
 			server_name: serverName.trim(),
@@ -132,7 +130,7 @@
 			public: isPublic,
 			crossplay,
 			preset,
-			modifiers: setModifiers,
+			modifiers: setModifiers(modifiers),
 			extra_args: extraArgs,
 			mem_limit_mb: memLimitMB,
 			cpu_limit: parsedCPULimit
