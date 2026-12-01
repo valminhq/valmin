@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stopsFirstFor } from '#lib/nav.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -29,9 +30,7 @@
 	const canClone = $derived(session.allowed(id).includes(actions.clone));
 	const canStart = $derived(session.allowed(id).includes(actions.start));
 	/** A running source is stopped first, so it is copied at rest, for a member who may stop it. */
-	const stopsFirst = $derived(
-		source?.state === 'running' && session.allowed(id).includes(actions.stop)
-	);
+	const stopsFirst = $derived(stopsFirstFor(source?.state, session.allowed(id)));
 	let startAfter = $state(true);
 	const ready = $derived(
 		canClone && (source?.state === 'stopped' || stopsFirst) && name.trim() !== '' && !busy

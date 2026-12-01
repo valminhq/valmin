@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import {
 	canCompare,
+	canScheduleAny,
 	loginWithReturn,
 	returnPath,
 	serverSections,
 	shellRedirect,
+	stopsFirstFor,
 	switchServerPath,
 	type ShellSession
 } from './nav';
@@ -132,6 +134,31 @@ describe('canCompare', () => {
 		{ held: [], can: false }
 	])('needs settings, mods and configuration edits ($held)', ({ held, can }) => {
 		expect(canCompare(held)).toBe(can);
+	});
+});
+
+describe('canScheduleAny', () => {
+	it.each([
+		{ held: [actions.backupsCreate], can: true },
+		{ held: [actions.restart], can: true },
+		{ held: [actions.gameUpdate], can: true },
+		{ held: [actions.stop], can: true },
+		{ held: [actions.start, actions.settings], can: false },
+		{ held: [], can: false }
+	])('holds the action of some schedule kind ($held)', ({ held, can }) => {
+		expect(canScheduleAny(held)).toBe(can);
+	});
+});
+
+describe('stopsFirstFor', () => {
+	it.each([
+		{ state: 'running', held: [actions.stop], stops: true },
+		{ state: 'running', held: [actions.start], stops: false },
+		{ state: 'stopped', held: [actions.stop], stops: false },
+		{ state: 'starting', held: [actions.stop], stops: false },
+		{ state: undefined, held: [actions.stop], stops: false }
+	] as const)('stops a $state server first when holding $held', ({ state, held, stops }) => {
+		expect(stopsFirstFor(state, held)).toBe(stops);
 	});
 });
 

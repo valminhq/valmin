@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stopsFirstFor } from '#lib/nav.js';
 	import { formatBytes, formatInstant } from '#lib/format.js';
 	import { actions, instances, type Instance, type WorldOnDisk } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -31,7 +32,7 @@
 	 * same job. It needs the server stopped, which it does first for a member who may stop it. */
 	const mayRestore = $derived(allowed.includes(actions.worldImport));
 	const canStart = $derived(allowed.includes(actions.start));
-	const stopsFirst = $derived(instance.state === 'running' && allowed.includes(actions.stop));
+	const stopsFirst = $derived(stopsFirstFor(instance.state, allowed));
 	const canRestore = $derived(mayRestore && (instance.state === 'stopped' || stopsFirst));
 	let startAfter = $state(true);
 	/** Whether the open replace dialog stops the server, fixed when it opens. */

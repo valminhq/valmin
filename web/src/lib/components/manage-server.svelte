@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canCompare } from '#lib/nav.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { actions, instances, isTransient, type Instance } from '#lib/api/instances.js';
@@ -31,13 +32,8 @@
 	const id = $derived(instance.id);
 	const allowed = $derived(session.allowed(id));
 	const canClone = $derived(allowed.includes(actions.clone));
-	// The manifest is settings plus mods plus whole config files, so it needs all three; the same
-	// conjunction the daemon checks.
-	const canShare = $derived(
-		allowed.includes(actions.settings) &&
-			allowed.includes(actions.modsList) &&
-			allowed.includes(actions.configEdit)
-	);
+	// The manifest is settings plus mods plus whole config files, the same reach as a comparison.
+	const canShare = $derived(canCompare(allowed));
 	const canDelete = $derived(allowed.includes(actions.remove));
 
 	let failure = $state<unknown>(null);

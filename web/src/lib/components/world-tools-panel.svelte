@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stopsFirstFor } from '#lib/nav.js';
 	import { resolve } from '$app/paths';
 	import {
 		actions,
@@ -76,9 +77,7 @@
 	}
 
 	/** A tool on a running server stops it first, for a member who may stop it. */
-	const stopsFirst = $derived(
-		instance.state === 'running' && session.allowed(instance.id).includes(actions.stop)
-	);
+	const stopsFirst = $derived(stopsFirstFor(instance.state, session.allowed(instance.id)));
 	/** Whether the open confirmation stops the server, fixed when it opens. */
 	let confirmStops = $state(false);
 	const upgradeBlocked = $derived(blocked('upgrade_world'));

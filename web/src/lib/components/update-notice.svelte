@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { stopsFirstFor } from '#lib/nav.js';
 	import { actions, instances, type Instance, type UpdateStatus } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import type { Snippet } from 'svelte';
@@ -34,7 +35,7 @@
 	const canUpdate = $derived(allowed.includes(actions.gameUpdate));
 	const canStart = $derived(allowed.includes(actions.start));
 	/** An update on a running server stops it first, for a member who may stop it. */
-	const stopsFirst = $derived(instance.state === 'running' && allowed.includes(actions.stop));
+	const stopsFirst = $derived(stopsFirstFor(instance.state, allowed));
 	/** Whether the open confirmation stops the server, fixed when it opens. */
 	let confirmStops = $state(false);
 	let startAfter = $state(true);
