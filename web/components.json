@@ -14,7 +14,7 @@
 	"typescript": true,
 	"registry": "https://shadcn-svelte.com/registry",
 	"style": "nova",
-	"iconLibrary": "hugeicons",
+	"iconLibrary": "lucide",
 	"menuColor": "default",
 	"menuAccent": "bold"
 }

@@ -40,7 +40,7 @@
 	type Draft = ReplaceGrant;
 	type Conflict = { current: Grant | null; etag: string; revoke: boolean };
 
-	const id = $derived(page.params.id!);
+	const id = $derived(page.params.id ?? '');
 	let instance = $state<Instance | null>(null);
 	let catalogue = $state<GrantPage | null>(null);
 	let people = $state<User[]>([]);

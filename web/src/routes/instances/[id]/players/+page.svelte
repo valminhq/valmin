@@ -27,9 +27,9 @@
 	let seenLoaded = $state(false);
 	let seenFailure = $state<unknown>(null);
 	let capabilities = $state<CommandCapabilities | null>(null);
-	let revisions = $state<Record<PlayerListKind, number>>({ admins: 0, bans: 0, permitted: 0 });
+	const revisions = $state<Record<PlayerListKind, number>>({ admins: 0, bans: 0, permitted: 0 });
 	// Each list as last loaded or saved by its editor, so a seen account shows what it is on.
-	let listed = $state<Record<PlayerListKind, string[]>>({ admins: [], bans: [], permitted: [] });
+	const listed = $state<Record<PlayerListKind, string[]>>({ admins: [], bans: [], permitted: [] });
 
 	const allowed = $derived(session.allowed(id));
 	const canManage = $derived(allowed.includes(actions.playersManage));

@@ -35,7 +35,7 @@
 			<p class="text-muted-foreground">
 				Steam's news could not be reached.
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-				<a class="underline" href={STEAM_NEWS_URL} target="_blank" rel="noreferrer">
+				<a class="underline" href={STEAM_NEWS_URL} target="_blank" rel="noopener noreferrer">
 					Read the patch notes on Steam
 				</a>
 			</p>
@@ -45,7 +45,7 @@
 			<p class="text-muted-foreground">
 				Steam lists no recent patch notes.
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-				<a class="underline" href={STEAM_NEWS_URL} target="_blank" rel="noreferrer">
+				<a class="underline" href={STEAM_NEWS_URL} target="_blank" rel="noopener noreferrer">
 					Open the game's news on Steam
 				</a>
 			</p>
@@ -62,10 +62,16 @@
 					</summary>
 					<pre
 						class="mt-2 max-h-72 overflow-auto font-sans text-sm whitespace-pre-wrap">{note.text}</pre>
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-					<a class="mt-2 inline-block underline" href={note.url} target="_blank" rel="noreferrer">
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						class="mt-2 inline-block underline"
+						href={note.url}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
 						Open on Steam
 					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
 				</details>
 			{/each}
 		{/if}

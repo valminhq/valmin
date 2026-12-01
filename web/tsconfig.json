@@ -4,6 +4,9 @@
 		"rewriteRelativeImportExtensions": true,
 		"sourceMap": true,
 		"strict": true,
+		"noImplicitReturns": true,
+		"noFallthroughCasesInSwitch": true,
+		"noImplicitOverride": true,
 		// svelte-check resolves .svelte files through paths, not package.json imports.
 		"paths": { "#lib": ["./src/lib/index.ts"], "#lib/*": ["./src/lib/*"] }
 	},

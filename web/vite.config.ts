@@ -5,16 +5,20 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 
+/**
+ * Runes only. Without it a component that uses no runes compiles in legacy mode, where
+ * `export let` is valid. svelte-check reads this option; eslint-plugin-svelte does not, so
+ * src/lib/lint-guard.test.ts compiles against it.
+ */
+export const compilerOptions = { runes: true };
+
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
 		sveltekit({
 			preprocess: vitePreprocess(),
 
-			// Runes only. Without it a component that uses no runes compiles in legacy mode,
-			// where `export let` is valid. svelte-check reads this option; eslint-plugin-svelte
-			// does not.
-			compilerOptions: { runes: true },
+			compilerOptions,
 
 			// SPA mode: the Go binary serves these assets from embed.FS and routes unmatched
 			// non-/api paths to the fallback. No Node in production.

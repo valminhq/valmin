@@ -134,8 +134,13 @@
 	const startTest = () =>
 		run(() => instances.startUpdateTest(id, { game: tryGame, mods: tryMods }));
 	const apply = () => run(() => instances.applyUpdateTest(id));
-	const discard = () => run(() => instances.remove(test!.copy_id, false));
-	const stopCopy = () => run(() => instances.stop(test!.copy_id));
+	/** Runs action on the test copy, when there is one. */
+	function onCopy(action: (copy: string) => Promise<{ job_id: string }>) {
+		const copy = copyId;
+		if (copy) void run(() => action(copy));
+	}
+	const discard = () => onCopy((copy) => instances.remove(copy, false));
+	const stopCopy = () => onCopy((copy) => instances.stop(copy));
 
 	function finished() {
 		jobId = null;

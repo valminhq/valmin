@@ -10,7 +10,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import Problem from '#lib/components/problem.svelte';
 
-	const token = $derived(page.params.token!);
+	const token = $derived(page.params.token ?? '');
 	let username = $state('');
 	let password = $state('');
 	let confirmation = $state('');

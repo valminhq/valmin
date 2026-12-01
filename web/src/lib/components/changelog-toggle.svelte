@@ -56,10 +56,16 @@
 				{/if}
 				{#if changelog.registry_url}
 					<!-- An address on the registry's own site, not a route of this app. -->
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-					<a class="underline" href={changelog.registry_url} target="_blank" rel="noreferrer">
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						class="underline"
+						href={changelog.registry_url}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
 						Open the package page
 					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
 				{/if}
 			{/if}
 		</div>
