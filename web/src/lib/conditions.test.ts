@@ -8,7 +8,6 @@ import {
 	conditionAgeWords,
 	conditionDetail
 } from '#lib/conditions.js';
-import { formatBytes } from '#lib/format.js';
 import { session } from '#lib/state/session.svelte.js';
 import type { User } from '#lib/api/types.js';
 
@@ -87,13 +86,7 @@ describe('bandItems', () => {
 	});
 });
 
-describe('formatBytes', () => {
-	it('scales to a readable unit', () => {
-		expect(formatBytes(900)).toBe('900 B');
-		expect(formatBytes(6.4 * 1024 * 1024)).toBe('6.4 MiB');
-		expect(formatBytes(2 * 1024 ** 3)).toBe('2.0 GiB');
-	});
-
+describe('conditionDetail without numbers', () => {
 	it('says nothing rather than NaN when the daemon sent no number', () => {
 		const lowDisk = item('low_disk', { detail: { Free: 'unknown' } });
 		expect(conditionDetail(lowDisk)).toBe(' free, below the  floor');

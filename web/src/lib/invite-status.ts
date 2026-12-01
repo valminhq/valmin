@@ -1,3 +1,4 @@
+import { DAY } from '#lib/format.js';
 import type { Invite } from '#lib/api/admin.js';
 
 /** Where an invite stands: still redeemable, or which way it stopped being so. */
@@ -16,7 +17,6 @@ export function inviteStatus(
 	return Date.parse(invite.expires_at) <= now ? 'expired' : 'active';
 }
 
-const day = 86_400_000;
 const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
 	['day', 86400],
 	['hour', 3600],
@@ -35,5 +35,5 @@ export function expiresIn(expiresAt: string, now: number): string {
 
 /** Whether an invite expires within a day of `now` (epoch milliseconds). */
 export function expiringSoon(expiresAt: string, now: number): boolean {
-	return Date.parse(expiresAt) - now < day;
+	return Date.parse(expiresAt) - now < DAY;
 }

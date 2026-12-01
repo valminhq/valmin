@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { AreaChart } from 'layerchart';
 	import { instances } from '#lib/api/instances.js';
-	import { viewerZone, formatInstant } from '#lib/format.js';
+	import { DAY, viewerZone, formatInstant } from '#lib/format.js';
 	import {
 		playerHistory,
 		type PlayerHistoryRange,
@@ -16,7 +16,6 @@
 	import Problem from '#lib/components/problem.svelte';
 
 	let { instanceId }: { instanceId: string } = $props();
-	const DAY = 86_400_000;
 	let days = $state(1);
 	let fixedEnd = $state<number | null>(null);
 	let history = $state<{ range: PlayerHistoryRange; points: PlayerObservation[] } | null>(null);

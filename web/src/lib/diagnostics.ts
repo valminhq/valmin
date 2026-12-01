@@ -1,3 +1,4 @@
+import { plural } from '#lib/format.js';
 import type { DiagnosticCheck, DiagnosticInstance, DiagnosticsReport } from '#lib/api/admin.js';
 
 /** How many checks have each status. */
@@ -65,7 +66,6 @@ export function verdict(report: DiagnosticsReport | null): {
 	const servers = (report?.instances ?? []).filter((row) =>
 		serverHasProblems(row, report?.failed_jobs)
 	).length;
-	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 	const issues = [
 		counts.fail && `${counts.fail} failing`,
 		counts.warn && plural(counts.warn, 'warning'),

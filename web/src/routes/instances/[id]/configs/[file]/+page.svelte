@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { withLive } from '#lib/state/instances.svelte.js';
-	import { formatInstant } from '#lib/format.js';
+	import { formatInstantOr } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '#lib/api/errors.js';
@@ -242,10 +242,7 @@
 		return `section-${index}`;
 	}
 
-	function when(timestamp: string | undefined): string {
-		const date = new Date(timestamp ?? '');
-		return timestamp && !Number.isNaN(date.getTime()) ? formatInstant(date) : '';
-	}
+	const when = (timestamp: string | undefined) => formatInstantOr(timestamp, '');
 
 	/** How the chosen comparison is named in the button that loads from it. */
 	const chosenLabel = $derived(

@@ -1,7 +1,8 @@
 import type { Backup, WorldAttention } from '#lib/api/backups.js';
+import { DAY } from '#lib/format.js';
 
 /** How long the daemon keeps player observations, and the longest range it serves. */
-export const PLAYER_HISTORY_MS = 30 * 86_400_000;
+export const PLAYER_HISTORY_MS = 30 * DAY;
 
 /** What the catalogue itself says changed between two archives of one server. */
 export interface WorldChange {
