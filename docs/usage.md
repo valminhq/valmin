@@ -1587,7 +1587,10 @@ Use the server's **Panel access** page to assign a role and extra permissions.
 
 Under the table, each base access is described in one sentence and each extra capability
 with what it risks. While a row differs from what is saved, the line under the person's
-name reads **Unsaved changes** and **Save** is enabled. Saving, overwriting, revoking, or
+name reads **Unsaved changes** and **Save** is enabled. If someone else changed or removed a
+grant after you opened the page, saving it shows a conflict notice under the row with
+**Overwrite saved access**. A refused revoke offers **Revoke anyway** instead, and a grant
+someone else already revoked just leaves the table. Saving, overwriting, revoking, or
 adding one person leaves everyone else's unsaved edits alone. Only opening the page,
 switching to another server, and **Discard all access edits** in a conflict notice reset
 every grant.

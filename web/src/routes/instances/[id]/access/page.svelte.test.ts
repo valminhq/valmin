@@ -265,6 +265,67 @@ describe('unsaved edits while another person changes', () => {
 		expect(within(card('bob')).queryByText('Unsaved changes')).toBeNull();
 		expect(extra(card('alice'), /manage mods/i)).toHaveProperty('checked', true);
 	});
+
+	// A refused revoke must not turn into a save of the old draft.
+	it('offers to revoke again, on the current etag, after a stale revoke', async () => {
+		daemon.on('DELETE', `${path}/u-b`, (request) =>
+			request.headers['If-Match'] === '"v3"'
+				? new Response(null, { status: 204 })
+				: Response.json(
+						{ error: { code: 'stale_write', message: 'Stale.', request_id: 'req-test' } },
+						{ status: 412 }
+					)
+		);
+		daemon.on('GET', `${path}/u-b`, () =>
+			Response.json(grant('u-b', 'viewer', [], '"v3"'), { headers: { ETag: '"v3"' } })
+		);
+		await open();
+		await revoke('bob');
+
+		await click(await screen.findByRole('button', { name: 'Revoke anyway' }));
+		await vi.waitFor(() => expect(findRow('bob')).toBeUndefined());
+
+		expect(daemon.requests('PUT', `${path}/u-b`), 'nothing saved instead').toHaveLength(0);
+		expect(
+			daemon.requests('DELETE', `${path}/u-b`).map((sent) => sent.headers['If-Match'])
+		).toEqual(['"v1"', '"v3"']);
+	});
+
+	it('drops a grant someone else already revoked, without an error', async () => {
+		daemon.on('DELETE', `${path}/u-b`, () =>
+			Response.json(
+				{ error: { code: 'not_found', message: 'Not found.', request_id: 'req-test' } },
+				{ status: 404 }
+			)
+		);
+		await open();
+		await revoke('bob');
+
+		await vi.waitFor(() => expect(findRow('bob')).toBeUndefined());
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Overwrite saved access' })).toBeNull();
+	});
+
+	// The grant changed, then went, between the refused revoke and the re-read.
+	it('drops a grant that went while a refused revoke was re-read', async () => {
+		daemon.on('DELETE', `${path}/u-b`, () =>
+			Response.json(
+				{ error: { code: 'stale_write', message: 'Stale.', request_id: 'req-test' } },
+				{ status: 412 }
+			)
+		);
+		daemon.on('GET', `${path}/u-b`, () =>
+			Response.json(
+				{ error: { code: 'not_found', message: 'Not found.', request_id: 'req-test' } },
+				{ status: 404 }
+			)
+		);
+		await open();
+		await revoke('bob');
+
+		await vi.waitFor(() => expect(findRow('bob')).toBeUndefined());
+		expect(daemon.requests('POST', path), 'nothing re-created').toHaveLength(0);
+	});
 });
 
 describe('administrators', () => {
