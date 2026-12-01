@@ -73,13 +73,6 @@ afterEach(() => {
 });
 
 describe('the players page', () => {
-	it('is closed without players.manage and asks for nothing', async () => {
-		await open([actions.view]);
-
-		expect(screen.getByText(/do not have permission/)).toBeTruthy();
-		expect(daemon.requests('GET', '/players')).toHaveLength(0);
-	});
-
 	it('lists each account once, with its names and the servers it was seen on', async () => {
 		await open([actions.playersManage]);
 

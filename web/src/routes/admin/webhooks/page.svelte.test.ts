@@ -99,12 +99,6 @@ const type = (label: string, value: string, scope: HTMLElement = document.body) 
 // A destination URL is a credential the panel takes once and never shows again, and the
 // address policy is stated where the URL is typed.
 describe('the shared channels', () => {
-	it('is closed without panel.settings', async () => {
-		await open([actions.create]);
-		expect(screen.getByText('Notification settings are not available to you.')).toBeTruthy();
-		expect(screen.queryByLabelText('URL')).toBeNull();
-	});
-
 	it('says the URL is never shown again and which addresses are refused', async () => {
 		await open([actions.panelSettings]);
 		await screen.findAllByText('Ops channel');

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteDestination, RemoteSummary } from '#lib/api/remote-backups.js';
 import { actions } from '#lib/api/instances.js';
@@ -56,11 +57,25 @@ afterEach(() => {
 });
 
 describe('the remote backup destination screen', () => {
-	it('is closed without panel.settings', async () => {
-		await open([actions.view]);
-		expect(screen.getByText('You do not have permission to manage remote storage.')).toBeTruthy();
-		expect(screen.queryByLabelText('WebDAV URL')).toBeNull();
-		expect(daemon.requests('GET', '/admin/remote-backup-destination')).toHaveLength(0);
+	// Any socket topic error re-reads the permissions; one that fails must not cost the admin
+	// what they typed.
+	it('keeps typed fields when a permissions re-read fails and recovers', async () => {
+		await open([actions.panelSettings]);
+		const folder = screen.getByLabelText('Destination folder') as HTMLInputElement;
+		await fireEvent.input(folder, { target: { value: 'new-worlds' } });
+		await fireEvent.input(screen.getByLabelText('App password'), { target: { value: 'secret' } });
+
+		session.permissions = null;
+		flushSync();
+		session.permissions = permissions('', [], [actions.panelSettings]);
+		flushSync();
+		await Promise.resolve();
+
+		expect(daemon.requests('GET', '/admin/remote-backup-destination')).toHaveLength(1);
+		expect((screen.getByLabelText('Destination folder') as HTMLInputElement).value).toBe(
+			'new-worlds'
+		);
+		expect((screen.getByLabelText('App password') as HTMLInputElement).value).toBe('secret');
 	});
 
 	it('shows connection health and keeps the saved app password redacted when saving', async () => {

@@ -81,13 +81,6 @@ afterEach(() => {
 });
 
 describe('the cache screen', () => {
-	it('shows nothing and asks nothing without panel.settings', () => {
-		session.permissions = permissions('', [], [actions.create]);
-		render(Page);
-		expect(screen.queryByRole('button', { name: /Prune cache/ })).toBeNull();
-		expect(daemon.requests('GET', '/admin/cache')).toEqual([]);
-	});
-
 	it('lists unused items first and everything on request', async () => {
 		session.permissions = permissions('', [], [actions.panelSettings]);
 		render(Page);

@@ -13,8 +13,6 @@
 	} from '#lib/api/admin.js';
 	import { api } from '#lib/api/client.js';
 	import type { Job } from '#lib/api/types.js';
-	import { actions } from '#lib/api/instances.js';
-	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -36,8 +34,6 @@
 	let deepRunning = $state(false);
 	let failure = $state<unknown>(null);
 
-	// Rendered from allowed_actions, never from a role name (F3).
-	const allowed = $derived(session.allowedGlobally().includes(actions.panelSettings));
 	const statusLabels = { ok: 'Passed', warn: 'Warning', fail: 'Failed', unknown: 'Not measured' };
 	const sourceLabels = {
 		live: 'Live check',
@@ -168,8 +164,7 @@
 	}
 
 	$effect(() => {
-		if (allowed) void load();
-		else loading = false;
+		void load();
 	});
 </script>
 
@@ -211,259 +206,253 @@
 
 	<Problem error={failure} />
 
-	{#if !allowed}
-		<p class="text-sm text-muted-foreground">Diagnostics are not available to you.</p>
-	{:else}
-		<p class={['font-medium', verdictTone]} aria-live="polite">{report ? verdict : ''}</p>
-		<div class="flex flex-wrap items-center gap-3">
-			<Button variant="outline" size="sm" onclick={load} disabled={loading}>
-				<RefreshCw /> Refresh
-			</Button>
-			<Button variant="outline" size="sm" onclick={runDeep} disabled={deepRunning}>
-				<RefreshCw /> Run deep checks
-			</Button>
-			<Button variant="outline" size="sm" href={diagnostics.bundleUrl()}>
-				<Download /> Download support bundle
-			</Button>
-			<label class="flex items-center gap-2 text-sm">
-				<input type="checkbox" class="size-4 accent-primary" bind:checked={problemsOnly} /> Show problems
-				only
-			</label>
-		</div>
+	<p class={['font-medium', verdictTone]} aria-live="polite">{report ? verdict : ''}</p>
+	<div class="flex flex-wrap items-center gap-3">
+		<Button variant="outline" size="sm" onclick={load} disabled={loading}>
+			<RefreshCw /> Refresh
+		</Button>
+		<Button variant="outline" size="sm" onclick={runDeep} disabled={deepRunning}>
+			<RefreshCw /> Run deep checks
+		</Button>
+		<Button variant="outline" size="sm" href={diagnostics.bundleUrl()}>
+			<Download /> Download support bundle
+		</Button>
+		<label class="flex items-center gap-2 text-sm">
+			<input type="checkbox" class="size-4 accent-primary" bind:checked={problemsOnly} /> Show problems
+			only
+		</label>
+	</div>
 
-		<p class="text-sm text-muted-foreground">
-			The deep checks start a throwaway container each to re-prove the host data root, the game
-			network and Steam, and to test whether game servers can reach the cloud metadata service or
-			your LAN, so they run as a job rather than on page load.
-		</p>
+	<p class="text-sm text-muted-foreground">
+		The deep checks start a throwaway container each to re-prove the host data root, the game
+		network and Steam, and to test whether game servers can reach the cloud metadata service or your
+		LAN, so they run as a job rather than on page load.
+	</p>
 
-		{#if jobId}
-			<JobProgress {jobId} onfinish={onDeepFinished} />
+	{#if jobId}
+		<JobProgress {jobId} onfinish={onDeepFinished} />
+	{/if}
+
+	{#if loading && !report}
+		<p class="text-sm text-muted-foreground">Loading…</p>
+	{:else if report}
+		{#if problemsOnly && groups.length === 0 && visibleServers.length === 0 && !report.failed_jobs?.length}
+			<p class="text-sm text-muted-foreground">No problems found in this report.</p>
 		{/if}
-
-		{#if loading && !report}
-			<p class="text-sm text-muted-foreground">Loading…</p>
-		{:else if report}
-			{#if problemsOnly && groups.length === 0 && visibleServers.length === 0 && !report.failed_jobs?.length}
-				<p class="text-sm text-muted-foreground">No problems found in this report.</p>
-			{/if}
-			{#if report.failed_jobs?.length}
-				<Card.Root>
-					<Card.Header
-						><Card.Title>Failed operations</Card.Title><Card.Description
-							>Latest failed job for each server and operation type.</Card.Description
-						></Card.Header
-					>
-					<Card.Content class="grid gap-3">
-						{#each report.failed_jobs as job (job.id)}
-							<div class="flex flex-wrap items-center gap-3">
-								<Button
-									variant="outline"
-									size="sm"
-									disabled={jobLoading}
-									onclick={() => openJob(job.id)}
-									>View {job.kind.replaceAll('_', ' ')} failure</Button
-								>
-								{#if job.instance_id}
-									<a
-										class="text-sm underline"
-										href={resolve('/instances/[id]', { id: job.instance_id })}
-										>{report.instances.find((row) => row.id === job.instance_id)?.name ??
-											'Open server'}</a
-									>
-								{/if}
-							</div>
-						{/each}
-						<Problem error={jobFailure} />
-						{#if jobLoading}<p class="text-sm text-muted-foreground">Loading job details…</p>{/if}
-						{#if selectedJob}
-							<div class="grid gap-2 rounded border p-3 text-sm" aria-live="polite">
-								<p>{selectedJob.kind.replaceAll('_', ' ')} · {selectedJob.status}</p>
-								<JobDetail job={selectedJob} />
-							</div>
-						{/if}
-					</Card.Content>
-				</Card.Root>
-			{/if}
-			{#if groups.length}
-				<Card.Root>
-					<Card.Header>
-						<Card.Title>Checks</Card.Title>
-					</Card.Header>
-					<Card.Content class="grid gap-5">
-						{#each groups as group, i (group.name)}
-							<section class="grid gap-1" aria-labelledby={`check-group-${i}`}>
-								<h3 id={`check-group-${i}`} class="text-sm font-semibold">{group.name}</h3>
-								{#if group.problems.length}
-									<ul class="divide-y">
-										{#each group.problems as check (check.id)}
-											<li>{@render checkRow(check)}</li>
-										{/each}
-									</ul>
-								{/if}
-								{#if group.passing.length && !problemsOnly}
-									<details>
-										<summary class="cursor-pointer py-1 text-sm text-muted-foreground">
-											{group.passing.length} passing
-										</summary>
-										<ul class="divide-y">
-											{#each group.passing as check (check.id)}
-												<li>{@render checkRow(check)}</li>
-											{/each}
-										</ul>
-									</details>
-								{/if}
-							</section>
-						{/each}
-					</Card.Content>
-				</Card.Root>
-			{/if}
-
+		{#if report.failed_jobs?.length}
 			<Card.Root>
-				<Card.Header>
-					<Card.Title>Servers</Card.Title>
-					<Card.Description>
-						UDP ports as allocated against what the container engine publishes. This does not test
-						reachability from the internet.
-					</Card.Description>
-				</Card.Header>
-				<Card.Content>
-					{#if visibleServers.length === 0}
-						<p class="text-sm text-muted-foreground">
-							{problemsOnly ? 'No server problems found.' : 'No servers yet.'}
-						</p>
-					{:else}
-						<Table.Root>
-							<Table.Header>
-								<Table.Row>
-									<Table.Head>Server</Table.Head>
-									<Table.Head>State</Table.Head>
-									<Table.Head>Allocated</Table.Head>
-									<Table.Head>Published</Table.Head>
-									<Table.Head>Mods</Table.Head>
-									<Table.Head>Console</Table.Head>
-								</Table.Row>
-							</Table.Header>
-							<Table.Body>
-								{#each visibleServers as row (row.id)}
-									<Table.Row class="align-top">
-										<Table.Cell
-											><a class="underline" href={resolve('/instances/[id]', { id: row.id })}
-												>{row.name}</a
-											>
-											{#if row.image_issue}
-												<div class="text-destructive">{row.image_issue}</div>
-											{/if}
-											{#if row.runtime_issue}
-												<div class="text-destructive">{row.runtime_issue}</div>
-											{/if}</Table.Cell
-										>
-										<Table.Cell>
-											{row.state.charAt(0).toUpperCase() + row.state.slice(1).replaceAll('_', ' ')}
-											{#if row.restart_required}
-												<Badge variant="secondary">restart required</Badge>
-											{:else if row.pending_restart}
-												<Badge variant="outline">pending restart</Badge>
-											{/if}
-										</Table.Cell>
-										<Table.Cell class="tabular-nums">{row.expected_ports.join(', ')}</Table.Cell>
-										<Table.Cell class="tabular-nums">
-											{row.inspection_error
-												? 'Could not check'
-												: row.bound_ports?.length
-													? row.bound_ports.join(', ')
-													: 'None'}
-											{#if row.port_issue}
-												<span class="text-destructive">{row.port_issue}</span>
-											{/if}
-										</Table.Cell>
-										<Table.Cell class="tabular-nums"
-											>{row.mods_error ? 'Could not check' : row.mods.toLocaleString()}</Table.Cell
-										>
-										<Table.Cell>
-											{row.running ? (row.log_reader_attached ? 'attached' : 'not attached') : '—'}
-										</Table.Cell>
-									</Table.Row>
-									<Table.Detail colspan={6}>
-										<!-- Opened once, when the row appears: a refresh keeps what the reader chose. -->
-										<details
-											{@attach (el) => {
-												el.open = untrack(() => serverHasProblems(row));
-											}}
-										>
-											<summary class="cursor-pointer text-muted-foreground">
-												Free space, restarts and links <span class="sr-only">for {row.name}</span>
-											</summary>
-											<dl class="mt-1 grid gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr]">
-												<dt class="text-muted-foreground">Last reported free space</dt>
-												<dd>{bytes(row.server_free_bytes)}</dd>
-												<dt class="text-muted-foreground">Container restarts</dt>
-												<dd>
-													{row.inspection_error
-														? 'Could not check'
-														: (row.restart_count?.toLocaleString() ?? 'Not measured')}
-												</dd>
-												<dt class="text-muted-foreground">Last exit</dt>
-												<dd>
-													{row.inspection_error
-														? 'Could not check'
-														: row.exit_code == null
-															? 'No exit recorded'
-															: `Code ${row.exit_code}${row.oom_killed ? ' · Out of memory' : ''} · ${when(row.finished_at)}`}
-												</dd>
-											</dl>
-											{#if row.mods_error}<p class="mt-2 break-words text-destructive">
-													Could not read installed mods: {row.mods_error}
-												</p>{/if}
-											{#if row.inspection_error}<p class="mt-2 break-words text-destructive">
-													Could not inspect container: {row.inspection_error}
-												</p>{/if}
-											<div class="mt-2 flex flex-wrap gap-x-4">
-												<a class="underline" href={resolve('/instances/[id]', { id: row.id })}
-													>Open server and console</a
-												>
-												<a
-													class="underline"
-													href={resolve('/instances/[id]/backups', { id: row.id })}>Open backups</a
-												>
-												<a class="underline" href={resolve('/instances/[id]/mods', { id: row.id })}
-													>Open mods</a
-												>
-											</div>
-										</details>
-									</Table.Detail>
-								{/each}
-							</Table.Body>
-						</Table.Root>
+				<Card.Header
+					><Card.Title>Failed operations</Card.Title><Card.Description
+						>Latest failed job for each server and operation type.</Card.Description
+					></Card.Header
+				>
+				<Card.Content class="grid gap-3">
+					{#each report.failed_jobs as job (job.id)}
+						<div class="flex flex-wrap items-center gap-3">
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={jobLoading}
+								onclick={() => openJob(job.id)}>View {job.kind.replaceAll('_', ' ')} failure</Button
+							>
+							{#if job.instance_id}
+								<a
+									class="text-sm underline"
+									href={resolve('/instances/[id]', { id: job.instance_id })}
+									>{report.instances.find((row) => row.id === job.instance_id)?.name ??
+										'Open server'}</a
+								>
+							{/if}
+						</div>
+					{/each}
+					<Problem error={jobFailure} />
+					{#if jobLoading}<p class="text-sm text-muted-foreground">Loading job details…</p>{/if}
+					{#if selectedJob}
+						<div class="grid gap-2 rounded border p-3 text-sm" aria-live="polite">
+							<p>{selectedJob.kind.replaceAll('_', ' ')} · {selectedJob.status}</p>
+							<JobDetail job={selectedJob} />
+						</div>
 					{/if}
 				</Card.Content>
 			</Card.Root>
+		{/if}
+		{#if groups.length}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Checks</Card.Title>
+				</Card.Header>
+				<Card.Content class="grid gap-5">
+					{#each groups as group, i (group.name)}
+						<section class="grid gap-1" aria-labelledby={`check-group-${i}`}>
+							<h3 id={`check-group-${i}`} class="text-sm font-semibold">{group.name}</h3>
+							{#if group.problems.length}
+								<ul class="divide-y">
+									{#each group.problems as check (check.id)}
+										<li>{@render checkRow(check)}</li>
+									{/each}
+								</ul>
+							{/if}
+							{#if group.passing.length && !problemsOnly}
+								<details>
+									<summary class="cursor-pointer py-1 text-sm text-muted-foreground">
+										{group.passing.length} passing
+									</summary>
+									<ul class="divide-y">
+										{#each group.passing as check (check.id)}
+											<li>{@render checkRow(check)}</li>
+										{/each}
+									</ul>
+								</details>
+							{/if}
+						</section>
+					{/each}
+				</Card.Content>
+			</Card.Root>
+		{/if}
 
-			{#if !problemsOnly}
-				<Card.Root>
-					<Card.Header>
-						<Card.Title>Build</Card.Title>
-					</Card.Header>
-					<Card.Content class="text-sm">
-						<dl class="grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
-							<dt class="text-muted-foreground">Version</dt>
-							<dd>{report.build.version}</dd>
-							<dt class="text-muted-foreground">Commit</dt>
-							<dd class="font-mono" title={report.build.commit}>
-								{report.build.commit ? report.build.commit.slice(0, 12) : 'Not available'}
-							</dd>
-							<dt class="text-muted-foreground">Go version</dt>
-							<dd>{report.build.go.replace(/^go/, '')}</dd>
-							<dt class="text-muted-foreground">Started</dt>
-							<dd>{when(report.started_at)}</dd>
-							<dt class="text-muted-foreground">Report generated</dt>
-							<dd>{when(report.generated_at)}</dd>
-							<dt class="text-muted-foreground">Database migrations</dt>
-							<dd>{report.migrations.length.toLocaleString()} applied</dd>
-						</dl>
-					</Card.Content>
-				</Card.Root>
-			{/if}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Servers</Card.Title>
+				<Card.Description>
+					UDP ports as allocated against what the container engine publishes. This does not test
+					reachability from the internet.
+				</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				{#if visibleServers.length === 0}
+					<p class="text-sm text-muted-foreground">
+						{problemsOnly ? 'No server problems found.' : 'No servers yet.'}
+					</p>
+				{:else}
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>Server</Table.Head>
+								<Table.Head>State</Table.Head>
+								<Table.Head>Allocated</Table.Head>
+								<Table.Head>Published</Table.Head>
+								<Table.Head>Mods</Table.Head>
+								<Table.Head>Console</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each visibleServers as row (row.id)}
+								<Table.Row class="align-top">
+									<Table.Cell
+										><a class="underline" href={resolve('/instances/[id]', { id: row.id })}
+											>{row.name}</a
+										>
+										{#if row.image_issue}
+											<div class="text-destructive">{row.image_issue}</div>
+										{/if}
+										{#if row.runtime_issue}
+											<div class="text-destructive">{row.runtime_issue}</div>
+										{/if}</Table.Cell
+									>
+									<Table.Cell>
+										{row.state.charAt(0).toUpperCase() + row.state.slice(1).replaceAll('_', ' ')}
+										{#if row.restart_required}
+											<Badge variant="secondary">restart required</Badge>
+										{:else if row.pending_restart}
+											<Badge variant="outline">pending restart</Badge>
+										{/if}
+									</Table.Cell>
+									<Table.Cell class="tabular-nums">{row.expected_ports.join(', ')}</Table.Cell>
+									<Table.Cell class="tabular-nums">
+										{row.inspection_error
+											? 'Could not check'
+											: row.bound_ports?.length
+												? row.bound_ports.join(', ')
+												: 'None'}
+										{#if row.port_issue}
+											<span class="text-destructive">{row.port_issue}</span>
+										{/if}
+									</Table.Cell>
+									<Table.Cell class="tabular-nums"
+										>{row.mods_error ? 'Could not check' : row.mods.toLocaleString()}</Table.Cell
+									>
+									<Table.Cell>
+										{row.running ? (row.log_reader_attached ? 'attached' : 'not attached') : '—'}
+									</Table.Cell>
+								</Table.Row>
+								<Table.Detail colspan={6}>
+									<!-- Opened once, when the row appears: a refresh keeps what the reader chose. -->
+									<details
+										{@attach (el) => {
+											el.open = untrack(() => serverHasProblems(row));
+										}}
+									>
+										<summary class="cursor-pointer text-muted-foreground">
+											Free space, restarts and links <span class="sr-only">for {row.name}</span>
+										</summary>
+										<dl class="mt-1 grid gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr]">
+											<dt class="text-muted-foreground">Last reported free space</dt>
+											<dd>{bytes(row.server_free_bytes)}</dd>
+											<dt class="text-muted-foreground">Container restarts</dt>
+											<dd>
+												{row.inspection_error
+													? 'Could not check'
+													: (row.restart_count?.toLocaleString() ?? 'Not measured')}
+											</dd>
+											<dt class="text-muted-foreground">Last exit</dt>
+											<dd>
+												{row.inspection_error
+													? 'Could not check'
+													: row.exit_code == null
+														? 'No exit recorded'
+														: `Code ${row.exit_code}${row.oom_killed ? ' · Out of memory' : ''} · ${when(row.finished_at)}`}
+											</dd>
+										</dl>
+										{#if row.mods_error}<p class="mt-2 break-words text-destructive">
+												Could not read installed mods: {row.mods_error}
+											</p>{/if}
+										{#if row.inspection_error}<p class="mt-2 break-words text-destructive">
+												Could not inspect container: {row.inspection_error}
+											</p>{/if}
+										<div class="mt-2 flex flex-wrap gap-x-4">
+											<a class="underline" href={resolve('/instances/[id]', { id: row.id })}
+												>Open server and console</a
+											>
+											<a class="underline" href={resolve('/instances/[id]/backups', { id: row.id })}
+												>Open backups</a
+											>
+											<a class="underline" href={resolve('/instances/[id]/mods', { id: row.id })}
+												>Open mods</a
+											>
+										</div>
+									</details>
+								</Table.Detail>
+							{/each}
+						</Table.Body>
+					</Table.Root>
+				{/if}
+			</Card.Content>
+		</Card.Root>
+
+		{#if !problemsOnly}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Build</Card.Title>
+				</Card.Header>
+				<Card.Content class="text-sm">
+					<dl class="grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
+						<dt class="text-muted-foreground">Version</dt>
+						<dd>{report.build.version}</dd>
+						<dt class="text-muted-foreground">Commit</dt>
+						<dd class="font-mono" title={report.build.commit}>
+							{report.build.commit ? report.build.commit.slice(0, 12) : 'Not available'}
+						</dd>
+						<dt class="text-muted-foreground">Go version</dt>
+						<dd>{report.build.go.replace(/^go/, '')}</dd>
+						<dt class="text-muted-foreground">Started</dt>
+						<dd>{when(report.started_at)}</dd>
+						<dt class="text-muted-foreground">Report generated</dt>
+						<dd>{when(report.generated_at)}</dd>
+						<dt class="text-muted-foreground">Database migrations</dt>
+						<dd>{report.migrations.length.toLocaleString()} applied</dd>
+					</dl>
+				</Card.Content>
+			</Card.Root>
 		{/if}
 	{/if}
 </main>

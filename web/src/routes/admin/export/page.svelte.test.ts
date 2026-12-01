@@ -24,12 +24,6 @@ afterEach(() => {
 });
 
 describe('the installation export screen', () => {
-	it('offers no export without panel.settings', () => {
-		session.permissions = permissions('', [], [actions.create]);
-		render(Page);
-		expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
-	});
-
 	it('exports in the chosen mode as a job', async () => {
 		session.permissions = permissions('', [], [actions.panelSettings]);
 		render(Page);

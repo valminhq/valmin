@@ -10,10 +10,8 @@
 		type CacheKind,
 		type Leftover
 	} from '#lib/api/admin.js';
-	import { actions } from '#lib/api/instances.js';
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { formatBytes } from '#lib/format.js';
-	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -42,9 +40,6 @@
 	let removing = $state<Leftover | null>(null);
 	let removeOpen = $state(false);
 
-	// Rendered from allowed_actions, never from a role name. The daemon answers 404 to a caller
-	// without it, so hiding the page's controls matches what the endpoint reports.
-	const allowed = $derived(session.allowedGlobally().includes(actions.panelSettings));
 	const totalBytes = $derived(inventory?.summary.reduce((n, s) => n + s.size_bytes, 0) ?? 0);
 	const reclaimableBytes = $derived(
 		inventory?.summary.reduce((n, s) => n + s.reclaimable_bytes, 0) ?? 0
@@ -102,7 +97,7 @@
 	}
 
 	$effect(() => {
-		if (allowed) void load();
+		void load();
 	});
 
 	async function prune() {
@@ -145,7 +140,7 @@
 
 	<Problem error={failure} />
 
-	{#if allowed && inventory}
+	{#if inventory}
 		<Card.Root>
 			<Card.Header>
 				<Card.Title>{formatBytes(totalBytes)} cached</Card.Title>
@@ -253,7 +248,7 @@
 		</Card.Root>
 	{/if}
 
-	{#if allowed && deleted.length > 0}
+	{#if deleted.length > 0}
 		<Card.Root>
 			<Card.Header>
 				<Card.Title>Deleted servers</Card.Title>

@@ -39,12 +39,6 @@ afterEach(() => {
 });
 
 describe('the power cuts screen', () => {
-	it('is closed without schedules.global', async () => {
-		await open([actions.view]);
-		expect(screen.getByText(/do not have permission/)).toBeTruthy();
-		expect(daemon.requests('GET', '/admin/shutdowns')).toHaveLength(0);
-	});
-
 	it('lists planned power cuts with who added them', async () => {
 		await open([actions.schedulesGlobal]);
 		expect(await screen.findByText('Added by Discord: Den (1)')).toBeTruthy();

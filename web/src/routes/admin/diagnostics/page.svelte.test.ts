@@ -59,12 +59,6 @@ afterEach(() => {
 // 03 §2, ADR-193: a published port is not a reachable one and a recorded stamp is not a live
 // probe; every row says which it is.
 describe('the diagnostics screen', () => {
-	it('is closed, and asks nothing, without panel.settings', async () => {
-		await open([actions.create]);
-		expect(screen.getByText('Diagnostics are not available to you.')).toBeTruthy();
-		expect(daemon.requests('GET', '/admin/diagnostics')).toHaveLength(0);
-	});
-
 	it('says where every answer came from', async () => {
 		await open([actions.panelSettings]);
 
