@@ -1,17 +1,10 @@
 <script lang="ts">
 	import type { AlertRule, Webhook } from '#lib/api/notifications.js';
-	import {
-		DEFAULT_CRASH_COUNT,
-		DEFAULT_CRASH_WINDOW_MINUTES,
-		DEFAULT_STALE_FACTOR,
-		DEFAULT_STUCK_MINUTES,
-		clock,
-		eventOf
-	} from '#lib/notification-events.js';
-	import { sameZone, viewerZone } from '#lib/format.js';
+	import { eventOf } from '#lib/notification-events.js';
+	import { ruleDetails } from '#lib/rule-draft.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Copy from '@lucide/svelte/icons/copy';
 	import History from '@lucide/svelte/icons/history';
@@ -46,28 +39,6 @@
 
 	const channelNames = (r: AlertRule) =>
 		r.webhook_ids.map((id) => channels.find((c) => c.id === id)?.name ?? 'a deleted channel');
-
-	/** The rule's settings that differ by rule, as short phrases. */
-	function details(r: AlertRule): string[] {
-		const p = r.params;
-		const out: string[] = [];
-		if (r.condition_kind === 'crash_loop')
-			out.push(
-				`${p.crash_count || DEFAULT_CRASH_COUNT} stops in ${(p.crash_window_seconds ?? 0) / 60 || DEFAULT_CRASH_WINDOW_MINUTES} min`
-			);
-		if (r.condition_kind === 'job_stuck')
-			out.push(`after ${(p.stuck_after_seconds ?? 0) / 60 || DEFAULT_STUCK_MINUTES} min`);
-		if (r.condition_kind === 'stale_backup')
-			out.push(`${p.stale_factor || DEFAULT_STALE_FACTOR}× the interval`);
-		// Quiet hours are read in the viewer's zone unless another is named. The message zone is
-		// always named: without one, messages use UTC.
-		if (r.quiet_start_minutes !== null && r.quiet_end_minutes !== null && r.quiet_timezone) {
-			const zone = sameZone(r.quiet_timezone, viewerZone()) ? '' : ` ${r.quiet_timezone}`;
-			out.push(`quiet ${clock(r.quiet_start_minutes)}–${clock(r.quiet_end_minutes)}${zone}`);
-		}
-		if (p.timezone) out.push(`times in ${p.timezone}`);
-		return out;
-	}
 </script>
 
 <ul class="divide-y rounded-lg border">
@@ -91,7 +62,7 @@
 				</div>
 				<p class="text-sm text-muted-foreground">
 					{names.length > 0 ? `→ ${names.join(', ')}` : 'Posts nowhere yet'}
-					{#each details(r) as detail (detail)}<span> · {detail}</span>{/each}
+					{#each ruleDetails(r) as detail (detail)}<span> · {detail}</span>{/each}
 				</p>
 				{#if r.params.template}
 					<p class="truncate font-mono text-xs text-muted-foreground">
@@ -153,23 +124,12 @@
 	{/each}
 </ul>
 
-<Dialog.Root bind:open={deleteOpen}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>Delete this rule?</Dialog.Title>
-			<Dialog.Description>
-				{deleting ? eventOf(deleting.condition_kind).label : 'Its'} messages stop. Its channels are kept.
-			</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Footer>
-			<Button variant="outline" onclick={() => (deleteOpen = false)}>Cancel</Button>
-			<Button
-				variant="destructive"
-				onclick={() => {
-					deleteOpen = false;
-					if (deleting) ondelete?.(deleting);
-				}}>Delete rule</Button
-			>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<DestructiveConfirm
+	bind:open={deleteOpen}
+	title="Delete this rule?"
+	description="{deleting
+		? eventOf(deleting.condition_kind).label
+		: 'Its'} messages stop. Its channels are kept."
+	confirmLabel="Delete rule"
+	onconfirm={() => deleting && ondelete?.(deleting)}
+/>
