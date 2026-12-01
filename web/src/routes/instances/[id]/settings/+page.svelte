@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { canScheduleAny, canCompare } from '#lib/nav.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
@@ -19,7 +20,6 @@
 		type Instance
 	} from '#lib/api/instances.js';
 	import { remoteBackups } from '#lib/api/remote-backups.js';
-	import { scheduleKinds } from '#lib/api/schedules.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { instanceList } from '#lib/state/instances.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -76,7 +76,7 @@
 	const canSeeBackups = $derived(holds(actions.backupsList));
 	const canSeeSetups = $derived(holds(actions.setupsManage));
 	const canEditBranch = $derived(holds(actions.gameUpdate));
-	const canSchedule = $derived(scheduleKinds.some((kind) => holds(kind.action)));
+	const canSchedule = $derived(canScheduleAny(allowed));
 	const canAdmin = $derived(session.allowedGlobally().includes(actions.panelSettings));
 
 	/** The actions each field needs, as the daemon checks them on PATCH. */
@@ -119,18 +119,12 @@
 			{ id: 'status-page', label: 'Status page', shown: true },
 			{ id: 'limits', label: 'Limits', shown: true },
 			{
-				id: holds(actions.clone) || canShare() ? 'manage' : 'delete',
+				id: holds(actions.clone) || canCompare(allowed) ? 'manage' : 'delete',
 				label: 'Copy or delete',
-				shown: holds(actions.clone) || canShare() || holds(actions.remove)
+				shown: holds(actions.clone) || canCompare(allowed) || holds(actions.remove)
 			}
 		].filter((section) => section.shown)
 	);
-	/** Whether this member may share the server as a template, which reads settings, mods and
-	 * whole config files. */
-	function canShare(): boolean {
-		return holds(actions.settings) && holds(actions.modsList) && holds(actions.configEdit);
-	}
-
 	/** The phone index's choice, back to empty once scrolled to so the same one can be chosen
 	 * again. */
 	let jump = $state('');

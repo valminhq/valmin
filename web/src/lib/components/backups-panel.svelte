@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { canScheduleAny, stopsFirstFor } from '#lib/nav.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { deferral, scheduleKinds } from '#lib/api/schedules.js';
+	import { deferral } from '#lib/api/schedules.js';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { followWait } from '#lib/state/player-waits.svelte.js';
 	import PlayerWaitFields from '#lib/components/player-wait-fields.svelte';
@@ -91,14 +92,14 @@
 
 	const allowed = $derived(session.allowed(instance.id));
 	const canImport = $derived(allowed.includes(actions.worldImport));
-	const canSchedule = $derived(scheduleKinds.some((kind) => allowed.includes(kind.action)));
+	const canSchedule = $derived(canScheduleAny(allowed));
 	const canList = $derived(allowed.includes(actions.backupsList));
 	const canCreate = $derived(allowed.includes(actions.backupsCreate));
 	const canDownload = $derived(allowed.includes(actions.backupsDownload));
 	const canRestore = $derived(allowed.includes(actions.backupsRestore));
 	const canStart = $derived(allowed.includes(actions.start));
 	/** A restore on a running server stops it first, for a member who may stop it. */
-	const stopsFirst = $derived(instance.state === 'running' && allowed.includes(actions.stop));
+	const stopsFirst = $derived(stopsFirstFor(instance.state, allowed));
 	let startAfter = $state(true);
 	/** Whether the open restore dialog stops the server, fixed when it opens so the request
 	 * matches what the dialog said. */

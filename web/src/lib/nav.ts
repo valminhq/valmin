@@ -1,4 +1,4 @@
-import { actions } from '#lib/api/instances.js';
+import { actions, type InstanceState } from '#lib/api/instances.js';
 import { scheduleKinds } from '#lib/api/schedules.js';
 
 /** The parts of a location the helpers read, which both URL and SvelteKit's readonly page.url satisfy. */
@@ -93,7 +93,7 @@ export function serverSections(allowed: readonly string[]): ServerSection[] {
 		{
 			segment: 'maintenance',
 			label: 'Maintenance',
-			visible: scheduleKinds.some((kind) => holds(kind.action)) || holds(actions.worldTools)
+			visible: canScheduleAny(allowed) || holds(actions.worldTools)
 		},
 		{
 			segment: 'notifications',
@@ -113,6 +113,19 @@ export function canCompare(allowed: readonly string[]): boolean {
 	return [actions.settings, actions.modsList, actions.configEdit].every((action) =>
 		allowed.includes(action)
 	);
+}
+
+/** Whether the held actions reach at least one kind of schedule. */
+export function canScheduleAny(allowed: readonly string[]): boolean {
+	return scheduleKinds.some((kind) => allowed.includes(kind.action));
+}
+
+/** Whether a task on a server in `state` stops it first: it is running and the member may stop it. */
+export function stopsFirstFor(
+	state: InstanceState | undefined,
+	allowed: readonly string[]
+): boolean {
+	return state === 'running' && allowed.includes(actions.stop);
 }
 
 /**

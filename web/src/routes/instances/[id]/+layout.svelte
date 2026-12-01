@@ -109,7 +109,7 @@
 				href: resolve('/instances/[id]/settings#manage', { id }),
 				label: 'Share as a template',
 				icon: Share2,
-				shown: holds(actions.settings) && holds(actions.modsList) && holds(actions.configEdit)
+				shown: canCompare(allowed)
 			}
 		].filter((item) => item.shown);
 	});
