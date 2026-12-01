@@ -4,11 +4,20 @@
 	import { formatInstant } from '#lib/format.js';
 	import LastModChange from '#lib/components/last-mod-change.svelte';
 	import { Tabs } from 'bits-ui';
-	import { modOffer, catalogueStatus, installedUpdateTarget } from '#lib/mod-catalogue.js';
+	import {
+		catalogueStatus,
+		explainModError,
+		hasProblem,
+		installedUpdateTarget,
+		listedMod,
+		mainSource as mainSourceOf,
+		modOffer,
+		type InstalledFilter
+	} from '#lib/mod-catalogue.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ApiError, hasCode } from '#lib/api/errors.js';
+	import { hasCode } from '#lib/api/errors.js';
 	import { getJob, isTerminal, watchJob } from '#lib/api/jobs.js';
 	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
 	import {
@@ -220,16 +229,7 @@
 	const rowActions = $derived(canManage || canReadConfig);
 	// The registry most installed mods come from; only the others are marked, and the column
 	// is left out when every mod comes from the same one.
-	const mainSource = $derived.by(() => {
-		const counts: Record<string, number> = {};
-		for (const m of installed)
-			if (m.installed_as !== 'dependency') counts[m.source] = (counts[m.source] ?? 0) + 1;
-		// A tie goes to the registry the switch lists first, so badges do not move as mods come.
-		const order = (source: string) => modSources.findIndex((s) => s.value === source);
-		return (
-			Object.entries(counts).sort((a, b) => b[1] - a[1] || order(a[0]) - order(b[0]))[0]?.[0] ?? ''
-		);
-	});
+	const mainSource = $derived(mainSourceOf(installed));
 	/** Which row icons appear on some row, so the legend names only those. */
 	const shownIcons = $derived({
 		configure: canReadConfig && installed.some((m) => m.config_files?.length),
@@ -243,40 +243,14 @@
 	const mixedSources = $derived(installed.some((m) => m.source !== mainSource));
 	const installedColumns = $derived(4 + (mixedSources ? 1 : 0) + (rowActions ? 1 : 0));
 
-	/** The one thing a failed request knows that its generic message does not say:
-	 * which packages stand in the way, or which one is missing from the index. */
-	function explain(err: unknown): string | null {
-		if (!(err instanceof ApiError)) return null;
-		const by = err.details.required_by;
-		if (Array.isArray(by) && by.length > 0) {
-			return `Still needed by ${by.join(', ')}. Remove or disable those first.`;
-		}
-		const off = err.details.disabled;
-		if (Array.isArray(off) && off.length > 0) {
-			return `${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} disabled. Enable ${off.length === 1 ? 'it' : 'them'} first.`;
-		}
-		const locked = err.details.locked;
-		if (typeof locked === 'string' && locked) {
-			return `${locked} is locked. Unlock it to change its version.`;
-		}
-		const reason = err.details.reason;
-		if (typeof reason === 'string' && reason) return reason;
-		const missing = err.details.missing;
-		return typeof missing === 'string' && missing ? `Not in the index: ${missing}.` : null;
-	}
-	const detail = $derived(explain(failure));
+	const detail = $derived(explainModError(failure));
 
 	// Chosen mods above, the packages they dragged in behind a disclosure: an operator picked
 	// three things and got fourteen, and the three are what they came to manage.
 	const chosen = $derived(installed.filter((m) => m.installed_as !== 'dependency'));
 	const dependencies = $derived(installed.filter((m) => m.installed_as === 'dependency'));
-	/** What the installed list shows: every mod, those with a newer version, disabled ones, or
-	 * those that need a look. */
-	type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems';
 	let installedFilter = $state<InstalledFilter>('all');
 	let installedQuery = $state('');
-	const hasProblem = (m: InstalledMod) =>
-		m.load_status === 'failed' || m.load_status === 'not_seen' || m.is_deprecated || m.not_indexed;
 	const installedFilters = $derived<{ value: InstalledFilter; label: string; count: number }[]>([
 		{ value: 'all', label: 'All', count: installed.length },
 		{
@@ -287,20 +261,7 @@
 		{ value: 'disabled', label: 'Disabled', count: installed.filter((m) => !m.enabled).length },
 		{ value: 'problems', label: 'Problems', count: installed.filter(hasProblem).length }
 	]);
-	/** Whether a mod passes the chosen filter and the name typed, matched against its name,
-	 * package name and author. */
-	function listedNow(m: InstalledMod): boolean {
-		const passes =
-			installedFilter === 'updates'
-				? Boolean(installedUpdateTarget(m))
-				: installedFilter === 'disabled'
-					? !m.enabled
-					: installedFilter === 'problems'
-						? hasProblem(m)
-						: true;
-		const q = installedQuery.trim().toLowerCase();
-		return passes && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
-	}
+	const listedNow = (m: InstalledMod) => listedMod(m, installedFilter, installedQuery);
 	const filtering = $derived(installedFilter !== 'all' || installedQuery.trim() !== '');
 	const shownChosen = $derived(chosen.filter(listedNow));
 	const shownDependencies = $derived(dependencies.filter(listedNow));
@@ -1690,8 +1651,8 @@
 				</div>
 			{/if}
 			<Problem error={confirmFailure} />
-			{#if explain(confirmFailure)}
-				<p class="text-sm text-muted-foreground">{explain(confirmFailure)}</p>
+			{#if explainModError(confirmFailure)}
+				<p class="text-sm text-muted-foreground">{explainModError(confirmFailure)}</p>
 			{/if}
 			<ul class="grid max-h-64 gap-2 overflow-y-auto text-sm">
 				{#each pending.nodes as node (`${node.full_name}:${node.source}`)}

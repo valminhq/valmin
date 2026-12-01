@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { catalogueStatus, modOffer, installedUpdateTarget } from './mod-catalogue';
+import { ApiError } from '#lib/api/errors.js';
+import {
+	catalogueStatus,
+	explainModError,
+	installedUpdateTarget,
+	listedMod,
+	mainSource,
+	modOffer,
+	type InstalledFilter
+} from './mod-catalogue';
 import type { InstalledMod, ModSummary, RegistryStatus } from '#lib/api/mods.js';
 
 const listing = { source: 'hexium', latest_version: '1.0.0' } as ModSummary;
@@ -69,5 +78,97 @@ describe('installed update targets', () => {
 				update_version: '3.0.0'
 			})?.name
 		).toBe('Author-Mod');
+	});
+});
+
+/** An installed mod, enabled and loaded, with no update known. */
+function mod(overrides: Partial<InstalledMod> = {}): InstalledMod {
+	return {
+		full_name: 'Author-Farming',
+		name: 'Farming',
+		source: 'thunderstore',
+		installed_as: 'explicit',
+		enabled: true,
+		update_version: '',
+		is_deprecated: false,
+		not_indexed: false,
+		load_status: 'loaded',
+		...overrides
+	} as InstalledMod;
+}
+
+describe('the installed mods list', () => {
+	it.each<[string, InstalledMod[], string]>([
+		['no mods', [], ''],
+		['a single registry', [mod(), mod()], 'thunderstore'],
+		[
+			'the registry most chosen mods come from',
+			[mod({ source: 'hexium' }), mod({ source: 'hexium' }), mod()],
+			'hexium'
+		],
+		['the registry listed first on a tie', [mod({ source: 'hexium' }), mod()], 'thunderstore'],
+		[
+			'chosen mods only, not their dependencies',
+			[mod(), ...Array(3).fill(mod({ source: 'hexium', installed_as: 'dependency' }))],
+			'thunderstore'
+		]
+	])('names as the main source: %s', (_, list, source) => {
+		expect(mainSource(list)).toBe(source);
+	});
+
+	it.each<[string, InstalledMod, InstalledFilter, string, boolean]>([
+		['every mod', mod(), 'all', '', true],
+		['a mod with an update', mod({ update_version: '2.0.0' }), 'updates', '', true],
+		['a mod without one', mod(), 'updates', '', false],
+		['a disabled mod', mod({ enabled: false }), 'disabled', '', true],
+		['an enabled one', mod(), 'disabled', '', false],
+		['a mod that failed to load', mod({ load_status: 'failed' }), 'problems', '', true],
+		['a mod never seen loading', mod({ load_status: 'not_seen' }), 'problems', '', true],
+		['a deprecated mod', mod({ is_deprecated: true }), 'problems', '', true],
+		['a mod gone from the index', mod({ not_indexed: true }), 'problems', '', true],
+		['a healthy mod', mod(), 'problems', '', false],
+		['a match on the name, ignoring case', mod(), 'all', ' FARM ', true],
+		['a match on the author', mod(), 'all', 'author', true],
+		['no match', mod(), 'all', 'portal', false],
+		['a match that fails the filter', mod(), 'disabled', 'farm', false]
+	])('lists %s', (_, m, filter, query, listed) => {
+		expect(listedMod(m, filter, query)).toBe(listed);
+	});
+});
+
+describe('a refused mod change', () => {
+	const refused = (details: Record<string, unknown>) =>
+		new ApiError(409, { code: 'conflict', message: 'No.', request_id: 'r', details });
+
+	it.each<[string, unknown, string | null]>([
+		['not from the panel', new Error('boom'), null],
+		['with nothing to add', refused({}), null],
+		[
+			'by mods that need it',
+			refused({ required_by: ['A', 'B'], reason: 'ignored' }),
+			'Still needed by A, B. Remove or disable those first.'
+		],
+		[
+			'for several reasons, naming what needs it first',
+			refused({ locked: 'L', disabled: ['D'], required_by: ['R'] }),
+			'Still needed by R. Remove or disable those first.'
+		],
+		[
+			'by a disabled mod before a lock',
+			refused({ locked: 'L', disabled: ['D'] }),
+			'D is disabled. Enable it first.'
+		],
+		['by one disabled mod', refused({ disabled: ['A'] }), 'A is disabled. Enable it first.'],
+		[
+			'by disabled mods',
+			refused({ disabled: ['A', 'B'] }),
+			'A, B are disabled. Enable them first.'
+		],
+		['by a lock', refused({ locked: 'A' }), 'A is locked. Unlock it to change its version.'],
+		['with a reason', refused({ reason: 'Disk full.', missing: 'X' }), 'Disk full.'],
+		['by a missing package', refused({ missing: 'Author-Gone' }), 'Not in the index: Author-Gone.'],
+		['with empty lists', refused({ required_by: [], disabled: [], locked: '' }), null]
+	])('is explained when refused %s', (_, err, said) => {
+		expect(explainModError(err)).toBe(said);
 	});
 });

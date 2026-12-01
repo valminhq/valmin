@@ -1,4 +1,6 @@
+import { ApiError } from '#lib/api/errors.js';
 import {
+	modSources,
 	sourceLabel,
 	type InstalledMod,
 	type ModInstallTarget,
@@ -42,4 +44,62 @@ export function catalogueStatus(
 	return enabled.some((row) => row.synced_at)
 		? `Partial catalogue. Waiting for ${names} to download.`
 		: `Waiting for ${names} to download.`;
+}
+
+/** The registry most chosen mods come from, or '' with none. A tie goes to the registry the
+ * source switch lists first, so badges do not move as mods come. */
+export function mainSource(installed: readonly InstalledMod[]): string {
+	const counts: Record<string, number> = {};
+	for (const m of installed)
+		if (m.installed_as !== 'dependency') counts[m.source] = (counts[m.source] ?? 0) + 1;
+	const order = (source: string) => modSources.findIndex((s) => s.value === source);
+	return (
+		Object.entries(counts).sort((a, b) => b[1] - a[1] || order(a[0]) - order(b[0]))[0]?.[0] ?? ''
+	);
+}
+
+/** The one thing a failed mod request knows that its generic message does not say: which
+ * packages stand in the way, or which one is missing from the index. */
+export function explainModError(err: unknown): string | null {
+	if (!(err instanceof ApiError)) return null;
+	const by = err.details.required_by;
+	if (Array.isArray(by) && by.length > 0) {
+		return `Still needed by ${by.join(', ')}. Remove or disable those first.`;
+	}
+	const off = err.details.disabled;
+	if (Array.isArray(off) && off.length > 0) {
+		return `${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} disabled. Enable ${off.length === 1 ? 'it' : 'them'} first.`;
+	}
+	const locked = err.details.locked;
+	if (typeof locked === 'string' && locked) {
+		return `${locked} is locked. Unlock it to change its version.`;
+	}
+	const reason = err.details.reason;
+	if (typeof reason === 'string' && reason) return reason;
+	const missing = err.details.missing;
+	return typeof missing === 'string' && missing ? `Not in the index: ${missing}.` : null;
+}
+
+/** Whether an installed mod needs a look: it failed or never showed up in the log, or its
+ * registry deprecated or no longer lists it. */
+export const hasProblem = (m: InstalledMod) =>
+	m.load_status === 'failed' || m.load_status === 'not_seen' || m.is_deprecated || m.not_indexed;
+
+/** What the installed list shows: every mod, those with a newer version, disabled ones, or
+ * those that need a look. */
+export type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems';
+
+/** Whether a mod passes filter and the query typed, matched against its name and package name,
+ * which carries the author. */
+export function listedMod(m: InstalledMod, filter: InstalledFilter, query: string): boolean {
+	const passes =
+		filter === 'updates'
+			? Boolean(installedUpdateTarget(m))
+			: filter === 'disabled'
+				? !m.enabled
+				: filter === 'problems'
+					? hasProblem(m)
+					: true;
+	const q = query.trim().toLowerCase();
+	return passes && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
 }
