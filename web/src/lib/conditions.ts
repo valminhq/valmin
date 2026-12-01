@@ -45,6 +45,9 @@ export const CONDITION_SENTENCE: Record<InboxKind, string> = {
  */
 export const ALREADY_ON_CARD: readonly InboxKind[] = ['restart_required', 'instance_error'];
 
+/** Kinds that are routine notices rather than problems, drawn without the warning colour. */
+export const ROUTINE: readonly InboxKind[] = ['update_available', 'mod_updates'];
+
 /** Kinds kept off the card: pending mod updates are routine, and the Mods page lists them. */
 export const NOT_ON_CARD: readonly InboxKind[] = ['mod_updates'];
 

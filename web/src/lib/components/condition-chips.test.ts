@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { InboxItem, InboxKind } from '#lib/api/inbox.js';
 import ConditionChips from './condition-chips.svelte';
+import ConditionDetails from './condition-details.svelte';
 
 vi.mock('$app/paths', () => ({
 	resolve: (route: string, params: { id: string }) => route.replace('[id]', params.id)
@@ -17,17 +18,30 @@ function item(kind: InboxKind, over: Partial<InboxItem> = {}): InboxItem {
 	};
 }
 
-const body = (items: InboxItem[]) => render(ConditionChips, { props: { items } }).body;
+const chips = (items: InboxItem[], open = false) =>
+	render(ConditionChips, { props: { items, open, controls: 'why' } }).body;
+const body = (items: InboxItem[]) => render(ConditionDetails, { props: { items } }).body;
 
 describe('condition chips', () => {
 	it('renders nothing when a server has no conditions', () => {
-		expect(body([])).not.toContain('<details');
+		expect(chips([])).not.toContain('<button');
 	});
 
-	it('puts the chips in one disclosure rather than one tab stop each', () => {
-		const html = body([item('crash_loop', { severity: 'critical' }), item('stale_backup')]);
-		expect((html.match(/<details/g) ?? []).length).toBe(1);
-		expect(html).toContain('<summary');
+	it('puts the chips in one toggle rather than one tab stop each', () => {
+		const html = chips([item('crash_loop', { severity: 'critical' }), item('stale_backup')]);
+		expect((html.match(/<button/g) ?? []).length).toBe(1);
+		expect(html).toContain('aria-controls="why"');
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).toContain('What these mean');
+		expect(chips([item('stale_backup')], true)).toContain('aria-expanded="true"');
+	});
+
+	it('draws a routine notice apart from a problem', () => {
+		const update = chips([item('update_available')]);
+		const failed = chips([item('job_failed')]);
+		expect(update, 'the outline variant').toContain('border-border');
+		expect(update).not.toContain('amber');
+		expect(failed).toContain('amber');
 	});
 
 	it('renders the explanation as content, not only as a title attribute', () => {
@@ -61,6 +75,8 @@ describe('condition chips', () => {
 	});
 
 	it('marks a critical condition with more than colour', () => {
-		expect(body([item('crash_loop', { severity: 'critical' })])).toContain('aria-hidden="true"');
+		expect(chips([item('crash_loop', { severity: 'critical' })])).toMatch(
+			/<svg[^>]*lucide-triangle-alert/
+		);
 	});
 });
