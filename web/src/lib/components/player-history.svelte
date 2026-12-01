@@ -10,6 +10,7 @@
 	import { playerActivity, type PlayerInterval } from '#lib/player-activity.js';
 	import { socket, socketStatus } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
+	import { poll } from '#lib/poll.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Problem from '#lib/components/problem.svelte';
@@ -140,23 +141,14 @@
 			clearTimeout(liveTimer);
 			liveTimer = setTimeout(() => void reload(), 2_000);
 		};
-		const refresh = setInterval(() => {
+		const stop = poll(() => {
 			if (end === null) void reload();
 		}, 300_000);
-		const connected = socket.onConnected(() => {
-			if (end === null) void reload();
-		});
-		const visible = () => {
-			if (document.visibilityState === 'visible' && end === null) void reload();
-		};
-		document.addEventListener('visibilitychange', visible);
 		return () => {
 			disposed = true;
 			reloadLive = null;
 			clearTimeout(liveTimer);
-			clearInterval(refresh);
-			connected();
-			document.removeEventListener('visibilitychange', visible);
+			stop();
 		};
 	});
 

@@ -8,6 +8,7 @@
 	import { instanceList } from '#lib/state/instances.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
+	import { poll } from '#lib/poll.js';
 	import ServerNav from '#lib/components/server-nav.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
 	import ServerControls from '#lib/components/server-controls.svelte';
@@ -63,15 +64,11 @@
 			if (m.type === 'state') void read();
 		});
 		void read();
-		const unhook = socket.onConnected(() => void read());
-		const timer = setInterval(read, 60_000);
-		document.addEventListener('visibilitychange', read);
+		const stop = poll(() => void read(), 60_000);
 		return () => {
 			current = false;
 			off();
-			unhook();
-			clearInterval(timer);
-			document.removeEventListener('visibilitychange', read);
+			stop();
 		};
 	});
 	$effect(() => {
