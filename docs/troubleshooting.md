@@ -19,15 +19,22 @@ what the sections below ask you to check by hand:
 - Whether a game server can reach a cloud provider's metadata service, or an address on
   your LAN that you name.
 
+The page opens with one line saying what needs attention: failing checks, warnings, checks
+not measured and servers with problems, then how many checks passed, or **Everything
+passing**. Under **Checks**, each group
+lists its problems first; its passing checks fold into a line such as **5 passing**, which
+opens them.
+
 The server table includes the last reported free space, container restart count, and
-last exit code, including out-of-memory termination. A server whose container runs another
-image than `game.image` says so under its name; recreate the container to move it. The
-summary line counts the servers with problems alongside the checks. A failed mod read or container
-inspection says **Could not check** and shows its error. Server links open the overview,
-backups, or mods. **Failed operations** opens job details without leaving diagnostics:
-the error and its code, who started the job, how long it ran, its outcome, and a link
-to the screen to check next when the operation has one. **No error details recorded.**
-appears only for a failed job with no error and no message.
+last exit code, including out-of-memory termination, under **Free space, restarts and
+links** below each server. That line is open for a server with problems and folded for
+the rest. A server whose container runs another image than `game.image` says so under its
+name; recreate the container to move it. A failed mod read or container inspection says
+**Could not check** and shows its error. Server links open the overview, backups, or mods.
+**Failed operations** opens job details without leaving diagnostics: the error and its
+code, who started the job, how long it ran, its outcome, and a link to the screen to check
+next when the operation has one. **No error details recorded.** appears only for a failed
+job with no error and no message.
 
 **Show problems only** hides passing checks and servers without reported problems.
 Missing measurements remain visible for running servers. The latest registry refresh

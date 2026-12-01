@@ -17,19 +17,21 @@ Open **Backups** on a server. Two buttons make a backup now:
 A stopped server with no world on disk, such as a new server that has never started, has
 nothing to back up. Both buttons say so instead of starting a backup.
 
-Each archive in the history shows when it was made, the world, whether it is
-**Consistent** or **Best-effort**, why it was made (manual, scheduled, pre update,
-pre restore or pre import), and its size. An archive that retention will remove at the next
-prune is marked **Pending deletion**, and one a mod history version links is marked **Kept with a version**,
-with the setup's name for those who may manage setups; it cannot be deleted until that setup
-is. A line under the reason says which mods the archive's world was played with: **Mods: same
-as now**, **Mods: as in** a mod history version holding them (for those who may see it), or **Mods:
-differ from now**; an archive from before Valmin recorded mods has none.
+Each archive in the history shows when it was made, the world when it is not the server's
+current one, whether it is **Consistent** or **Best-effort** (amber: it may not restore), why
+it was made (manual, scheduled, pre update, pre restore or pre import), and its size. An
+archive that retention will remove at the next prune is marked **Pending deletion**, and one a
+mod history version keeps is marked **Kept with a version**; for those who may see the mod
+history it links to the version, or to Mod history when several keep it. Which mods the world
+was played with is told when you restore it.
 Below the archive size is the size of the world inside it, and an archive whose world needs
-a look carries an **Attention required** box (see [World check](#world-check)). **Download** saves an archive to your computer,
-and **Delete** removes it after you type the server's name. With
-[off-host copies](remote-backups.md) configured, **Upload now** sends an existing
-archive to the remote destination. Downloading needs operator access; deleting needs
+a look carries an **Attention required** box (see [World check](#world-check)). Each row has
+**Restore**, then icon buttons for the rest, each named on hover and to a screen reader.
+**Download** saves an archive to your computer, and **Delete** (the bin) removes it after you
+type the server's name; a backup a mod history version keeps says so on its row, and its
+**Delete** stays unavailable while any version keeps it. While an
+[off-host destination](remote-backups.md) is configured and enabled, **Upload now** sends an
+existing archive to it. Downloading needs operator access; deleting needs
 `backups.restore`.
 
 Valmin keeps one backup of a world that has not changed. Every backup and snapshot compares
@@ -49,12 +51,12 @@ records the mods its world was saved with; when they differ from the server's, r
 or choosing it for a setup rollback, says so. Backups made before Valmin recorded their files
 are never matched.
 
-Above the backup buttons, **Newest backup** and **Newest consistent backup** give the
-time and age of each, so you can see at a glance what you could recover. A backup found
-still holding the world counts from that moment and says when. When the newest
-backup is consistent, the page says so once. When none of the loaded backups is
-consistent, an amber warning says so. While older backups remain unloaded it reads
-**None among the backups loaded so far**, so use **Load older backups** to look further.
+When the freshest backup, counting one found still holding the world, is consistent and heads
+the history, its row says everything. Otherwise **Newest backup** and **Newest consistent
+backup** above the buttons give the time and age of each, so you can see what you could rely on. A backup found still holding the world counts from that moment and
+says when. When none of the loaded backups is consistent, an amber warning says so. While older
+backups remain unloaded it reads **None among the backups loaded so far**, so use **Load older
+backups** to look further.
 
 The history lists the most recent archives. Use **Load older backups** below it to
 reach the rest of what retention has kept.
@@ -177,11 +179,11 @@ tool work the same way. Deleting a backup or a server, which nothing can undo, a
 that also restores a world, whose Undo would bring back the world but not the mods, still ask
 you to type the server's name.
 
-When the archive's world was played with other mods than are installed, the confirmation warns
-that the world would start with mods it was not played with. If a mod history version holds the
-archive's mods and you may see the mod history, **Restore with its mods** on the archive's row,
-or **Roll back to** that version **with this world instead** in the confirmation, opens the
-rollback to that version under the archive's row, with the archive chosen under **World**, so the
+When the archive's world was played with other mods than are installed, the confirmation says so,
+and **Start the server again when done** starts off, since the world would start with mods it was
+not played with. If a mod history version holds the
+archive's mods and you may see the mod history, **Roll back to** that version **with this world
+instead** in the confirmation opens the rollback to that version under the archive's row, with the archive chosen under **World**, so the
 mods and the world go back together. **Compare first** opens it on **Mod history** to see what
 the rollback changes.
 
@@ -321,8 +323,9 @@ rollback with its world adds at most one archive.
 
 ## Schedule maintenance
 
-On **Maintenance**, choose **What to run** and **How often**, then choose
-**Add schedule** to run backups, restarts, game updates or update tests on their own.
+On **Maintenance**, open **Add a schedule** (open already while nothing is scheduled), choose
+**What to run** and **How often**, then choose **Add schedule** to run backups, restarts, game
+updates or update tests on their own. Editing a schedule opens the same form.
 
 Three buttons above the form fill it with a common schedule, for you to adjust and add:
 **Nightly restart with warning** restarts at 04:00 once players have left, waiting at most
@@ -336,9 +339,12 @@ Existing schedules keep the time zone they were created with (UTC for schedules 
 before this change) until you move them, as described below. Upcoming runs, each
 schedule's next run, and skipped and failed runs are shown in your browser's time zone. Each
 row shows its next run, says when it runs in words, such as "Every day at 04:00", with its
-zone in brackets when that is not yours, and keeps its cron expression as the detail below.
-A cron expression you wrote by hand is shown as written when it is not one of the builder's
-daily, weekly, monthly or every-few-hours shapes.
+zone in brackets when that is not yours. Zones that keep the same clock over the next year,
+such as Europe/Kyiv and Europe/Kiev, count as the same zone. A cron expression you wrote by
+hand is shown as written when it is not one of the builder's daily, weekly, monthly or
+every-few-hours shapes, followed by its zone when that is not yours; otherwise the expression
+is in the edit form and the delete dialog. Runs of one kind that were skipped or failed for
+the same reason are listed once, with how many there were and since when.
 
 On the days the clocks change, a schedule still runs once. A time in the hour the clocks
 skip runs when they jump past it, and a time in the hour they repeat runs the first time the
@@ -374,18 +380,19 @@ reads them in your zone, so a schedule that ran at 04:00 UTC now runs at 04:00 y
 its next run changes. A run already waiting for players stops waiting, as for any change of
 time.
 
-To try a schedule without waiting for its time, choose **Run now** on its row and confirm.
+To try a schedule without waiting for its time, choose the play button (**Run now**) on its
+row and confirm.
 It runs at once, as saved and as it would on its time: a sequence runs its steps in order,
 and a stop step backs up as a scheduled stop does under **Back up on restarts and automatic
 stops**. It does not wait for players, and its next run stays as it is. Changes still open
 in the form are not part of the run; save them first. The job history shows the run as
 **Schedule, run by** your name. A schedule that is waiting for players to leave offers no
-**Run now**; turn its waiting off to let the held run start within a minute. A paused
+play button; turn its waiting off to let the held run start within a minute. A paused
 schedule can be run this way too.
 
-**Upcoming runs** lists the next runs of every enabled schedule, earliest first. With a single
-schedule it shows only while that schedule's run waits for players, since its row already says
-when it runs next.
+**Upcoming runs** shows while a run waits for players, listing the next runs of every enabled
+schedule, held runs first, then the rest earliest first; otherwise each row already says when it
+runs next.
 
 A scheduled restart or backup stops the server and disconnects its players. To avoid that,
 turn on **Wait until no players are connected** when you add or edit the schedule. A due

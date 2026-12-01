@@ -1734,9 +1734,10 @@ Paths are relative to `/api/v1`.
 | `PUT`    | `/instances/{id}/grants/{user_id}` | Create or replace a grant; `201` when created, `200` when replaced. |
 | `DELETE` | `/instances/{id}/grants/{user_id}` | Revoke a grant; needs `If-Match`.                                   |
 
-The list also returns `roles`, each with the actions it carries, and
-`extra_capabilities`, each with a `risk` sentence, so a client can offer them without
-naming roles itself. `PUT` takes `{"role": "viewer" | "operator", "perms": [...]}`. Send
+The list also returns `roles`, narrowest first, each with the actions it carries, and
+`extra_capabilities`, each with a `risk` sentence and an `implies` list of the capabilities
+holding it grants as well (`config.raw` implies `config.edit`), so a client can offer them
+without naming roles or rules itself. `PUT` takes `{"role": "viewer" | "operator", "perms": [...]}`. Send
 `If-None-Match: *` to create only, or `If-Match` with the grant's `ETag` to replace. A
 stale precondition returns `412 stale_write`, and a missing or malformed one returns
 `400 invalid_parameter`. Every write is recorded in the audit log.
