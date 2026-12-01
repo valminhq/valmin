@@ -7,6 +7,7 @@
 	import { navigating, page, updated } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { RouteId } from '$app/types';
+	import { adminPages } from '#lib/admin-pages.js';
 	import ReloadNotice from '#lib/components/reload-notice.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import { loading, navigationStarted } from '#lib/state/busy.svelte.js';
@@ -48,19 +49,7 @@
 		'/instances/adopt/[container_id]': 'Recover container',
 		'/login': 'Sign in',
 		'/setup': 'Set up Valmin',
-		'/admin/users': 'Users',
-		'/admin/invites': 'Invites',
-		'/admin/players': 'Players',
-		'/admin/audit': 'Audit log',
-		'/admin/webhooks': 'Notifications',
-		'/admin/shutdowns': 'Power cuts',
-		'/admin/discord': 'Discord bot',
-		'/admin/keys': 'Encryption keys',
-		'/admin/export': 'Export installation',
-		'/admin/cache': 'Cache',
-		'/admin/remote-backups': 'Remote backups',
-		'/admin/rclone-callback': 'Remote backups',
-		'/admin/diagnostics': 'Diagnostics',
+		...Object.fromEntries(adminPages.map((p) => [p.route, p.label])),
 		'/account/password': 'Change password',
 		'/account/sessions': 'Signed-in devices',
 		'/account/date-time': 'Date and time'
