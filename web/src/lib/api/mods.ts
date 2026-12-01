@@ -8,7 +8,7 @@ export type ModSource = 'thunderstore' | 'hexium';
 
 /** The registries, in the order the switch offers them. `null` is "all", which is the
  * absence of a filter rather than a third registry. */
-export const modSources: ReadonlyArray<{ value: ModSource | null; label: string }> = [
+export const modSources: readonly { value: ModSource | null; label: string }[] = [
 	{ value: null, label: 'All' },
 	{ value: 'thunderstore', label: 'Thunderstore' },
 	{ value: 'hexium', label: 'Hexium' }
@@ -97,7 +97,7 @@ export type LoadStatus = 'loaded' | 'not_seen' | 'failed' | 'pending';
 /** The curator-supplied compatibility labels accepted by the daemon. */
 export type ModSide = 'server_only' | 'client_required' | 'client_optional' | 'unknown';
 
-export const modSides: ReadonlyArray<{ value: ModSide; label: string }> = [
+export const modSides: readonly { value: ModSide; label: string }[] = [
 	{ value: 'unknown', label: 'Unknown' },
 	{ value: 'server_only', label: 'Server only' },
 	{ value: 'client_required', label: 'Client required' },

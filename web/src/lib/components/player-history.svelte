@@ -47,12 +47,12 @@
 	);
 	const charted = $derived(!!activity && activity.knownMs !== 0 && activity.peak !== 0);
 	const chartSeries = $derived.by(() => {
-		const groups: Array<{
+		const groups: {
 			key: string;
-			data: Array<{ t: number; v: number }>;
+			data: { t: number; v: number }[];
 			color: string;
 			props: { line: true };
-		}> = [];
+		}[] = [];
 		let current: (typeof groups)[number] | null = null;
 		for (const interval of intervals) {
 			if (interval.players === null) {

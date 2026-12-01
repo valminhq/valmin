@@ -95,14 +95,14 @@ describe('compareSettings', () => {
 		expect(rows.every((row) => row.change === 'same')).toBe(true);
 	});
 
-	const cases: Array<{
+	const cases: {
 		name: string;
 		a: { build?: string; launch: ManifestLaunch };
 		b: { build?: string; launch: ManifestLaunch };
 		key: string;
 		want: [a: string, b: string];
 		change: 'same' | 'changed';
-	}> = [
+	}[] = [
 		{
 			name: 'a missing build is unknown',
 			a: { launch: launch() },
@@ -191,7 +191,7 @@ describe('compareSettings', () => {
 });
 
 describe('compareMods', () => {
-	const cases: Array<{ name: string; a: ModState[]; b: ModState[]; change: string }> = [
+	const cases: { name: string; a: ModState[]; b: ModState[]; change: string }[] = [
 		{ name: 'same version and state', a: [mod('X')], b: [mod('X')], change: 'same' },
 		{
 			name: 'different version',
@@ -268,7 +268,7 @@ describe('modChanges', () => {
 		change: 'changed'
 	});
 
-	const cases: Array<{ name: string; row: Row<ModState>; want: string[] }> = [
+	const cases: { name: string; row: Row<ModState>; want: string[] }[] = [
 		{ name: 'only on the first', row: row(mod('X'), null), want: ['Only on Live'] },
 		{ name: 'only on the second', row: row(null, mod('X')), want: ['Only on Test'] },
 		{

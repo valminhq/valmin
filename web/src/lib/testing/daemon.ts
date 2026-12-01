@@ -73,7 +73,7 @@ export function envelope(
 	status: number,
 	code: string,
 	message: string,
-	fields?: Array<{ field: string; code: string; message: string }>
+	fields?: { field: string; code: string; message: string }[]
 ): Response {
 	return Response.json(
 		{ error: { code, message, request_id: 'req-test', details: fields ? { fields } : undefined } },

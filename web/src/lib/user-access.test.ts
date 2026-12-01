@@ -20,7 +20,7 @@ function grant(userId: string, role: GrantRole, expiresAt: string | null = null)
 const server = (id: string, name: string, grants: Grant[]): ServerGrants => ({ id, name, grants });
 
 describe('servers a member reaches', () => {
-	const cases: Array<[name: string, servers: ServerGrants[], expected: string[]]> = [
+	const cases: [name: string, servers: ServerGrants[], expected: string[]][] = [
 		['no servers', [], []],
 		['servers with no grants', [server('a', 'Alpha', []), server('b', 'Beta', [])], []],
 		[

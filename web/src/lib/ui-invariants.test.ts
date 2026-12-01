@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
  * The SPA's own source, minus the shadcn-svelte components — those are copied in from
  * upstream (ADR-002) and are not where this project's invariants can be broken.
  */
-function sources(): Array<[path: string, text: string]> {
-	const out: Array<[string, string]> = [];
+function sources(): [path: string, text: string][] {
+	const out: [string, string][] = [];
 	const walk = (dir: string) => {
 		for (const entry of readdirSync(dir)) {
 			const path = join(dir, entry);
@@ -42,8 +42,8 @@ function sources(): Array<[path: string, text: string]> {
 // `data-*` variant is one bits-ui emits". The general form needs the library's whole
 // attribute vocabulary and is the upgrade if a second component is ever mis-copied.
 describe('the copied components are styled for the bits-ui that is installed', () => {
-	function uiComponents(): Array<[path: string, text: string]> {
-		const out: Array<[string, string]> = [];
+	function uiComponents(): [path: string, text: string][] {
+		const out: [string, string][] = [];
 		const walk = (dir: string) => {
 			for (const entry of readdirSync(dir)) {
 				const path = join(dir, entry);
@@ -511,7 +511,7 @@ describe('the mod registry switch', () => {
 	// The installed list is deliberately not covered: an instance holds a package once, from
 	// one registry (B14), so `full_name` is unique there and is the right key.
 	it('catalogue lists key on the registry as well as the package', () => {
-		const lists: Array<[where: string, list: string, text: string]> = [
+		const lists: [where: string, list: string, text: string][] = [
 			['the mods page', 'results', modsPage()],
 			['the mods page', 'pending.nodes', modsPage()],
 			['the picker', 'results', picker()],

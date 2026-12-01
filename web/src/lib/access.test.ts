@@ -60,7 +60,7 @@ describe('action labels', () => {
 		}
 	});
 
-	const cases: Array<[action: string, label: string]> = [
+	const cases: [action: string, label: string][] = [
 		['console.read', 'view the console'],
 		['backups.create', 'create backups'],
 		['instance.restart', 'restart the server'],
@@ -83,7 +83,7 @@ describe('capitalise', () => {
 });
 
 describe('access descriptions', () => {
-	const cases: Array<[name: string, actions: string[], sentence: string]> = [
+	const cases: [name: string, actions: string[], sentence: string][] = [
 		[
 			'the read-only set',
 			viewer,

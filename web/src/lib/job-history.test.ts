@@ -20,7 +20,7 @@ const update: JobChange = {
 };
 
 describe('job labels', () => {
-	const cases: Array<[name: string, kind: string, expected: string]> = [
+	const cases: [name: string, kind: string, expected: string][] = [
 		['a two-word kind', 'game_update', 'Game update'],
 		['a one-word kind', 'start', 'Start'],
 		['a kind this build does not know', 'some_new_kind', 'Some new kind'],
@@ -48,7 +48,7 @@ describe('job labels', () => {
 });
 
 describe('who started a job', () => {
-	const cases: Array<[name: string, job: Pick<Job, 'requested_by_name' | 'scheduled'>, string]> = [
+	const cases: [name: string, job: Pick<Job, 'requested_by_name' | 'scheduled'>, string][] = [
 		['a person', { requested_by_name: 'ada' }, 'ada'],
 		['a schedule', { scheduled: true }, 'Schedule'],
 		[
@@ -75,7 +75,7 @@ describe('job outcomes', () => {
 });
 
 describe('durations', () => {
-	const cases: Array<[name: string, ms: number, expected: string]> = [
+	const cases: [name: string, ms: number, expected: string][] = [
 		['under a second', 400, 'under 1s'],
 		['seconds', 8_000, '8s'],
 		['minutes and seconds', 125_000, '2m 5s'],
@@ -106,7 +106,7 @@ describe('durations', () => {
 
 describe('relative times', () => {
 	const now = Date.parse('2026-09-20T12:00:00Z');
-	const cases: Array<[name: string, at: string, expected: string]> = [
+	const cases: [name: string, at: string, expected: string][] = [
 		['seconds ago', '2026-09-20T11:59:40Z', 'just now'],
 		['a future time', '2026-09-20T12:05:00Z', 'just now'],
 		['minutes', '2026-09-20T11:55:00Z', '5 minutes ago'],
@@ -121,7 +121,7 @@ describe('relative times', () => {
 });
 
 describe('package changes', () => {
-	const cases: Array<[name: string, change: JobChange, done: boolean, expected: string]> = [
+	const cases: [name: string, change: JobChange, done: boolean, expected: string][] = [
 		['an update, done', update, true, 'Updated Foo-Bar 1.2.0 to 1.3.0'],
 		['an update, asked', update, false, 'Update Foo-Bar 1.2.0 to 1.3.0'],
 		[
@@ -152,7 +152,7 @@ describe('package changes', () => {
 });
 
 describe('what to do after a failure', () => {
-	const cases: Array<[kind: string, section: string]> = [
+	const cases: [kind: string, section: string][] = [
 		['start', 'console'],
 		['restart', 'console'],
 		['mod_install', 'mods'],

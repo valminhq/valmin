@@ -17,7 +17,7 @@ export function inviteStatus(
 }
 
 const day = 86_400_000;
-const units: Array<[unit: Intl.RelativeTimeFormatUnit, seconds: number]> = [
+const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
 	['day', 86400],
 	['hour', 3600],
 	['minute', 60]

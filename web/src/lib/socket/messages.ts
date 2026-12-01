@@ -140,7 +140,11 @@ export function topicOf(message: ServerMessage): string {
 			return message.topic;
 		case 'error':
 			return message.topic ?? '';
+		case 'pong':
+			return '';
 		default:
+			// A type this build does not know belongs to no topic.
+			message satisfies never;
 			return '';
 	}
 }

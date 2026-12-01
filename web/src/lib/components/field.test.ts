@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import FieldHarness from './field.test.svelte';
 
-type Props = { id: string; label: string; hint?: string; error?: string; required?: boolean };
+interface Props {
+	id: string;
+	label: string;
+	hint?: string;
+	error?: string;
+	required?: boolean;
+}
 const body = (props: Props) => render(FieldHarness, { props }).body;
 
 describe('field', () => {

@@ -1,5 +1,8 @@
 /** A piece of a line: either plain text or a stretch that matched the search. */
-export type SearchPart = { text: string; match: boolean };
+export interface SearchPart {
+	text: string;
+	match: boolean;
+}
 
 /** A case-insensitive literal pattern for `query`, or null when there is nothing to look for. */
 function literal(query: string, flags: string): RegExp | null {

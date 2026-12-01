@@ -44,7 +44,7 @@
 		return () => clearInterval(tick);
 	});
 
-	const filters: Array<[value: InviteStatus | 'all', label: string]> = [
+	const filters: [value: InviteStatus | 'all', label: string][] = [
 		['active', 'Active'],
 		['redeemed', 'Redeemed'],
 		['revoked', 'Revoked'],

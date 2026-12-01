@@ -19,7 +19,7 @@ const conditions: InboxItem[] = [
 ];
 
 describe('filterServers', () => {
-	const cases: Array<[name: string, query: string, state: ServerStateFilter, want: string[]]> = [
+	const cases: [name: string, query: string, state: ServerStateFilter, want: string[]][] = [
 		['a blank query and all keep every server', '', 'all', ['a', 'b', 'c', 'd', 'e']],
 		['whitespace alone is blank', '   ', 'all', ['a', 'b', 'c', 'd', 'e']],
 		['matches part of a name', 'harl', 'all', ['c']],
