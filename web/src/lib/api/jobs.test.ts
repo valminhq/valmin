@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isTerminal, merge, watchJob } from './jobs';
 import type { Job } from './types';
-import { Socket } from '#lib/socket/client.js';
+import type { Socket } from '#lib/socket/client.js';
 import type { ServerMessage } from '#lib/socket/messages.js';
 import { flush } from '#lib/testing/interact.js';
 

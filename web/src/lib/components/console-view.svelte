@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { untrack } from 'svelte';
-	import { ConsoleBuffer } from '#lib/state/console.svelte.js';
+	import type { ConsoleBuffer } from '#lib/state/console.svelte.js';
 	import { VirtualList } from '#lib/virtual.svelte.js';
 	import { findMatches, splitMatches } from '#lib/console-search.js';
 	import { Button } from '#lib/components/ui/button/index.js';

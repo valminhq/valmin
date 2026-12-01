@@ -165,10 +165,14 @@
 				{#if settings.invite_url}
 					<p class="text-sm">
 						<!-- An external Discord address, not a panel route. -->
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-						<a class="underline" href={settings.invite_url} target="_blank" rel="noreferrer"
-							>Invite the bot to a Discord server</a
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
+						<a
+							class="underline"
+							href={settings.invite_url}
+							target="_blank"
+							rel="noopener noreferrer">Invite the bot to a Discord server</a
 						>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					</p>
 				{/if}
 				<div class="grid gap-2">

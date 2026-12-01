@@ -155,7 +155,7 @@
 						class="underline underline-offset-4"
 						href="https://thunderstore.io/c/valheim/p/Kesomannen/GaleModManager/"
 						target="_blank"
-						rel="noreferrer">Gale</a
+						rel="noopener noreferrer">Gale</a
 					>
 					or
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
@@ -163,7 +163,7 @@
 						class="underline underline-offset-4"
 						href="https://thunderstore.io/c/valheim/p/ebkr/r2modman/"
 						target="_blank"
-						rel="noreferrer">r2modman</a
+						rel="noopener noreferrer">r2modman</a
 					>, create a Valheim profile, and import this profile code into it.
 				</p>
 				{#if preview && preview.conflicts.length > 0}

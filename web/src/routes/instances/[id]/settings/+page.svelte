@@ -1107,7 +1107,7 @@
 										class="text-xs break-all underline underline-offset-4"
 										href={resolve('/status/[id]', { id })}
 										target="_blank"
-										rel="noreferrer">{statusURL}</a
+										rel="noopener noreferrer">{statusURL}</a
 									>
 								{:else}
 									<p class="text-sm text-muted-foreground">Off unless you turn it on.</p>

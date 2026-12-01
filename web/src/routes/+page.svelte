@@ -39,7 +39,7 @@
 	let query = $state('');
 	let stateFilter = $state<ServerStateFilter>('all');
 	/** Servers whose condition explanation is open, by id. */
-	let explained = $state<Record<string, boolean>>({});
+	const explained = $state<Record<string, boolean>>({});
 
 	/** How often the conditions are re-read while the page is visible. */
 	const CONDITIONS_PERIOD_MS = 60_000;

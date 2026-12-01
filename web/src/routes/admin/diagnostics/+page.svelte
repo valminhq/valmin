@@ -191,7 +191,7 @@
 		{/if}
 		{#if check.docs}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-			<a class="text-sm underline" href={check.docs} target="_blank" rel="noreferrer"
+			<a class="text-sm underline" href={check.docs} target="_blank" rel="noopener noreferrer"
 				>How to fix this</a
 			>
 		{/if}

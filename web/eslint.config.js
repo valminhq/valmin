@@ -24,8 +24,18 @@ export default defineConfig(
 			'@typescript-eslint/no-unused-vars': [
 				'error',
 				{ argsIgnorePattern: '^_', varsIgnorePattern: '^_' }
-			]
+			],
+			eqeqeq: ['error', 'smart'],
+			'@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
+			'@typescript-eslint/no-non-null-assertion': 'error',
+			'svelte/prefer-const': 'error',
+			'svelte/no-target-blank': 'error'
 		}
+	},
+	{
+		// A test asserts what it set up, so a non-null assertion there states a fact.
+		files: ['**/*.test.ts'],
+		rules: { '@typescript-eslint/no-non-null-assertion': 'off' }
 	},
 	{
 		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
@@ -37,13 +47,8 @@ export default defineConfig(
 			}
 		},
 		rules: {
-			// F1 is not enforced here. Three selectors for `export let`, `$:` and
-			// `$$props` were written, and all three turned out to be dead: with
-			// `runes: true` in vite.config.ts the compiler rejects every one of them and
-			// svelte-check reports it, while eslint-plugin-svelte does not read that option
-			// and has no settings key that makes it (tried). Keeping rules that cannot fire
-			// would be worse than not having them — see src/lib/lint-guard.test.ts, which
-			// is where the invariant is actually held.
+			// Runes-only syntax is not checked here: eslint-plugin-svelte cannot be told the
+			// compiler runs in runes mode. src/lib/lint-guard.test.ts holds it instead.
 			'svelte/valid-compile': 'error',
 			'svelte/button-has-type': 'error',
 			'svelte/no-useless-mustaches': 'error',
@@ -51,12 +56,10 @@ export default defineConfig(
 		}
 	},
 	{
-		// The shadcn-svelte components are copied in, not depended on (ADR-002), and are
-		// reconciled by re-running the CLI rather than edited. Holding upstream's files to
-		// house rules would make every re-run a merge conflict with ourselves.
+		// The shadcn-svelte components are copied in from upstream and reconciled with its CLI,
+		// so they keep upstream's style rather than this project's.
 		files: ['src/lib/components/ui/**'],
 		rules: {
-			'no-restricted-syntax': 'off',
 			'svelte/button-has-type': 'off',
 			'svelte/no-navigation-without-resolve': 'off',
 			'@typescript-eslint/no-explicit-any': 'off'
