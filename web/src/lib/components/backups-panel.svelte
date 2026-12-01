@@ -33,6 +33,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
 	import { warningBox } from '#lib/tone.js';
+	import { latestCall } from '#lib/latest.js';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
@@ -110,12 +111,18 @@
 	/** Why a backup a link named to restore was not opened, or null. */
 	let restoreMissing = $state<string | null>(null);
 
+	/** The address whose restore link was already acted on. Removing the link is a shallow
+	 * navigation, which leaves page.url as it was, so every later read of the list would
+	 * otherwise open it again; following the link again is a new address. */
+	let handledUrl: typeof page.url | null = null;
+
 	// A link naming a backup to restore, as a job's Undo does, opens that restore once the first
 	// page of the list is in; the backup a job took first is usually among the newest. A restore
 	// the row could not start right now is not opened either; the row says why.
 	$effect(() => {
 		const wanted = page.url.searchParams.get('restore');
-		if (!wanted || loading || !canRestore) return;
+		if (!wanted || loading || !canRestore || page.url === handledUrl) return;
+		handledUrl = page.url;
 		untrack(() => {
 			const url = new URL(page.url.href);
 			url.searchParams.delete('restore');
@@ -134,9 +141,12 @@
 
 	/** The server whose archives are listed. */
 	let loadedFor = '';
+	const latest = latestCall();
 
-	/** Reads the first page of server id's archives. */
+	/** Reads the first page of server id's archives. Only the newest of overlapping reads
+	 * lands. */
 	async function load(id: string) {
+		const current = latest();
 		// Another server's rows go at once; this server's stay while they are read again, so
 		// a rollback running under one of them is not torn down by the re-read.
 		if (id !== loadedFor) {
@@ -150,15 +160,16 @@
 		moreFailure = null;
 		try {
 			const page = await backups.list(id);
+			if (!current()) return;
 			list = page.items;
 			removedByConsistent = page.removed_by_next_consistent;
 			removedByBestEffort = page.removed_by_next_best_effort;
 			cursor = page.next_cursor;
 			loadFailure = null;
 		} catch (err) {
-			loadFailure = err;
+			if (current()) loadFailure = err;
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -166,14 +177,18 @@
 	 * costs the operator the entries already on screen. */
 	async function loadMore() {
 		if (!cursor || loadingMore) return;
+		const id = instance.id;
+		const from = cursor;
 		loadingMore = true;
 		moreFailure = null;
 		try {
-			const page = await backups.list(instance.id, cursor);
+			const page = await backups.list(id, from);
+			// The first page was read again meanwhile, so this one no longer follows it.
+			if (loadedFor !== id || cursor !== from) return;
 			list = [...list, ...page.items];
 			cursor = page.next_cursor;
 		} catch (err) {
-			moreFailure = err;
+			if (loadedFor === id && cursor === from) moreFailure = err;
 		} finally {
 			loadingMore = false;
 		}

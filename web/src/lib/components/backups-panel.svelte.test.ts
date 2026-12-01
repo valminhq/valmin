@@ -163,6 +163,104 @@ describe('the backups panel', () => {
 		expect(screen.getByLabelText('World folder')).toBeTruthy();
 	});
 
+	// Every state message re-reads the list, and replies can land out of order.
+	it('shows the newest read of the list, not a late older one', async () => {
+		const { rerender } = await open([actions.backupsList, actions.backupsRestore], {
+			archives: [backup({ id: 'a' })]
+		});
+		let releaseOlder = () => {};
+		const older = new Promise<void>((resolve) => (releaseOlder = resolve));
+		let reads = 0;
+		daemon.on('GET', list, async () => {
+			const archives = ++reads === 1 ? [backup({ id: 'a' }), backup({ id: 'pruned' })] : [];
+			if (reads === 1) await older;
+			return Response.json({
+				items: archives,
+				next_cursor: null,
+				removed_by_next_consistent: [],
+				removed_by_next_best_effort: []
+			});
+		});
+
+		await rerender({ instance: instance() });
+		await vi.waitFor(() => expect(reads).toBe(1));
+		await rerender({ instance: instance() });
+		await screen.findByText('Nothing has been backed up yet');
+		releaseOlder();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(screen.getByText('Nothing has been backed up yet')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+	});
+
+	it('stays loading while a newer read of the list is still out', async () => {
+		const answers: Array<() => void> = [];
+		daemon.on('GET', list, async () => {
+			await new Promise<void>((resolve) => answers.push(resolve));
+			return Response.json({
+				items: [backup()],
+				next_cursor: null,
+				removed_by_next_consistent: [],
+				removed_by_next_best_effort: []
+			});
+		});
+		daemon.on('GET', '/instances/inst-a/worlds', () =>
+			Response.json({ items: [world()], next_cursor: null })
+		);
+		session.permissions = permissions('inst-a', [actions.backupsList]);
+		const { rerender } = render(BackupsPanel, { instance: instance() });
+		await vi.waitFor(() => expect(answers).toHaveLength(1));
+		await rerender({ instance: instance() });
+		await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+		answers[0]();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(screen.queryByText('Nothing has been backed up yet')).toBeNull();
+
+		answers[1]();
+		expect(await screen.findAllByText('Size')).toBeTruthy();
+	});
+
+	// A page asked for before the list was read again no longer follows the list on screen.
+	it('drops an older page that lands after the list was read again', async () => {
+		let answerOlder = () => {};
+		const older = new Promise<void>((resolve) => (answerOlder = resolve));
+		let firstPages = 0;
+		daemon.on('GET', list, async (r) => {
+			if (r.query.get('cursor') === 'page-2') {
+				await older;
+				return Response.json({
+					items: [backup({ id: 'old', world_name: 'Stale' })],
+					next_cursor: null,
+					removed_by_next_consistent: [],
+					removed_by_next_best_effort: []
+				});
+			}
+			firstPages++;
+			return Response.json({
+				items: [backup({ id: `new-${firstPages}`, world_name: `First${firstPages}` })],
+				next_cursor: firstPages === 1 ? 'page-2' : 'page-2b',
+				removed_by_next_consistent: [],
+				removed_by_next_best_effort: []
+			});
+		});
+		daemon.on('GET', '/instances/inst-a/worlds', () =>
+			Response.json({ items: [world()], next_cursor: null })
+		);
+		session.permissions = permissions('inst-a', [actions.backupsList]);
+		const { rerender } = render(BackupsPanel, { instance: instance() });
+		await screen.findByText('First1');
+
+		await click(screen.getByRole('button', { name: 'Load older backups' }));
+		await rerender({ instance: instance() });
+		await screen.findByText('First2');
+		answerOlder();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(screen.queryByText('Stale')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Load older backups' })).toBeTruthy();
+	});
+
 	it('shows a list-only member the catalogue and no control', async () => {
 		await open([actions.backupsList]);
 
@@ -530,6 +628,33 @@ describe('the backups panel', () => {
 			expect(dialog.textContent).toContain('Restore the backup from');
 			expect(nav.goto).toHaveBeenCalled();
 			expect(String(nav.goto.mock.calls[0][0])).not.toContain('restore=');
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
+	});
+
+	// A shallow navigation leaves page.url as it was, so the link is still there when the
+	// catalogue is read again after a state change or a finished job.
+	it('opens a linked restore once, not again when the list is read again', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=older');
+		try {
+			const { rerender } = await open([actions.backupsList, actions.backupsRestore], {
+				archives: [backup({ id: 'older' })]
+			});
+			const dialog = await screen.findByRole('dialog');
+			await click(within(dialog).getByRole('button', { name: 'Cancel' }));
+			await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+			await rerender({ instance: instance() });
+			await vi.waitFor(() => expect(daemon.requests('GET', list)).toHaveLength(2));
+			await screen.findAllByText('Size');
+
+			expect(screen.queryByRole('dialog')).toBeNull();
+
+			// Following the same Undo link again is a new navigation, and opens it again.
+			nav.url = new URL('http://localhost/instances/inst-a/backups?restore=older');
+			await rerender({ instance: instance() });
+			expect(await screen.findByRole('dialog')).toBeTruthy();
 		} finally {
 			nav.url = new URL('http://localhost/instances/inst-a/backups');
 		}
