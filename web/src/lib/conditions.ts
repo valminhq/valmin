@@ -21,7 +21,7 @@ export const CONDITION_LABEL: Record<InboxKind, string> = {
 	mod_updates: 'mod updates'
 };
 
-/** Full copy, for the host band and for a chip's tooltip. */
+/** Each condition as a full sentence without its full stop. */
 export const CONDITION_SENTENCE: Record<InboxKind, string> = {
 	job_failed: 'A job failed and nothing has retried it',
 	low_disk: 'The host is running out of disk space',

@@ -41,7 +41,7 @@ export interface StatsReading {
 	mem_bytes: number | null;
 	mem_limit: number | null;
 	mem_pct: number | null;
-	/** Always null (E7, Q7). Render "unknown", never 0. */
+	/** Players connected, or null when the panel cannot say. Render "unknown", never 0. */
 	players: number | null;
 	/** Network traffic since the previous sample; null until there is one, and after a restart. */
 	rx_bytes_per_second: number | null;
@@ -586,9 +586,6 @@ export const instances = {
 		api.del<Job>(`/instances/${id}?keep_worlds=${keepWorlds}`)
 };
 
-/** The actions `09 §3` names, as the strings `allowed_actions` carries. The UI renders from
- * these and never from a role (F3), typed so a component cannot invent one that never
- * matches. */
 /** One world the panel can see in a server's savedir. A null size is a file that is not
  * there, which is not the same as an empty one. */
 export interface WorldOnDisk {
@@ -609,6 +606,8 @@ export interface WorldOnDisk {
 	game_backup: boolean;
 }
 
+/** The actions `allowed_actions` carries. The UI renders from these and never from a role,
+ * typed so a component cannot invent one that never matches. */
 export const actions = {
 	view: 'instance.view',
 	start: 'instance.start',
