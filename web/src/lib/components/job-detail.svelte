@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import type { Job } from '#lib/api/types.js';
 	import { outcomeLabel } from '#lib/audit.js';

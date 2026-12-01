@@ -1,5 +1,6 @@
 import type { AuditEntry, AuditOutcome } from '#lib/api/admin.js';
-import { describeSteps, formatInstant, type ChainStep } from '#lib/api/schedules.js';
+import { describeSteps, type ChainStep } from '#lib/api/schedules.js';
+import { formatInstant } from '#lib/format.js';
 import type { BadgeVariant } from '#lib/components/ui/badge/index.js';
 
 type Detail = Record<string, unknown>;

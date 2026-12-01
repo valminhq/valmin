@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, apiUrl } from './client';
 import type { GrantRole } from './grants';
 import type { InstanceState } from './instances';
 import type { Job, Role, User } from './types';
@@ -126,7 +126,7 @@ export const auditLog = {
 	/** A plain href: the browser downloads it with the session cookie it already has. */
 	exportUrl: (filter: AuditFilter) => {
 		const query = auditQuery(filter);
-		return `/api/v1/audit/export${query ? `?${query}` : ''}`;
+		return apiUrl(`/audit/export${query ? `?${query}` : ''}`);
 	}
 };
 
@@ -153,7 +153,7 @@ export const installExport = {
 	latest: (signal?: AbortSignal) =>
 		api.get<{ latest: InstallExport | null }>('/admin/export', signal),
 	/** A plain href: the browser downloads it with the session cookie it already has. */
-	downloadUrl: '/api/v1/admin/export/download'
+	downloadUrl: apiUrl('/admin/export/download')
 };
 
 export type CacheKind = 'mod_archive' | 'game_build' | 'setup_blob' | 'partial_download';
@@ -271,7 +271,7 @@ export const diagnostics = {
 	/** The deep checks spawn containers, so they are a job rather than a request. */
 	run: () => api.post<Job>('/admin/diagnostics/run'),
 	/** A plain href: the browser downloads it with the session cookie it already has. */
-	bundleUrl: () => '/api/v1/admin/diagnostics/bundle'
+	bundleUrl: () => apiUrl('/admin/diagnostics/bundle')
 };
 
 /** What the Discord bot is doing now. */

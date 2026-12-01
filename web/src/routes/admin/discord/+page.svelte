@@ -4,7 +4,7 @@
 	import { pageNarrow } from '#lib/layout.js';
 	import { discordAdmin, type DiscordLink, type DiscordSettings } from '#lib/api/admin.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
-	import { viewerZone } from '#lib/api/schedules.js';
+	import { viewerZone } from '#lib/format.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import SaveBar from '#lib/components/save-bar.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';

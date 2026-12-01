@@ -7,8 +7,8 @@ import { socket } from '#lib/testing/socket.js';
 import MaintenanceNotice from './maintenance-notice.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
-vi.mock('#lib/api/schedules.js', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/api/schedules.js')>()),
+vi.mock('#lib/format.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/format.js')>()),
 	viewerZone: () => 'Europe/Kyiv'
 }));
 

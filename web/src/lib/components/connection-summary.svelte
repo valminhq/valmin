@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { actions, instances, type Instance, type Reachability } from '#lib/api/instances.js';
 	import { mods, type ExportCode, type ExportPreview } from '#lib/api/mods.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CopyButton from '#lib/components/copy-button.svelte';

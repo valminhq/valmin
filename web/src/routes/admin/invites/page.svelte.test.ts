@@ -1,4 +1,4 @@
-import { formatInstant } from '#lib/api/schedules.js';
+import { formatInstant } from '#lib/format.js';
 import { render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Invite } from '#lib/api/admin.js';

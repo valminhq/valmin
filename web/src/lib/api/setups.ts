@@ -132,7 +132,6 @@ export const setups = {
 		instanceId: string,
 		setupId: string,
 		options: {
-			world?: boolean;
 			worldBackupId?: string;
 			start?: boolean;
 			modsOnly?: boolean;
@@ -143,7 +142,6 @@ export const setups = {
 			method: 'POST',
 			headers: options.etag ? { 'If-Match': options.etag } : {},
 			body: {
-				...(options.world ? { world: true } : {}),
 				...(options.worldBackupId ? { world_backup_id: options.worldBackupId } : {}),
 				...(options.start ? { start: true } : {}),
 				...(options.modsOnly ? { mods_only: true } : {})

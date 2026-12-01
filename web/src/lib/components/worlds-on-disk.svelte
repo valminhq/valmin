@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { formatBytes } from '#lib/format.js';
+	import { formatBytes, formatInstant } from '#lib/format.js';
 	import { actions, instances, type Instance, type WorldOnDisk } from '#lib/api/instances.js';
-	import { formatInstant } from '#lib/api/schedules.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -14,7 +13,7 @@
 	import History from '@lucide/svelte/icons/history';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 
-	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
+	let { instance }: { instance: Instance } = $props();
 
 	let worlds = $state<WorldOnDisk[]>([]);
 	let loaded = $state(false);
@@ -51,7 +50,6 @@
 		try {
 			jobId = (await instances.deleteWorldOnDisk(instance.id, world.name)).job_id;
 			await load(instance.id);
-			onchange?.();
 		} catch (err) {
 			failure = err;
 		} finally {
@@ -67,7 +65,6 @@
 			const around = pickedStops ? { stop: true, start: startAfter && canStart } : undefined;
 			jobId = (await instances.restoreWorldOnDisk(instance.id, world.name, around)).job_id;
 			await load(instance.id);
-			onchange?.();
 		} catch (err) {
 			failure = err;
 		} finally {
@@ -206,7 +203,6 @@
 					{jobId}
 					onfinish={() => {
 						void load(instance.id);
-						onchange?.();
 					}}
 					undo={allowed.includes(actions.backupsRestore)}
 				/>

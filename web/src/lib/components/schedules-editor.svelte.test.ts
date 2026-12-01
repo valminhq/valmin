@@ -14,8 +14,8 @@ vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 // The viewer's zone is pinned so no assertion depends on the machine running the suite.
 // Asia/Kolkata keeps no daylight saving, so its offset holds on any date.
 const zones = vi.hoisted(() => ({ viewer: 'Asia/Kolkata' }));
-vi.mock('#lib/api/schedules.js', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/api/schedules.js')>()),
+vi.mock('#lib/format.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/format.js')>()),
 	viewerZone: () => zones.viewer
 }));
 

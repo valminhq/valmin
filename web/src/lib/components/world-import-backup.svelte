@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { onMount } from 'svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import { backups, type Backup, type OrphanedBackup } from '#lib/api/backups.js';
 	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
-	import { formatBytes } from '#lib/format.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';

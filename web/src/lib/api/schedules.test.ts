@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
 	buildCron,
-	clockChanges,
 	defaultCronForm,
 	describeCron,
 	describeExpression,
@@ -9,14 +8,12 @@ import {
 	hourChoices,
 	monthDays,
 	readCron,
-	sameZone,
 	type CronForm,
-	formatInstant,
-	inClockChange,
 	kindLabel,
 	stopsServer,
 	waitWords
 } from './schedules';
+import { clockChanges, sameZone, formatInstant, inClockChange } from '#lib/format.js';
 
 describe('waitWords', () => {
 	it.each([

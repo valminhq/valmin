@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CopyButton from '#lib/components/copy-button.svelte';

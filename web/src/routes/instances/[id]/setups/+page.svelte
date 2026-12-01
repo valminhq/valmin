@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';

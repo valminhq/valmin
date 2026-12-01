@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api/client.js';
+	import { auth } from '#lib/api/auth.js';
 	import { ApiError } from '#lib/api/errors.js';
-	import type { User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -24,7 +23,7 @@
 		busy = true;
 		failure = null;
 		try {
-			const user = await api.post<User>('/setup', { token, username, password });
+			const user = await auth.setup(token, username, password);
 			session.signedIn(user);
 			await goto(resolve('/'));
 		} catch (err) {

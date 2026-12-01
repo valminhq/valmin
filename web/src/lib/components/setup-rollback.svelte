@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
-	import { formatBytes } from '#lib/format.js';
+	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
 	import { warningBox } from '#lib/tone.js';
 	import { actions, type Instance } from '#lib/api/instances.js';

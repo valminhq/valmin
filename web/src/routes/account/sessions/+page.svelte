@@ -3,7 +3,7 @@
 	import { pageNarrow } from '#lib/layout.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { sessions, type DeviceSession } from '#lib/api/sessions.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';

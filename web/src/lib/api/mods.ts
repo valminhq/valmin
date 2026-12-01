@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, apiUrl } from './client';
 import type { Job } from './types';
 
 /** Which registry a listing came from (`03 §6.1`). A package both carry appears as one row
@@ -508,7 +508,7 @@ export const mods = {
 	exportPreview: (id: string) => api.get<ExportPreview>(`/instances/${id}/mods/export`),
 	/** The archive itself, followed as a link so the browser saves it. Refused with
 	 * `409 mod_conflict` while the preview reports a conflict. */
-	exportUrl: (id: string) => `/api/v1/instances/${id}/mods/export?format=r2z`,
+	exportUrl: (id: string) => apiUrl(`/instances/${id}/mods/export?format=r2z`),
 	/** Uploads the same list to a registry and answers with the code a mod manager imports. */
 	exportCode: (id: string) => api.post<ExportCode>(`/instances/${id}/mods/export/code`),
 	/** The last uploaded code while the server's mods still match it, else null. Never uploads. */

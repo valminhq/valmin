@@ -1,4 +1,5 @@
-import { api, onUnauthenticated } from '#lib/api/client.js';
+import { onUnauthenticated } from '#lib/api/client.js';
+import { auth } from '#lib/api/auth.js';
 import { hasCode } from '#lib/api/errors.js';
 import type { MyPermissions, User } from '#lib/api/types.js';
 import type { Action } from '#lib/api/instances.js';
@@ -30,8 +31,8 @@ class Session {
 			// Read together, and applied together: signed out, the permissions read is refused and
 			// leaves the set empty, and a late reply never outlives a failed sign-in check.
 			const [user, permissions] = await Promise.all([
-				api.get<User>('/auth/me'),
-				api.get<MyPermissions>('/me/permissions').catch(() => null)
+				auth.me(),
+				auth.permissions().catch(() => null)
 			]);
 			this.user = user;
 			this.permissions = permissions;
@@ -48,7 +49,7 @@ class Session {
 	/** Re-reads the permission set. */
 	async refreshPermissions(): Promise<void> {
 		try {
-			this.permissions = await api.get<MyPermissions>('/me/permissions');
+			this.permissions = await auth.permissions();
 		} catch {
 			this.permissions = null;
 		}

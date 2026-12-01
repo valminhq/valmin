@@ -3,7 +3,7 @@
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import { pageWide } from '#lib/layout.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { actions, stateSentence, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';

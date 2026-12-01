@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { remoteBackups, type RemoteCopy, type RemoteSummary } from '#lib/api/remote-backups.js';
 	import { actions, type Instance } from '#lib/api/instances.js';

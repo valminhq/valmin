@@ -2,8 +2,7 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { installExport, type ExportMode, type InstallExport } from '#lib/api/admin.js';
-	import { formatInstant } from '#lib/api/schedules.js';
-	import { formatBytes } from '#lib/format.js';
+	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import JobProgress from '#lib/components/job-progress.svelte';
