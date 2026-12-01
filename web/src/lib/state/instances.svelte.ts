@@ -45,11 +45,15 @@ class InstanceList {
 		}
 	}
 
-	/** Drops every subscription — for a sign-out, where the topics are no longer ours. */
+	/** Drops every subscription, the list and any read still in flight: the account that
+	 * read them has signed out. */
 	release(): void {
+		this.begin();
 		for (const off of this.subscriptions.values()) off();
 		this.subscriptions.clear();
 		this.items = [];
+		this.error = null;
+		this.loading = true;
 		this.started = false;
 	}
 
