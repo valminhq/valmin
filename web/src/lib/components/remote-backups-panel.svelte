@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatInstant } from '#lib/format.js';
+	import { backupAge } from '#lib/backup-points.js';
 	import { resolve } from '$app/paths';
 	import { remoteBackups, type RemoteCopy, type RemoteSummary } from '#lib/api/remote-backups.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
@@ -116,11 +117,12 @@
 	const when = (value: string | null | undefined) => (value ? formatInstant(value) : 'Never');
 	/** How a copy is named in its row, and in the names of its row's buttons. */
 	const copyName = (copy: RemoteCopy) => `${copy.world_name} · ${when(copy.archive_created_at)}`;
-	function archiveAge(value: string | null) {
-		if (!value) return 'Unknown';
-		const hours = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 3600000));
-		return hours < 24 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
-	}
+	/** The clock the archive age reads, moved on each minute so the age stays current. */
+	let now = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (now = Date.now()), 60_000);
+		return () => clearInterval(timer);
+	});
 	const pending = (copy: RemoteCopy) =>
 		['pending', 'uploading', 'retry_wait'].includes(copy.status);
 </script>
@@ -151,9 +153,8 @@
 						<div class="grid gap-2 text-sm sm:grid-cols-2">
 							<p>Last successful copy: {when(summary.last_success_at)}</p>
 							<p>
-								Last copied archive: {when(summary.last_archive_at)} · {archiveAge(
-									summary.last_archive_at
-								)} old
+								Last copied archive: {when(summary.last_archive_at)}{#if summary.last_archive_at}
+									· {backupAge(summary.last_archive_at, now)}{/if}
 							</p>
 							<p>Latest consistent remote backup: {when(summary.last_consistent_archive_at)}</p>
 							<p>{summary.pending} pending · {summary.failed} failed</p>
