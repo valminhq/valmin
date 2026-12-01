@@ -303,8 +303,10 @@
 
 	/** Adds the schedule; when the form folds under the focused button, focus moves to its summary. */
 	async function create() {
+		const chosen = kind;
+		if (chosen === '') return;
 		await act(async () => {
-			await schedules.create(createBody(instance.id, kind, viewer, described));
+			await schedules.create(createBody(instance.id, chosen, viewer, described));
 			stopEditing();
 		});
 		await tick();

@@ -16,6 +16,7 @@
 		SETUP_KEPT_MAX,
 		SETUP_KEPT_MIN,
 		STATUS_TEXT_MAX,
+		type Action,
 		type GameOptions,
 		type Instance
 	} from '#lib/api/instances.js';
@@ -46,7 +47,8 @@
 		fromRow,
 		settingsProblems,
 		toPatch,
-		type SettingsDraft
+		type SettingsDraft,
+		type SettingsField
 	} from '#lib/settings-form.js';
 
 	const id = $derived(page.params.id ?? '');
@@ -79,8 +81,11 @@
 	const canSchedule = $derived(canScheduleAny(allowed));
 	const canAdmin = $derived(session.allowedGlobally().includes(actions.panelSettings));
 
+	/** A field the form shows: one PATCH field, or the package choice inside setup_before_update. */
+	type FieldId = SettingsField | 'setup_packages';
+
 	/** The actions each field needs, as the daemon checks them on PATCH. */
-	const fieldActions: Record<string, string[]> = {
+	const fieldActions: Partial<Record<FieldId, Action[]>> = {
 		mem_limit_mb: [actions.limits],
 		cpu_limit: [actions.limits],
 		backup_keep_cold: [actions.backupsRestore],
@@ -97,10 +102,12 @@
 		game_branch: [actions.gameUpdate]
 	};
 	/** Whether this member may change field; a field not listed needs instance.settings. */
-	function may(field: string): boolean {
+	function may(field: FieldId): boolean {
 		return (fieldActions[field] ?? [actions.settings]).every(holds);
 	}
-	const mayChangeAnything = $derived(canEdit || Object.keys(fieldActions).some(may));
+	const mayChangeAnything = $derived(
+		canEdit || Object.values(fieldActions).some((needs) => needs.every(holds))
+	);
 
 	const apiError = $derived(failure instanceof ApiError ? failure : null);
 	const minPassword = $derived(options?.min_password_length ?? 5);
@@ -198,7 +205,7 @@
 			: {}
 	);
 
-	function problem(field: string): string | undefined {
+	function problem(field: SettingsField): string | undefined {
 		return localProblems[field] ?? apiError?.field(field);
 	}
 
@@ -234,7 +241,7 @@
 </script>
 
 {#snippet toggle(
-	field: string,
+	field: FieldId,
 	label: string,
 	hint: string,
 	checked: boolean,

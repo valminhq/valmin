@@ -10,6 +10,7 @@ import {
 	type CronForm,
 	type PatchSchedule,
 	type Schedule,
+	type ScheduleKind,
 	type WaitCondition
 } from '#lib/api/schedules.js';
 import type { ClockChange } from '#lib/format.js';
@@ -114,7 +115,7 @@ export interface ScheduleForm {
 /** The new schedule of kind on a server, in zone. */
 export function createBody(
 	instanceId: string,
-	kind: string,
+	kind: ScheduleKind,
 	zone: string,
 	f: ScheduleForm
 ): CreateSchedule {

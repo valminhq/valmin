@@ -2,7 +2,12 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
-	import { discordAdmin, type DiscordLink, type DiscordSettings } from '#lib/api/admin.js';
+	import {
+		discordAdmin,
+		type DiscordLink,
+		type DiscordSettings,
+		type DiscordStatus
+	} from '#lib/api/admin.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { viewerZone } from '#lib/format.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
@@ -43,7 +48,7 @@
 	const dirty = $derived(!loading && (draft !== baseline || token !== ''));
 	unsaved(() => dirty);
 
-	const STATE_TEXT: Record<string, string> = {
+	const STATE_TEXT: Record<DiscordStatus['state'], string> = {
 		disabled: 'Off',
 		connecting: 'Connecting…',
 		connected: 'Connected',
