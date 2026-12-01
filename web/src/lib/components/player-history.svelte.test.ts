@@ -87,7 +87,7 @@ it('says nobody was online instead of zero tiles and a flat chart', async () => 
 });
 
 function live(players: number) {
-	socket.push('instance.inst-a.stats', {
+	socket.push({
 		type: 'stats',
 		instance: 'inst-a',
 		ts: new Date().toISOString(),
@@ -109,15 +109,19 @@ it('reloads the live window when the player count changes, not on every sample',
 	expect(await screen.findByText('Peak players')).toBeTruthy();
 
 	// The loaded window starts and ends at one player, so readings of one are no change.
-	live(1);
-	live(1);
-	await new Promise((resolve) => setTimeout(resolve, 2_500));
-	expect(daemon.requests('GET', path)).toHaveLength(1);
-	live(2);
-	await vi.waitFor(() => expect(daemon.requests('GET', path)).toHaveLength(2), {
-		timeout: 4000
-	});
-}, 10_000);
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	try {
+		live(1);
+		live(1);
+		vi.advanceTimersByTime(2_500);
+		expect(daemon.requests('GET', path)).toHaveLength(1);
+		live(2);
+		vi.advanceTimersByTime(2_000);
+	} finally {
+		vi.useRealTimers();
+	}
+	await vi.waitFor(() => expect(daemon.requests('GET', path)).toHaveLength(2));
+});
 
 it('compares the first live reading with the latest count in the window', async () => {
 	daemon.on('GET', path, (request) => {

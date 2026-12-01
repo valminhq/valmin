@@ -1,12 +1,12 @@
 import { render } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '#lib/api/types.js';
 import { instanceList } from '#lib/state/instances.svelte.js';
 import { followWait, playerWaits } from '#lib/state/player-waits.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, job } from '#lib/testing/daemon.js';
-import { socket } from '#lib/testing/socket.js';
+import { instance, job } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import Layout from './+layout.svelte';
 
 // A public status page: the shell renders no header and asks nothing, which leaves the socket
@@ -21,20 +21,11 @@ vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const children = createRawSnippet(() => ({ render: () => '<p>Page</p>' }));
 const someone = { id: 'u-a', username: 'alice', role: 'member' } as User;
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/instances', () => Response.json({ items: [instance({ id: 'inst-a' })] }));
-	daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'sequence' })));
-});
-
-afterEach(() => {
-	session.user = null;
-	instanceList.release();
-	socket.reset();
-	vi.unstubAllGlobals();
+	daemon.job(job({ kind: 'sequence' }));
 });
 
 describe('the root layout', () => {

@@ -151,7 +151,7 @@ describe('the create wizard', () => {
 		expect(goto).not.toHaveBeenCalled();
 
 		const { socket } = await import('#lib/testing/socket.js');
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'provision',
@@ -323,7 +323,7 @@ describe('the create wizard can start from an existing world', () => {
 
 	const finish = async (id: string) => {
 		const { socket } = await import('#lib/testing/socket.js');
-		socket.push(`job.${id}`, {
+		socket.push({
 			type: 'job',
 			id,
 			kind: 'x',
@@ -507,7 +507,7 @@ describe('the create wizard’s backups', () => {
 		expect(screen.getByText(/Creating friday/)).toBeTruthy();
 
 		const { socket } = await import('#lib/testing/socket.js');
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'provision',

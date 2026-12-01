@@ -126,7 +126,7 @@ describe('the orphan adoption screen', () => {
 		expect(await screen.findByText(/Checking the container/)).toBeTruthy();
 		expect(text(document.body)).toContain('The existing container and its files stay in place.');
 		expect(goto).not.toHaveBeenCalled();
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'adopt',

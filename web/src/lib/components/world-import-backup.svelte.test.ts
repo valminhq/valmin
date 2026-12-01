@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { click } from '#lib/testing/interact.js';
+import { click, flush } from '#lib/testing/interact.js';
 import { FakeDaemon, backup, instance, job } from '#lib/testing/daemon.js';
 import WorldImportBackup from './world-import-backup.svelte';
 
@@ -241,7 +241,7 @@ describe('the import from a backup panel', () => {
 			expect(daemon.requests('GET', '/instances/inst-c/backups')).toHaveLength(1)
 		);
 		release();
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await flush();
 		expect(screen.queryByRole('option', { name: /Late/ })).toBeNull();
 	});
 

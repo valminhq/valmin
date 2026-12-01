@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { choose, click } from '#lib/testing/interact.js';
+import { choose, click, flush } from '#lib/testing/interact.js';
 import {
 	FakeDaemon,
 	envelope,
@@ -407,7 +407,7 @@ describe('settings gathered from other tabs', () => {
 	it('reads the server once, so typing is not wiped by a reload', async () => {
 		await open([actions.settings]);
 		await type('Server name', 'Typed');
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await flush();
 
 		expect(daemon.requests('GET', '/instances/inst-a')).toHaveLength(1);
 		expect((screen.getByLabelText('Server name') as HTMLInputElement).value).toBe('Typed');

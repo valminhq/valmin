@@ -32,6 +32,17 @@ export class FakeDaemon {
 		return this;
 	}
 
+	/** Answers a job's row at `GET /jobs/{id}`, as a screen following it reads it. */
+	job(row: Job): this {
+		return this.on('GET', `/jobs/${row.job_id}`, () => Response.json(row));
+	}
+
+	/** Forgets every route and every request sent, for the next test. */
+	reset(): void {
+		this.routes.clear();
+		this.sent.length = 0;
+	}
+
 	/** Every request of method to path, in the order the screen sent them. */
 	requests(method: string, path: string): Sent[] {
 		return this.sent.filter((r) => r.method === method && r.path === path);

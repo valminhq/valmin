@@ -560,7 +560,7 @@ describe('the schedules editor', () => {
 			]);
 			await fireEvent.input(screen.getByLabelText('Time of day'), { target: { value: '04:15' } });
 
-			socket.push('instance.inst-a.state', { type: 'maintenance', instance: 'inst-a' });
+			socket.push({ type: 'maintenance', instance: 'inst-a' });
 			await vi.waitFor(() => expect(daemon.requests('GET', '/schedules')).toHaveLength(2));
 			expect(text(document.body)).toContain('Every day at 04:15');
 			expect(save().disabled).toBe(false);
@@ -783,7 +783,7 @@ describe('the schedules editor', () => {
 
 	it('reads the schedules again when a hold starts or ends', async () => {
 		await open([actions.restart]);
-		socket.push('instance.inst-a.state', { type: 'maintenance', instance: 'inst-a' });
+		socket.push({ type: 'maintenance', instance: 'inst-a' });
 		await vi.waitFor(() => expect(daemon.requests('GET', '/schedules')).toHaveLength(2));
 	});
 

@@ -14,7 +14,7 @@ import type {
 } from '#lib/api/mods.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
-import { choose, click, text } from '#lib/testing/interact.js';
+import { choose, click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
@@ -436,7 +436,7 @@ describe('the mod screen', () => {
 		expect(screen.getByTestId('mod-queue').textContent).toContain('Applying queued mod changes');
 
 		daemon.on('GET', `${base}/queue`, () => Response.json({ queued: [] }));
-		socket.push('instance.inst-a.state', { type: 'mods', instance: 'inst-a' });
+		socket.push({ type: 'mods', instance: 'inst-a' });
 
 		await vi.waitFor(() => expect(screen.queryByTestId('mod-queue')).toBeNull());
 	});
@@ -555,7 +555,7 @@ describe('the mod screen', () => {
 		await screen.findByText(/Downloading/);
 		expect(daemon.requests('GET', base)).toHaveLength(1);
 
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'mod_install',
@@ -582,9 +582,9 @@ describe('the mod screen', () => {
 		await vi.waitFor(() =>
 			expect(daemon.requests('GET', '/mods/search').length).toBeGreaterThan(searches)
 		);
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 		expect(screen.getByText('The queue cannot take this change.')).toBeTruthy();
-		socket.push('instance.inst-a.state', {
+		socket.push({
 			type: 'state',
 			instance: 'inst-a',
 			state: 'stopping',
@@ -592,7 +592,7 @@ describe('the mod screen', () => {
 			pending_restart: false
 		});
 		await vi.waitFor(() => expect(daemon.requests('GET', base)).toHaveLength(2));
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(screen.getByText('The queue cannot take this change.')).toBeTruthy();
 	});
@@ -610,7 +610,7 @@ describe('the mod screen', () => {
 		await screen.findByText('Refreshing catalogue…');
 		expect(daemon.requests('POST', '/mods/sync')).toHaveLength(1);
 
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'thunderstore_sync',
@@ -1221,7 +1221,7 @@ describe('the mod screen', () => {
 			await click(button('Create profile code'));
 			await screen.findByLabelText('Profile code');
 
-			socket.push('instance.inst-a.state', {
+			socket.push({
 				type: 'state',
 				instance: 'inst-a',
 				state: 'starting',
@@ -1229,7 +1229,7 @@ describe('the mod screen', () => {
 				pending_restart: false
 			});
 			await vi.waitFor(() => expect(daemon.requests('GET', `${base}/export`)).toHaveLength(3));
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			await flush();
 
 			expect(screen.getByLabelText('Profile code')).toBeTruthy();
 		});
@@ -1245,7 +1245,7 @@ describe('the mod screen', () => {
 			daemon.on('GET', `${base}/export`, () =>
 				Response.json({ profile_name: 'p', mods: [], excluded: [], conflicts: [] })
 			);
-			socket.push('instance.inst-a.state', { type: 'mods', instance: 'inst-a' });
+			socket.push({ type: 'mods', instance: 'inst-a' });
 
 			await vi.waitFor(() => expect(screen.queryByLabelText('Profile code')).toBeNull());
 		});

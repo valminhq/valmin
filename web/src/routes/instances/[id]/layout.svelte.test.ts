@@ -206,7 +206,7 @@ describe('the running job in the server header', () => {
 			);
 
 			jobs = [job({ job_id: 'job-1', kind: 'backup', status: 'running' })];
-			socket.push('instance.inst-a.state', {
+			socket.push({
 				type: 'state',
 				instance: 'inst-a',
 				state: 'running',

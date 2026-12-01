@@ -1,12 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerMessage } from '#lib/socket/messages.js';
-import { FakeDaemon, job } from '#lib/testing/daemon.js';
+import { job } from '#lib/testing/daemon.js';
 import { socket } from '#lib/testing/socket.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { followWait, playerWaits, releaseWaits } from './player-waits.svelte.js';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 const failed: ServerMessage = {
 	type: 'job',
 	id: 'job-1',
@@ -17,15 +18,7 @@ const failed: ServerMessage = {
 };
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-	daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'sequence' })));
-});
-
-afterEach(() => {
-	releaseWaits();
-	socket.reset();
-	vi.unstubAllGlobals();
+	daemon.job(job({ kind: 'sequence' }));
 });
 
 describe('player waits', () => {
@@ -34,7 +27,7 @@ describe('player waits', () => {
 		followWait('inst-a', 'job-1', onfail);
 		expect(playerWaits['inst-a']).toBe('job-1');
 
-		socket.push('job.job-1', failed);
+		socket.push(failed);
 
 		expect(playerWaits['inst-a']).toBeUndefined();
 		expect(onfail).toHaveBeenCalledOnce();
@@ -48,7 +41,7 @@ describe('player waits', () => {
 		releaseWaits();
 
 		expect(playerWaits).toEqual({});
-		socket.push('job.job-1', failed);
+		socket.push(failed);
 		expect(onfail).not.toHaveBeenCalled();
 	});
 });

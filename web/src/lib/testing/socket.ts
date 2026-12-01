@@ -1,4 +1,4 @@
-import type { ServerMessage } from '#lib/socket/messages.js';
+import { topicOf, type ServerMessage } from '#lib/socket/messages.js';
 
 type Handler = (message: ServerMessage) => void;
 
@@ -31,9 +31,10 @@ class FakeSocket {
 		for (const fn of [...this.connected]) fn();
 	}
 
-	/** Delivers message to everything subscribed to topic, as a publish from the daemon would. */
-	push(topic: string, message: ServerMessage): void {
-		for (const handler of this.handlers.get(topic) ?? []) handler(message);
+	/** Delivers message to everything subscribed to its topic, worked out as the real client
+	 * does, as a publish from the daemon would. */
+	push(message: ServerMessage): void {
+		for (const handler of this.handlers.get(topicOf(message)) ?? []) handler(message);
 	}
 
 	reset(): void {

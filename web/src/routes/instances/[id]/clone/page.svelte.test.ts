@@ -78,7 +78,7 @@ describe('the clone screen', () => {
 			})
 		);
 		expect(await screen.findByText(/inst-a is stopped and copied at rest/)).toBeTruthy();
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'stop_and_clone',
@@ -121,7 +121,7 @@ describe('the clone screen', () => {
 		});
 		expect(goto).not.toHaveBeenCalled();
 
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'clone',

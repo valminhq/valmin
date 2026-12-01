@@ -3,6 +3,7 @@ import { isTerminal, merge, watchJob } from './jobs';
 import type { Job } from './types';
 import { Socket } from '#lib/socket/client.js';
 import type { ServerMessage } from '#lib/socket/messages.js';
+import { flush } from '#lib/testing/interact.js';
 
 function job(status: Job['status'], progress = 0): Job {
 	return {
@@ -74,10 +75,10 @@ describe('watchJob: subscribe, then fetch', () => {
 		const { socket, reconnect } = fakeSocket();
 		const seen: Job[] = [];
 		const stop = watchJob(socket, 'job-1', (value) => seen.push(value));
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 
 		reconnect();
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 		stop();
 
 		expect(
@@ -98,11 +99,11 @@ describe('watchJob: subscribe, then fetch', () => {
 		const { socket, reconnect } = fakeSocket();
 		const seen: Job[] = [];
 		watchJob(socket, 'job-1', (value) => seen.push(value))();
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 		const before = seen.length;
 
 		reconnect();
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 
 		expect(seen.length).toBe(before);
 		vi.restoreAllMocks();
@@ -124,7 +125,7 @@ describe('watchJob: subscribe, then fetch', () => {
 				headers: { 'Content-Type': 'application/json' }
 			})
 		);
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 
 		expect(seen).toEqual([]);
 		vi.restoreAllMocks();
@@ -227,7 +228,7 @@ describe('watchJob: the terminal event', () => {
 		const { socket, handlers } = fakeSocket();
 		const seen: Job[] = [];
 		const stop = watchJob(socket, 'job-1', (value) => seen.push(value));
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 
 		handlers.get('job.job-1')?.({
 			type: 'job',
@@ -237,7 +238,7 @@ describe('watchJob: the terminal event', () => {
 			progress: 40,
 			message: ''
 		} as ServerMessage);
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await flush();
 		stop();
 
 		expect(seen.at(-1)?.error).toBe('Disk full');

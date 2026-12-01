@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, envelope, instance, permissions } from '#lib/testing/daemon.js';
-import { click } from '#lib/testing/interact.js';
+import { click, flush } from '#lib/testing/interact.js';
 import ConnectionSummary from './connection-summary.svelte';
 
 let daemon: FakeDaemon;
@@ -109,7 +109,7 @@ describe('the password row', () => {
 
 		await view.rerender({ instance: instance({ id: 'inst-b' }) });
 		fail();
-		await new Promise((r) => setTimeout(r, 0));
+		await flush();
 		expect(screen.queryByText('Something went wrong.')).toBeNull();
 	});
 
@@ -241,7 +241,7 @@ describe('the reachability check', () => {
 			false
 		);
 		answer();
-		await new Promise((r) => setTimeout(r, 50));
+		await flush();
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 
@@ -262,7 +262,7 @@ describe('the reachability check', () => {
 
 		await view.rerender({ instance: instance({ state: 'stopped' }) });
 		answer();
-		await new Promise((r) => setTimeout(r, 50));
+		await flush();
 		await view.rerender({ instance: instance({ state: 'running' }) });
 		expect(screen.queryByRole('status')).toBeNull();
 		expect(screen.getByRole('button', { name: 'Check reachability' })).toHaveProperty(
@@ -519,13 +519,13 @@ describe('the mods step', () => {
 	it('is absent without mods.list, and on a server without mods', async () => {
 		session.permissions = permissions('inst-a', [actions.view]);
 		const view = render(ConnectionSummary, { instance: instance({ modded: true }) });
-		await new Promise((r) => setTimeout(r, 0));
+		await flush();
 		expect(screen.queryByText(/Install the mods/)).toBeNull();
 		view.unmount();
 
 		session.permissions = permissions('inst-a', [actions.view, actions.modsList]);
 		render(ConnectionSummary, { instance: instance({ modded: false }) });
-		await new Promise((r) => setTimeout(r, 0));
+		await flush();
 		expect(screen.queryByText(/Install the mods/)).toBeNull();
 		expect(previews()).toHaveLength(0);
 	});
@@ -546,7 +546,7 @@ describe('the mods step', () => {
 		session.permissions = permissions('inst-a', [actions.view, actions.modsList]);
 		render(ConnectionSummary, { instance: instance({ modded: true }) });
 		await vi.waitFor(() => expect(previews()).toHaveLength(1));
-		await new Promise((r) => setTimeout(r, 0));
+		await flush();
 		expect(screen.queryByText(/Install the mods/)).toBeNull();
 	});
 });

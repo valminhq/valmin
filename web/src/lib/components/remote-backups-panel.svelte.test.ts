@@ -139,7 +139,7 @@ describe('the remote backups panel', () => {
 		const reads = () => daemon.requests('GET', '/instances/inst-a/remote-copies').length;
 		const before = reads();
 
-		socket.push('instance.inst-a.state', {
+		socket.push({
 			type: 'state',
 			instance: 'inst-a',
 			state: 'running',
