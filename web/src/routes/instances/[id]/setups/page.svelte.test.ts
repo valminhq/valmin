@@ -483,6 +483,31 @@ describe('Saved setups', () => {
 		expect(within(details).getByText(/a: 2/)).toBeTruthy();
 	});
 
+	// A server started from elsewhere after the page opened is stopped by the rollback too, and
+	// the page must say so before it is confirmed.
+	it('says players are disconnected once the server starts after the page opened', async () => {
+		session.permissions = permissions('inst-a', [
+			actions.setupsManage,
+			actions.start,
+			actions.stop,
+			actions.backupsRestore
+		]);
+		serve({ state: 'stopped', result: preview({ stop_required: true }) });
+		await open();
+
+		socket.push('instance.inst-a.state', {
+			type: 'state',
+			instance: 'inst-a',
+			state: 'running',
+			restart_required: false,
+			pending_restart: false
+		});
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await screen.findByTestId('rollback-preview');
+
+		expect(screen.getByText(/so it is stopped first and players are disconnected/)).toBeTruthy();
+	});
+
 	it('rolls a running server back, stopping it first and starting it again', async () => {
 		session.permissions = permissions('inst-a', [
 			actions.setupsManage,

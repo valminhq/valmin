@@ -9,6 +9,9 @@
 	import { backups, type Backup } from '#lib/api/backups.js';
 	import { setups, type SavedSetup, type SetupDetail, type SetupPreview } from '#lib/api/setups.js';
 	import { configs } from '#lib/api/configs.js';
+	import { socket } from '#lib/socket/index.svelte.js';
+	import { topics, type ServerMessage } from '#lib/socket/messages.js';
+	import { withLive } from '#lib/state/instances.svelte.js';
 	import { changeSummary } from '#lib/compare.js';
 	import { mods, type InstalledMod } from '#lib/api/mods.js';
 	import type { Job } from '#lib/api/types.js';
@@ -90,6 +93,13 @@
 	 * recorded no mods. */
 	const linkedBackups = $derived(
 		availableBackups.filter((backup) => backup.consistent && backup.mods_match_current !== false)
+	);
+
+	// The server's state as it changes, so saving and rolling back say what they do to it now.
+	$effect(() =>
+		socket.subscribe(topics.state(id), (m: ServerMessage) => {
+			if (instance) instance = withLive(instance, m);
+		})
 	);
 
 	$effect(() => {
