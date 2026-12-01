@@ -27,6 +27,38 @@ export function loginWithReturn(login: `/${string}`, from: Location): `/${string
 	return `${login}?next=${encodeURIComponent(next)}`;
 }
 
+/** Pages anyone may open signed out: signing in, first-run setup and redeeming an invite. */
+export function isPublicPath(pathname: string): boolean {
+	return pathname === '/login' || pathname === '/setup' || pathname.startsWith('/redeem/');
+}
+
+/** What the shell knows of who is signed in. */
+export interface ShellSession {
+	loading: boolean;
+	setupRequired: boolean;
+	user: { password_change_required?: boolean } | null;
+}
+
+/**
+ * Where the shell sends a tab at pathname, or null to let it stay: to setup before the first
+ * administrator exists, to sign in when signed out, to the password form when the password
+ * must change, and back to the page asked for once signed in on a public page. The published
+ * status page belongs to whoever has the link and is never redirected.
+ */
+export function shellRedirect(
+	pathname: string,
+	s: ShellSession
+): 'setup' | 'login' | 'password' | 'return' | null {
+	if (pathname.startsWith('/status/') || s.loading) return null;
+	if (s.setupRequired && pathname !== '/setup') return 'setup';
+	const open = isPublicPath(pathname);
+	if (!s.setupRequired && !s.user && !open) return 'login';
+	if (s.user?.password_change_required && !open && pathname !== '/account/password') {
+		return 'password';
+	}
+	return s.user && open ? 'return' : null;
+}
+
 /** Leaves the panel for an external page, such as a storage provider's sign-in. */
 export function leave(url: string): void {
 	window.location.assign(url);

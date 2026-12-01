@@ -15,7 +15,7 @@
 	import { releaseWaits } from '#lib/state/player-waits.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { discardUnsaved, hasUnsaved } from '#lib/state/dirty.svelte.js';
-	import { leave, loginWithReturn, returnPath } from '#lib/nav.js';
+	import { isPublicPath, leave, loginWithReturn, returnPath, shellRedirect } from '#lib/nav.js';
 
 	let { children } = $props();
 
@@ -74,11 +74,7 @@
 	const section = $derived(page.route.id ? SECTION[page.route.id] : undefined);
 	const title = $derived([serverName, section, 'Valmin'].filter(Boolean).join(' · '));
 
-	const isPublic = $derived(
-		page.url.pathname === '/login' ||
-			page.url.pathname === '/setup' ||
-			page.url.pathname.startsWith('/redeem/')
-	);
+	const isPublic = $derived(isPublicPath(page.url.pathname));
 
 	// The public status page is for anonymous visitors and never asks who is signed in.
 	$effect(() => {
@@ -105,34 +101,28 @@
 	});
 
 	$effect(() => {
-		if (isStatus || session.loading) return;
-		if (session.setupRequired && page.url.pathname !== '/setup') {
-			void goto(resolve('setup'));
-			return;
-		}
-		if (!session.setupRequired && !session.user && !isPublic) {
-			// The destination is carried through sign-in, so a saved link to a server section
-			// lands there rather than on the list. resolve() takes a known route, not a path
-			// built at runtime.
-			// eslint-disable-next-line svelte/no-navigation-without-resolve
-			void goto(loginWithReturn('/login', page.url));
-			return;
-		}
-		if (
-			session.user?.password_change_required &&
-			!isPublic &&
-			page.url.pathname !== '/account/password'
-		) {
-			void goto(resolve('account/password'), { replaceState: true });
-			return;
-		}
-		if (session.user && isPublic) {
-			// A path that matches no route is refused by goto and opened with a full page load.
-			const path = returnPath(page.url);
-			// eslint-disable-next-line svelte/no-navigation-without-resolve
-			void goto(path, { replace: page.url.pathname.startsWith('/redeem/') }).catch(() =>
-				leave(path)
-			);
+		switch (shellRedirect(page.url.pathname, session)) {
+			case 'setup':
+				void goto(resolve('setup'));
+				break;
+			case 'login':
+				// The destination is carried through sign-in, so a saved link to a server section
+				// lands there rather than on the list. resolve() takes a known route, not a path
+				// built at runtime.
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
+				void goto(loginWithReturn('/login', page.url));
+				break;
+			case 'password':
+				void goto(resolve('account/password'), { replaceState: true });
+				break;
+			case 'return': {
+				// A path that matches no route is refused by goto and opened with a full page load.
+				const path = returnPath(page.url);
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
+				void goto(path, { replace: page.url.pathname.startsWith('/redeem/') }).catch(() =>
+					leave(path)
+				);
+			}
 		}
 	});
 

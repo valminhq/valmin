@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { actions } from '#lib/api/instances.js';
-import { canCompare, loginWithReturn, returnPath, serverSections, switchServerPath } from './nav';
+import {
+	canCompare,
+	loginWithReturn,
+	returnPath,
+	serverSections,
+	shellRedirect,
+	switchServerPath,
+	type ShellSession
+} from './nav';
 
 const at = (href: string) => new URL(href, 'https://panel.example');
 
@@ -204,5 +212,32 @@ describe('switchServerPath', () => {
 
 	it('does not treat a server id that prefixes another as the same server', () => {
 		expect(switchServerPath('/instances/ab/backups', 'a', 'b', everything)).toBe('/instances/b');
+	});
+});
+
+describe('shellRedirect', () => {
+	const out = { loading: false, setupRequired: false, user: null };
+	const signedIn = { ...out, user: { password_change_required: false } };
+	const mustChange = { ...out, user: { password_change_required: true } };
+
+	it.each<[string, string, ShellSession, ReturnType<typeof shellRedirect>]>([
+		['the status page, signed out', '/status/abc', out, null],
+		['the status page, signed in', '/status/abc', signedIn, null],
+		['any page while the session loads', '/instances/abc', { ...out, loading: true }, null],
+		['a page before setup', '/instances/abc', { ...out, setupRequired: true }, 'setup'],
+		['the login page before setup', '/login', { ...out, setupRequired: true }, 'setup'],
+		['the setup page before setup', '/setup', { ...out, setupRequired: true }, null],
+		['a private page, signed out', '/admin/users', out, 'login'],
+		['the list, signed out', '/', out, 'login'],
+		['the login page, signed out', '/login', out, null],
+		['an invite, signed out', '/redeem/code', out, null],
+		['a private page, signed in', '/admin/users', signedIn, null],
+		['the login page, signed in', '/login', signedIn, 'return'],
+		['an invite, signed in', '/redeem/code', signedIn, 'return'],
+		['a page while the password must change', '/admin/users', mustChange, 'password'],
+		['the password page while it must change', '/account/password', mustChange, null],
+		['the login page while the password must change', '/login', mustChange, 'return']
+	])('%s', (_, pathname, session, where) => {
+		expect(shellRedirect(pathname, session)).toBe(where);
 	});
 });
