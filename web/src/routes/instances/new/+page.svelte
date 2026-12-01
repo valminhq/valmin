@@ -25,6 +25,7 @@
 	import ModPicker from '#lib/components/mod-picker.svelte';
 	import WorldFilePicker from '#lib/components/world-file-picker.svelte';
 	import WorldModifiers from '#lib/components/world-modifiers.svelte';
+	import { setModifiers } from '#lib/modifiers.js';
 	import GameBranchPicker from '#lib/components/game-branch-picker.svelte';
 	import AutoBackup, { autoBackupReady } from '#lib/components/auto-backup.svelte';
 	import { mods, type ModSummary } from '#lib/api/mods.js';
@@ -50,9 +51,7 @@
 	let memLimitMB = $state(4096);
 	let startAfter = $state(true);
 	let modifiers = $state<Record<string, string>>({});
-	const modifierCount = $derived(
-		Object.values(modifiers).filter((value) => value.trim() !== '').length
-	);
+	const modifierCount = $derived(Object.keys(setModifiers(modifiers)).length);
 	let chosenMods = $state<ModSummary[]>([]);
 	let picked = $state<FileList | undefined>();
 	let pickedFolder = $state<FileList | undefined>();
@@ -206,7 +205,7 @@
 			backupAt !== '04:00' ||
 			backupKeep !== 7 ||
 			!backupOnRestart ||
-			Object.values(modifiers).some((value) => value.trim() !== '')
+			modifierCount > 0
 	);
 	let leaving = $state(false);
 	unsaved(() => !leaving && (job === null ? started : worldFiles.length > 0));
@@ -230,10 +229,7 @@
 		if (preset) body.preset = preset;
 		if (gameBranch.trim() !== 'public') body.game_branch = gameBranch.trim();
 		if (gameBranchPassword) body.game_branch_password = gameBranchPassword;
-		const setModifiers = Object.fromEntries(
-			Object.entries(modifiers).filter(([, value]) => value.trim() !== '')
-		);
-		if (Object.keys(setModifiers).length > 0) body.modifiers = setModifiers;
+		if (modifierCount > 0) body.modifiers = setModifiers(modifiers);
 		if (chosenMods.length > 0) {
 			// The registry travels with the choice: the same ident can exist on both, and the
 			// wizard's picker searches all of them.
