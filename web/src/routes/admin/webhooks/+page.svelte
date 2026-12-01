@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { plural } from '#lib/format.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { tick } from 'svelte';
@@ -105,7 +106,6 @@
 	}
 
 	const serverName = (id: string) => servers.find((s) => s.id === id)?.name ?? 'a deleted server';
-	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 </script>
 
 <main class={pageNarrow}>

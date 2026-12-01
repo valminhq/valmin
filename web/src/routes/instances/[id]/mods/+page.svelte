@@ -2,7 +2,7 @@
 	import { withLive } from '#lib/state/instances.svelte.js';
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
-	import { formatInstant } from '#lib/format.js';
+	import { formatInstantOr } from '#lib/format.js';
 	import LastModChange from '#lib/components/last-mod-change.svelte';
 	import { Tabs } from 'bits-ui';
 	import {
@@ -741,11 +741,7 @@
 
 	const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
 
-	function when(timestamp: string | null): string {
-		if (!timestamp) return '';
-		const date = new Date(timestamp);
-		return Number.isNaN(date.getTime()) ? '' : formatInstant(date);
-	}
+	const when = (timestamp: string | null) => formatInstantOr(timestamp, '');
 
 	function hideBrokenIcon(event: Event) {
 		(event.currentTarget as HTMLImageElement).hidden = true;

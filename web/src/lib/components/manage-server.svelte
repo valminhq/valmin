@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { plural } from '#lib/format.js';
 	import { canCompare } from '#lib/nav.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -106,7 +107,6 @@
 
 	/** One line on what the code holds and leaves out. */
 	function codeSummary(t: TemplateCode): string {
-		const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 		const parts = [
 			`${t.code.length} characters`,
 			plural(t.mods, 'mod'),

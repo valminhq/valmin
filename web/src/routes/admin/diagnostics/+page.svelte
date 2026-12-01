@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatBytes, formatInstant } from '#lib/format.js';
+	import { formatBytes, formatInstantOr } from '#lib/format.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageWide } from '#lib/layout.js';
 	import { resolve } from '$app/paths';
@@ -103,12 +103,8 @@
 		return 'outline';
 	}
 
-	function when(at: string | undefined) {
-		if (!at) return 'Not measured';
-		const date = new Date(at);
-		if (Number.isNaN(date.getTime())) return 'Not measured';
-		return formatInstant(date, { second: '2-digit' });
-	}
+	const when = (at: string | undefined) =>
+		formatInstantOr(at, 'Not measured', { second: '2-digit' });
 
 	$effect(() => {
 		void load();

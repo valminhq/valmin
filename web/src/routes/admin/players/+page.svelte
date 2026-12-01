@@ -3,7 +3,7 @@
 	import { pageNarrow } from '#lib/layout.js';
 	import { addToPlayerList, hostPlayers, type HostPlayer } from '#lib/api/players.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
-	import { formatInstant } from '#lib/format.js';
+	import { formatInstant, plural } from '#lib/format.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -193,7 +193,7 @@
 			<Dialog.Footer>
 				<Button variant="outline" disabled={banning} onclick={() => (open = false)}>Close</Button>
 				<Button disabled={banning || chosen.length === 0} onclick={() => void ban()}>
-					{banning ? 'Banning…' : `Ban on ${chosen.length} server${chosen.length === 1 ? '' : 's'}`}
+					{banning ? 'Banning…' : `Ban on ${plural(chosen.length, 'server')}`}
 				</Button>
 			</Dialog.Footer>
 		{/if}

@@ -13,6 +13,15 @@ export function formatBytes(n: number): string {
 	return `${v.toFixed(u === 0 ? 0 : 1)} ${units[u]}`;
 }
 
+/** A count and its noun, with an s when the count is not one: "1 rule", "2 rules". */
+export function plural(n: number, word: string): string {
+	return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+const MINUTE = 60_000;
+/** Milliseconds in a day. */
+export const DAY = 86_400_000;
+
 /** The zone the browser reports. Privacy modes report a stand-in such as Atlantic/Reykjavik. */
 export function browserZone(): string {
 	return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -61,6 +70,17 @@ export function formatInstant(
 	});
 }
 
+/** An instant as formatInstant reads it, or missing when there is none or it is not a date. */
+export function formatInstantOr(
+	value: string | null | undefined,
+	missing: string,
+	options: Intl.DateTimeFormatOptions = {},
+	format: Pick<User, 'hour_cycle' | 'date_order'> | null = session.user
+): string {
+	if (!value || Number.isNaN(Date.parse(value))) return missing;
+	return formatInstant(value, options, format);
+}
+
 /** An instant as a date and time on the clock of timeZone. */
 export function inZone(iso: string, timeZone: string): string {
 	return formatInstant(iso, { timeZone });
@@ -76,9 +96,6 @@ export interface ClockChange {
 	end: number;
 }
 
-const MINUTE = 60_000;
-const DAY = 86_400_000;
-
 /** The UTC offset of timeZone at instant ms, in minutes. */
 function offsetMinutes(format: Intl.DateTimeFormat, ms: number): number {
 	const name = format.formatToParts(ms).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
@@ -88,13 +105,20 @@ function offsetMinutes(format: Intl.DateTimeFormat, ms: number): number {
 
 const alike = new Map<string, boolean>();
 
-/** The minutes at which the offset of format's zone changes over the year after from. */
-function changeMinutes(format: Intl.DateTimeFormat, from: number): number[] {
-	const out: number[] = [];
+/**
+ * Each change of the offset of format's zone over the 371 days after from: the minute since the
+ * epoch it takes effect, and the offsets before and after. The scan runs 371 days because a
+ * weekday rule such as the last Sunday of October can fall that long after its previous date.
+ */
+function* offsetChanges(
+	format: Intl.DateTimeFormat,
+	from: number
+): Generator<{ minute: number; before: number; after: number }> {
 	let before = offsetMinutes(format, from);
 	for (let day = 1; day <= 371; day++) {
 		const after = offsetMinutes(format, from + day * DAY);
 		if (after === before) continue;
+		// The change lies within this day: narrow it to the minute.
 		let lo = Math.floor((from + (day - 1) * DAY) / MINUTE);
 		let hi = Math.floor((from + day * DAY) / MINUTE);
 		while (hi - lo > 1) {
@@ -102,10 +126,14 @@ function changeMinutes(format: Intl.DateTimeFormat, from: number): number[] {
 			if (offsetMinutes(format, mid * MINUTE) === before) lo = mid;
 			else hi = mid;
 		}
-		out.push(hi);
+		yield { minute: hi, before, after };
 		before = after;
 	}
-	return out;
+}
+
+/** The minutes at which the offset of format's zone changes over the year after from. */
+function changeMinutes(format: Intl.DateTimeFormat, from: number): number[] {
+	return Array.from(offsetChanges(format, from), (change) => change.minute);
 }
 
 /**
@@ -137,35 +165,21 @@ export function sameZone(a: string, b: string): boolean {
 
 /**
  * The windows the clock changes of timeZone skip or repeat over the year after from, each
- * once. The scan runs 371 days because a weekday rule such as the last Sunday of October can
- * fall that long after its previous date. The daemon's cron never runs a time inside a
- * skipped window and runs one inside a repeated window twice. Empty for a zone without
- * daylight saving.
+ * once. The daemon's cron never runs a time inside a skipped window and runs one inside a
+ * repeated window twice. Empty for a zone without daylight saving.
  */
 export function clockChanges(timeZone: string, from = Date.now()): ClockChange[] {
 	const format = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' });
 	const changes: ClockChange[] = [];
-	let before = offsetMinutes(format, from);
-	for (let day = 1; day <= 371; day++) {
-		const after = offsetMinutes(format, from + day * DAY);
-		if (after === before) continue;
-		// The change lies within this day: narrow it to the minute.
-		let lo = Math.floor((from + (day - 1) * DAY) / MINUTE);
-		let hi = Math.floor((from + day * DAY) / MINUTE);
-		while (hi - lo > 1) {
-			const mid = Math.floor((lo + hi) / 2);
-			if (offsetMinutes(format, mid * MINUTE) === before) lo = mid;
-			else hi = mid;
-		}
+	for (const { minute, before, after } of offsetChanges(format, from)) {
 		// The local time the clock read, on the old offset, as it changed.
-		const at = (((hi + before) % 1440) + 1440) % 1440;
+		const at = (((minute + before) % 1440) + 1440) % 1440;
 		const shift = after - before;
 		changes.push(
 			shift > 0
 				? { kind: 'skipped', start: at, end: at + shift }
 				: { kind: 'repeated', start: at + shift, end: at }
 		);
-		before = after;
 	}
 	return changes
 		.map((c) => (c.start < 0 ? { ...c, start: c.start + 1440, end: c.end + 1440 } : c))

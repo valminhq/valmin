@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { formatInstant, formatBytes } from '#lib/format.js';
+	import { formatInstant, formatBytes, plural } from '#lib/format.js';
 	import type { Backup } from '#lib/api/backups.js';
 	import { actions, instances } from '#lib/api/instances.js';
 	import { auditLog, type AuditEntry } from '#lib/api/admin.js';
@@ -176,7 +176,7 @@
 				</p>
 				<p class="text-sm text-muted-foreground">
 					{change.between.length
-						? `${change.between.length} other backup${change.between.length === 1 ? '' : 's'} taken in between.`
+						? `${plural(change.between.length, 'other backup')} taken in between.`
 						: 'No other backups taken in between.'}
 				</p>
 				{#if change.newFindings.length}

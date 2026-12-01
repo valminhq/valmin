@@ -1,4 +1,4 @@
-import { viewerZone } from '#lib/format.js';
+import { viewerZone, plural } from '#lib/format.js';
 import { api } from './client';
 import type { Action } from './instances';
 import type { Job } from './types';
@@ -220,7 +220,7 @@ export function describeCron(f: CronForm): string {
 			{ length: 24 / n },
 			(_, i) => `${String(firstHourOf(f) + i * n).padStart(2, '0')}:${f.startAt.slice(3, 5)}`
 		);
-		return `Every ${n} hour${n === 1 ? '' : 's'} — ${times.join(', ')}`;
+		return `Every ${plural(n, 'hour')} — ${times.join(', ')}`;
 	}
 	if (f.every === 'days') {
 		const days = weekdayChoices.filter((d) => f.weekdays.includes(d.value));
@@ -326,7 +326,7 @@ export function waitWords(seconds: number): string {
 			: seconds % 60 === 0
 				? [seconds / 60, 'minute']
 				: [seconds, 'second'];
-	return `${n} ${unit}${n === 1 ? '' : 's'}`;
+	return plural(n, unit);
 }
 
 const stepWords: Record<Exclude<ChainStepType, 'command' | 'wait' | 'wait_for'>, string> = {
@@ -359,7 +359,7 @@ export const deferralChoices = [900, 1800, 3600, 7200, 14400, 28800, 86400];
 export function deferral(seconds: number): string {
 	const [n, unit] =
 		seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : [Math.round(seconds / 60), 'minute'];
-	return `${n} ${unit}${n === 1 ? '' : 's'}`;
+	return plural(n, unit);
 }
 
 /** The label for a scheduled kind: the editor's own, or the kind with its underscores as spaces. */
