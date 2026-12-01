@@ -363,6 +363,196 @@ describe('summaries of recorded actions', () => {
 		expect(summarise(entry({ action, detail: json(detail) }))).toBe(expected);
 	});
 
+	const more: Array<[name: string, action: string, detail: unknown, expected: string]> = [
+		[
+			'own password',
+			'users.password.change',
+			{ target_user_id: 'u-1' },
+			'Alex changed their password'
+		],
+		[
+			'access given',
+			'instances.grants.write',
+			{ user_id: 'u-2', role: 'operator', perms: ['mods.manage'] },
+			'Alex gave Kari operator access to Viking World with 1 extra capability'
+		],
+		[
+			'access to a user not named',
+			'instances.grants.write',
+			{ user_id: 'u-9', role: 'viewer', perms: [] },
+			'Alex gave a user viewer access to Viking World'
+		],
+		[
+			'access removed',
+			'instances.grants.delete',
+			{ user_id: 'u-2' },
+			'Alex removed the access of Kari to Viking World'
+		],
+		[
+			'an invite',
+			'invites.issue',
+			{ invite_id: 'i-1', instance_ids: ['a', 'b'], grant_role: 'operator', grant_perms: [] },
+			'Alex created an invite to 2 servers as operator'
+		],
+		[
+			'an invite used',
+			'invites.redeem',
+			{ invite_id: 'i-1', target_user_id: 'u-1' },
+			'Alex joined with an invite'
+		],
+		['an invite revoked', 'invites.revoke', { invite_id: 'i-1' }, 'Alex revoked an invite'],
+		[
+			'an adopted container',
+			'instance.adopt',
+			{ container_id: 'c' },
+			'Alex adopted the existing container of Viking World'
+		],
+		[
+			'a remote upload',
+			'instances.backups.remote_copy',
+			{ backup_id: 'b' },
+			'Alex started uploading a backup on Viking World'
+		],
+		[
+			'a remote retry',
+			'instances.backups.remote_retry',
+			{ copy_id: 'c' },
+			'Alex retried a remote upload on Viking World'
+		],
+		[
+			'a remote cancel',
+			'instances.backups.remote_cancel',
+			{ copy_id: 'c' },
+			'Alex cancelled a remote upload on Viking World'
+		],
+		[
+			'a backup warning',
+			'instances.backups.acknowledge_world',
+			{ backup_id: 'b' },
+			'Alex acknowledged the warning on a backup on Viking World'
+		],
+		[
+			'an error cleared',
+			'instances.acknowledge',
+			{ from: 'error', to: 'stopped' },
+			'Alex cleared the error state of Viking World'
+		],
+		[
+			'a world from a backup',
+			'instances.worlds.import_backup',
+			{ world: 'Builders', backup_id: 'b' },
+			"Alex imported world Builders from a server's backup on Viking World"
+		],
+		[
+			'zones reset',
+			'instances.world_tools.run',
+			{ tool: 'upgrade_world', action: 'zones_reset' },
+			'Alex reset zones on Viking World'
+		],
+		[
+			'an upgrade operation',
+			'instances.world_tools.run',
+			{ tool: 'upgrade_world', action: 'upgrade', operation: 'old_tar' },
+			'Alex ran the Upgrade World operation old_tar on Viking World'
+		],
+		[
+			'FreshWorld',
+			'instances.world_tools.run',
+			{ tool: 'fresh_world', action: 'run' },
+			'Alex ran FreshWorld on Viking World'
+		],
+		[
+			'a status change',
+			'instances.status.update',
+			{ changes: [{ field: 'status_notice', from: '', to: 'Back at 8' }] },
+			'Alex changed the status page on Viking World: status_notice from (empty) to Back at 8'
+		],
+		[
+			'a status page published',
+			'instances.status.published',
+			{},
+			'Alex published the status page of Viking World'
+		],
+		[
+			'a status page unpublished',
+			'instances.status.unpublished',
+			{},
+			'Alex unpublished the status page of Viking World'
+		],
+		[
+			'a remote destination',
+			'remote_backups.destination.update',
+			{ destination_id: 'd', kind: 'webdav', enabled: true },
+			'Alex changed the remote backup destination, on'
+		],
+		[
+			'a remote test',
+			'remote_backups.destination.test',
+			{ destination_id: 'd' },
+			'Alex tested the remote backup destination'
+		],
+		[
+			'an rclone connection',
+			'remote_backups.connection.create',
+			{ name: 'box', provider: 'drive' },
+			'Alex set up the rclone connection box (drive)'
+		],
+		[
+			'a shutdown cancelled',
+			'shutdowns.delete',
+			{ id: 's' },
+			'Alex cancelled a scheduled host shutdown'
+		],
+		[
+			"a server's rule deleted",
+			'notifications.manage',
+			{ operation: 'alert_rule_delete', alert_rule_id: 'r' },
+			'Alex deleted a notification rule on Viking World'
+		],
+		[
+			'a shared channel added',
+			'panel.settings',
+			{ operation: 'webhook_create', webhook_id: 'w' },
+			'Alex added a shared notification channel'
+		],
+		[
+			'a key rotation',
+			'panel.settings',
+			{ operation: 'key_rotate' },
+			'Alex rotated the master key'
+		],
+		[
+			'an export',
+			'panel.settings',
+			{ operation: 'export', mode: 'full' },
+			'Alex exported the panel (full)'
+		],
+		[
+			'a support bundle',
+			'panel.settings',
+			{ operation: 'support_bundle', file: 'x.zip' },
+			'Alex downloaded a support bundle'
+		]
+	];
+
+	it.each(more)('says %s', (_name, action, detail, expected) => {
+		const names = new Map([['u-2', 'Kari']]);
+		expect(summarise(entry({ action, detail: json(detail) }), names)).toBe(expected);
+	});
+
+	it('says when a host shutdown is scheduled for', () => {
+		expect(
+			summarise(
+				entry({
+					action: 'shutdowns.create',
+					instance: null,
+					instance_id: null,
+					detail: json({ power_off_at: '2026-09-20T22:00:00Z' })
+				})
+			)
+		).toMatch(/^Alex scheduled a host shutdown for \S.*20/);
+	});
+
 	it('reads a missing detail as an empty one for a known action', () => {
 		expect(summarise(entry({ detail: null }))).toBe('Alex started Viking World');
 	});
@@ -443,8 +633,8 @@ describe('entries the summary cannot read', () => {
 		],
 		[
 			'a panel operation without a sentence',
-			{ action: 'panel.settings', detail: '{"operation":"export_download"}' },
-			'Alex: Panel settings: {"operation":"export_download"}'
+			{ action: 'panel.settings', detail: '{"operation":"frobnicate"}' },
+			'Alex: Panel settings: {"operation":"frobnicate"}'
 		]
 	];
 
@@ -592,7 +782,7 @@ describe('action labels', () => {
 		['users.password.change', 'Password changed'],
 		['users.session.revoke', 'Device signed out'],
 		['auth.login.blocked', 'Sign-ins blocked'],
-		['instance.adopt', 'Instance adopt'],
+		['instance.adopt', 'Container adopted'],
 		['instances.players.banned_players.write', 'Instances players banned players write'],
 		['', '']
 	];

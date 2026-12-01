@@ -26,7 +26,8 @@
 		description,
 		hintId,
 		players = [],
-		revision = 0
+		revision = 0,
+		onlist
 	}: {
 		instanceId: string;
 		kind: PlayerListKind;
@@ -38,6 +39,8 @@
 		players?: SeenPlayer[];
 		/** Bumped when the list was changed from elsewhere on the page; reloads a clean field. */
 		revision?: number;
+		/** Called with the saved ids each time the list is loaded or saved; unsaved edits are not in it. */
+		onlist?: (ids: string[]) => void;
 	} = $props();
 
 	let text = $state('');
@@ -85,6 +88,7 @@
 	function adopt(data: PlayerList, nextETag: string) {
 		text = asText(data.ids);
 		baseline = text;
+		onlist?.(data.ids);
 		etag = nextETag;
 		conflict = null;
 		failure = null;
@@ -148,9 +152,9 @@
 				<span class="text-sm font-medium">Player IDs</span>
 				<Textarea
 					bind:value={text}
-					rows={7}
+					rows={3}
 					spellcheck="false"
-					class="min-h-32 font-mono"
+					class="field-sizing-content max-h-64 font-mono"
 					aria-invalid={fieldErrors.length > 0}
 					aria-describedby={fieldErrors.length > 0 ? `${hintId} ${kind}-errors` : hintId}
 				></Textarea>

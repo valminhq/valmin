@@ -28,6 +28,8 @@
 	let seenFailure = $state<unknown>(null);
 	let capabilities = $state<CommandCapabilities | null>(null);
 	let revisions = $state<Record<PlayerListKind, number>>({ admins: 0, bans: 0, permitted: 0 });
+	// Each list as last loaded or saved by its editor, so a seen account shows what it is on.
+	let listed = $state<Record<PlayerListKind, string[]>>({ admins: [], bans: [], permitted: [] });
 
 	const allowed = $derived(session.allowed(id));
 	const canManage = $derived(allowed.includes(actions.playersManage));
@@ -112,7 +114,11 @@
 			failure={seenFailure}
 			{canKick}
 			crossplay={instance.crossplay}
-			onadded={(kind) => revisions[kind]++}
+			{listed}
+			onadded={(kind, added) => {
+				listed[kind] = [...listed[kind], added];
+				revisions[kind]++;
+			}}
 		/>
 
 		<section class="grid gap-4" aria-labelledby="player-lists">
@@ -142,6 +148,7 @@
 					kind="admins"
 					players={seen}
 					revision={revisions.admins}
+					onlist={(ids) => (listed.admins = ids)}
 					title="Admins"
 					description="Players allowed to use in-game administrator commands."
 					hintId="player-lists-hint"
@@ -151,6 +158,7 @@
 					kind="bans"
 					players={seen}
 					revision={revisions.bans}
+					onlist={(ids) => (listed.bans = ids)}
 					title="Banned"
 					description="Players refused when they try to join this server."
 					hintId="player-lists-hint"
@@ -160,6 +168,7 @@
 					kind="permitted"
 					players={seen}
 					revision={revisions.permitted}
+					onlist={(ids) => (listed.permitted = ids)}
 					title="Allowlist"
 					description="When it has anyone on it, only these players may join."
 					hintId="player-lists-hint"

@@ -147,10 +147,17 @@
 					What the panel posts about any server, including servers added later, and about the host.
 				</Card.Description>
 				<Card.Action>
-					<Button size="sm" disabled={busy} onclick={() => editor?.add()}><Plus /> Add rule</Button>
+					<Button size="sm" disabled={busy || shared.length === 0} onclick={() => editor?.add()}
+						><Plus /> Add rule</Button
+					>
 				</Card.Action>
 			</Card.Header>
 			<Card.Content>
+				{#if panelRules.length > 0 && shared.length === 0}
+					<p class="mb-3 text-sm text-muted-foreground">
+						Add a shared channel before adding another rule.
+					</p>
+				{/if}
 				{#if panelRules.length === 0 && shared.length === 0}
 					<p class="text-sm text-muted-foreground">
 						Add a shared channel first, then a rule to post to it.

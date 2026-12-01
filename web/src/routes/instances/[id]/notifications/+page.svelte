@@ -184,8 +184,13 @@
 						What the panel posts about this server, and where.
 					</p>
 				</div>
-				<Button size="sm" disabled={busy} onclick={() => editor?.add()}><Plus /> Add rule</Button>
+				<Button size="sm" disabled={busy || channels.length === 0} onclick={() => editor?.add()}
+					><Plus /> Add rule</Button
+				>
 			</div>
+			{#if own.length > 0 && channels.length === 0}
+				<p class="text-sm text-muted-foreground">Add a channel before adding another rule.</p>
+			{/if}
 			{#if own.length === 0 && channels.length === 0}
 				<p class="text-sm text-muted-foreground">Add a channel first, then a rule to post to it.</p>
 			{:else if own.length === 0}

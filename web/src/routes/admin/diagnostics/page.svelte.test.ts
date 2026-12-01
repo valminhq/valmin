@@ -122,6 +122,95 @@ describe('the diagnostics screen', () => {
 		expect(screen.queryAllByRole('link', { name: 'How to fix this' })).toHaveLength(1);
 	});
 
+	it("leads with a verdict and folds each group's passing checks", async () => {
+		await open([actions.panelSettings]);
+
+		expect(text(await screen.findByText(/failing/))).toBe('1 failing; 1 check passing.');
+		const passing = screen.getByText('Container engine').closest('details');
+		expect(passing?.open).toBe(false);
+		expect(text(passing?.querySelector('summary'))).toContain('1 passing');
+		expect(screen.getByText('Steam reachable').closest('details')).toBeNull();
+	});
+
+	it('says everything passes when nothing needs attention', async () => {
+		daemon.on('GET', '/admin/diagnostics', () =>
+			Response.json({ ...report, checks: [report.checks[0]] })
+		);
+		session.permissions = permissions('', [], [actions.panelSettings]);
+		render(Page);
+
+		expect(await screen.findByText('Everything passing: 1 check.')).toBeTruthy();
+	});
+
+	it("opens a server's details only when that server has a problem", async () => {
+		const server = {
+			image: 'valmin/valheim:dev',
+			base_port: 2456,
+			expected_ports: [2456, 2457],
+			bound_ports: null,
+			mods: 0,
+			exit_code: null,
+			oom_killed: null,
+			restart_count: 0,
+			restart_required: false,
+			pending_restart: false,
+			running: false,
+			log_reader_attached: false,
+			server_free_bytes: null
+		};
+		daemon.on('GET', '/admin/diagnostics', () =>
+			Response.json({
+				...report,
+				instances: [
+					{ ...server, id: 'i1', name: 'Calm', state: 'stopped' },
+					{ ...server, id: 'i2', name: 'Broken', state: 'error' }
+				]
+			})
+		);
+		session.permissions = permissions('', [], [actions.panelSettings]);
+		render(Page);
+		await screen.findByText('Calm');
+
+		const details = [...document.querySelectorAll('tbody details')] as HTMLDetailsElement[];
+		expect(details.map((d) => d.open)).toEqual([false, true]);
+	});
+
+	it("keeps a server's details as the reader left them when the report is read again", async () => {
+		const calm = {
+			id: 'i1',
+			name: 'Calm',
+			state: 'running',
+			image: 'valmin/valheim:dev',
+			base_port: 2456,
+			expected_ports: [2456, 2457],
+			bound_ports: [2456, 2457],
+			mods: 0,
+			exit_code: null,
+			oom_killed: null,
+			restart_count: 0,
+			restart_required: false,
+			pending_restart: false,
+			running: true,
+			log_reader_attached: true,
+			server_free_bytes: 1000
+		};
+		let free = 1000;
+		daemon.on('GET', '/admin/diagnostics', () =>
+			Response.json({ ...report, instances: [{ ...calm, server_free_bytes: free }] })
+		);
+		session.permissions = permissions('', [], [actions.panelSettings]);
+		render(Page);
+		await screen.findByText('Calm');
+		const details = document.querySelector<HTMLDetailsElement>('tbody details')!;
+		details.open = true;
+
+		free = 2000;
+		await click(screen.getByRole('button', { name: 'Refresh' }));
+		await vi.waitFor(() => expect(daemon.requests('GET', '/admin/diagnostics')).toHaveLength(2));
+		await vi.waitFor(() => expect(text(details)).toContain('2.0 KiB'));
+		expect(details.open).toBe(true);
+	});
+
 	it('denies that a published port is a reachable one', async () => {
 		await open([actions.panelSettings]);
 		await screen.findByText('Container engine');

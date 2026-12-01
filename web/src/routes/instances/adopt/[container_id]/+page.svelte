@@ -24,6 +24,8 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Problem from '#lib/components/problem.svelte';
+	import Field from '#lib/components/field.svelte';
+	import { cpuProblem, memoryProblem } from '#lib/limits.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import WorldModifiers from '#lib/components/world-modifiers.svelte';
@@ -63,12 +65,10 @@
 		if (password && password.length < minPassword) {
 			problems.password = `At least ${minPassword} characters.`;
 		}
-		if (options && memLimitMB < options.min_memory_limit_mb) {
-			problems.mem_limit_mb = `Use at least ${options.min_memory_limit_mb} MB.`;
-		}
-		if (parsedCPULimit !== null && (!Number.isFinite(parsedCPULimit) || parsedCPULimit <= 0)) {
-			problems.cpu_limit = 'Use a positive CPU limit or leave it empty.';
-		}
+		const memory = memoryProblem(memLimitMB, options?.min_memory_limit_mb);
+		if (memory) problems.mem_limit_mb = memory;
+		const cpu = cpuProblem(parsedCPULimit);
+		if (cpu) problems.cpu_limit = cpu;
 		return problems;
 	});
 
@@ -83,7 +83,6 @@
 			serverName.trim() !== '' &&
 			worldName.trim() !== '' &&
 			password.length >= minPassword &&
-			memLimitMB >= (options?.min_memory_limit_mb ?? 4096) &&
 			Object.keys(localProblems).length === 0 &&
 			!busy
 	);
@@ -257,19 +256,19 @@
 							exhaustive.
 						</p>
 					</div>
-					<div class="grid gap-2">
-						<Label for="memory">Memory limit (MB)</Label>
-						<Input
-							id="memory"
-							type="number"
-							min={options?.min_memory_limit_mb ?? 4096}
-							step="256"
-							bind:value={memLimitMB}
-						/>
-						{#if problem('mem_limit_mb')}
-							<p class="text-sm text-destructive">{problem('mem_limit_mb')}</p>
-						{/if}
-					</div>
+					<Field id="memory" label="Memory limit (MB)" error={problem('mem_limit_mb')}>
+						{#snippet children(field)}
+							<Input
+								id="memory"
+								class="w-32"
+								type="number"
+								min={options?.min_memory_limit_mb ?? 4096}
+								step="256"
+								bind:value={memLimitMB}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
 
 					<button
 						type="button"
@@ -279,16 +278,23 @@
 						Advanced launch settings {advanced ? '−' : '+'}
 					</button>
 					{#if advanced}
-						<div class="grid gap-2">
-							<Label for="cpu">CPU limit</Label>
-							<Input id="cpu" type="text" inputmode="decimal" bind:value={cpuLimit} />
-							<p class="text-sm text-muted-foreground">
-								Leave empty if the container has no CPU limit.
-							</p>
-							{#if problem('cpu_limit')}
-								<p class="text-sm text-destructive">{problem('cpu_limit')}</p>
-							{/if}
-						</div>
+						<Field
+							id="cpu"
+							label="CPU limit (cores)"
+							hint="Leave blank if the container has no CPU limit."
+							error={problem('cpu_limit')}
+						>
+							{#snippet children(field)}
+								<Input
+									id="cpu"
+									class="w-32"
+									type="text"
+									inputmode="decimal"
+									bind:value={cpuLimit}
+									{...field}
+								/>
+							{/snippet}
+						</Field>
 						<div class="grid gap-2">
 							<Label for="extra-args">Extra arguments</Label>
 							<Input id="extra-args" bind:value={extraArgs} autocomplete="off" />

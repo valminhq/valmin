@@ -8,6 +8,7 @@
 		clock,
 		eventOf
 	} from '#lib/notification-events.js';
+	import { sameZone, viewerZone } from '#lib/api/schedules.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -58,10 +59,12 @@
 			out.push(`after ${(p.stuck_after_seconds ?? 0) / 60 || DEFAULT_STUCK_MINUTES} min`);
 		if (r.condition_kind === 'stale_backup')
 			out.push(`${p.stale_factor || DEFAULT_STALE_FACTOR}× the interval`);
-		if (r.quiet_start_minutes !== null && r.quiet_end_minutes !== null && r.quiet_timezone)
-			out.push(
-				`quiet ${clock(r.quiet_start_minutes)}–${clock(r.quiet_end_minutes)} ${r.quiet_timezone}`
-			);
+		// Quiet hours are read in the viewer's zone unless another is named. The message zone is
+		// always named: without one, messages use UTC.
+		if (r.quiet_start_minutes !== null && r.quiet_end_minutes !== null && r.quiet_timezone) {
+			const zone = sameZone(r.quiet_timezone, viewerZone()) ? '' : ` ${r.quiet_timezone}`;
+			out.push(`quiet ${clock(r.quiet_start_minutes)}–${clock(r.quiet_end_minutes)}${zone}`);
+		}
 		if (p.timezone) out.push(`times in ${p.timezone}`);
 		return out;
 	}
@@ -72,13 +75,15 @@
 		{@const e = eventOf(r.condition_kind)}
 		{@const names = channelNames(r)}
 		<li class="flex flex-wrap items-start gap-3 p-3" data-testid="rule-{r.id}">
-			<Switch
-				class="mt-0.5"
-				checked={r.enabled}
-				disabled={!ontoggle || busy}
-				onCheckedChange={(on) => ontoggle?.(r, on)}
-				aria-label="Send {e.label}"
-			/>
+			{#if ontoggle}
+				<Switch
+					class="mt-0.5"
+					checked={r.enabled}
+					disabled={busy}
+					onCheckedChange={(on) => ontoggle(r, on)}
+					aria-label="Send {e.label}"
+				/>
+			{/if}
 			<div class="grid min-w-0 flex-1 gap-0.5">
 				<div class="flex flex-wrap items-center gap-2">
 					<span class="text-sm font-medium">{e.label}</span>
@@ -96,25 +101,45 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-1">
 				{#if ondeliveries}
-					<Button variant="ghost" size="sm" onclick={() => ondeliveries(r)}>
-						<History /> Deliveries
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Deliveries of the {e.label} rule"
+						title="Deliveries"
+						onclick={() => ondeliveries(r)}
+					>
+						<History />
 					</Button>
 				{/if}
 				{#if onduplicate}
-					<Button variant="ghost" size="sm" disabled={busy} onclick={() => onduplicate(r)}>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={busy}
+						title="Duplicate"
+						onclick={() => onduplicate(r)}
+					>
 						<Copy /><span class="sr-only">Duplicate the {e.label} rule</span>
 					</Button>
 				{/if}
 				{#if onedit}
-					<Button variant="ghost" size="sm" disabled={busy} onclick={() => onedit(r)}>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={busy}
+						title="Edit"
+						onclick={() => onedit(r)}
+					>
 						<Pencil /><span class="sr-only">Edit the {e.label} rule</span>
 					</Button>
 				{/if}
 				{#if ondelete}
 					<Button
 						variant="ghost"
-						size="sm"
+						size="icon-sm"
+						class="hover:text-destructive focus-visible:text-destructive"
 						disabled={busy}
+						title="Delete"
 						onclick={() => {
 							deleting = r;
 							deleteOpen = true;

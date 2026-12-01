@@ -13,7 +13,6 @@
 		type AuditFilters
 	} from '#lib/api/admin.js';
 	import {
-		actorName,
 		changes,
 		dayRange,
 		describe,
@@ -54,6 +53,8 @@
 	let loadingMore = $state(false);
 	let failure = $state<unknown>(null);
 	let facets = $state.raw<AuditFilters | null>(null);
+	// Usernames by id, for an entry whose detail names a user other than its actor.
+	const names = $derived(new Map((facets?.actors ?? []).map((a) => [a.id, a.name])));
 	let facetFailure = $state<unknown>(null);
 
 	const actionOptions = $derived(
@@ -244,7 +245,6 @@
 			<thead class="text-xs text-muted-foreground">
 				<tr>
 					<th class="py-2 pr-4 font-medium">When</th>
-					<th class="py-2 pr-4 font-medium">Actor</th>
 					<th class="py-2 pr-4 font-medium">What happened</th>
 					<th class="py-2 pr-4 font-medium">Outcome</th>
 					<th class="py-2 font-medium">Server</th>
@@ -256,10 +256,9 @@
 					{@const rows = changes(entry.detail)}
 					<tr class="border-t align-top">
 						<td class="py-2 pr-4 whitespace-nowrap tabular-nums">{when(entry.created_at)}</td>
-						<td class="py-2 pr-4">{actorName(entry)}</td>
 						<td class="py-2 pr-4">
 							<details>
-								<summary class="cursor-pointer">{describe(entry)}</summary>
+								<summary class="cursor-pointer">{describe(entry, names)}</summary>
 								<dl class="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
 									<dt class="text-muted-foreground">Action</dt>
 									<dd class="font-mono">{entry.action}</dd>
@@ -301,11 +300,12 @@
 							</details>
 						</td>
 						<td class="py-2 pr-4">
-							{#if outcome}
+							<!-- Only an outcome other than success is marked. -->
+							{#if outcome && entry.outcome !== 'succeeded'}
 								<Badge variant={outcomeVariant(entry.outcome)}>{outcome}</Badge>
 							{/if}
 						</td>
-						<td class="py-2">
+						<td class="py-2 sm:whitespace-nowrap">
 							{#if entry.instance && entry.instance_id && existing.has(entry.instance_id)}
 								<a
 									class="underline-offset-4 hover:underline"

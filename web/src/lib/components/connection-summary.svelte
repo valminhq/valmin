@@ -138,8 +138,11 @@
 	}
 </script>
 
-<section class="grid gap-4 rounded-lg border bg-card p-4" aria-labelledby="connect-heading">
-	<h2 id="connect-heading" class="text-sm font-medium">Join this server</h2>
+<section
+	class="grid content-start gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10"
+	aria-labelledby="connect-heading"
+>
+	<h2 id="connect-heading" class="text-base leading-snug font-semibold">Join this server</h2>
 
 	<ol class="grid list-decimal gap-4 pl-5 text-sm marker:text-muted-foreground">
 		{#if clientMods > 0}
@@ -301,7 +304,7 @@
 		{/if}
 	</ol>
 
-	<p class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+	<p class="flex flex-wrap gap-x-4 gap-y-1 pl-5 text-sm text-muted-foreground">
 		<span>World <span class="text-foreground">{instance.world_name}</span></span>
 		{#if instance.public}
 			<span

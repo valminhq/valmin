@@ -17,7 +17,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function page(from: string, to: string, items: unknown[], next: string | null) {
+function page(from: string, to: string, items: unknown[], next: string | null, players = 1) {
 	return Response.json({
 		items,
 		next_cursor: next,
@@ -28,7 +28,7 @@ function page(from: string, to: string, items: unknown[], next: string | null) {
 			initial: {
 				id: 'seed',
 				observed_at: new Date(Date.parse(from) - 1000).toISOString(),
-				players: 1
+				players
 			}
 		}
 	});
@@ -50,6 +50,7 @@ it('waits for every history page before displaying summaries, then navigates ran
 	finish?.(page(second.query.get('from')!, second.query.get('to')!, [], null));
 	expect(await screen.findByText('Peak players')).toBeTruthy();
 	expect(screen.getByText('100.0%', { exact: false })).toBeTruthy();
+	expect(screen.getByText(/server log\. “Not observed” means/)).toBeTruthy();
 	await fireEvent.click(screen.getByRole('button', { name: '7 days' }));
 	await vi.waitFor(() => expect(daemon.requests('GET', path)).toHaveLength(4));
 	expect(daemon.requests('GET', path)[2].query.get('cursor')).toBeNull();
@@ -71,6 +72,18 @@ it('keeps the last complete chart visible when a refresh fails and retries expli
 	fail = false;
 	await fireEvent.click(screen.getByRole('button', { name: 'Retry activity' }));
 	expect(await screen.findByText('Peak players')).toBeTruthy();
+});
+
+it('says nobody was online instead of zero tiles and a flat chart', async () => {
+	daemon.on('GET', path, (request) =>
+		page(request.query.get('from')!, request.query.get('to')!, [], null, 0)
+	);
+	render(PlayerHistory, { instanceId: 'inst-a' });
+	expect(await screen.findByText(/Nobody was online in this period/)).toBeTruthy();
+	expect(screen.queryByText('Peak players')).toBeNull();
+	expect(screen.queryByRole('button', { name: /Player activity timeline/ })).toBeNull();
+	expect(screen.queryByText(/“Not observed” means/)).toBeNull();
+	expect(screen.queryByText('Now'), 'no live reading').toBeNull();
 });
 
 function live(players: number) {

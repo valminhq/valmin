@@ -111,7 +111,7 @@ export const playerLists = {
 
 /** Whether two list entries name one account: equal, or one is the other without its
  * platform prefix. */
-function sameID(a: string, b: string): boolean {
+export function sameID(a: string, b: string): boolean {
 	const bare = (id: string) => id.slice(id.indexOf('_') + 1);
 	return a === b || a === bare(b) || bare(a) === b;
 }
