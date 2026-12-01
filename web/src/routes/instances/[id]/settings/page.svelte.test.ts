@@ -195,10 +195,12 @@ describe('the server settings screen', () => {
 	it('shows the world name locked, with the reason', async () => {
 		await open([actions.settings]);
 
-		const world = screen.getByLabelText('World name') as HTMLInputElement;
-		expect(world.value).toBe('MyWorld');
-		expect(world.readOnly && world.disabled).toBe(true);
-		expect(screen.getByText(/name of the save file on disk/)).toBeTruthy();
+		const world = screen.getByTestId('world-name');
+		expect(world.textContent).toContain('MyWorld');
+		expect(world.textContent).toMatch(
+			/name of the save file on disk\. It cannot be changed here\./
+		);
+		expect(within(world).queryByRole('textbox')).toBeNull();
 	});
 
 	// Q49 (E8). What a changed preset does to an existing world is unmeasured, so the screen

@@ -133,7 +133,7 @@
 				<p class="text-sm text-muted-foreground">Game build and settings match.</p>
 			{:else}
 				<div class="overflow-x-auto">
-					<table class="w-full text-left text-sm">
+					<table class="w-full min-w-lg text-left text-sm">
 						<thead class="text-xs text-muted-foreground">
 							<tr>
 								<th scope="col" class="py-2 pr-4 font-medium">Setting</th>
@@ -174,7 +174,7 @@
 				<p class="text-sm text-muted-foreground">All managed mods match.</p>
 			{:else}
 				<div class="overflow-x-auto">
-					<table class="w-full text-left text-sm">
+					<table class="w-full min-w-lg text-left text-sm">
 						<thead class="text-xs text-muted-foreground">
 							<tr>
 								<th scope="col" class="py-2 pr-4 font-medium">Mod</th>

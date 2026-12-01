@@ -59,31 +59,33 @@
 </script>
 
 {#if newest && since}
-	<p class="flex flex-wrap items-baseline gap-x-2 text-sm" data-testid="last-mod-change">
-		<span class="font-medium"
-			>{newest.automatic ? 'Last mod change:' : `Since ${newest.name}:`}</span
-		>
-		<span class="break-words">{since}</span>
-		<span class="text-muted-foreground"
-			>· {formatInstant(newest.created_at)}{newest.created_by
-				? ` by ${newest.created_by}`
-				: ''}</span
-		>
-		<Button
-			variant="link"
-			size="sm"
-			class="h-auto p-0 font-medium underline"
-			aria-expanded={undoing?.id === newest.id}
-			disabled={rolling}
-			onclick={() => (undoing = undoing?.id === newest.id ? null : newest)}>Undo</Button
-		>
-		<a
-			class="text-muted-foreground underline"
-			href="{resolve('/instances/[id]/setups', { id: instanceId })}?setup={encodeURIComponent(
-				newest.id
-			)}">Compare first</a
-		>
-	</p>
+	<div class="grid gap-0.5 text-sm" data-testid="last-mod-change">
+		<p class="flex flex-wrap items-baseline gap-x-2">
+			<span class="font-medium"
+				>{newest.automatic ? 'Last mod change' : `Since ${newest.name}`}</span
+			>
+			<span class="text-muted-foreground"
+				>{formatInstant(newest.created_at)}{newest.created_by
+					? ` by ${newest.created_by}`
+					: ''}</span
+			>
+			<Button
+				variant="link"
+				size="sm"
+				class="h-auto p-0 font-medium underline"
+				aria-expanded={undoing?.id === newest.id}
+				disabled={rolling}
+				onclick={() => (undoing = undoing?.id === newest.id ? null : newest)}>Undo</Button
+			>
+			<a
+				class="text-muted-foreground underline"
+				href="{resolve('/instances/[id]/setups', { id: instanceId })}?setup={encodeURIComponent(
+					newest.id
+				)}">Compare first</a
+			>
+		</p>
+		<p class="break-words text-muted-foreground">{since}</p>
+	</div>
 {/if}
 {#if undoing}
 	<section

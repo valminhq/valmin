@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { click } from '#lib/testing/interact.js';
 import { page } from '$app/state';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
@@ -40,6 +41,11 @@ function serveList(items: object[] = listed) {
 }
 
 const search = () => screen.findByLabelText('Search by filename or plugin');
+
+/** Presses a file's Delete button. */
+async function pickDelete(file: string) {
+	await click(await screen.findByRole('button', { name: `Delete ${file}` }));
+}
 
 async function typeQuery(value: string) {
 	await fireEvent.input(await search(), { target: { value } });
@@ -203,6 +209,39 @@ describe('deleting a file', () => {
 		expect(used.textContent).not.toContain('No installed mod');
 	});
 
+	it('folds a folder of many files into one line, open while a search matches several', async () => {
+		const quip = (n: number) => ({
+			file: `DiscordBot/Quips/q${n}.txt`,
+			plugin: '',
+			size_bytes: 1,
+			installed_mods: [],
+			dir: 'BepInEx/config'
+		});
+		serveList([...listed, quip(1), quip(2), quip(3), quip(4)]);
+		render(Page);
+
+		const folder = (
+			await screen.findByText('DiscordBot/Quips/', { selector: 'summary span' })
+		).closest('details')!;
+		expect(folder.open, 'closed by default').toBe(false);
+		expect(folder.textContent).toContain('4 files');
+		expect(
+			screen.getByRole('link', { name: /Author\.Sailing\.cfg/ }).closest('details')
+		).toBeNull();
+
+		await typeQuery('quips/');
+		await vi.waitFor(() =>
+			expect(
+				screen.getByText('DiscordBot/Quips/', { selector: 'summary span' }).closest('details')!.open
+			).toBe(true)
+		);
+		await typeQuery('q2');
+		await vi.waitFor(() =>
+			expect(screen.queryByText('DiscordBot/Quips/', { selector: 'summary span' })).toBeNull()
+		);
+		expect(screen.getByRole('link', { name: /DiscordBot\/Quips\/q2\.txt/ })).toBeTruthy();
+	});
+
 	it('deletes a file no installed mod uses after a plain confirmation', async () => {
 		serveList();
 		daemon.on(
@@ -212,9 +251,7 @@ describe('deleting a file', () => {
 		);
 		render(Page);
 
-		await fireEvent.click(
-			await screen.findByRole('button', { name: 'Delete com.example.wards.cfg' })
-		);
+		await pickDelete('com.example.wards.cfg');
 		expect(await screen.findByText(/No installed mod uses this file/)).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete config file' }));
 
@@ -234,7 +271,7 @@ describe('deleting a file', () => {
 		);
 		render(Page);
 
-		await fireEvent.click(await screen.findByRole('button', { name: 'Delete Author.Sailing.cfg' }));
+		await pickDelete('Author.Sailing.cfg');
 		expect(await screen.findByText(/Author-Sailing is installed and uses this file/)).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete config file' }));
 
@@ -249,9 +286,7 @@ describe('deleting a file', () => {
 		serveList();
 		render(Page);
 
-		await fireEvent.click(
-			await screen.findByRole('button', { name: 'Delete com.example.wards.cfg' })
-		);
+		await pickDelete('com.example.wards.cfg');
 		await fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
 
 		expect(daemon.requests('DELETE', deletePath('com.example.wards.cfg'))).toHaveLength(0);

@@ -166,7 +166,7 @@ describe('Saved setups', () => {
 		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => Response.json(job()));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByText('Saved resource limits are no longer valid');
 		daemon.on('GET', '/instances/inst-a/setups/setup-1/preview', () => Response.json(preview()));
 		await fireEvent.click(
@@ -205,7 +205,7 @@ describe('Saved setups', () => {
 		await open();
 		expect(screen.queryByTestId('save-version')).toBeNull();
 		expect(screen.queryByText('Before mod changes')).toBeNull();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		expect(screen.queryByRole('button', { name: 'Delete this version' })).toBeNull();
 		expect(
@@ -242,11 +242,18 @@ describe('Saved setups', () => {
 			Response.json({ mods: [{ ...saved.mods[0], version: '2.0.0' }], plugin_load: null })
 		);
 		await open();
-		const lines = await screen.findAllByTestId('setup-then');
-		expect(lines.map((line) => line.textContent?.trim())).toEqual([
-			'Then: Author-Plugin 1.0.0 → 2.0.0',
-			'Then: Author-Plugin 0.9.0 → 1.0.0, config files changed'
-		]);
+		const toggles = screen.getAllByRole('button', { name: /^Roll back or compare: / });
+		expect(screen.queryByTestId('setup-then'), 'closed rows stay one line').toBeNull();
+		await fireEvent.click(toggles[0]);
+		expect((await screen.findByTestId('setup-then')).textContent?.trim()).toBe(
+			'Then: Author-Plugin 1.0.0 → 2.0.0'
+		);
+		await fireEvent.click(toggles[1]);
+		await vi.waitFor(() =>
+			expect(screen.getByTestId('setup-then').textContent?.trim()).toBe(
+				'Then: Author-Plugin 0.9.0 → 1.0.0, config files changed'
+			)
+		);
 	});
 
 	it('compares the selected setup with another one', async () => {
@@ -260,7 +267,7 @@ describe('Saved setups', () => {
 		daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [saved, older] }));
 		daemon.on('GET', '/instances/inst-a/setups/setup-0', () => Response.json(older));
 		await open();
-		await fireEvent.click(screen.getAllByRole('button', { name: 'Roll back or compare' })[0]);
+		await fireEvent.click(screen.getAllByRole('button', { name: /^Roll back or compare: / })[0]);
 		await screen.findByTestId('rollback-preview');
 		await fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'setup-0' } });
 		await screen.findByRole('columnheader', { name: /^Older/ });
@@ -371,9 +378,26 @@ describe('Saved setups', () => {
 			Response.json({ items: [{ ...saved, world_backup: null, world_pending: true }] })
 		);
 		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		expect(card('Versions').textContent).toContain(
 			'World backup: from the next mod update, if the mods are still the same'
 		);
+	});
+
+	it('says once what every version shares instead of badging each', async () => {
+		serve();
+		daemon.on('GET', '/instances/inst-a/setups', () =>
+			Response.json({
+				items: [
+					{ ...saved, id: 'a', name: 'A', automatic: true, configs_truncated: true },
+					{ ...saved, id: 'b', name: 'B', automatic: true, configs_truncated: true }
+				]
+			})
+		);
+		await open();
+		expect(screen.queryByText('Automatic')).toBeNull();
+		expect(screen.queryByText('Some configs left out')).toBeNull();
+		expect(card('Versions').textContent).toContain('Every version here skipped config files');
 	});
 
 	it('says who saved each setup', async () => {
@@ -396,7 +420,12 @@ describe('Saved setups', () => {
 		expect(screen.getByText('Automatic')).toBeTruthy();
 		expect(screen.getByText('Light')).toBeTruthy();
 		expect(screen.getByText('Top-level .cfg only')).toBeTruthy();
-		expect(screen.getByText(/Some config files are not included/)).toBeTruthy();
+		const old = screen.getByText('Old').closest('li')!;
+		expect(within(old).getByText('Some configs left out')).toBeTruthy();
+		expect(
+			screen.getAllByText(/skipped config files larger than 1 MiB/),
+			'the limits are explained once, above the list'
+		).toHaveLength(1);
 	});
 
 	it('lists removed and added config files and loads a changed file only when opened', async () => {
@@ -417,7 +446,7 @@ describe('Saved setups', () => {
 			() => new Response('a: 1\n')
 		);
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByRole('heading', { name: 'Removed by the restore (1)' });
 		expect(screen.getByText('EWD/new.yaml')).toBeTruthy();
 		expect(screen.getByRole('heading', { name: 'Added by the restore (1)' })).toBeTruthy();
@@ -444,7 +473,7 @@ describe('Saved setups', () => {
 		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => Response.json(job()));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		expect(screen.getByText(/so it is stopped first and players are disconnected/)).toBeTruthy();
 		await fireEvent.click(screen.getByRole('radio', { name: /Restore the backup from/ }));
@@ -467,7 +496,7 @@ describe('Saved setups', () => {
 		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => Response.json(job()));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		await fireEvent.click(screen.getByRole('button', { name: 'Roll back to this version' }));
 		const dialog = screen.getByRole('dialog');
@@ -495,7 +524,7 @@ describe('Saved setups', () => {
 		}));
 		serve({ result: preview({ setup: { ...saved, world_backups: worlds } }) });
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		const group = screen.getByTestId('rollback-world');
 		expect(
@@ -534,6 +563,7 @@ describe('Saved setups', () => {
 	it('says how many world backups fit each setup', async () => {
 		serve();
 		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		expect(screen.getByTestId('setup-worlds').textContent).toMatch(
 			/Worlds: 1 backup with these mods · newest/
 		);
@@ -543,7 +573,7 @@ describe('Saved setups', () => {
 	it('keeps rollback unavailable while the server is starting', async () => {
 		serve({ state: 'starting' });
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		expect(
 			screen.getByRole('button', { name: 'Roll back to this version' }).hasAttribute('disabled')
@@ -556,7 +586,7 @@ describe('Saved setups', () => {
 	it('says a server in error needs a check before setups can be saved or rolled back', async () => {
 		serve({ state: 'error' });
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		expect(screen.getAllByText('This server needs a check first; open its overview.')).toHaveLength(
 			2
@@ -568,7 +598,7 @@ describe('Saved setups', () => {
 		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => Response.json(job()));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		const rows = screen.getAllByRole('rowheader');
 		expect(rows.map((row) => row.textContent?.trim())).toContain('Game build Compare only');
@@ -596,7 +626,7 @@ describe('Saved setups', () => {
 			})
 		});
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByText('The kept world backup is unavailable.');
 		expect(
 			screen.getByRole('button', { name: 'Roll back to this version' }).hasAttribute('disabled')
@@ -608,7 +638,7 @@ describe('Saved setups', () => {
 		daemon.on('DELETE', '/instances/inst-a/setups/setup-1', () => Response.json(job()));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete this version' }));
 		const dialog = screen.getByRole('dialog');
@@ -628,7 +658,7 @@ describe('Saved setups', () => {
 		daemon.on('DELETE', '/instances/inst-a/setups/setup-1', () => Response.json(job()));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ status: 'succeeded' })));
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		await fireEvent.click(screen.getByRole('button', { name: 'Delete this version' }));
 		const dialog = screen.getByRole('dialog');
@@ -648,7 +678,7 @@ describe('Saved setups', () => {
 	it('blocks an unready preview and shows the reason', async () => {
 		serve({ result: preview({ ready: false, problems: ['Package payload is missing.'] }) });
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByText('Package payload is missing.');
 		expect(
 			screen.getByRole('button', { name: 'Roll back to this version' }).hasAttribute('disabled')
@@ -661,7 +691,7 @@ describe('Saved setups', () => {
 			envelope(412, 'stale_write', 'The server changed since this preview.')
 		);
 		await open();
-		await fireEvent.click(screen.getByRole('button', { name: 'Roll back or compare' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		await screen.findByTestId('rollback-preview');
 		await fireEvent.click(screen.getByRole('button', { name: 'Roll back to this version' }));
 		await fireEvent.click(

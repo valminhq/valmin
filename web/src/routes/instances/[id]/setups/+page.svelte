@@ -145,6 +145,10 @@
 		}
 	}
 
+	// A mark every version carries tells nothing apart, so it is said once or not at all.
+	const allAutomatic = $derived(list.length > 1 && list.every((setup) => setup.automatic));
+	const allTruncated = $derived(list.length > 1 && list.every((setup) => setup.configs_truncated));
+
 	/** Opens a version's rollback and comparison under its row, or closes the one open. */
 	function open(setup: SavedSetup) {
 		preview = null;
@@ -281,80 +285,101 @@
 			<Card.Root>
 				<Card.Header>
 					<Card.Title>Versions</Card.Title>
-					<Card.Description>
-						Newest first. A saved version never changes. Names can repeat; the date tells them
-						apart.
-					</Card.Description>
+					<Card.Description
+						>Newest first. Open one to see what it saved and roll back.</Card.Description
+					>
 				</Card.Header>
 				<Card.Content>
 					{#if list.length === 0}
 						<p class="text-sm text-muted-foreground">No versions saved for this server yet.</p>
 					{:else}
-						<ul class="grid gap-3">
+						{#if allTruncated}
+							<p class="mb-3 text-sm text-muted-foreground">
+								Every version here skipped config files larger than 1 MiB, more than 8 folders deep,
+								or past the first 5,000.
+							</p>
+						{:else if list.some((setup) => setup.configs_truncated)}
+							<p class="mb-3 text-sm text-muted-foreground">
+								A version marked <strong>Some configs left out</strong> skipped config files larger than
+								1 MiB, more than 8 folders deep, or past the first 5,000.
+							</p>
+						{/if}
+						<ul class="divide-y">
 							{#each list as setup (setup.id)}
 								{@const isOpen = selectedId === setup.id}
-								<li class={['grid gap-4 rounded-lg border p-4', isOpen && 'border-primary/40']}>
-									<div class="flex flex-wrap items-start justify-between gap-3">
-										<div class="grid min-w-0 gap-1">
-											<strong class="break-words">{setup.name}</strong>
-											<span class="text-sm text-muted-foreground"
-												>{when(setup.created_at)}{setup.created_by
-													? ` · by ${setup.created_by}`
-													: ''}</span
+								<li class={['grid gap-4 py-3', isOpen && '-mx-3 bg-muted/40 px-3']}>
+									<!-- The row opens on a click to what it saved, its worlds, and the rollback. -->
+									<button
+										type="button"
+										class="-mx-1 flex w-full cursor-pointer items-start gap-2 rounded-md px-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+										aria-expanded={isOpen}
+										disabled={rolling}
+										onclick={() => open(setup)}
+									>
+										<ChevronRight
+											class={[
+												'mt-1 size-4 shrink-0 text-muted-foreground transition-transform',
+												isOpen && 'rotate-90'
+											]}
+											aria-hidden="true"
+										/>
+										<span class="grid min-w-0 gap-1">
+											<strong class={isOpen ? 'break-words' : 'truncate'} title={setup.name}
+												><span class="sr-only">Roll back or compare:</span> {setup.name}</strong
 											>
-											{#if summaries[setup.id]}
-												<span class="text-sm break-words" data-testid="setup-then"
-													>Then: {summaries[setup.id]}</span
+											<span
+												class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+											>
+												<span
+													>{when(setup.created_at)}{setup.created_by
+														? ` · by ${setup.created_by}`
+														: ''}</span
 												>
-											{/if}
-											{#if setup.automatic || setup.light || !setup.config_tree}
-												<span class="flex flex-wrap gap-1">
-													{#if setup.automatic}<Badge variant="outline">Automatic</Badge>{/if}
-													{#if setup.light}<Badge variant="outline">Light</Badge>{/if}
-													{#if !setup.config_tree}
-														<Badge variant="outline">Top-level .cfg only</Badge>
-													{/if}
-												</span>
-											{/if}
-											{#if setup.configs_truncated}
-												<span class="text-sm text-muted-foreground">
-													Some config files are not included: larger than 1 MiB, more than 8 folders
-													deep, or past the first 5,000.
-												</span>
-											{/if}
-											{#if setup.world_pending}
-												<span class="text-sm">
-													World backup: from the next mod update, if the mods are still the same
-												</span>
-											{/if}
-											{#if setup.world_backups_count && setup.world_backups_newest_at}
-												<span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-													<span data-testid="setup-worlds"
-														>{`Worlds: ${setup.world_backups_count} ${setup.world_backups_count === 1 ? 'backup' : 'backups'} with these mods · newest ${backupAge(setup.world_backups_newest_at, Date.now())}`}</span
-													>
-													{#if setup.world_backup && setup.world_backup.available !== false}
-														<Badge variant="outline">World kept</Badge>
-													{/if}
-												</span>
-											{/if}
-											{#if setup.world_backup?.available === false}
-												<span class="text-sm text-muted-foreground"
-													>Kept world backup unavailable</span
-												>
-											{/if}
-										</div>
-										<Button
-											variant={isOpen ? 'secondary' : 'outline'}
-											size="sm"
-											aria-expanded={isOpen}
-											disabled={rolling}
-											onclick={() => open(setup)}
-											>{isOpen ? 'Close' : 'Roll back or compare'}</Button
-										>
-									</div>
+												{#if setup.automatic && !allAutomatic}<Badge variant="outline"
+														>Automatic</Badge
+													>{/if}
+												{#if setup.light}<Badge variant="outline">Light</Badge>{/if}
+												{#if !setup.config_tree}
+													<Badge variant="outline">Top-level .cfg only</Badge>
+												{/if}
+												{#if setup.configs_truncated && !allTruncated}
+													<Badge variant="outline">Some configs left out</Badge>
+												{/if}
+											</span>
+										</span>
+									</button>
 
 									{#if isOpen}
 										<section class="grid gap-4 border-t pt-4" aria-label="Roll back or compare">
+											<div class="grid gap-1">
+												{#if summaries[setup.id]}
+													<span class="text-sm break-words" data-testid="setup-then"
+														>Then: {summaries[setup.id]}</span
+													>
+												{/if}
+												{#if setup.world_pending}
+													<span class="text-sm">
+														World backup: from the next mod update, if the mods are still the same
+													</span>
+												{/if}
+												{#if setup.world_backups_count && setup.world_backups_newest_at}
+													<span
+														class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+													>
+														<span data-testid="setup-worlds"
+															>{`Worlds: ${setup.world_backups_count} ${setup.world_backups_count === 1 ? 'backup' : 'backups'} with these mods · newest ${backupAge(setup.world_backups_newest_at, Date.now())}`}</span
+														>
+														{#if setup.world_backup && setup.world_backup.available !== false}
+															<Badge variant="outline">World kept</Badge>
+														{/if}
+													</span>
+												{/if}
+												{#if setup.world_backup?.available === false}
+													<span class="text-sm text-muted-foreground"
+														>Kept world backup unavailable</span
+													>
+												{/if}
+											</div>
 											<h3 class="text-base font-semibold">Roll back</h3>
 											<SetupRollback
 												{instance}
@@ -403,7 +428,7 @@
 													<Button
 														variant="ghost"
 														size="sm"
-														class="text-destructive"
+														class="hover:text-destructive focus-visible:text-destructive"
 														disabled={jobRunning || rolling}
 														onclick={() => (deleteOpen = true)}>Delete this version</Button
 													>

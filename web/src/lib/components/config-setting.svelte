@@ -98,7 +98,7 @@
 		{/if}
 	</div>
 
-	<div class="grid justify-items-start gap-1 sm:w-64 sm:justify-items-end">
+	<div class="grid justify-items-start gap-1 sm:w-64">
 		{#if setting.secret}
 			<!-- The daemon withheld the value; there is nothing to show, reset or compare. -->
 			<span {id} class="text-sm text-muted-foreground">Hidden</span>

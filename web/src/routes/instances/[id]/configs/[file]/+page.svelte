@@ -345,7 +345,7 @@
 		around the values.
 	-->
 	{#if history.length > 0 || !textOnly}
-		<div class="grid gap-3 rounded-md border p-4">
+		<div class="grid gap-3">
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
 				<label class="text-muted-foreground" for="config-compare">Compare with</label>
 				<NativeSelect id="config-compare" class="max-w-full sm:max-w-96" bind:value={compare}>
@@ -523,7 +523,7 @@
 							<h2 class="font-mono text-sm font-semibold">
 								[{section.name || 'top of file'}]
 							</h2>
-							<div class="divide-y">
+							<div class="max-w-3xl divide-y">
 								{#each section.settings as setting (setting.key)}
 									{@const field = fieldOf(section.name, setting.key)}
 									<ConfigSetting

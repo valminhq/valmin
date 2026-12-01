@@ -146,6 +146,10 @@ async function browse() {
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
+/** A mod row's action button, such as Disable or Change version, by what it does. */
+async function rowAction(mod: string, name: string): Promise<HTMLElement> {
+	return screen.findByRole('button', { name: new RegExp(`^${name}( of)? ${mod}$`) });
+}
 const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
 const manage = [actions.modsList, actions.modsManage];
 
@@ -224,11 +228,49 @@ describe('the mod screen', () => {
 		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
+	// A row says what sets it apart: a mod that loaded and the registry most mods come from
+	// go without saying.
+	it('marks only the exceptions: a mod that did not load, and a less used registry', async () => {
+		await open([actions.modsList], {
+			mods: [
+				installed(),
+				installed({ full_name: 'Author-Farming', name: 'Farming' }),
+				installed({ full_name: 'Other-Fishing', name: 'Fishing', source: 'hexium' }),
+				installed({ full_name: 'Author-Mining', name: 'Mining', load_status: 'failed' })
+			]
+		});
+		await screen.findByText('Sailing');
+		expect(screen.queryByText('loaded')).toBeNull();
+		expect(screen.getByText('failed to load')).toBeTruthy();
+		expect(screen.getByRole('columnheader', { name: 'Source' })).toBeTruthy();
+		const table = screen.getByRole('table');
+		expect(within(table).queryByText('Thunderstore')).toBeNull();
+		expect(within(table).getByText('Hexium')).toBeTruthy();
+	});
+
+	it('explains only the row icons that some row shows', async () => {
+		await open(manage, { mods: [installed({ enabled: false })] });
+		const legend = await screen.findByTestId('row-action-legend');
+		expect(legend.textContent).toContain('Enable');
+		expect(legend.textContent).not.toContain('Disable');
+		expect(legend.textContent).not.toContain('Change version');
+	});
+
+	it('leaves out the source column when every mod comes from one registry', async () => {
+		await open([actions.modsList], { mods: [installed()] });
+		await screen.findByText('Sailing');
+		expect(screen.queryByRole('columnheader', { name: 'Source' })).toBeNull();
+	});
+
 	// What is offered comes from the actions the daemon sent.
 	it('offers a member who can only list mods no change at all', async () => {
 		await open([actions.modsList], { mods: [installed({ update_version: '1.1.0' })] });
 
-		expect(screen.queryByRole('button', { name: /Disable|Remove|Update/ })).toBeNull();
+		expect(
+			screen.queryByRole('button', {
+				name: /^(Remove |Disable |Enable |Lock |Unlock |Change version of |Update$)/
+			})
+		).toBeNull();
 		expect(screen.getByText('Unknown'), 'the side is shown as a label').toBeTruthy();
 		await browse();
 		expect(screen.queryByRole('button', { name: /Install/ })).toBeNull();
@@ -251,7 +293,7 @@ describe('the mod screen', () => {
 		daemon.on('POST', `${base}/queue`, () => Response.json(entry, { status: 201 }));
 		daemon.on('GET', `${base}/queue`, () => Response.json({ queued: [entry] }));
 
-		await click(button('Disable Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Disable'));
 
 		await vi.waitFor(() => expect(daemon.requests('POST', `${base}/queue`)).toHaveLength(1));
 		expect(daemon.requests('POST', `${base}/queue`)[0].body).toEqual({
@@ -283,14 +325,14 @@ describe('the mod screen', () => {
 		daemon.on('POST', `${base}/queue`, () => new Response(null, { status: 204 }));
 		daemon.on('GET', `${base}/queue`, () => Response.json({ queued: [] }));
 
-		await click(button('Enable Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Enable'));
 
 		await vi.waitFor(() => expect(screen.queryByTestId('mod-queue')).toBeNull());
 		expect(daemon.requests('POST', `${base}/queue`)[0].body).toEqual({
 			action: 'enable',
 			full_name: 'Author-Sailing'
 		});
-		expect(button('Disable Author-Sailing')).toBeTruthy();
+		expect(await rowAction('Author-Sailing', 'Disable')).toBeTruthy();
 	});
 
 	it('queues a removal on a running server with the options chosen', async () => {
@@ -309,7 +351,7 @@ describe('the mod screen', () => {
 			)
 		);
 
-		await click(button('Remove Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Remove'));
 		const dialog = await screen.findByRole('dialog');
 		await click(within(dialog).getByLabelText(/Remove unused dependencies too/));
 		await click(within(dialog).getByRole('button', { name: 'Remove when stopped' }));
@@ -404,7 +446,7 @@ describe('the mod screen', () => {
 	it('keeps the side label editable while the server runs', async () => {
 		await open(manage, { row: instance({ state: 'running' }) });
 
-		expect(disabled(screen.getByLabelText('Client requirement'))).toBe(false);
+		expect(disabled(screen.getByLabelText(/Client requirement/))).toBe(false);
 	});
 
 	// Resolve before install. The operator agrees to the whole closure before
@@ -563,7 +605,7 @@ describe('the mod screen', () => {
 		daemon.on('DELETE', `${base}/Author-Sailing`, () => Response.json(job(), { status: 202 }));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		await click(button('Remove Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Remove'));
 		const dialog = await screen.findByRole('dialog');
 		expect(dialog.textContent).toContain('Remove Author-Sailing?');
 		expect(text(dialog)).toContain('The 2 files it placed are deleted.');
@@ -590,7 +632,7 @@ describe('the mod screen', () => {
 		daemon.on('DELETE', `${base}/Author-Sailing`, () => Response.json(job(), { status: 202 }));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		await click(button('Remove Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Remove'));
 		const dialog = await screen.findByRole('dialog');
 		const offer = within(dialog).getByLabelText(/Remove its config files too/);
 		expect(text(dialog)).toContain('Author.Sailing.cfg');
@@ -609,7 +651,7 @@ describe('the mod screen', () => {
 	it('does not offer config removal without config.edit', async () => {
 		await open(manage, { mods: [installed({ leftover_configs: ['Author.Sailing.cfg'] })] });
 
-		await click(button('Remove Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Remove'));
 		const dialog = await screen.findByRole('dialog');
 		expect(within(dialog).queryByLabelText(/Remove its config files too/)).toBeNull();
 	});
@@ -791,17 +833,46 @@ describe('the mod screen', () => {
 		daemon.on('PATCH', `${base}/Author-Sailing`, () => Response.json(job(), { status: 202 }));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ message: 'Moving files' })));
 
-		await click(button('Disable Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Disable'));
 		await screen.findByText(/Moving files/);
 		expect(daemon.requests('PATCH', `${base}/Author-Sailing`)[0].body).toEqual({ enabled: false });
 		expect(screen.queryByText('disabled'), 'still enabled until the job says so').toBeNull();
-		expect(button('Disable Author-Sailing')).toBeTruthy();
+		expect(await rowAction('Author-Sailing', 'Disable')).toBeTruthy();
+	});
+
+	it('narrows the installed list by state and by name', async () => {
+		await open(manage, {
+			mods: [
+				installed({ update_version: '1.1.0' }),
+				installed({ full_name: 'Author-Biomes', name: 'Biomes', enabled: false }),
+				installed({ full_name: 'Other-Farming', namespace: 'Other', name: 'Farming' })
+			]
+		});
+		const rows = () =>
+			screen.getAllByRole('button', { name: /^Remove [^ ]+$/ }).map((b) => b.ariaLabel);
+
+		expect(rows()).toHaveLength(3);
+		await click(button('Disabled 1'));
+		expect(rows()).toEqual(['Remove Author-Biomes']);
+		await click(button('Updates 1'));
+		expect(rows()).toEqual(['Remove Author-Sailing']);
+		expect(screen.queryByRole('button', { name: /^Problems/ }), 'no chip for none').toBeNull();
+
+		await click(button('All 3'));
+		await fireEvent.input(screen.getByLabelText('Filter installed mods by name'), {
+			target: { value: 'farm' }
+		});
+		expect(rows()).toEqual(['Remove Other-Farming']);
+		await fireEvent.input(screen.getByLabelText('Filter installed mods by name'), {
+			target: { value: 'nothing' }
+		});
+		expect(screen.getByText('No installed mod matches.')).toBeTruthy();
 	});
 
 	it('labels a disabled mod and offers to enable it', async () => {
 		await open(manage, { mods: [installed({ enabled: false })] });
 		expect(screen.getByText('disabled')).toBeTruthy();
-		expect(button('Enable Author-Sailing')).toBeTruthy();
+		expect(await rowAction('Author-Sailing', 'Enable')).toBeTruthy();
 	});
 
 	// Q37: a side label is recorded, re-read from the daemon, and never stops the server.
@@ -811,7 +882,7 @@ describe('the mod screen', () => {
 			Response.json(installed({ side: 'client_required' }))
 		);
 
-		await choose(screen.getByLabelText('Client requirement'), 'Client required');
+		await choose(screen.getByLabelText(/Client requirement/), 'Client required');
 
 		await vi.waitFor(() =>
 			expect(daemon.requests('PATCH', `${base}/Author-Sailing`)).toHaveLength(1)
@@ -921,7 +992,7 @@ describe('the mod screen', () => {
 		daemon.on('POST', base, () => Response.json(job(), { status: 202 }));
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		await click(button('Change the version of Author-Sailing'));
+		await click(await rowAction('Author-Sailing', 'Change version'));
 		const dialog = await screen.findByRole('dialog');
 		expect(daemon.requests('POST', `${base}/resolve`)[0].body).toMatchObject({ version: '1.2.0' });
 		await choose(await within(dialog).findByLabelText('Version'), '1.0.0');
@@ -1018,13 +1089,11 @@ describe('the mod screen', () => {
 			})
 		);
 
-		await click(button('Lock Author-Sailing'));
-		await screen.findByRole('button', { name: 'Unlock Author-Sailing' });
+		await click(await rowAction('Author-Sailing', 'Lock the version'));
+		await rowAction('Author-Sailing', 'Unlock the version');
 		expect(daemon.requests('PATCH', `${base}/Author-Sailing`)[0].body).toEqual({ locked: true });
 		expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
-		expect(
-			screen.queryByRole('button', { name: 'Change the version of Author-Sailing' })
-		).toBeNull();
+		expect(screen.queryByRole('button', { name: /^Change version of / })).toBeNull();
 	});
 
 	describe('the player modpack code', () => {
