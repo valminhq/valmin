@@ -4,13 +4,9 @@
 	import { pageWide } from '#lib/layout.js';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import {
-		diagnostics,
-		type DiagnosticCheck,
-		type DiagnosticInstance,
-		type DiagnosticsReport
-	} from '#lib/api/admin.js';
+	import { diagnostics, type DiagnosticCheck, type DiagnosticsReport } from '#lib/api/admin.js';
 	import { api } from '#lib/api/client.js';
+	import { groupChecks, serverHasProblems, verdict } from '#lib/diagnostics.js';
 	import type { Job } from '#lib/api/types.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -41,69 +37,21 @@
 		config: 'Configuration'
 	};
 
-	// Grouped in the backend's order, each group's problems apart from its passing checks.
-	const groups = $derived.by(() => {
-		const out: Array<{ name: string; problems: DiagnosticCheck[]; passing: DiagnosticCheck[] }> =
-			[];
-		for (const check of report?.checks ?? []) {
-			let bucket = out.find((group) => group.name === check.group);
-			if (!bucket) out.push((bucket = { name: check.group, problems: [], passing: [] }));
-			(check.status === 'ok' ? bucket.passing : bucket.problems).push(check);
-		}
-		return problemsOnly ? out.filter((group) => group.problems.length > 0) : out;
-	});
-
-	const counts = $derived.by(() => {
-		const tally = { ok: 0, warn: 0, fail: 0, unknown: 0 };
-		for (const check of report?.checks ?? []) tally[check.status]++;
-		return tally;
-	});
-
-	const serversWithProblems = $derived(
-		(report?.instances ?? []).filter((row) => serverHasProblems(row)).length
-	);
+	const groups = $derived(groupChecks(report?.checks ?? [], problemsOnly));
 	const visibleServers = $derived(
-		(report?.instances ?? []).filter((row) => !problemsOnly || serverHasProblems(row))
+		(report?.instances ?? []).filter(
+			(row) => !problemsOnly || serverHasProblems(row, report?.failed_jobs)
+		)
 	);
 	/** One line for the whole report: what needs attention first, then what passed. */
-	const verdict = $derived.by(() => {
-		const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-		const issues = [
-			counts.fail && `${counts.fail} failing`,
-			counts.warn && plural(counts.warn, 'warning'),
-			counts.unknown && `${counts.unknown} not measured`,
-			serversWithProblems && `${plural(serversWithProblems, 'server')} with problems`
-		].filter(Boolean);
-		if (!report?.checks.length) return 'This report holds no checks.';
-		if (issues.length === 0) return `Everything passing: ${plural(counts.ok, 'check')}.`;
-		return `${issues.join(', ')}; ${plural(counts.ok, 'check')} passing.`;
-	});
-	const verdictTone = $derived(
-		counts.fail
-			? 'text-destructive'
-			: counts.warn || counts.unknown || serversWithProblems
-				? warningText
-				: report?.checks.length
-					? successText
-					: 'text-muted-foreground'
-	);
+	const summary = $derived(verdict(report));
+	const tones = {
+		fail: 'text-destructive',
+		warn: warningText,
+		ok: successText,
+		empty: 'text-muted-foreground'
+	};
 
-	function serverHasProblems(row: DiagnosticInstance): boolean {
-		return !!(
-			row.state === 'error' ||
-			row.restart_required ||
-			row.mods_error ||
-			row.inspection_error ||
-			row.port_issue ||
-			row.image_issue ||
-			row.runtime_issue ||
-			row.oom_killed ||
-			(row.exit_code != null && row.exit_code !== 0) ||
-			(row.restart_count ?? 0) > 0 ||
-			(row.running && (!row.log_reader_attached || row.server_free_bytes == null)) ||
-			report?.failed_jobs?.some((job) => job.instance_id === row.id)
-		);
-	}
 	function bytes(value: number | null) {
 		if (value == null) return 'Not measured';
 		return formatBytes(value);
@@ -205,7 +153,9 @@
 
 	<Problem error={failure} />
 
-	<p class={['font-medium', verdictTone]} aria-live="polite">{report ? verdict : ''}</p>
+	<p class={['font-medium', tones[summary.level]]} aria-live="polite">
+		{report ? summary.text : ''}
+	</p>
 	<div class="flex flex-wrap items-center gap-3">
 		<Button variant="outline" size="sm" onclick={load} disabled={loading}>
 			<RefreshCw /> Refresh
@@ -378,7 +328,7 @@
 									<!-- Opened once, when the row appears: a refresh keeps what the reader chose. -->
 									<details
 										{@attach (el) => {
-											el.open = untrack(() => serverHasProblems(row));
+											el.open = untrack(() => serverHasProblems(row, report?.failed_jobs));
 										}}
 									>
 										<summary class="cursor-pointer text-muted-foreground">
