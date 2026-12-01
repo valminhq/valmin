@@ -100,3 +100,9 @@ export interface JobChange {
 	from_version?: string;
 	to_version?: string;
 }
+
+/** One page of a paginated list: its items and the cursor of the next page, or null at the end. */
+export interface Page<T> {
+	items: T[];
+	next_cursor: string | null;
+}

@@ -3,7 +3,7 @@
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '#lib/api/errors.js';
+	import { ApiError, hasCode } from '#lib/api/errors.js';
 	import type { Job } from '#lib/api/types.js';
 	import {
 		rcloneSetups,
@@ -121,7 +121,7 @@
 			await action();
 		} catch (err) {
 			failure = err;
-			if (err instanceof ApiError && err.code === 'not_found') setup = null;
+			if (hasCode(err, 'not_found')) setup = null;
 		} finally {
 			busy = false;
 		}

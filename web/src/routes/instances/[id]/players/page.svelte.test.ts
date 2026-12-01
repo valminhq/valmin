@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { actions } from '#lib/api/instances.js';
+import { actions, type InstanceState } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click } from '#lib/testing/interact.js';
 import { FakeDaemon, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
@@ -24,7 +24,7 @@ async function open(
 		admins = ['76561198000000001'],
 		state = 'running',
 		crossplay = false
-	}: { admins?: string[]; state?: string; crossplay?: boolean } = {}
+	}: { admins?: string[]; state?: InstanceState; crossplay?: boolean } = {}
 ) {
 	daemon.on('GET', '/instances/inst-a', () => Response.json(instance({ state, crossplay })));
 	daemon.on('GET', '/instances/inst-a/admins', () => list(admins, '"a1"'));

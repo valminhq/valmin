@@ -1,6 +1,7 @@
 import { api, onUnauthenticated } from '#lib/api/client.js';
-import { ApiError } from '#lib/api/errors.js';
+import { hasCode } from '#lib/api/errors.js';
 import type { MyPermissions, User } from '#lib/api/types.js';
+import type { Action } from '#lib/api/instances.js';
 
 /**
  * Who is signed in and what they may do.
@@ -38,7 +39,7 @@ class Session {
 		} catch (err) {
 			this.user = null;
 			this.permissions = null;
-			this.setupRequired = err instanceof ApiError && err.code === 'setup_required';
+			this.setupRequired = hasCode(err, 'setup_required');
 		} finally {
 			this.loading = false;
 		}
@@ -65,7 +66,7 @@ class Session {
 		);
 	}
 
-	can(instanceId: string, action: string): boolean {
+	can(instanceId: string, action: Action): boolean {
 		return this.allowed(instanceId).includes(action);
 	}
 

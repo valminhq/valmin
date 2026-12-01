@@ -18,6 +18,15 @@ export interface ErrorEnvelope {
 	};
 }
 
+/** The codes the SPA branches on. The daemon sends more; any other is shown as it came. */
+export type ErrorCode =
+	| 'invalid_credentials'
+	| 'job_in_progress'
+	| 'not_found'
+	| 'setup_required'
+	| 'stale_write'
+	| 'unauthenticated';
+
 /**
  * A failed request, carrying the envelope the panel sent.
  *
@@ -71,4 +80,9 @@ export class NetworkError extends Error {
 		this.name = 'NetworkError';
 		this.cause = cause;
 	}
+}
+
+/** Whether err is a refusal the daemon sent with code. */
+export function hasCode(err: unknown, code: ErrorCode): err is ApiError {
+	return err instanceof ApiError && err.code === code;
 }

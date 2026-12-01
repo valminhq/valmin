@@ -1,6 +1,8 @@
 // The wire protocol of `04 §4`, as a discriminated union. The hub is a transport
 // (ADR-042) and so is this: nothing here interprets a console line or a job payload.
 
+import type { InstanceState } from '#lib/api/instances.js';
+
 export interface SubscribedMessage {
 	type: 'subscribed';
 	topic: string;
@@ -36,7 +38,7 @@ export interface StatsMessage {
 export interface StateMessage {
 	type: 'state';
 	instance: string;
-	state: string;
+	state: InstanceState;
 	restart_required: boolean;
 	pending_restart: boolean;
 }

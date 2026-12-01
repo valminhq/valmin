@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { actions } from '#lib/api/instances.js';
+import { actions, type InstanceState } from '#lib/api/instances.js';
 import { FakeDaemon, instance, job } from '#lib/testing/daemon.js';
 import { click } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
@@ -26,7 +26,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function show(state: string, allowed: string[] = all) {
+function show(state: InstanceState, allowed: string[] = all) {
 	const onfailure = vi.fn();
 	render(ServerControls, {
 		props: { instance: instance({ id: 'inst-a', name: 'Live', state }), allowed, onfailure }

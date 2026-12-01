@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
 	import { leave, returnPath } from '#lib/nav.js';
-	import { ApiError } from '#lib/api/errors.js';
+	import { ApiError, hasCode } from '#lib/api/errors.js';
 	import type { User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -44,7 +44,7 @@
 		} catch (err) {
 			failure = err;
 			// A wrong password should not sit in the box waiting to be submitted again.
-			if (err instanceof ApiError && err.code === 'invalid_credentials') password = '';
+			if (hasCode(err, 'invalid_credentials')) password = '';
 			if (err instanceof ApiError && err.retryAfterSeconds > 0) {
 				throttled = true;
 				setTimeout(() => {

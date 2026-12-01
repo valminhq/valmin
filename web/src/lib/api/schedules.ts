@@ -1,5 +1,6 @@
 import { session } from '#lib/state/session.svelte.js';
 import { api } from './client';
+import type { Action } from './instances';
 import type { Job, User } from './types';
 
 /**
@@ -265,7 +266,15 @@ export const scheduleKinds = [
 	// A chain is offered to anyone who may stop the server; each step is then checked against
 	// the action it needs, and a chain is player aware only when one of its steps stops the server.
 	{ kind: 'chain', action: 'instance.stop', label: 'Run a sequence of steps', playerAware: false }
-] as const;
+] as const satisfies readonly {
+	kind: string;
+	action: Action;
+	label: string;
+	playerAware: boolean;
+}[];
+
+/** A kind a member can schedule on one server. */
+export type ScheduleKind = (typeof scheduleKinds)[number]['kind'];
 
 /**
  * The steps a chain offers, each with the capability that gates it. The daemon holds the
@@ -280,7 +289,12 @@ export const chainSteps = [
 	{ type: 'start', action: 'instance.start', label: 'Start the server', stops: false },
 	{ type: 'restart', action: 'instance.restart', label: 'Restart the server', stops: true },
 	{ type: 'game_update', action: 'instance.update', label: 'Update the game', stops: true }
-] as const;
+] as const satisfies readonly {
+	type: string;
+	action: Action | null;
+	label: string;
+	stops: boolean;
+}[];
 
 export type ChainStepType = (typeof chainSteps)[number]['type'];
 

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { actions } from '#lib/api/instances.js';
+import { actions, type InstanceState } from '#lib/api/instances.js';
 import { instance } from '#lib/testing/daemon.js';
 import RestartNotice from './restart-notice.svelte';
 import StateBadge from './state-badge.svelte';
@@ -42,7 +42,7 @@ describe('the restart notice and badge', () => {
 	});
 
 	// A stopped server applies its changes on its next start, and a viewer cannot restart.
-	it.each([
+	it.each<[string, InstanceState, boolean]>([
 		['a stopped server', 'stopped', true],
 		['a viewer', 'running', false]
 	])('says nothing for %s', (_name, state, canRestart) => {

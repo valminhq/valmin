@@ -1,6 +1,6 @@
 import { api } from './client';
 import type { ModSource } from './mods';
-import type { AroundStop, Job, PlayerWait } from './types';
+import type { AroundStop, Job, Page, PlayerWait } from './types';
 
 /** One line of `GET /instances/{id}/logs`. No `seq`: these come from Docker, while sequence
  * numbers belong to the panel's ring buffer, so the two cannot be spliced together. */
@@ -94,13 +94,27 @@ export interface Reachability {
 	checked_at: string;
 }
 
+/** Every state a server can be in, as the daemon reports it. */
+export type InstanceState =
+	| 'created'
+	| 'provisioning'
+	| 'stopped'
+	| 'starting'
+	| 'running'
+	| 'stopping'
+	| 'backing_up'
+	| 'restoring'
+	| 'updating'
+	| 'deleting'
+	| 'error';
+
 /** An instances row as `GET /instances` serves it (`04 §2`). `password` is deliberately absent:
  * it has its own audited endpoint (`11 §9`), and a missing field cannot be rendered by
  * accident. */
 export interface Instance {
 	id: string;
 	name: string;
-	state: string;
+	state: InstanceState;
 	base_port: number;
 	server_name: string;
 	world_name: string;
@@ -395,7 +409,7 @@ export interface UpdateTestFailure {
 export interface UpdateTest {
 	copy_id: string;
 	copy_name: string;
-	copy_state: string;
+	copy_state: InstanceState;
 	copy_port: number;
 	copy_mem_limit_mb: number;
 	copy_cpu_limit: number | null;
@@ -464,11 +478,6 @@ export const adoption = {
 	/** Removes an orphan container that cannot be recovered; its files stay on disk. */
 	remove: (containerID: string) => api.del<void>(`/orphans/${encodeURIComponent(containerID)}`)
 };
-
-interface Page<T> {
-	items: T[];
-	next_cursor: string | null;
-}
 
 export const instances = {
 	list: () => api.get<Page<Instance>>('/instances').then((p) => p.items),
@@ -643,9 +652,12 @@ export const actions = {
 	panelSettings: 'panel.settings'
 } as const;
 
+/** An action a member may hold, as the daemon names it. */
+export type Action = (typeof actions)[keyof typeof actions];
+
 /** States in which the instance is mid-transition, so the buttons wait rather than race
  * (`12 §2.1`). */
-const TRANSIENT = new Set([
+const TRANSIENT = new Set<InstanceState>([
 	'created',
 	'provisioning',
 	'starting',
@@ -656,12 +668,12 @@ const TRANSIENT = new Set([
 	'deleting'
 ]);
 
-export function isTransient(state: string): boolean {
+export function isTransient(state: InstanceState): boolean {
 	return TRANSIENT.has(state);
 }
 
 /** The sentence that says what state a server is in, to lead an explanation of what waits on it. */
-export function stateSentence(state: string): string {
+export function stateSentence(state: InstanceState): string {
 	if (state === 'error') return 'This server needs a check.';
 	if (state === 'created') return 'This server is not set up yet.';
 	return `This server is ${state.replaceAll('_', ' ')}.`;

@@ -4,7 +4,7 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { api } from '#lib/api/client.js';
-	import { ApiError } from '#lib/api/errors.js';
+	import { hasCode } from '#lib/api/errors.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -38,7 +38,7 @@
 			if (forced) await goto(resolve('/'), { replace: true });
 		} catch (err) {
 			failure = err;
-			if (err instanceof ApiError && err.code === 'invalid_credentials') current = '';
+			if (hasCode(err, 'invalid_credentials')) current = '';
 		} finally {
 			busy = false;
 		}

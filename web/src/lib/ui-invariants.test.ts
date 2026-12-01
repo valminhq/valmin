@@ -487,7 +487,7 @@ describe('every page says which page it is', () => {
 	});
 
 	it('titles pages from one table, so two servers on a section are distinguishable', () => {
-		expect(layout()).toMatch(/const SECTION: Record<string, string>/);
+		expect(layout()).toMatch(/const SECTION\b/);
 		expect(layout()).toMatch(/\[serverName, section, 'Valmin'\]\.filter\(Boolean\)\.join\(' · '\)/);
 	});
 

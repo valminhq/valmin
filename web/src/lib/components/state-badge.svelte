@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { isTransient } from '#lib/api/instances.js';
+	import { isTransient, type InstanceState } from '#lib/api/instances.js';
 
 	let {
 		state,
 		restartRequired = false,
 		pendingRestart = false
-	}: { state: string; restartRequired?: boolean; pendingRestart?: boolean } = $props();
+	}: { state: InstanceState; restartRequired?: boolean; pendingRestart?: boolean } = $props();
 
 	// The mapping is by state *class*, not by a list of Valheim states with meanings
 	// attached (F2). `error` is a parking state with one way out (`12 §2.4`), so it is the

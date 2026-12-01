@@ -1,10 +1,10 @@
-import { actions } from '#lib/api/instances.js';
+import { actions, type Action } from '#lib/api/instances.js';
 
 /**
  * The global action each admin page needs, keyed by its path segment under /admin. The header
  * shows a link and the admin layout renders a page only for a holder of its action.
  */
-export const adminPageActions: Record<string, string> = {
+export const adminPageActions: Record<string, Action> = {
 	users: actions.usersManage,
 	invites: actions.invitesManage,
 	players: actions.playersManage,

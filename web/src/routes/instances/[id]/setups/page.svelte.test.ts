@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { actions } from '#lib/api/instances.js';
+import { actions, type InstanceState } from '#lib/api/instances.js';
 import type { ManifestLaunch } from '#lib/api/manifest.js';
 import type { SetupDetail, SetupPreview } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
@@ -111,7 +111,7 @@ let daemon: FakeDaemon;
 function serve({
 	state = 'stopped',
 	result = preview()
-}: { state?: string; result?: SetupPreview } = {}) {
+}: { state?: InstanceState; result?: SetupPreview } = {}) {
 	daemon.on('GET', '/instances/inst-a', () =>
 		Response.json(instance({ id: 'inst-a', name: 'Live', state }))
 	);

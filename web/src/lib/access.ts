@@ -1,4 +1,5 @@
 import type { GrantExtraOption, GrantPage } from './api/grants';
+import type { Action } from './api/instances';
 
 /** What an action lets a person do: a verb and the thing it acts on. */
 interface Phrase {
@@ -28,7 +29,7 @@ const PHRASES: Record<string, Phrase> = {
 	'world.import': { verb: 'import', object: 'worlds' },
 	'instance.settings': { verb: 'change', object: 'server settings' },
 	'notifications.manage': { verb: 'manage', object: 'notifications' }
-};
+} satisfies Partial<Record<Action, Phrase>>;
 
 /** The phrase for an action; a name this table does not know becomes its own words. */
 function phrase(action: string): Phrase {
