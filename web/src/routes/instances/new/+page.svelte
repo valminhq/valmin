@@ -5,7 +5,6 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '#lib/api/errors.js';
 	import { actions, instances, type CreateInstance, type GameOptions } from '#lib/api/instances.js';
-	import { dailyBackup, schedules } from '#lib/api/schedules.js';
 	import type { Job } from '#lib/api/types.js';
 	import { instanceList } from '#lib/state/instances.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -27,7 +26,8 @@
 	import WorldModifiers from '#lib/components/world-modifiers.svelte';
 	import { setModifiers } from '#lib/modifiers.js';
 	import GameBranchPicker from '#lib/components/game-branch-picker.svelte';
-	import AutoBackup, { autoBackupReady } from '#lib/components/auto-backup.svelte';
+	import AutoBackup from '#lib/components/auto-backup.svelte';
+	import { AutoBackupChoice } from '#lib/state/auto-backup-choice.svelte.js';
 	import { mods, type ModSummary } from '#lib/api/mods.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -58,17 +58,10 @@
 	let allowBackupVariant = $state(false);
 	let seed = $state('');
 	let seedFailure = $state<string | null>(null);
-	let autoBackup = $state(true);
-	let backupAt = $state('04:00');
-	let backupKeep = $state<number | null>(7);
-	let backupOnRestart = $state(true);
-	let backupFailure = $state<unknown>(null);
+	const backup = new AutoBackupChoice();
 	let provisionFailed = $state(false);
 	/** The new server, once everything this page waits for has finished. */
 	let finishedId = $state<string | null>(null);
-	/** The schedule request, so leaving waits for its answer. */
-	let backupSetup: Promise<void> = Promise.resolve();
-	const backupOk = $derived(!autoBackup || autoBackupReady(backupAt, backupKeep));
 
 	$effect(() => {
 		instances
@@ -165,7 +158,7 @@
 			worldName.trim() !== '' &&
 			password !== '' &&
 			Object.keys(localProblems).length === 0 &&
-			backupOk
+			backup.ready
 	);
 
 	/** What still keeps the form from being submitted, as one sentence. */
@@ -179,7 +172,9 @@
 			.filter(([value]) => value === '')
 			.map(([, label]) => label);
 		if (missing.length > 0) return `Still needed: ${missing.join(', ')}.`;
-		return Object.keys(localProblems).length > 0 || !backupOk ? 'Fix the fields marked above.' : '';
+		return Object.keys(localProblems).length > 0 || !backup.ready
+			? 'Fix the fields marked above.'
+			: '';
 	});
 
 	const shownWaiting = $derived(busy ? '' : waiting);
@@ -201,10 +196,7 @@
 			gameBranch !== 'public' ||
 			memLimitMB !== 4096 ||
 			!startAfter ||
-			!autoBackup ||
-			backupAt !== '04:00' ||
-			backupKeep !== 7 ||
-			!backupOnRestart ||
+			backup.changed ||
 			modifierCount > 0
 	);
 	let leaving = $state(false);
@@ -240,33 +232,19 @@
 			}));
 		}
 		if (seedOn && worldFiles.length === 0 && seed.trim() !== '') body.seed = seed.trim();
-		if (autoBackup && backupKeep !== null) {
-			body.backup_keep_cold = backupKeep;
-			body.backup_on_restart = backupOnRestart;
-		}
+		Object.assign(body, backup.retention());
 
 		try {
 			// 202 and a job, never the instance (`11 §3`, ADR-028): nothing about this server is on
 			// disk until the job says so, so the job is what is shown next.
 			job = await instances.create(body);
-			if (autoBackup) backupSetup = addDailyBackup(job.instance_id);
+			backup.schedule(job.instance_id);
 		} catch (err) {
 			failure = err;
 			// After the rejected fields have rendered, not before.
 			void tick().then(() => focusFirstInvalid());
 		} finally {
 			busy = false;
-		}
-	}
-
-	/** Adds the new server's daily backup schedule. The server exists either way, so a refusal
-	 * is shown beside the progress rather than stopping it. */
-	async function addDailyBackup(id: string | null | undefined) {
-		try {
-			if (!id) throw new Error('the create job names no server');
-			await schedules.create(dailyBackup(id, backupAt));
-		} catch (err) {
-			backupFailure = err;
 		}
 	}
 
@@ -311,8 +289,8 @@
 	async function done() {
 		// A schedule that could not be added is said here rather than lost to the redirect.
 		leaving = true;
-		await backupSetup;
-		if (backupFailure) {
+		await backup.added;
+		if (backup.failure) {
 			finishedId = newInstanceId;
 			return;
 		}
@@ -338,13 +316,13 @@
 
 				<Problem error={failure} />
 
-				{#if backupFailure && !provisionFailed}
+				{#if backup.failure && !provisionFailed}
 					<div class="grid gap-2 border-t pt-4" data-testid="backup-failed">
 						<p class="text-sm font-medium">Daily backup</p>
 						<p class="text-sm text-muted-foreground">
 							The daily backup could not be added. Add it under Maintenance.
 						</p>
-						<Problem error={backupFailure} />
+						<Problem error={backup.failure} />
 						{#if finishedId && !importJob}
 							<Button
 								variant="outline"
@@ -670,10 +648,10 @@
 			{/if}
 
 			<AutoBackup
-				bind:on={autoBackup}
-				bind:atTime={backupAt}
-				bind:keep={backupKeep}
-				bind:onRestart={backupOnRestart}
+				bind:on={backup.on}
+				bind:atTime={backup.atTime}
+				bind:keep={backup.keep}
+				bind:onRestart={backup.onRestart}
 				error={apiError?.field('backup_keep_cold')}
 			/>
 
