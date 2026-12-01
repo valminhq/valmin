@@ -5,18 +5,17 @@
 	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { userAdmin } from '#lib/api/admin.js';
-	import {
-		grants,
-		type Grant,
-		type GrantPage,
-		type GrantRole,
-		type GrantRoleOption
-	} from '#lib/api/grants.js';
+	import { grants, type GrantPage, type GrantRole, type GrantRoleOption } from '#lib/api/grants.js';
 	import { roleLabel } from '#lib/access.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { adminRole, type Role, type User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { serversReached, type ServerGrants } from '#lib/user-access.js';
+	import {
+		accessChoice,
+		grantChanges,
+		serversReached,
+		type ServerGrants
+	} from '#lib/user-access.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -122,44 +121,32 @@
 	let giveOpen = $state(false);
 	/** The base access each readable server is to give that member. */
 	let draft = $state<Record<string, GrantRole | 'none'>>({});
-
-	/** The member's grant on a server, expired or not, or undefined. */
-	function grantOn(server: ServerGrants, userId: string): Grant | undefined {
-		return server.grants.find((item) => item.user_id === userId);
-	}
+	/** When the dialog opened, so a grant that expires while it is open is judged as it was shown. */
+	let openedAt = 0;
 
 	/** Opens the access dialog for person, set to what each server gives them now. */
 	function askToGive(person: User) {
 		giving = person;
-		draft = Object.fromEntries(
-			readable.map((server) => [server.id, grantOn(server, person.id)?.role ?? 'none'])
-		);
+		openedAt = Date.now();
+		draft = accessChoice(person.id, readable, openedAt);
 		giveOpen = true;
 	}
 
-	/** Applies the dialog: a grant is added, changed or removed on each server whose choice
-	 * changed, keeping its extra capabilities. It stops at the first failure and re-reads. */
+	/** Applies the dialog's choices, server by server. It stops at the first failure and
+	 * re-reads. */
 	async function giveAccess(person: User) {
 		giveOpen = false;
 		busy = person.id;
 		failure = null;
 		try {
-			for (const server of readable) {
-				// A server read since the dialog opened was not shown in it, so it is left alone.
-				if (!(server.id in draft)) continue;
-				const current = grantOn(server, person.id);
-				const wanted = draft[server.id];
-				if (!current && wanted !== 'none') {
-					await grants.create(server.id, person.id, { role: wanted, perms: [] });
-				} else if (current && wanted === 'none') {
-					await grants.remove(server.id, person.id, current.etag);
-				} else if (current && wanted !== 'none' && wanted !== current.role) {
-					await grants.replace(
-						server.id,
-						person.id,
-						{ role: wanted, perms: current.perms },
-						current.etag
-					);
+			for (const change of grantChanges(person.id, readable, draft, openedAt)) {
+				if (change.kind === 'create') {
+					await grants.create(change.server, person.id, { role: change.role, perms: [] });
+				} else if (change.kind === 'remove') {
+					await grants.remove(change.server, person.id, change.grant.etag);
+				} else {
+					const { perms, etag } = change.grant;
+					await grants.replace(change.server, person.id, { role: change.role, perms }, etag);
 				}
 			}
 		} catch (err) {
@@ -182,52 +169,44 @@
 			.replaceAll('/', '_');
 	}
 
-	async function createUser(event: SubmitEvent) {
-		event.preventDefault();
-		const password = generatedPassword();
-		busy = 'create';
+	/** Runs an account action with key's buttons disabled, clearing the last problem and the
+	 * password shown. */
+	async function run(key: string, action: () => Promise<void>) {
+		busy = key;
 		failure = null;
 		credential = null;
 		try {
+			await action();
+		} catch (err) {
+			failure = err;
+		} finally {
+			busy = null;
+		}
+	}
+
+	function createUser(event: SubmitEvent) {
+		event.preventDefault();
+		const password = generatedPassword();
+		return run('create', async () => {
 			const created = await userAdmin.create({ username, password, role });
 			credential = { username, password, created };
 			username = '';
 			role = 'member';
 			await load();
-		} catch (err) {
-			failure = err;
-		} finally {
-			busy = null;
-		}
+		});
 	}
 
-	async function updateUser(person: User, patch: { role?: Role; disabled?: boolean }) {
-		busy = person.id;
-		failure = null;
-		credential = null;
-		try {
+	const updateUser = (person: User, patch: { role?: Role; disabled?: boolean }) =>
+		run(person.id, async () => {
 			await userAdmin.update(person.id, patch);
 			await load();
-		} catch (err) {
-			failure = err;
-		} finally {
-			busy = null;
-		}
-	}
+		});
 
-	async function resetPassword(person: User) {
-		busy = person.id;
-		failure = null;
-		credential = null;
-		try {
+	const resetPassword = (person: User) =>
+		run(person.id, async () => {
 			const result = await userAdmin.resetPassword(person.id);
 			credential = { username: person.username, password: result.password };
-		} catch (err) {
-			failure = err;
-		} finally {
-			busy = null;
-		}
-	}
+		});
 
 	function ask(change: NonNullable<typeof pending>) {
 		pending = change;
@@ -282,19 +261,11 @@
 		deleteOpen = true;
 	}
 
-	async function removeUser(person: User) {
-		busy = person.id;
-		failure = null;
-		credential = null;
-		try {
+	const removeUser = (person: User) =>
+		run(person.id, async () => {
 			await userAdmin.remove(person.id);
 			await load();
-		} catch (err) {
-			failure = err;
-		} finally {
-			busy = null;
-		}
-	}
+		});
 </script>
 
 <!-- Holds an absent row action's place, so each action stays at one x down the table. -->
