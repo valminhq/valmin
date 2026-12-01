@@ -102,7 +102,12 @@
 	let unqueueing = $state<string | null>(null);
 	let boot = $state<PluginLoad | null>(null);
 	let loading = $state(true);
+	/** A refused change, kept until the next one: reads below never clear it. */
 	let failure = $state<unknown>(null);
+	/** Why the server's mod list could not be read. */
+	let loadFailure = $state<unknown>(null);
+	/** Why the catalogue could not be searched. */
+	let catalogueFailure = $state<unknown>(null);
 
 	let query = $derived(page.url.searchParams.get('q') ?? '');
 	/** Which registry the browse list is narrowed to, or null for every one of them. */
@@ -334,39 +339,54 @@
 			installed = listed.mods;
 			queuedMods = queue.queued;
 			boot = listed.plugin_load;
-			failure = null;
+			loadFailure = null;
 			void readClientExport();
 		} catch (err) {
-			if (current()) failure = err;
+			if (current()) loadFailure = err;
 		} finally {
 			if (current()) loading = false;
 		}
 	}
 
-	async function readClientExport() {
+	const beginExport = latestCall();
+
+	/** Reads what players need. A profile code made earlier stays until that list changes;
+	 * keepCode reads the list a code was just made from. */
+	async function readClientExport(keepCode = false) {
+		const current = beginExport();
 		exportLoading = true;
 		exportFailure = null;
-		profileCode = null;
 		try {
-			clientExport = await mods.exportPreview(id);
+			const read = await mods.exportPreview(id);
+			if (!current()) return;
+			if (!keepCode && JSON.stringify(read) !== JSON.stringify(clientExport)) profileCode = null;
+			clientExport = read;
 		} catch (err) {
+			if (!current()) return;
 			exportFailure = err;
 			clientExport = null;
+			profileCode = null;
 		} finally {
-			exportLoading = false;
+			if (current()) exportLoading = false;
 		}
 	}
 
-	/** Uploads the player modpack to a registry and shows the code a mod manager imports. */
+	/** Uploads the player modpack to a registry and shows the code a mod manager imports, then
+	 * reads the list the code was made from. A read already out predates the code and is
+	 * dropped. */
 	async function createProfileCode() {
+		beginExport();
 		creatingProfileCode = true;
 		profileCodeFailure = null;
+		let made = false;
 		try {
 			profileCode = await mods.exportCode(id);
+			made = true;
 		} catch (err) {
 			profileCodeFailure = err;
 		} finally {
 			creatingProfileCode = false;
+			void readClientExport(made);
 		}
 	}
 
@@ -415,10 +435,10 @@
 			nextCursor = found.next_cursor;
 			syncedAt = found.synced_at;
 			registries = found.registries ?? [];
-			failure = null;
+			catalogueFailure = null;
 		} catch (err) {
 			if (request !== searchRequest) return;
-			failure = err;
+			catalogueFailure = err;
 		} finally {
 			if (request === searchRequest) searching = false;
 		}
@@ -781,6 +801,8 @@
 		What this server loads, and the catalogue to add from.
 	</PageHeader>
 
+	<Problem error={loadFailure} />
+	<Problem error={catalogueFailure} />
 	<Problem error={failure} />
 	{#if detail}
 		<p class="-mt-4 text-sm text-muted-foreground">{detail}</p>
@@ -1252,7 +1274,7 @@
 				<p class="text-sm text-muted-foreground">Loading player modpack…</p>
 			{:else if exportFailure}
 				<Problem error={exportFailure} />
-				<Button variant="outline" class="justify-self-start" onclick={readClientExport}
+				<Button variant="outline" class="justify-self-start" onclick={() => readClientExport()}
 					>Retry loading player modpack</Button
 				>
 			{:else if clientExport}
