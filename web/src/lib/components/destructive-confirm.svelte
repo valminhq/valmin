@@ -28,12 +28,12 @@
 		children?: Snippet;
 	} = $props();
 
-	let typed = $state('');
-	const matches = $derived(name === undefined || typed === name);
-
-	$effect(() => {
-		if (!open) typed = '';
+	/** What was typed back, emptied each time the dialog opens or closes. */
+	let typed = $derived.by(() => {
+		void open;
+		return '';
 	});
+	const matches = $derived(name === undefined || typed === name);
 </script>
 
 <!--

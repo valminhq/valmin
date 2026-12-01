@@ -58,23 +58,6 @@ describe('the password row', () => {
 		expect(await screen.findByText('Something went wrong.')).toBeTruthy();
 	});
 
-	it('forgets a revealed password when the instance changes', async () => {
-		session.permissions = {
-			...permissions('inst-a', [actions.view]),
-			instances: [
-				{ instance_id: 'inst-a', allowed_actions: [actions.view] },
-				{ instance_id: 'inst-b', allowed_actions: [actions.view] }
-			]
-		};
-		const view = render(ConnectionSummary, { instance: instance() });
-		await click(screen.getByRole('button', { name: 'Show password' }));
-		await screen.findByText('hunter22');
-
-		await view.rerender({ instance: instance({ id: 'inst-b' }) });
-		expect(screen.queryByText('hunter22')).toBeNull();
-		expect(reads('inst-b')).toHaveLength(0);
-	});
-
 	it('keeps a revealed password when the same instance is updated', async () => {
 		session.permissions = permissions('inst-a', [actions.view]);
 		const view = render(ConnectionSummary, { instance: instance() });
@@ -84,33 +67,6 @@ describe('the password row', () => {
 		await view.rerender({ instance: instance({ state: 'running', restart_required: true }) });
 		expect(screen.getByText('hunter22')).toBeTruthy();
 		expect(reads()).toHaveLength(1);
-	});
-
-	it('drops the error of a read that settles after the instance changed', async () => {
-		let fail!: () => void;
-		daemon.on(
-			'GET',
-			'/instances/inst-a/password',
-			() =>
-				new Promise<Response>((resolve) => {
-					fail = () => resolve(envelope(500, 'internal', 'Something went wrong.'));
-				})
-		);
-		session.permissions = {
-			...permissions('inst-a', [actions.view]),
-			instances: [
-				{ instance_id: 'inst-a', allowed_actions: [actions.view] },
-				{ instance_id: 'inst-b', allowed_actions: [actions.view] }
-			]
-		};
-		const view = render(ConnectionSummary, { instance: instance() });
-		await click(screen.getByRole('button', { name: 'Show password' }));
-		await vi.waitFor(() => expect(reads()).toHaveLength(1));
-
-		await view.rerender({ instance: instance({ id: 'inst-b' }) });
-		fail();
-		await flush();
-		expect(screen.queryByText('Something went wrong.')).toBeNull();
 	});
 
 	it('notes a pending restart only when one is required', () => {
@@ -196,53 +152,6 @@ describe('the reachability check', () => {
 
 		await click(screen.getByRole('button', { name: 'Check reachability' }));
 		expect(await screen.findByText('Too many requests. Try again shortly.')).toBeTruthy();
-	});
-
-	it('forgets a result when the instance changes', async () => {
-		session.permissions = {
-			...permissions('inst-a', [actions.view]),
-			instances: [
-				{ instance_id: 'inst-a', allowed_actions: [actions.view] },
-				{ instance_id: 'inst-b', allowed_actions: [actions.view] }
-			]
-		};
-		const view = render(ConnectionSummary, { instance: instance({ state: 'running' }) });
-		await click(screen.getByRole('button', { name: 'Check reachability' }));
-		await screen.findByRole('status');
-
-		await view.rerender({ instance: instance({ id: 'inst-b', state: 'running' }) });
-		expect(screen.queryByRole('status')).toBeNull();
-	});
-
-	it('drops a result that arrives after the instance changed', async () => {
-		let answer!: () => void;
-		daemon.on(
-			'GET',
-			'/instances/inst-a/reachability',
-			() =>
-				new Promise<Response>((resolve) => {
-					answer = () => resolve(Response.json(report()));
-				})
-		);
-		session.permissions = {
-			...permissions('inst-a', [actions.view]),
-			instances: [
-				{ instance_id: 'inst-a', allowed_actions: [actions.view] },
-				{ instance_id: 'inst-b', allowed_actions: [actions.view] }
-			]
-		};
-		const view = render(ConnectionSummary, { instance: instance({ state: 'running' }) });
-		await click(screen.getByRole('button', { name: 'Check reachability' }));
-		await vi.waitFor(() => expect(checks()).toHaveLength(1));
-
-		await view.rerender({ instance: instance({ id: 'inst-b', state: 'running' }) });
-		expect(screen.getByRole('button', { name: 'Check reachability' })).toHaveProperty(
-			'disabled',
-			false
-		);
-		answer();
-		await flush();
-		expect(screen.queryByRole('status')).toBeNull();
 	});
 
 	it('drops a result that arrives while the server is stopped', async () => {

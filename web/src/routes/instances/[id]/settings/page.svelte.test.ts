@@ -660,6 +660,24 @@ describe('managing the server', () => {
 		);
 	});
 
+	it('asks again whether to delete the worlds each time the dialog opens', async () => {
+		await open([actions.view, actions.remove]);
+		await click(screen.getByRole('button', { name: 'Delete server' }));
+		let dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByRole('switch', { name: /Also delete its worlds/ }));
+		await click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		await click(screen.getByRole('button', { name: 'Delete server' }));
+		dialog = await screen.findByRole('dialog');
+		expect(
+			within(dialog)
+				.getByRole('switch', { name: /Also delete its worlds/ })
+				.getAttribute('aria-checked')
+		).toBe('false');
+		expect(dialog.textContent).not.toContain('removed for good');
+	});
+
 	it('leaves secret settings out, warns about suspicious values, and takes per-file choices', async () => {
 		daemon.on('GET', '/instances/inst-a/manifest/code', (request) => {
 			const excluded = request.query.getAll('exclude').includes('Bot.cfg');

@@ -127,7 +127,7 @@
 	let nextCursor = $state<string | null>(null);
 	let syncedAt = $state<string | null>(null);
 	let searching = $state(false);
-	let searchRequest = 0;
+	const latestSearch = latestCall();
 	/** The catalogue refresh being waited on, and why the last one failed. */
 	let syncJob = $state<string | null>(null);
 	let syncError = $state<string | null>(null);
@@ -387,21 +387,21 @@
 	});
 
 	async function search(q: string, source: ModSource | null, cursor: string | null) {
-		const request = ++searchRequest;
+		const current = latestSearch();
 		searching = true;
 		try {
 			const found = await mods.search(q, source, cursor);
-			if (request !== searchRequest) return;
+			if (!current()) return;
 			results = cursor ? [...results, ...found.items] : found.items;
 			nextCursor = found.next_cursor;
 			syncedAt = found.synced_at;
 			registries = found.registries ?? [];
 			catalogueFailure = null;
 		} catch (err) {
-			if (request !== searchRequest) return;
+			if (!current()) return;
 			catalogueFailure = err;
 		} finally {
-			if (request === searchRequest) searching = false;
+			if (current()) searching = false;
 		}
 	}
 

@@ -3,6 +3,7 @@
 	import { actions, instances, type Instance, type Reachability } from '#lib/api/instances.js';
 	import { mods, type ExportCode, type ExportPreview } from '#lib/api/mods.js';
 	import { formatInstant } from '#lib/format.js';
+	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CopyButton from '#lib/components/copy-button.svelte';
@@ -34,29 +35,14 @@
 	let codeFailure = $state<unknown>(null);
 	let creating = $state(false);
 
-	// Identifies the latest check: a reply from an earlier one, after the card moved to another
-	// server or the server stopped, is dropped.
-	let checkRun = 0;
+	// Identifies the latest check: a reply from an earlier one, or from before the server
+	// stopped, is dropped.
+	const latestCheck = latestCall();
 
 	const id = $derived(instance.id);
 	const canCheck = $derived(canView && instance.state === 'running');
 	const modded = $derived(instance.modded);
 	const clientMods = $derived(preview?.mods.length ?? 0);
-
-	// Forget a revealed password, a check and a profile code when the card moves to another server.
-	$effect(() => {
-		void id;
-		password = null;
-		failure = null;
-		loading = false;
-		report = null;
-		checkFailure = null;
-		checking = false;
-		checkRun++;
-		profileCode = null;
-		codeFailure = null;
-		creating = false;
-	});
 
 	// A verdict and its error describe the run they were taken in, so they go when the server stops.
 	$effect(() => {
@@ -64,7 +50,7 @@
 			report = null;
 			checkFailure = null;
 			checking = false;
-			checkRun++;
+			latestCheck();
 		}
 	});
 
@@ -94,46 +80,42 @@
 
 	/** Reads the password on request only: every read is audited. */
 	async function reveal() {
-		const target = id;
 		loading = true;
 		failure = null;
 		try {
-			const value = await instances.password(target);
-			if (target === id) password = value;
+			password = await instances.password(id);
 		} catch (err) {
-			if (target === id) failure = err;
+			failure = err;
 		} finally {
-			if (target === id) loading = false;
+			loading = false;
 		}
 	}
 
 	/** Measures reachability on request only: each check makes outbound requests. */
 	async function check() {
-		const run = ++checkRun;
+		const current = latestCheck();
 		checking = true;
 		checkFailure = null;
 		try {
 			const result = await instances.reachability(id);
-			if (run === checkRun) report = result;
+			if (current()) report = result;
 		} catch (err) {
-			if (run === checkRun) checkFailure = err;
+			if (current()) checkFailure = err;
 		} finally {
-			if (run === checkRun) checking = false;
+			if (current()) checking = false;
 		}
 	}
 
 	/** Uploads the player modpack on request only: each upload publishes the mod list. */
 	async function createCode() {
-		const target = id;
 		creating = true;
 		codeFailure = null;
 		try {
-			const code = await mods.exportCode(target);
-			if (target === id) profileCode = code;
+			profileCode = await mods.exportCode(id);
 		} catch (err) {
-			if (target === id) codeFailure = err;
+			codeFailure = err;
 		} finally {
-			if (target === id) creating = false;
+			creating = false;
 		}
 	}
 </script>

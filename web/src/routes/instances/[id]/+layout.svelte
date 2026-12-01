@@ -8,6 +8,7 @@
 	import { instanceList } from '#lib/state/instances.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
+	import { latestCall } from '#lib/latest.js';
 	import { poll } from '#lib/poll.js';
 	import ServerNav from '#lib/components/server-nav.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
@@ -41,19 +42,26 @@
 	const listed = $derived(instanceList.items.some((row) => row.id === id));
 
 	// The job running on this server and the setup steps it still owes, read once, then on each
-	// state message, on reconnect and on a slow timer. Only the newest reply is shown.
-	let working = $state<Job | null>(null);
-	let owed = $state<Operation | null>(null);
+	// state message, on reconnect and on a slow timer. Only the newest reply is shown, and
+	// another server starts from neither.
+	let working = $derived.by<Job | null>(() => {
+		void id;
+		return null;
+	});
+	let owed = $derived.by<Operation | null>(() => {
+		void id;
+		return null;
+	});
 	$effect(() => {
 		if (!session.user || !id || !listed) return;
-		let current = true;
-		let latest = 0;
+		let live = true;
+		const latest = latestCall();
 		async function read() {
 			if (document.hidden) return;
-			const seq = ++latest;
+			const current = latest();
 			try {
 				const [jobs, operation] = await Promise.all([instances.jobs(id), operations.get(id)]);
-				if (!current || seq !== latest) return;
+				if (!live || !current()) return;
 				working = jobs.find((job) => job.status === 'running') ?? null;
 				owed = operation;
 			} catch {
@@ -66,23 +74,17 @@
 		void read();
 		const stop = poll(() => void read(), 60_000);
 		return () => {
-			current = false;
+			live = false;
 			off();
 			stop();
 		};
 	});
-	$effect(() => {
-		void id;
-		working = null;
-		owed = null;
-	});
 
 	// A refused request is about one server in one state; it goes when either changes.
-	let failure = $state<unknown>(null);
-	$effect(() => {
+	let failure = $derived.by<unknown>(() => {
 		void id;
 		void instance?.state;
-		failure = null;
+		return null;
 	});
 
 	// Actions on the whole server, gathered in one menu: each shown to a member who may take it.
