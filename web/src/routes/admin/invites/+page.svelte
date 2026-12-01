@@ -11,7 +11,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
-	import * as Select from '#lib/components/ui/select/index.js';
+	import GrantFields from '#lib/components/grant-fields.svelte';
+	import { actionLabel, roleLabel } from '#lib/access.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import { expiresIn, expiringSoon, inviteStatus, type InviteStatus } from '#lib/invite-status.js';
@@ -26,7 +27,7 @@
 	let vocabulary = $state<GrantPage | null>(null);
 	/** The servers the new invite gives access to; none makes a member with an empty dashboard. */
 	let selectedServers = $state<string[]>([]);
-	let grantRole = $state<GrantRole>('viewer');
+	let grantRole = $state<GrantRole>();
 	let grantPerms = $state<string[]>([]);
 	let issued = $state<IssuedInvite | null>(null);
 	let loading = $state(true);
@@ -101,11 +102,6 @@
 		}
 	}
 
-	function toggle(action: string, checked: boolean) {
-		if (checked && !grantPerms.includes(action)) grantPerms.push(action);
-		if (!checked) grantPerms = grantPerms.filter((item) => item !== action);
-	}
-
 	async function issueInvite() {
 		busy = 'issue';
 		failure = null;
@@ -114,7 +110,7 @@
 			const any = selectedServers.length > 0;
 			issued = await inviteAdmin.issue({
 				instance_ids: selectedServers,
-				grant_role: any ? grantRole : null,
+				grant_role: any ? (grantRole ?? null) : null,
 				grant_perms: any ? grantPerms : []
 			});
 			await load();
@@ -215,36 +211,13 @@
 					</p>
 				</fieldset>
 
-				{#if selectedServers.length > 0}
-					<div class="grid gap-2 sm:max-w-xs">
-						<Label for="invite-role">Base access</Label>
-						<Select.Root type="single" bind:value={grantRole} disabled={!vocabulary}>
-							<Select.Trigger id="invite-role">{grantRole}</Select.Trigger>
-							<Select.Content>
-								{#each vocabulary?.roles ?? [] as option (option.role)}
-									<Select.Item value={option.role}>{option.role}</Select.Item>
-								{/each}
-							</Select.Content>
-						</Select.Root>
-					</div>
-
-					<fieldset class="grid gap-3">
-						<legend class="text-sm font-medium">Extra capabilities</legend>
-						{#each vocabulary?.extra_capabilities ?? [] as extra (extra.action)}
-							<Label class="items-start gap-3 font-normal">
-								<input
-									type="checkbox"
-									class="mt-1 size-4 accent-primary"
-									checked={grantPerms.includes(extra.action)}
-									onchange={(event) => toggle(extra.action, event.currentTarget.checked)}
-								/>
-								<span>
-									<span class="font-mono text-xs">{extra.action}</span><br />
-									<span class="text-xs text-muted-foreground">{extra.risk}</span>
-								</span>
-							</Label>
-						{/each}
-					</fieldset>
+				{#if selectedServers.length > 0 && vocabulary}
+					<GrantFields
+						{vocabulary}
+						id="invite-role"
+						bind:role={grantRole}
+						bind:perms={grantPerms}
+					/>
 				{/if}
 			</Card.Content>
 			<Card.Footer>
@@ -323,8 +296,8 @@
 				</Card.Header>
 				{#if invite.grant_role}
 					<Card.Content class="text-sm text-muted-foreground">
-						{invite.grant_role} access{invite.grant_perms.length
-							? ` with ${invite.grant_perms.join(', ')}`
+						{roleLabel(invite.grant_role)} access{invite.grant_perms.length
+							? `, and can ${invite.grant_perms.map(actionLabel).join(', ')}`
 							: ''}
 					</Card.Content>
 				{/if}

@@ -73,11 +73,13 @@ const catalogue = (items: Grant[]): GrantPage => ({
 	extra_capabilities: [
 		{
 			action: 'mods.manage',
-			risk: 'Can install, update, and extract arbitrary third-party archives.'
+			risk: 'Can install, update, and extract arbitrary third-party archives.',
+			implies: []
 		},
 		{
 			action: 'backups.restore',
-			risk: 'Can replace the live world and permanently delete backup archives.'
+			risk: 'Can replace the live world and permanently delete backup archives.',
+			implies: []
 		}
 	]
 });
@@ -122,13 +124,28 @@ async function open(search = '') {
 	await screen.findByRole('heading', { name: 'People with access' });
 }
 
+/** The person's row in the access table, or undefined when they hold no grant. */
+const findRow = (name: string) =>
+	screen
+		.queryAllByRole('rowheader')
+		.find((header) => header.firstElementChild?.textContent === name)
+		?.closest<HTMLElement>('tr') ?? undefined;
+
 const card = (name: string) => {
-	const root = screen
-		.getByRole('heading', { name, level: 3 })
-		.closest<HTMLElement>('[data-slot="card"]');
-	if (!root) throw new Error(`no card for ${name}`);
+	const root = findRow(name);
+	if (!root) throw new Error(`no row for ${name}`);
 	return root;
 };
+
+/** Revokes a person's grant through their Revoke button and the confirmation. */
+async function revoke(name: string) {
+	await click(within(card(name)).getByRole('button', { name: `Revoke ${name}'s access` }));
+	await click(
+		within(await screen.findByRole('dialog')).getByRole('button', { name: /revoke access/i })
+	);
+}
+
+const legend = () => screen.getByRole('region', { name: 'What each column allows' });
 
 /** The Give access form: the card that holds its submit button. */
 const form = () => {
@@ -177,11 +194,8 @@ describe('unsaved edits while another person changes', () => {
 		await open();
 		await click(extra(card('alice'), /manage mods/i));
 
-		await click(within(card('bob')).getByRole('button', { name: /revoke access/i }));
-		await click(
-			within(await screen.findByRole('dialog')).getByRole('button', { name: /revoke access/i })
-		);
-		await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'bob' })).toBeNull());
+		await revoke('bob');
+		await vi.waitFor(() => expect(findRow('bob')).toBeUndefined());
 
 		expect(daemon.requests('DELETE', `${path}/u-b`)).toHaveLength(1);
 		expect(extra(card('alice'), /manage mods/i)).toHaveProperty('checked', true);
@@ -194,7 +208,7 @@ describe('unsaved edits while another person changes', () => {
 		await click(extra(card('alice'), /manage mods/i));
 
 		await click(within(form()).getByRole('button', { name: 'Give access' }));
-		await screen.findByRole('heading', { name: 'carol', level: 3 });
+		await vi.waitFor(() => expect(findRow('carol')).toBeDefined());
 
 		const [created] = daemon.requests('PUT', `${path}/u-c`);
 		expect(created.headers['If-None-Match']).toBe('*');
@@ -218,7 +232,7 @@ describe('unsaved edits while another person changes', () => {
 		await click(within(card('bob')).getByRole('button', { name: /save access/i }));
 
 		await click(await screen.findByRole('button', { name: 'Discard all access edits' }));
-		await screen.findByRole('heading', { name: 'alice', level: 3 });
+		await vi.waitFor(() => expect(findRow('alice')).toBeDefined());
 
 		expect(extra(card('alice'), /manage mods/i)).toHaveProperty('checked', false);
 		expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -261,7 +275,7 @@ describe('administrators', () => {
 		expect(text(section)).toContain('Administrators can use every server without a grant.');
 		expect(within(section).getByText('root')).toBeTruthy();
 		expect(within(section).queryByRole('button')).toBeNull();
-		expect(screen.queryByRole('heading', { name: 'root', level: 3 })).toBeNull();
+		expect(findRow('root')).toBeUndefined();
 		expect(await options(form().querySelector<HTMLElement>('#new-user')!)).toEqual([
 			'carol',
 			'dave'
@@ -278,44 +292,63 @@ describe('administrators', () => {
 });
 
 describe('readable access', () => {
-	it('names the base access and describes what it includes', async () => {
+	it('names each base access in its row and describes every role once', async () => {
 		await open();
 
-		const bob = card('bob');
-		expect(text(within(bob).getByLabelText('Base access')).trim()).toBe('Operator');
-		expect(text(bob)).toContain(
-			'Can view the server, console, stats, backups, mods, and configuration; ' +
+		expect(text(within(card('bob')).getByLabelText('Base access for bob')).trim()).toBe('Operator');
+		expect(text(legend())).toContain(
+			'Operator Can view the server, console, stats, backups, mods, and configuration; ' +
 				'start, stop, and restart the server; create and download backups; ' +
 				'manage players; and send console commands.'
 		);
-		expect(text(card('alice'))).toContain(
-			'Can view the server, console, stats, backups, mods, and configuration.'
+		expect(text(legend())).toContain(
+			'Viewer Can view the server, console, stats, backups, mods, and configuration.'
 		);
+		expect(text(card('bob'))).not.toContain('Can view');
 	});
 
-	it('shows extra capabilities by label with the risk beneath', async () => {
+	it('names each extra capability in words, with its risk once under the table', async () => {
 		await open();
 
 		const box = extra(card('alice'), /manage mods/i);
-		const label = box.closest('label')!;
-		expect(text(label)).toContain('Manage mods');
-		expect(text(label)).toContain(
-			'Can install, update, and extract arbitrary third-party archives.'
+		expect(box.getAttribute('aria-label')).toBe('Manage mods for alice');
+		expect(box.getAttribute('title')).toBeNull();
+		expect(text(legend())).toContain(
+			'Manage mods Can install, update, and extract arbitrary third-party archives.'
 		);
-		expect(text(label)).not.toContain('mods.manage');
-		expect(label.getAttribute('title')).toBeNull();
+		expect(text(document.body)).not.toContain('mods.manage');
 	});
 
-	it('updates the effective access with the draft and flags unsaved changes', async () => {
+	it('shows a capability another one implies as held, and not separately choosable', async () => {
+		daemon.on('GET', path, () => {
+			const page = catalogue([grant('u-a', 'viewer', ['config.raw'])]);
+			page.extra_capabilities.push(
+				{ action: 'config.edit', risk: 'Forms.', implies: [] },
+				{ action: 'config.raw', risk: 'Raw.', implies: ['config.edit'] }
+			);
+			return Response.json(page);
+		});
+		await open();
+		const forms = extra(card('alice'), /^edit configuration for/i);
+		expect(forms).toHaveProperty('checked', true);
+		expect(forms).toHaveProperty('disabled', true);
+		expect(text(legend())).toContain('Raw. Includes edit configuration.');
+
+		await click(extra(card('alice'), /raw configuration/i));
+		expect(forms).toHaveProperty('checked', false);
+		expect(forms).toHaveProperty('disabled', false);
+	});
+
+	it('flags unsaved changes and offers Save only while the row differs', async () => {
 		await open();
 		const alice = card('alice');
+		const save = within(alice).getByRole('button', { name: /save access/i });
 		expect(within(alice).queryByText('Unsaved changes')).toBeNull();
+		expect(save).toHaveProperty('disabled', true);
 
 		await click(extra(alice, /manage mods/i));
-		expect(text(alice)).toContain(
-			'Effective access: Can view the server, console, stats, backups, mods, and configuration; and manage mods.'
-		);
 		expect(within(alice).getByText('Unsaved changes')).toBeTruthy();
+		expect(save).toHaveProperty('disabled', false);
 
 		await click(extra(alice, /manage mods/i));
 		expect(within(alice).queryByText('Unsaved changes')).toBeNull();
@@ -343,13 +376,8 @@ describe('the Give access form', () => {
 		await open();
 		expect(screen.queryByRole('button', { name: 'Give access' })).toBeNull();
 
-		await click(within(card('bob')).getByRole('button', { name: /revoke access/i }));
-		await click(
-			within(await screen.findByRole('dialog')).getByRole('button', { name: /revoke access/i })
-		);
-		await vi.waitFor(() =>
-			expect(screen.queryByRole('heading', { name: 'bob', level: 3 })).toBeNull()
-		);
+		await revoke('bob');
+		await vi.waitFor(() => expect(findRow('bob')).toBeUndefined());
 
 		expect(text(form().querySelector('#new-user')).trim()).toBe('bob');
 		expect(screen.getByRole('button', { name: 'Give access' })).toHaveProperty('disabled', false);
