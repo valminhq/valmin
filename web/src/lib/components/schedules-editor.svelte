@@ -42,6 +42,7 @@
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics } from '#lib/socket/messages.js';
+	import { poll } from '#lib/poll.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -351,19 +352,12 @@
 		const off = socket.subscribe(topics.state(instance.id), (m) => {
 			if (m.type === 'maintenance') void load();
 		});
-		const unhook = socket.onConnected(() => void load());
 		// A run that fires or is skipped sends no message, so upcoming times are re-read each
-		// minute while the tab is visible, and when it becomes visible again.
-		const visible = () => {
-			if (!document.hidden) void load();
-		};
-		const tick = setInterval(visible, 60_000);
-		document.addEventListener('visibilitychange', visible);
+		// minute.
+		const stop = poll(() => void load(), 60_000);
 		return () => {
 			off();
-			unhook();
-			clearInterval(tick);
-			document.removeEventListener('visibilitychange', visible);
+			stop();
 		};
 	});
 

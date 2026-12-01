@@ -2,7 +2,7 @@
 	import { instances } from '#lib/api/instances.js';
 	import { inZone, kindLabel, viewerZone } from '#lib/api/schedules.js';
 	import type { Job } from '#lib/api/types.js';
-	import { socket } from '#lib/socket/index.svelte.js';
+	import { poll } from '#lib/poll.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Problem from '#lib/components/problem.svelte';
@@ -35,18 +35,8 @@
 
 	$effect(() => {
 		const id = instanceId;
-		const visible = () => {
-			if (!document.hidden) void load(id);
-		};
-		const unhook = socket.onConnected(() => void load(id));
-		const tick = setInterval(visible, 60_000);
-		document.addEventListener('visibilitychange', visible);
 		void load(id);
-		return () => {
-			unhook();
-			clearInterval(tick);
-			document.removeEventListener('visibilitychange', visible);
-		};
+		return poll(() => void load(id), 60_000);
 	});
 
 	/** Reads the latest scheduled runs of this instance, newest first. A reply for an instance
