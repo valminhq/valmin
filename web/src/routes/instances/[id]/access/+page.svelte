@@ -38,7 +38,7 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 
 	type Draft = ReplaceGrant;
-	type Conflict = { current: Grant | null; etag: string };
+	type Conflict = { current: Grant | null; etag: string; revoke: boolean };
 
 	const id = $derived(page.params.id!);
 	let instance = $state<Instance | null>(null);
@@ -146,13 +146,18 @@
 		return people.some((person) => person.id === userId && person.role === adminRole);
 	}
 
-	async function rememberConflict(userId: string) {
+	/** Reads the grant as it is now and holds it as a conflict, remembering whether the refused
+	 * write was a revoke. A revoke of a grant someone else already removed is simply done. */
+	async function rememberConflict(grant: Grant, revoke: boolean) {
+		const userId = grant.user_id;
 		try {
-			const latest = await grants.get(id, userId);
-			conflicts[userId] = { current: latest.data, etag: latest.etag };
+			const latest = await grants.get(grant.instance_id, userId);
+			if (grant.instance_id !== id) return;
+			conflicts[userId] = { current: latest.data, etag: latest.etag, revoke };
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 404) {
-				conflicts[userId] = { current: null, etag: '' };
+				if (revoke) forget(grant);
+				else if (grant.instance_id === id) conflicts[userId] = { current: null, etag: '', revoke };
 				return;
 			}
 			throw err;
@@ -160,13 +165,13 @@
 	}
 
 	/** A stale write becomes a conflict for that person to resolve; anything else is shown above. */
-	async function report(err: unknown, userId: string) {
+	async function report(err: unknown, grant: Grant, revoke = false) {
 		if (!(err instanceof ApiError && err.status === 412)) {
 			failure = err;
 			return;
 		}
 		try {
-			await rememberConflict(userId);
+			await rememberConflict(grant, revoke);
 		} catch (refreshError) {
 			failure = refreshError;
 		}
@@ -180,15 +185,21 @@
 			adopt(saved.data);
 			await session.refreshPermissions();
 		} catch (err) {
-			await report(err, grant.user_id);
+			await report(err, grant);
 		} finally {
 			busy = null;
 		}
 	}
 
+	/** Repeats the refused write over the version the conflict showed: the revoke, the draft on
+	 * the current ETag, or the draft as a new grant when the old one is gone. */
 	async function overwrite(grant: Grant) {
 		const conflict = conflicts[grant.user_id];
 		if (!conflict) return;
+		if (conflict.revoke) {
+			await remove(grant, conflict.etag);
+			return;
+		}
 		if (conflict.current) {
 			await save(grant, conflict.etag);
 			return;
@@ -205,15 +216,17 @@
 		}
 	}
 
-	async function remove(grant: Grant) {
+	async function remove(grant: Grant, etag = grant.etag) {
 		busy = grant.user_id;
 		failure = null;
 		try {
-			await grants.remove(id, grant.user_id, grant.etag);
+			await grants.remove(id, grant.user_id, etag);
 			forget(grant);
 			await session.refreshPermissions();
 		} catch (err) {
-			await report(err, grant.user_id);
+			// Someone else already revoked it, which is what was asked.
+			if (err instanceof ApiError && err.status === 404) forget(grant);
+			else await report(err, grant, true);
 		} finally {
 			busy = null;
 		}
@@ -363,7 +376,9 @@
 											<p class="text-sm">
 												Someone else {conflict.current
 													? 'changed this access'
-													: 'removed this access'} since you loaded it. Your edits are still here.
+													: 'removed this access'} since you loaded it.{conflict.revoke
+													? ''
+													: ' Your edits are still here.'}
 											</p>
 											{#if conflict.current}
 												<p class="text-sm text-muted-foreground">
@@ -375,7 +390,9 @@
 												<Button variant="outline" onclick={() => load(id)}
 													>Discard all access edits</Button
 												>
-												<Button onclick={() => overwrite(grant)}>Overwrite saved access</Button>
+												<Button onclick={() => overwrite(grant)}
+													>{conflict.revoke ? 'Revoke anyway' : 'Overwrite saved access'}</Button
+												>
 											</div>
 										</div>
 									</Table.Detail>
