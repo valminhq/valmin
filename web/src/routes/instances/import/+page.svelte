@@ -8,7 +8,6 @@
 	import { latestCall } from '#lib/latest.js';
 	import { resolve } from '$app/paths';
 	import { actions, type GameOptions, instances } from '#lib/api/instances.js';
-	import { dailyBackup, schedules } from '#lib/api/schedules.js';
 	import {
 		manifest,
 		templates,
@@ -32,7 +31,8 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import Field, { focusFirstInvalid } from '#lib/components/field.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
-	import AutoBackup, { autoBackupReady } from '#lib/components/auto-backup.svelte';
+	import AutoBackup from '#lib/components/auto-backup.svelte';
+	import { AutoBackupChoice } from '#lib/state/auto-backup-choice.svelte.js';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { warningText } from '#lib/tone.js';
@@ -50,17 +50,10 @@
 	let name = $state('');
 	let password = $state('');
 	let startAfter = $state(false);
-	let autoBackup = $state(true);
-	let backupAt = $state('04:00');
-	let backupKeep = $state<number | null>(7);
-	let backupOnRestart = $state(true);
-	let backupFailure = $state<unknown>(null);
+	const backup = new AutoBackupChoice();
 	let provisionFailed = $state(false);
 	/** The new server, once its creation has finished. */
 	let finishedId = $state<string | null>(null);
-	/** The schedule request, so leaving waits for its answer. */
-	let backupSetup: Promise<void> = Promise.resolve();
-	const backupOk = $derived(!autoBackup || autoBackupReady(backupAt, backupKeep));
 
 	let catalogue = $state<TemplateCatalogue | null>(null);
 	let catalogueFailure = $state<unknown>(null);
@@ -82,7 +75,7 @@
 			blocking.length === 0 &&
 			name.trim() !== '' &&
 			password.length >= minPassword &&
-			backupOk
+			backup.ready
 	);
 
 	$effect(() => {
@@ -167,8 +160,8 @@
 			preview = read;
 			// The card starts from what the template keeps; one that carries no policy, such as a
 			// mod manager profile, starts from the panel's own suggestion.
-			backupKeep = read.instance.backup_keep_cold ?? 7;
-			backupOnRestart = read.instance.backup_on_restart ?? true;
+			backup.keep = read.instance.backup_keep_cold ?? 7;
+			backup.onRestart = read.instance.backup_on_restart ?? true;
 			if (!name) name = unusedName(read.name ?? '');
 		} catch (err) {
 			if (current()) failure = err;
@@ -196,27 +189,14 @@
 				name: name.trim(),
 				password,
 				start: startAfter,
-				...(autoBackup && backupKeep !== null
-					? { backup_keep_cold: backupKeep, backup_on_restart: backupOnRestart }
-					: {})
+				...backup.retention()
 			});
-			if (autoBackup) backupSetup = addDailyBackup(job.instance_id);
+			backup.schedule(job.instance_id);
 		} catch (err) {
 			failure = err;
 			void tick().then(() => focusFirstInvalid());
 		} finally {
 			busy = false;
-		}
-	}
-
-	/** Adds the new server's daily backup schedule. The server exists either way, so a refusal
-	 * is shown beside the progress rather than stopping it. */
-	async function addDailyBackup(id: string | null | undefined) {
-		try {
-			if (!id) throw new Error('the import job names no server');
-			await schedules.create(dailyBackup(id, backupAt));
-		} catch (err) {
-			backupFailure = err;
 		}
 	}
 
@@ -231,7 +211,7 @@
 				: [])
 		];
 		if (missing.length > 0) return `Still needed: ${missing.join(' and ')}.`;
-		return backupOk ? '' : 'Fix the fields marked above.';
+		return backup.ready ? '' : 'Fix the fields marked above.';
 	});
 
 	// A chosen template or a typed name is lost on leaving; once submitted the daemon owns it.
@@ -244,8 +224,8 @@
 		}
 		const id = finishedJob.instance_id ?? job?.instance_id ?? null;
 		// A schedule that could not be added is said here rather than lost to the redirect.
-		await backupSetup;
-		if (backupFailure) {
+		await backup.added;
+		if (backup.failure) {
 			finishedId = id;
 			return;
 		}
@@ -271,13 +251,13 @@
 			<Card.Content class="grid gap-4">
 				<JobProgress jobId={job.job_id} onfinish={finished} />
 				<Problem error={failure} />
-				{#if backupFailure && !provisionFailed}
+				{#if backup.failure && !provisionFailed}
 					<div class="grid gap-2 border-t pt-4" data-testid="backup-failed">
 						<p class="text-sm font-medium">Daily backup</p>
 						<p class="text-sm text-muted-foreground">
 							The daily backup could not be added. Add it under Maintenance.
 						</p>
-						<Problem error={backupFailure} />
+						<Problem error={backup.failure} />
 						{#if finishedId}
 							<Button
 								variant="outline"
@@ -548,10 +528,10 @@
 			</Card.Root>
 
 			<AutoBackup
-				bind:on={autoBackup}
-				bind:atTime={backupAt}
-				bind:keep={backupKeep}
-				bind:onRestart={backupOnRestart}
+				bind:on={backup.on}
+				bind:atTime={backup.atTime}
+				bind:keep={backup.keep}
+				bind:onRestart={backup.onRestart}
 				error={apiError?.field('backup_keep_cold')}
 			/>
 

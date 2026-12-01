@@ -5,6 +5,7 @@ import { actions } from '#lib/api/instances.js';
 import { viewerZone } from '#lib/format.js';
 import type { ModSummary } from '#lib/api/mods.js';
 import type { Job } from '#lib/api/types.js';
+import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, envelope, gameOptions, job, permissions } from '#lib/testing/daemon.js';
 import { click, text } from '#lib/testing/interact.js';
@@ -462,6 +463,13 @@ describe('the create wizard’s backups', () => {
 
 		await vi.waitFor(() => expect(scheduled()).toHaveLength(1));
 		expect((scheduled()[0].body as { cron: string }).cron).toBe('30 05 * * *');
+	});
+
+	it('counts a changed backup choice alone as unsaved work', async () => {
+		await open();
+		expect(hasUnsaved()).toBe(false);
+		await click(screen.getByRole('switch', { name: 'Back up automatically' }));
+		expect(hasUnsaved()).toBe(true);
 	});
 
 	it('sends no backup policy and adds no schedule when switched off', async () => {

@@ -1,16 +1,6 @@
-<script module lang="ts">
-	import { validKeepCount } from '#lib/api/instances.js';
-	import { validClockTime } from '#lib/api/schedules.js';
-
-	/** Whether the card's values can be sent: a whole time and a retention count the daemon
-	 * takes. The page holds its submit until they are. */
-	export function autoBackupReady(atTime: string, keep: number | null): boolean {
-		return validClockTime(atTime) && validKeepCount(keep);
-	}
-</script>
-
 <script lang="ts">
-	import { keepCountError } from '#lib/api/instances.js';
+	import { keepCountError, validKeepCount } from '#lib/api/instances.js';
+	import { validClockTime } from '#lib/api/schedules.js';
 	import { viewerZone } from '#lib/format.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
