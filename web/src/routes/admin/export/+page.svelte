@@ -2,10 +2,8 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { installExport, type ExportMode, type InstallExport } from '#lib/api/admin.js';
-	import { actions } from '#lib/api/instances.js';
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { formatBytes } from '#lib/format.js';
-	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import JobProgress from '#lib/components/job-progress.svelte';
@@ -19,10 +17,6 @@
 	let running = $state(false);
 	let failure = $state<unknown>(null);
 
-	// Rendered from allowed_actions, never from a role name. The daemon answers 404 to a caller
-	// without it, so hiding the control matches what the endpoint reports.
-	const allowed = $derived(session.allowedGlobally().includes(actions.panelSettings));
-
 	async function load() {
 		try {
 			latest = (await installExport.latest()).latest;
@@ -32,7 +26,7 @@
 	}
 
 	$effect(() => {
-		if (allowed) void load();
+		void load();
 	});
 
 	async function create() {
@@ -75,36 +69,34 @@
 				stored password. Keep it as safe as the host itself.
 			</p>
 
-			{#if allowed}
-				<fieldset class="grid gap-3" disabled={running}>
-					<legend class="sr-only">What to include</legend>
-					<label class="flex items-start gap-2 text-sm">
-						<input type="radio" name="export-mode" value="light" bind:group={mode} class="mt-1" />
-						<span>
-							<span class="font-medium">Light</span>
-							<span class="block text-muted-foreground">
-								Accounts, settings, worlds, mod configs and files mods wrote. Usually tens of
-								megabytes. The new host needs Steam and the mod registries, gets the current game
-								build of each branch, and starts without local backups.
-							</span>
+			<fieldset class="grid gap-3" disabled={running}>
+				<legend class="sr-only">What to include</legend>
+				<label class="flex items-start gap-2 text-sm">
+					<input type="radio" name="export-mode" value="light" bind:group={mode} class="mt-1" />
+					<span>
+						<span class="font-medium">Light</span>
+						<span class="block text-muted-foreground">
+							Accounts, settings, worlds, mod configs and files mods wrote. Usually tens of
+							megabytes. The new host needs Steam and the mod registries, gets the current game
+							build of each branch, and starts without local backups.
 						</span>
-					</label>
-					<label class="flex items-start gap-2 text-sm">
-						<input type="radio" name="export-mode" value="full" bind:group={mode} class="mt-1" />
-						<span>
-							<span class="font-medium">Full</span>
-							<span class="block text-muted-foreground">
-								Light, plus the game builds and mod archives in use, the local backups and the saved
-								setups. About 1 GB per game build. The servers come back on the exact build they
-								ran, even one Steam no longer serves.
-							</span>
+					</span>
+				</label>
+				<label class="flex items-start gap-2 text-sm">
+					<input type="radio" name="export-mode" value="full" bind:group={mode} class="mt-1" />
+					<span>
+						<span class="font-medium">Full</span>
+						<span class="block text-muted-foreground">
+							Light, plus the game builds and mod archives in use, the local backups and the saved
+							setups. About 1 GB per game build. The servers come back on the exact build they ran,
+							even one Steam no longer serves.
 						</span>
-					</label>
-				</fieldset>
-				<Button class="justify-self-start" onclick={create} disabled={running}>
-					<PackageOpen /> Export
-				</Button>
-			{/if}
+					</span>
+				</label>
+			</fieldset>
+			<Button class="justify-self-start" onclick={create} disabled={running}>
+				<PackageOpen /> Export
+			</Button>
 
 			{#if jobId}
 				<div class="rounded-lg border p-4">

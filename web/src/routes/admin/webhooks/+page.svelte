@@ -3,10 +3,9 @@
 	import { pageNarrow } from '#lib/layout.js';
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { actions, instances, type Instance } from '#lib/api/instances.js';
+	import { instances, type Instance } from '#lib/api/instances.js';
 	import { notifications, type AlertRule, type Webhook } from '#lib/api/notifications.js';
 	import { starterKinds } from '#lib/notification-events.js';
-	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import ChannelList from '#lib/components/channel-list.svelte';
@@ -18,10 +17,6 @@
 	import Plus from '@lucide/svelte/icons/plus';
 
 	const api = notifications();
-
-	// Rendered from allowed_actions, never from a role name (F3). The daemon answers 404 to a
-	// caller without it, so hiding the page's controls matches what the endpoints report.
-	const allowed = $derived(session.allowedGlobally().includes(actions.panelSettings));
 
 	let channels = $state<Webhook[]>([]);
 	let rules = $state<AlertRule[]>([]);
@@ -121,9 +116,7 @@
 
 	<Problem error={failure} />
 
-	{#if !allowed}
-		<p class="text-sm text-muted-foreground">Notification settings are not available to you.</p>
-	{:else if loading}
+	{#if loading}
 		<p class="text-sm text-muted-foreground">Loading…</p>
 	{:else}
 		<Card.Root>

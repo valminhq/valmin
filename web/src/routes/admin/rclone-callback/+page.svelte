@@ -6,8 +6,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { rcloneSetups } from '#lib/api/remote-backups.js';
-	import { actions } from '#lib/api/instances.js';
-	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Problem from '#lib/components/problem.svelte';
 
@@ -21,14 +19,13 @@
 	const setupId = callback.state.split('.')[0];
 	const returnTo = resolve('admin/remote-backups') + '?setup=' + encodeURIComponent(setupId);
 
-	const allowed = $derived(session.allowedGlobally().includes(actions.panelSettings));
 	let failure = $state<unknown>(null);
 	let sent = false;
 
 	onMount(() => goto(resolve('admin/rclone-callback'), { shallow: true, replace: true }));
 
 	$effect(() => {
-		if (!allowed || !setupId || sent) return;
+		if (!setupId || sent) return;
 		sent = true;
 		void submit();
 	});
@@ -51,8 +48,6 @@
 
 		<Button class="justify-self-start" href={resolve('admin/remote-backups')}>Remote backups</Button
 		>
-	{:else if session.permissions && !allowed}
-		<p>You do not have permission to manage remote storage.</p>
 	{:else if failure}
 		<Problem error={failure} />
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->

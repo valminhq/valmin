@@ -85,12 +85,6 @@ describe('the Discord bot screen', () => {
 		expect(screen.queryByRole('button', { name: 'Save Discord settings' })).toBeNull();
 	});
 
-	it('is closed without panel.settings', async () => {
-		await open([actions.view]);
-		expect(screen.getByText(/do not have permission/)).toBeTruthy();
-		expect(daemon.requests('GET', '/admin/discord')).toHaveLength(0);
-	});
-
 	it('shows who the bot is and how to invite it', async () => {
 		await open([actions.panelSettings]);
 		expect(screen.getByRole('status').textContent).toContain('Connected as ValminBot');

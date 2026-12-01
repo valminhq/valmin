@@ -37,12 +37,6 @@ describe('the key rotation screen', () => {
 		).toBeTruthy();
 	});
 
-	it('offers no rotation without panel.settings', () => {
-		session.permissions = permissions('', [], [actions.create]);
-		render(Page);
-		expect(screen.queryByRole('button', { name: 'Rotate derived keys' })).toBeNull();
-	});
-
 	it('rotates as a job and holds the button while it runs', async () => {
 		session.permissions = permissions('', [], [actions.panelSettings]);
 		render(Page);

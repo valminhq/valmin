@@ -2,8 +2,6 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { keyAdmin } from '#lib/api/admin.js';
-	import { actions } from '#lib/api/instances.js';
-	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import JobProgress from '#lib/components/job-progress.svelte';
@@ -13,10 +11,6 @@
 	let jobId = $state<string | null>(null);
 	let running = $state(false);
 	let failure = $state<unknown>(null);
-
-	// Rendered from allowed_actions, never from a role name (F3). The daemon answers 404 to a
-	// caller without it, so hiding the control matches what the endpoint reports.
-	const allowed = $derived(session.allowedGlobally().includes(actions.panelSettings));
 
 	async function rotate() {
 		failure = null;
@@ -58,16 +52,14 @@
 				key and re-enter the passwords.
 			</p>
 
-			{#if allowed}
-				<div class="flex flex-wrap items-center gap-3">
-					<Button onclick={rotate} disabled={running}>
-						<KeyRound /> Rotate derived keys
-					</Button>
-					<span class="text-sm text-muted-foreground">
-						Interrupted halfway, rotating again finishes what is left rather than starting over.
-					</span>
-				</div>
-			{/if}
+			<div class="flex flex-wrap items-center gap-3">
+				<Button onclick={rotate} disabled={running}>
+					<KeyRound /> Rotate derived keys
+				</Button>
+				<span class="text-sm text-muted-foreground">
+					Interrupted halfway, rotating again finishes what is left rather than starting over.
+				</span>
+			</div>
 
 			{#if jobId}
 				<div class="rounded-lg border p-4">
