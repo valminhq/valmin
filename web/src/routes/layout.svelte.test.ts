@@ -1,6 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
 import type { User } from '#lib/api/types.js';
 import { instanceList } from '#lib/state/instances.svelte.js';
 import { followWait, playerWaits } from '#lib/state/player-waits.svelte.js';
@@ -11,8 +12,13 @@ import Layout from './+layout.svelte';
 
 // A public status page: the shell renders no header and asks nothing, which leaves the socket
 // effect under test on its own.
+const page = vi.hoisted(() => ({
+	url: new URL('http://localhost/status/s1'),
+	params: {},
+	route: { id: null }
+}));
 vi.mock('$app/state', () => ({
-	page: { url: new URL('http://localhost/status/s1'), params: {}, route: { id: null } },
+	page,
 	navigating: { to: null },
 	updated: { current: false, check: vi.fn() }
 }));
@@ -24,6 +30,8 @@ const someone = { id: 'u-a', username: 'alice', role: 'member' } as User;
 const daemon = useDaemon();
 
 beforeEach(() => {
+	page.url = new URL('http://localhost/status/s1');
+	vi.mocked(goto).mockClear();
 	daemon.on('GET', '/instances', () => Response.json({ items: [instance({ id: 'inst-a' })] }));
 	daemon.job(job({ kind: 'sequence' }));
 });
@@ -53,5 +61,26 @@ describe('the root layout', () => {
 		await read;
 
 		expect(instanceList.items.map((i) => i.id)).toEqual(['inst-a']);
+	});
+
+	it('sends a signed-out visitor to sign in, carrying the page asked for', async () => {
+		page.url = new URL('http://localhost/admin/users?tab=all');
+		render(Layout, { children });
+
+		await vi.waitFor(() =>
+			expect(goto).toHaveBeenCalledWith('/login?next=%2Fadmin%2Fusers%3Ftab%3Dall')
+		);
+	});
+
+	it('sends an account whose password must change to the password form', async () => {
+		daemon.on('GET', '/auth/me', () =>
+			Response.json({ ...someone, password_change_required: true })
+		);
+		page.url = new URL('http://localhost/admin/users');
+		render(Layout, { children });
+
+		await vi.waitFor(() =>
+			expect(goto).toHaveBeenCalledWith('/account/password', { replaceState: true })
+		);
 	});
 });
