@@ -9,7 +9,6 @@
 		defaultCronForm,
 		describeSteps,
 		deferralChoices,
-		firstHourOf,
 		describeCron,
 		describeExpression,
 		hourChoices,
@@ -23,14 +22,10 @@
 		scheduleKinds,
 		stopsServer,
 		weekdayChoices,
-		type ChainStep,
-		type ChainStepType,
 		type CronForm,
 		type Every,
-		type PatchSchedule,
 		type Schedule,
 		type ScheduleKind,
-		type WaitCondition,
 		waitConditions
 	} from '#lib/api/schedules.js';
 	import { clockChanges, inClockChange, inZone, sameZone, viewerZone } from '#lib/format.js';
@@ -56,6 +51,18 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Play from '@lucide/svelte/icons/play';
 	import { warningText } from '#lib/tone.js';
+	import {
+		clashNote,
+		createBody,
+		runMinutes,
+		schedulePatch,
+		stepDraft,
+		stepValid,
+		toStep,
+		upcomingRuns,
+		type ScheduleForm,
+		type StepDraft
+	} from '#lib/schedule-form.js';
 
 	let { instance }: { instance: Instance } = $props();
 
@@ -87,14 +94,6 @@
 		custom: 'Cron expression'
 	};
 
-	/** `atTime` and `startAt` are `<input type="time">`, so each is always `HH:MM` and these are
-	 * its halves, taken by position. */
-	const hh = $derived(form.atTime.slice(0, 2));
-	const mm = $derived(form.atTime.slice(3, 5));
-	/** The first hour of an every-few-hours run, folded into the first step of the day. */
-	const firstHour = $derived(firstHourOf(form));
-	const startMinute = $derived(form.startAt.slice(3, 5));
-
 	const built = $derived(buildCron(form));
 
 	/** What the built expression means, said from the controls rather than read back off the
@@ -120,34 +119,12 @@
 
 	/** The local times of day, in minutes, the built expression runs at. None for a written
 	 * expression: only the daemon knows what that one means. */
-	const runMinutes = $derived.by(() => {
-		if (form.every === 'custom') return [];
-		if (form.every !== 'hours') return [Number(hh) * 60 + Number(mm)];
-		const n = Number(form.everyHours);
-		return Array.from({ length: 24 / n }, (_, i) => (firstHour + i * n) * 60 + Number(startMinute));
-	});
+	const runTimes = $derived(runMinutes(form));
 	/** The clock changes of the run zone that land on one of those times. */
 	const changes = $derived(clockChanges(runZone));
 	const clashes = $derived(
-		changes.filter((c) => runMinutes.some((minute) => inClockChange(minute, c)))
+		changes.filter((c) => runTimes.some((minute) => inClockChange(minute, c)))
 	);
-
-	/** What the clashing clock changes do to the run, one sentence per change. */
-	const clashNote = $derived(
-		[...clashes]
-			.sort((a, b) => Number(b.kind === 'skipped') - Number(a.kind === 'skipped'))
-			.map((c) =>
-				c.kind === 'skipped'
-					? `On the day the clocks go forward over ${clock(c.start)}–${clock(c.end)}, the run happens once, when the clocks jump.`
-					: `On the day the clocks go back over ${clock(c.start)}–${clock(c.end)}, the run happens once, the first time the clock reaches it.`
-			)
-			.join(' ')
-	);
-
-	function clock(minute: number): string {
-		const m = minute % 1440;
-		return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-	}
 
 	const allowed = $derived(session.allowed(instance.id));
 	/** Each kind is gated on the action its tick would exercise, not on one schedule
@@ -207,18 +184,8 @@
 	}
 	const mine = $derived(list.filter((s) => s.instance_id === instance.id));
 
-	/** A chain's steps as being written. Wait seconds stay text so the input can be empty. */
-	type StepDraft = {
-		id: number;
-		type: ChainStepType;
-		command: string;
-		seconds: string;
-		condition: WaitCondition;
-	};
 	let draft = $state<StepDraft[]>([]);
 	let nextStepId = 0;
-	/** The edited schedule's steps as toStep writes them, so an untouched list reads as unchanged. */
-	let baseSteps = $state('');
 	let formHeading = $state<HTMLElement | null>(null);
 	/** Whether the folded schedule form is open. */
 	let formOpen = $state(false);
@@ -239,40 +206,12 @@
 		);
 	}
 
-	function toDraft(s: ChainStep): StepDraft {
-		return {
-			id: nextStepId++,
-			type: s.type,
-			command: s.command ?? '',
-			seconds: String(s.seconds ?? 60),
-			condition: s.condition ?? 'ready'
-		};
-	}
-
-	function toStep(d: StepDraft): ChainStep {
-		if (d.type === 'command') return { type: d.type, command: d.command.trim() };
-		if (d.type === 'wait') return { type: d.type, seconds: Number(d.seconds) };
-		if (d.type === 'wait_for') {
-			return { type: d.type, condition: d.condition, seconds: Number(d.seconds) };
-		}
-		return { type: d.type };
-	}
-
-	function stepValid(d: StepDraft): boolean {
-		if (d.type === 'command') return d.command.trim() !== '';
-		if (d.type === 'wait' || d.type === 'wait_for') {
-			const n = Number(d.seconds);
-			return Number.isInteger(n) && n >= 1 && n <= maxWaitSeconds;
-		}
-		return true;
-	}
-
 	const steps = $derived(draft.map(toStep));
 	const stepsOk = $derived(!isChain || (draft.length > 0 && draft.every(stepValid)));
 
 	function addStep() {
 		const first = offeredSteps[0]?.type ?? 'wait';
-		draft.push({ id: nextStepId++, type: first, command: '', seconds: '60', condition: 'ready' });
+		draft.push(stepDraft({ type: first }, nextStepId++));
 	}
 
 	function moveStep(i: number, by: -1 | 1) {
@@ -287,30 +226,20 @@
 			: (scheduleKinds.find((k) => k.kind === effectiveKind)?.playerAware ?? false)
 	);
 
-	/**
-	 * The fields an edit changes. One left as it was is not sent: a resent time or zone would
-	 * reschedule the run and end a wait for players. A schedule that no longer stops the server
-	 * stops waiting for players, which the daemon requires.
-	 */
-	const patchBody = $derived.by((): PatchSchedule => {
-		if (!editBase) return {};
-		const body: PatchSchedule = {};
-		const baseBuilt = buildCron({ ...defaultCronForm(), ...readCron(editBase.cron) });
-		if (built !== baseBuilt || moveZone) body.cron = built;
-		if (moveZone) body.timezone = viewer;
-		if (isChain && JSON.stringify(steps) !== baseSteps) body.steps = steps;
-		if (isUpdateTest && applyTested !== (editBase.apply ?? false)) body.apply = applyTested;
-		if (!playerAware) {
-			if (editBase.wait_for_empty) body.wait_for_empty = false;
-			return body;
-		}
-		if (waitForEmpty !== editBase.wait_for_empty) body.wait_for_empty = waitForEmpty;
-		if (waitForEmpty && Number(maxDeferral) !== editBase.max_deferral_seconds)
-			body.max_deferral_seconds = Number(maxDeferral);
-		if (waitForEmpty && unknownPlayers !== editBase.unknown_players)
-			body.unknown_players = unknownPlayers;
-		return body;
+	/** The schedule as the form describes it, whether added or edited. */
+	const described = $derived<ScheduleForm>({
+		cron: built,
+		steps: isChain ? steps : null,
+		apply: isUpdateTest ? applyTested : null,
+		playerAware,
+		waitForEmpty,
+		maxDeferralSeconds: Number(maxDeferral),
+		unknownPlayers
 	});
+	/** The fields an edit changes. */
+	const patchBody = $derived(
+		editBase ? schedulePatch(editBase, described, moveZone ? viewer : null) : {}
+	);
 	const edited = $derived(Object.keys(patchBody).length > 0);
 	/** Whether the form holds work that choosing another schedule to edit would lose. */
 	const formDirty = $derived(editBase ? edited : draft.length > 0);
@@ -320,21 +249,7 @@
 		(editBase ? edited : kind !== '') && built !== '' && stepsOk && !!zone && !saving
 	);
 
-	/** One entry per enabled schedule, so a frequent schedule cannot crowd the others out:
-	 * held runs first, then each schedule's next run, earliest first, with the few after it.
-	 * Pausing a schedule releases its hold, so a held run always belongs to an enabled one. */
-	const upcoming = $derived.by(() =>
-		mine
-			.filter((s) => s.enabled)
-			.flatMap((s) => {
-				const held = s.deferred_since && s.deferred_until ? s.deferred_until : null;
-				const at = held ?? s.upcoming_runs[0];
-				if (!at) return [];
-				const later = held ? s.upcoming_runs : s.upcoming_runs.slice(1);
-				return [{ s, at, held: held !== null, later: later.slice(0, 3) }];
-			})
-			.sort((a, b) => Number(b.held) - Number(a.held) || Date.parse(a.at) - Date.parse(b.at))
-	);
+	const upcoming = $derived(upcomingRuns(mine));
 
 	// Someone who may schedule nothing sees no list, so nothing is read or polled for them.
 	const canSchedule = $derived(offered.length > 0);
@@ -389,21 +304,7 @@
 	/** Adds the schedule; when the form folds under the focused button, focus moves to its summary. */
 	async function create() {
 		await act(async () => {
-			await schedules.create({
-				instance_id: instance.id,
-				kind,
-				cron: built,
-				timezone: viewer,
-				...(isChain ? { steps } : {}),
-				...(isUpdateTest ? { apply: applyTested } : {}),
-				...(playerAware
-					? {
-							wait_for_empty: waitForEmpty,
-							max_deferral_seconds: Number(maxDeferral),
-							unknown_players: unknownPlayers
-						}
-					: {})
-			});
+			await schedules.create(createBody(instance.id, kind, viewer, described));
 			stopEditing();
 		});
 		await tick();
@@ -420,8 +321,7 @@
 		editBase = s;
 		moveZone = false;
 		form = { ...defaultCronForm(), ...readCron(s.cron) };
-		draft = (s.steps ?? []).map(toDraft);
-		baseSteps = JSON.stringify(draft.map(toStep));
+		draft = (s.steps ?? []).map((step) => stepDraft(step, nextStepId++));
 		waitForEmpty = s.wait_for_empty;
 		maxDeferral = String(s.max_deferral_seconds);
 		unknownPlayers = s.unknown_players;
@@ -980,7 +880,8 @@
 						</p>
 						{#if clashes.length > 0}
 							<p class={['text-sm', warningText]} data-testid="clock-change">
-								{runZone} changes its clocks at this time. {clashNote} Choose another time to avoid it.
+								{runZone} changes its clocks at this time. {clashNote(clashes)} Choose another time to
+								avoid it.
 							</p>
 						{/if}
 					{/if}

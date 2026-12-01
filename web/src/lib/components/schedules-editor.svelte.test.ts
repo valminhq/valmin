@@ -4,7 +4,13 @@ import { actions } from '#lib/api/instances.js';
 import { kindLabel, type Schedule } from '#lib/api/schedules.js';
 import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance, permissions } from '#lib/testing/daemon.js';
+import {
+	FakeDaemon,
+	envelope,
+	instance,
+	permissions,
+	schedule as scheduleRow
+} from '#lib/testing/daemon.js';
 import { choose, click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import SchedulesEditor from './schedules-editor.svelte';
@@ -21,29 +27,16 @@ vi.mock('#lib/format.js', async (importOriginal) => ({
 
 let daemon: FakeDaemon;
 
-function schedule(overrides: Partial<Schedule> = {}): Schedule {
-	return {
-		id: 'sch-1',
-		instance_id: 'inst-a',
-		kind: 'backup',
+const schedule = (overrides: Partial<Schedule> = {}) =>
+	scheduleRow({
 		cron: '30 3 * * *',
-		enabled: true,
-		last_run_at: null,
 		next_run_at: '2026-09-25T03:30:00Z',
 		created_by: 'u-1',
 		created_by_username: 'kari',
 		timezone: 'Europe/Oslo',
 		wait_for_empty: false,
-		max_deferral_seconds: 7200,
-		unknown_players: 'wait',
-		deferred_since: null,
-		deferred_until: null,
-		upcoming_runs: [],
-		steps: null,
-		apply: null,
 		...overrides
-	};
-}
+	});
 
 async function open(
 	held: string[],

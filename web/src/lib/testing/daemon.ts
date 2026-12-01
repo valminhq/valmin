@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import type { GameOptions, Instance } from '#lib/api/instances.js';
 import type { Backup } from '#lib/api/backups.js';
 import type { Job, MyPermissions } from '#lib/api/types.js';
+import type { Schedule } from '#lib/api/schedules.js';
 
 /** One request the screen under test sent, as the daemon received it. */
 export interface Sent {
@@ -191,6 +192,30 @@ export function backup(overrides: Partial<Backup> = {}): Backup {
 		world_bytes: 2 * 1024 * 1024,
 		world_attention: [],
 		kept_for_setup: false,
+		...overrides
+	};
+}
+
+export function schedule(overrides: Partial<Schedule> = {}): Schedule {
+	return {
+		id: 'sch-1',
+		instance_id: 'inst-a',
+		kind: 'backup',
+		cron: '00 04 * * *',
+		enabled: true,
+		last_run_at: null,
+		next_run_at: '2026-11-29T04:00:00Z',
+		created_by: null,
+		created_by_username: null,
+		timezone: 'UTC',
+		wait_for_empty: true,
+		max_deferral_seconds: 7200,
+		unknown_players: 'wait',
+		deferred_since: null,
+		deferred_until: null,
+		upcoming_runs: [],
+		steps: null,
+		apply: null,
 		...overrides
 	};
 }
