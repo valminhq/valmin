@@ -57,7 +57,7 @@ describe('LastModChange', () => {
 		);
 		render(LastModChange, { instance: server, installed });
 		const line = await screen.findByTestId('last-mod-change');
-		expect(line.textContent).toContain('Last mod change:');
+		expect(line.textContent).toContain('Last mod change');
 		expect(line.textContent).toContain('Author-Plugin 1.0.0 → 2.0.0');
 		expect(line.textContent).toContain('by sam');
 		expect(line.textContent).not.toContain('Before updating Author-Plugin');
@@ -74,7 +74,7 @@ describe('LastModChange', () => {
 		);
 		render(LastModChange, { instance: server, installed });
 		const line = await screen.findByTestId('last-mod-change');
-		expect(line.textContent).toContain('Since Mine:');
+		expect(line.textContent).toContain('Since Mine');
 		expect(screen.getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=manual'
 		);

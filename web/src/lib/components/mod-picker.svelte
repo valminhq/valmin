@@ -163,7 +163,9 @@
 							{/if}
 						</div>
 						{#if mod.description}
-							<p class="max-w-prose text-sm text-muted-foreground">{mod.description}</p>
+							<p class="line-clamp-2 max-w-prose text-sm text-muted-foreground">
+								{mod.description}
+							</p>
 						{/if}
 						<p class="text-xs text-muted-foreground tabular-nums">
 							<span class={sourceText[mod.source]}>{mod.latest_version}</span>

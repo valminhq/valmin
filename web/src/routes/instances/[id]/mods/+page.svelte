@@ -48,6 +48,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import CodeDialog from './code-dialog.svelte';
@@ -211,6 +212,31 @@
 	 * describes: the operator learns which mods their players need while the server is up,
 	 * and tagging waits only on a mod change that is already in flight. */
 	const canTag = $derived(canManage && instance !== null && !jobRunning && taggingName === null);
+	const rowActions = $derived(canManage || canReadConfig);
+	// The registry most installed mods come from; only the others are marked, and the column
+	// is left out when every mod comes from the same one.
+	const mainSource = $derived.by(() => {
+		const counts: Record<string, number> = {};
+		for (const m of installed)
+			if (m.installed_as !== 'dependency') counts[m.source] = (counts[m.source] ?? 0) + 1;
+		// A tie goes to the registry the switch lists first, so badges do not move as mods come.
+		const order = (source: string) => modSources.findIndex((s) => s.value === source);
+		return (
+			Object.entries(counts).sort((a, b) => b[1] - a[1] || order(a[0]) - order(b[0]))[0]?.[0] ?? ''
+		);
+	});
+	/** Which row icons appear on some row, so the legend names only those. */
+	const shownIcons = $derived({
+		configure: canReadConfig && installed.some((m) => m.config_files?.length),
+		lock: canManage && installed.some((m) => !m.locked),
+		unlock: canManage && installed.some((m) => m.locked),
+		version: canManage && installed.some((m) => m.enabled && !m.locked && m.namespace),
+		disable: canManage && installed.some((m) => enabledAfterQueue(m)),
+		enable: canManage && installed.some((m) => !enabledAfterQueue(m)),
+		remove: canManage
+	});
+	const mixedSources = $derived(installed.some((m) => m.source !== mainSource));
+	const installedColumns = $derived(4 + (mixedSources ? 1 : 0) + (rowActions ? 1 : 0));
 
 	/** The one thing a failed request knows that its generic message does not say:
 	 * which packages stand in the way, or which one is missing from the index. */
@@ -239,6 +265,46 @@
 	// three things and got fourteen, and the three are what they came to manage.
 	const chosen = $derived(installed.filter((m) => m.installed_as !== 'dependency'));
 	const dependencies = $derived(installed.filter((m) => m.installed_as === 'dependency'));
+	/** What the installed list shows: every mod, those with a newer version, disabled ones, or
+	 * those that need a look. */
+	type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems';
+	let installedFilter = $state<InstalledFilter>('all');
+	let installedQuery = $state('');
+	const hasProblem = (m: InstalledMod) =>
+		m.load_status === 'failed' || m.load_status === 'not_seen' || m.is_deprecated || m.not_indexed;
+	const installedFilters = $derived<{ value: InstalledFilter; label: string; count: number }[]>([
+		{ value: 'all', label: 'All', count: installed.length },
+		{
+			value: 'updates',
+			label: 'Updates',
+			count: installed.filter((m) => installedUpdateTarget(m)).length
+		},
+		{ value: 'disabled', label: 'Disabled', count: installed.filter((m) => !m.enabled).length },
+		{ value: 'problems', label: 'Problems', count: installed.filter(hasProblem).length }
+	]);
+	/** Whether a mod passes the chosen filter and the name typed, matched against its name,
+	 * package name and author. */
+	function listedNow(m: InstalledMod): boolean {
+		const passes =
+			installedFilter === 'updates'
+				? Boolean(installedUpdateTarget(m))
+				: installedFilter === 'disabled'
+					? !m.enabled
+					: installedFilter === 'problems'
+						? hasProblem(m)
+						: true;
+		const q = installedQuery.trim().toLowerCase();
+		return passes && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
+	}
+	const filtering = $derived(installedFilter !== 'all' || installedQuery.trim() !== '');
+	const shownChosen = $derived(chosen.filter(listedNow));
+	const shownDependencies = $derived(dependencies.filter(listedNow));
+	let dependenciesOpen = $state<boolean | null>(null);
+	const showDependencies = $derived(
+		filtering ||
+			(dependenciesOpen ??
+				dependencies.some((m) => m.load_status === 'not_seen' || m.load_status === 'failed'))
+	);
 	const notLoading = $derived(installed.filter((m) => m.load_status === 'not_seen'));
 	const failedToLoad = $derived(installed.filter((m) => m.load_status === 'failed'));
 	const installedNames = $derived(new Set(installed.map((m) => m.full_name)));
@@ -890,10 +956,17 @@
 				{#if canManage && instance && instance.id === id}
 					<LastModChange {instance} {installed} busy={jobRunning} onchange={() => void refresh()} />
 				{/if}
-				{#if canManage && installed.length > 0}
-					<p class="text-sm text-muted-foreground">
-						Disable a mod to rule it out while you look for the one causing a problem. Its files
-						move out of the server until you enable it again, and its settings stay.
+				{#if Object.values(shownIcons).some(Boolean)}
+					<!-- The row actions are icons in one column, so what each means is said here once. -->
+					<p
+						class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
+						data-testid="row-action-legend"
+					>
+						{#each [{ on: shownIcons.configure, icon: SlidersHorizontal, label: 'Configure' }, { on: shownIcons.lock, icon: Lock, label: 'Lock version' }, { on: shownIcons.unlock, icon: LockOpen, label: 'Unlock version' }, { on: shownIcons.version, icon: Tag, label: 'Change version' }, { on: shownIcons.disable, icon: PowerOff, label: 'Disable: its files leave the server, its settings stay' }, { on: shownIcons.enable, icon: Power, label: 'Enable' }, { on: shownIcons.remove, icon: Trash2, label: 'Remove' }].filter((entry) => entry.on) as entry (entry.label)}
+							<span class="inline-flex items-center gap-1"
+								><entry.icon class="size-3.5" /> {entry.label}</span
+							>
+						{/each}
 					</p>
 				{/if}
 
@@ -907,44 +980,97 @@
 						{/snippet}
 					</EmptyState>
 				{:else}
-					<ul class="divide-y rounded-lg border">
-						{#each chosen as mod (mod.full_name)}
-							<li class="flex flex-wrap items-center gap-x-3 gap-y-1 p-4">
-								{@render installedRow(mod)}
-							</li>
-						{/each}
-
-						{#if dependencies.length > 0}
-							<!-- Native disclosure: keyboard-operable, open by default when something in it
-					     needs attention. -->
-							<li>
-								<details
-									class="group"
-									open={dependencies.some(
-										(m) => m.load_status === 'not_seen' || m.load_status === 'failed'
-									)}
-								>
-									<summary
-										class="flex cursor-pointer list-none items-center gap-2 p-4 text-sm text-muted-foreground hover:text-foreground"
+					<div class="flex flex-wrap items-center gap-2">
+						<div class="flex flex-wrap gap-1" role="group" aria-label="Show">
+							{#each installedFilters as f (f.value)}
+								{#if f.value === 'all' || f.count > 0 || f.value === installedFilter}
+									<Button
+										size="sm"
+										variant={installedFilter === f.value ? 'secondary' : 'ghost'}
+										aria-pressed={installedFilter === f.value}
+										onclick={() => (installedFilter = f.value)}
 									>
-										<ChevronRight
-											class="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-										/>
-										{dependencies.length}
-										{dependencies.length === 1 ? 'dependency' : 'dependencies'} came with
-										{chosen.length === 1 ? 'it' : 'them'}
-									</summary>
-									<ul class="divide-y border-t">
-										{#each dependencies as mod (mod.full_name)}
-											<li class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-muted/30 p-4">
-												{@render installedRow(mod)}
-											</li>
-										{/each}
-									</ul>
-								</details>
-							</li>
-						{/if}
-					</ul>
+										{f.label}
+										<span
+											class={[
+												'tabular-nums',
+												f.count > 0 && f.value === 'problems'
+													? 'text-destructive'
+													: 'text-muted-foreground'
+											]}>{f.count}</span
+										>
+									</Button>
+								{/if}
+							{/each}
+						</div>
+						<Input
+							type="search"
+							bind:value={installedQuery}
+							placeholder="Filter by name"
+							aria-label="Filter installed mods by name"
+							class="w-full sm:ml-auto sm:w-56"
+						/>
+					</div>
+					{#if shownChosen.length === 0 && shownDependencies.length === 0}
+						<p class="text-sm text-muted-foreground">No installed mod matches.</p>
+					{:else}
+						<div class="min-w-0 rounded-lg border px-4">
+							<Table.Root>
+								<Table.Header>
+									<Table.Row>
+										<Table.Head>Mod</Table.Head>
+										<Table.Head>Version</Table.Head>
+										{#if mixedSources}<Table.Head>Source</Table.Head>{/if}
+										<Table.Head>Status</Table.Head>
+										<Table.Head>Client requirement</Table.Head>
+										{#if rowActions}
+											<Table.Head class="right-0 bg-background sm:sticky"
+												><span class="sr-only">Actions</span></Table.Head
+											>
+										{/if}
+									</Table.Row>
+								</Table.Header>
+								<Table.Body>
+									{#each shownChosen as mod (mod.full_name)}
+										{@render installedRow(mod)}
+									{/each}
+								</Table.Body>
+								{#if dependencies.length > 0}
+									<!-- Open by default when something among them needs attention, and
+									     while a filter is on, so a match is never hidden. -->
+									<Table.Body>
+										<Table.Row>
+											<Table.Cell colspan={installedColumns}>
+												<button
+													type="button"
+													class="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground disabled:hover:text-muted-foreground"
+													aria-expanded={showDependencies}
+													disabled={filtering}
+													onclick={() => (dependenciesOpen = !showDependencies)}
+												>
+													<ChevronRight
+														class={[
+															'size-4 transition-transform motion-reduce:transition-none',
+															showDependencies && 'rotate-90'
+														]}
+														aria-hidden="true"
+													/>
+													{dependencies.length}
+													{dependencies.length === 1 ? 'dependency' : 'dependencies'} came with
+													{chosen.length === 1 ? 'it' : 'them'}
+												</button>
+											</Table.Cell>
+										</Table.Row>
+										{#if showDependencies}
+											{#each shownDependencies as mod (mod.full_name)}
+												{@render installedRow(mod, true)}
+											{/each}
+										{/if}
+									</Table.Body>
+								{/if}
+							</Table.Root>
+						</div>
+					{/if}
 				{/if}
 			</section>
 		</Tabs.Content>
@@ -1059,6 +1185,10 @@
 										<Badge variant="outline" class={sourceBadge[mod.source]}>
 											{sourceLabel[mod.source] ?? mod.source}
 										</Badge>
+										<span class="text-xs text-muted-foreground tabular-nums">
+											<span class={sourceText[mod.source]}>{mod.latest_version}</span>
+											· {compact.format(mod.downloads)} downloads
+										</span>
 										{#if mod.is_deprecated}
 											<Badge variant="destructive">deprecated</Badge>
 										{/if}
@@ -1071,14 +1201,10 @@
 										{/if}
 									</div>
 									{#if mod.description}
-										<p class="max-w-prose text-sm wrap-anywhere text-muted-foreground">
+										<p class="line-clamp-2 max-w-prose text-sm wrap-anywhere text-muted-foreground">
 											{mod.description}
 										</p>
 									{/if}
-									<p class="text-xs text-muted-foreground tabular-nums">
-										<span class={sourceText[mod.source]}>{mod.latest_version}</span>
-										· {compact.format(mod.downloads)} downloads
-									</p>
 								</div>
 
 								{#if canManage}
@@ -1256,189 +1382,225 @@
 	</Tabs.Root>
 </div>
 
-{#snippet installedRow(mod: InstalledMod)}
+<!-- Holds an absent row action's place, so each action stays at one x down the table. -->
+{#snippet spacer()}
+	<span class="inline-block size-7 align-middle" aria-hidden="true"></span>
+{/snippet}
+
+{#snippet installedRow(mod: InstalledMod, dependency = false)}
 	{@const newer = installedUpdateTarget(mod)}
-	<div class="grid min-w-0 flex-[1_1_16rem] gap-1">
-		<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-			<span
-				class={[
-					'font-medium wrap-anywhere',
-					mod.load_status === 'failed' && 'text-destructive',
-					!mod.enabled && 'text-muted-foreground'
-				]}
-			>
-				{mod.name || mod.full_name}
-			</span>
-			{#if mod.namespace}
-				<span class="text-sm wrap-anywhere text-muted-foreground">by {mod.namespace}</span>
-			{/if}
-			<span class={['text-sm tabular-nums', sourceText[mod.source] ?? 'text-muted-foreground']}>
-				{mod.version}
-			</span>
-			<Badge variant="outline" class={sourceBadge[mod.source]}>
-				{sourceLabel[mod.source] ?? mod.source}
-			</Badge>
-			{#if mod.is_pack}
-				<Badge variant="secondary">modpack</Badge>
-			{/if}
-			{#if mod.locked}
-				<Badge variant="outline"><Lock class="size-3" /> locked</Badge>
-			{/if}
-			{#if newer}
-				<Badge variant="outline">{newer.latest_version} available</Badge>
-				{#if canManage && mod.enabled && !mod.locked}
-					<Button
-						size="sm"
-						disabled={!canInstall || resolvingName !== null}
-						onclick={() => askToInstall(newer)}
+	{@const notes = (mod.load_status === 'failed' && mod.load_error) || mod.not_indexed || mod.pack}
+	<Table.Row class={dependency ? 'bg-muted/30' : ''}>
+		<Table.Cell class="min-w-48">
+			<div class="flex flex-wrap items-baseline gap-x-2">
+				<span
+					class={[
+						'font-medium wrap-anywhere',
+						mod.load_status === 'failed' && 'text-destructive',
+						!mod.enabled && 'text-muted-foreground'
+					]}
+				>
+					{mod.name || mod.full_name}
+				</span>
+				{#if mod.is_pack}
+					<Badge variant="secondary">modpack</Badge>
+				{/if}
+			</div>
+			<p class="text-xs wrap-anywhere text-muted-foreground">
+				{#if mod.namespace}by {mod.namespace} ·{/if}
+				{mod.file_count}
+				{mod.file_count === 1 ? 'file' : 'files'} · added {when(mod.installed_at)}
+			</p>
+		</Table.Cell>
+		<Table.Cell class="whitespace-nowrap">
+			<div class="flex items-center gap-1.5">
+				<span class="tabular-nums">{mod.version}</span>
+				{#if mod.locked}
+					<Badge variant="outline"><Lock class="size-3" /> locked</Badge>
+				{/if}
+				{#if newer}
+					<span class="text-xs text-muted-foreground tabular-nums"
+						>{newer.latest_version} available</span
 					>
-						<ArrowUpCircle />
-						{resolvingName === newer.full_name ? 'Checking…' : 'Update'}
+					{#if canManage && mod.enabled && !mod.locked}
+						<Button
+							size="xs"
+							variant="outline"
+							disabled={!canInstall || resolvingName !== null}
+							onclick={() => askToInstall(newer)}
+						>
+							<ArrowUpCircle />
+							{resolvingName === newer.full_name ? 'Checking…' : 'Update'}
+						</Button>
+					{/if}
+				{/if}
+			</div>
+		</Table.Cell>
+		{#if mixedSources}
+			<Table.Cell>
+				{#if mod.source !== mainSource}
+					<Badge variant="outline" class={sourceBadge[mod.source]}>
+						{sourceLabel[mod.source] ?? mod.source}
+					</Badge>
+				{/if}
+			</Table.Cell>
+		{/if}
+		<Table.Cell>
+			<div class="flex flex-wrap items-center gap-1">
+				{#if togglingName === mod.full_name}
+					<span class="text-xs text-muted-foreground"
+						>{enabledAfterQueue(mod) ? 'Disabling…' : 'Enabling…'}</span
+					>
+				{:else if !mod.enabled}
+					<Badge variant="secondary">disabled</Badge>
+				{/if}
+				{#if mod.load_status === 'failed'}
+					<Badge variant="destructive">failed to load</Badge>
+				{:else if mod.load_status === 'not_seen'}
+					<Badge variant="destructive">not loading</Badge>
+				{:else if mod.load_status === 'pending'}
+					<span class="text-xs text-muted-foreground">loads on next start</span>
+				{/if}
+				{#if mod.is_deprecated}
+					<Badge variant="destructive">deprecated</Badge>
+				{/if}
+				{#if mod.not_indexed}
+					<Badge variant="destructive">not in the index</Badge>
+				{/if}
+			</div>
+		</Table.Cell>
+		<Table.Cell>
+			{#if canManage}
+				<Select.Root
+					type="single"
+					value={mod.side}
+					disabled={!canTag}
+					onValueChange={(side) => void setSide(mod, side as ModSide)}
+				>
+					<Select.Trigger
+						size="sm"
+						class="w-36 border-transparent hover:border-input"
+						aria-label="Client requirement for {mod.name || mod.full_name}"
+					>
+						{taggingName === mod.full_name ? 'Saving…' : sideLabel(mod.side)}
+					</Select.Trigger>
+					<Select.Content>
+						{#each modSides as option (option.value)}
+							<Select.Item value={option.value}>{option.label}</Select.Item>
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			{:else}
+				<Badge variant="secondary">{sideLabel(mod.side)}</Badge>
+			{/if}
+		</Table.Cell>
+		{#if rowActions}
+			<!-- Pinned to the right edge from sm up, so the row's actions stay in reach while the
+			     table scrolls sideways; on a phone they would cover most of it. -->
+			<Table.Cell
+				class={[
+					'right-0 pl-2 text-right whitespace-nowrap sm:sticky',
+					dependency
+						? 'bg-[color-mix(in_oklab,var(--muted)_30%,var(--background))]'
+						: 'bg-background'
+				].join(' ')}
+			>
+				{#if canReadConfig && mod.config_files?.length}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						href={configHref(mod.config_files)}
+						aria-label="Configure {mod.full_name}"
+						title="Configure"
+					>
+						<SlidersHorizontal />
+					</Button>
+				{:else if canReadConfig}
+					{@render spacer()}
+				{/if}
+				{#if canManage}
+					<!-- Lock is a label like the side tag: it changes no file, so it waits only on
+					     a change already in flight. Disable or Enable offers the opposite of the
+					     state the mod will have once the queue runs, so it also withdraws a queued
+					     switch. -->
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={!canTag}
+						aria-label="{mod.locked
+							? 'Unlock the version of'
+							: 'Lock the version of'} {mod.full_name}"
+						title={mod.locked ? 'Unlock version' : 'Lock version'}
+						onclick={() => void setLocked(mod, !mod.locked)}
+					>
+						{#if mod.locked}<LockOpen />{:else}<Lock />{/if}
+					</Button>
+					{#if mod.enabled && !mod.locked && mod.namespace}
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							disabled={!canInstall || resolvingName !== null}
+							aria-label="Change version of {mod.full_name}"
+							title="Change version"
+							onclick={() => void askToInstall(versionTarget(mod), mod.version)}
+						>
+							<Tag />
+						</Button>
+					{:else}
+						{@render spacer()}
+					{/if}
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={!canInstall}
+						aria-label="{enabledAfterQueue(mod) ? 'Disable' : 'Enable'} {mod.full_name}"
+						title={enabledAfterQueue(mod) ? 'Disable' : 'Enable'}
+						onclick={() => void setEnabled(mod, !enabledAfterQueue(mod))}
+					>
+						{#if enabledAfterQueue(mod)}<PowerOff />{:else}<Power />{/if}
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="hover:text-destructive focus-visible:text-destructive"
+						disabled={!canInstall}
+						aria-label="Remove {mod.full_name}"
+						title="Remove"
+						onclick={() => askToRemove(mod)}
+					>
+						<Trash2 />
 					</Button>
 				{/if}
-			{/if}
-			{#if mod.is_deprecated}
-				<Badge variant="destructive">deprecated</Badge>
-			{/if}
-			{#if mod.not_indexed}
-				<Badge variant="destructive">not in the index</Badge>
-			{/if}
-			{#if !mod.enabled}
-				<Badge variant="secondary">disabled</Badge>
-			{/if}
-			{#if mod.load_status === 'failed'}
-				<Badge variant="destructive">failed to load</Badge>
-			{:else if mod.load_status === 'not_seen'}
-				<Badge variant="destructive">not loading</Badge>
-			{:else if mod.load_status === 'loaded'}
-				<span class="inline-flex items-center gap-1 text-xs text-muted-foreground">
-					<CircleCheck class="size-3" />
-					loaded
-				</span>
-			{:else if mod.load_status === 'pending'}
-				<span class="text-xs text-muted-foreground">loads on next start</span>
-			{/if}
-		</div>
-		{#if mod.load_status === 'failed' && mod.load_error}
-			<!-- The loader's own line, verbatim: it names the missing dependency or the
-			     exception, which is the next thing the operator has to go and look up. -->
-			<p class="text-sm wrap-anywhere text-destructive">{mod.load_error}</p>
+			</Table.Cell>
 		{/if}
-		{#if mod.not_indexed}
-			<p class="text-sm text-muted-foreground">
-				{sourceLabel[mod.source] ?? mod.source} no longer lists this mod, so there is no update or deprecation
-				to read for it.
-			</p>
-		{/if}
-		{#if mod.pack}
-			<p class="text-sm text-muted-foreground">
-				Part of the {packName(mod.pack)} modpack{!mod.pack_override
-					? '.'
-					: !mod.locked && mod.installed_as !== 'explicit'
-						? `, which has ${mod.pack_version}.`
-						: mod.version === mod.pack_version
-							? '. Kept as it is when the modpack changes.'
-							: `, which has ${mod.pack_version}. Kept at ${mod.version} when the modpack changes.`}
-			</p>
-		{/if}
-		<p class="text-sm text-muted-foreground">
-			{mod.file_count}
-			{mod.file_count === 1 ? 'file' : 'files'} · added {when(mod.installed_at)}
-		</p>
-	</div>
-	{#if canManage}
-		<div class="grid shrink-0 gap-1">
-			<Label class="text-xs font-normal text-muted-foreground" for={`side-${mod.full_name}`}
-				>Client requirement</Label
-			>
-			<Select.Root
-				type="single"
-				value={mod.side}
-				disabled={!canTag}
-				onValueChange={(side) => void setSide(mod, side as ModSide)}
-			>
-				<Select.Trigger id={`side-${mod.full_name}`} class="w-40">
-					{taggingName === mod.full_name ? 'Saving…' : sideLabel(mod.side)}
-				</Select.Trigger>
-				<Select.Content>
-					{#each modSides as option (option.value)}
-						<Select.Item value={option.value}>{option.label}</Select.Item>
-					{/each}
-				</Select.Content>
-			</Select.Root>
-		</div>
-	{:else}
-		<Badge variant="secondary">{sideLabel(mod.side)}</Badge>
-	{/if}
-	{#if canReadConfig && mod.config_files?.length}
-		<Button
-			variant="ghost"
-			size="sm"
-			href={configHref(mod.config_files)}
-			aria-label="Configure {mod.full_name}"
-		>
-			<SlidersHorizontal />
-			Configure
-		</Button>
-	{/if}
-	{#if canManage}
-		<!-- A lock is a label like the side tag: it changes no file, so it waits only on a
-		     change already in flight. -->
-		<Button
-			variant="ghost"
-			size="sm"
-			disabled={!canTag}
-			onclick={() => void setLocked(mod, !mod.locked)}
-			aria-label="{mod.locked ? 'Unlock' : 'Lock'} {mod.full_name}"
-		>
-			{#if mod.locked}
-				<LockOpen />
-				Unlock
-			{:else}
-				<Lock />
-				Lock
-			{/if}
-		</Button>
-		{#if mod.enabled && !mod.locked && mod.namespace}
-			<Button
-				variant="ghost"
-				size="sm"
-				disabled={!canInstall || resolvingName !== null}
-				onclick={() => void askToInstall(versionTarget(mod), mod.version)}
-				aria-label="Change the version of {mod.full_name}"
-			>
-				<Tag />
-				Version
-			</Button>
-		{/if}
-		<!-- Disabling moves the mod's files out of the server until it is enabled again; its
-		     settings stay where they are. The button offers the opposite of the state the mod will
-		     have once the queue runs, so it also withdraws a queued switch. -->
-		<Button
-			variant="ghost"
-			size="sm"
-			disabled={!canInstall}
-			onclick={() => void setEnabled(mod, !enabledAfterQueue(mod))}
-			aria-label="{enabledAfterQueue(mod) ? 'Disable' : 'Enable'} {mod.full_name}"
-		>
-			{#if enabledAfterQueue(mod)}
-				<PowerOff />
-				{togglingName === mod.full_name ? 'Disabling…' : 'Disable'}
-			{:else}
-				<Power />
-				{togglingName === mod.full_name ? 'Enabling…' : 'Enable'}
-			{/if}
-		</Button>
-		<Button
-			variant="ghost"
-			size="sm"
-			disabled={!canInstall}
-			onclick={() => askToRemove(mod)}
-			aria-label="Remove {mod.full_name}"
-		>
-			<Trash2 />
-			Remove
-		</Button>
+	</Table.Row>
+	{#if notes}
+		<Table.Detail colspan={installedColumns} class={dependency ? 'bg-muted/30' : undefined}>
+			<div class="grid gap-1">
+				{#if mod.load_status === 'failed' && mod.load_error}
+					<!-- The loader's own line, verbatim: it names the missing dependency or the
+					     exception, which is the next thing the operator has to go and look up. -->
+					<p class="text-sm wrap-anywhere text-destructive">{mod.load_error}</p>
+				{/if}
+				{#if mod.not_indexed}
+					<p class="text-sm text-muted-foreground">
+						{sourceLabel[mod.source] ?? mod.source} no longer lists this mod, so there is no update or
+						deprecation to read for it.
+					</p>
+				{/if}
+				{#if mod.pack}
+					<p class="text-sm text-muted-foreground">
+						Part of the {packName(mod.pack)} modpack{!mod.pack_override
+							? '.'
+							: !mod.locked && mod.installed_as !== 'explicit'
+								? `, which has ${mod.pack_version}.`
+								: mod.version === mod.pack_version
+									? '. Kept as it is when the modpack changes.'
+									: `, which has ${mod.pack_version}. Kept at ${mod.version} when the modpack changes.`}
+					</p>
+				{/if}
+			</div>
+		</Table.Detail>
 	{/if}
 {/snippet}
 

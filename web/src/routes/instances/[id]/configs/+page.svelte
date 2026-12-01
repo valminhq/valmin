@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { actions } from '#lib/api/instances.js';
 	import { configs, type ConfigFile } from '#lib/api/configs.js';
-	import { filterConfigs, hasSettings } from '#lib/config-files.js';
+	import { configFolder, filterConfigs, groupConfigs, hasSettings } from '#lib/config-files.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -23,6 +23,9 @@
 
 	let files = $state<ConfigFile[]>([]);
 	const shown = $derived(filterConfigs(files, query));
+	// Large folders, such as a mod's folder of text snippets, fold into one line each.
+	const entries = $derived(groupConfigs(shown));
+	const searching = $derived(query.trim() !== '');
 	let note = $state('');
 	let loading = $state(true);
 	let failure = $state<unknown>(null);
@@ -79,7 +82,7 @@
 	}
 </script>
 
-<div class="grid max-w-3xl gap-6">
+<div class="grid gap-6">
 	<PageHeader title="Mod configuration" level={2}>
 		{canEdit
 			? 'Configure the mods installed on this server. Edits to a running server take effect when it restarts.'
@@ -101,7 +104,7 @@
 			{note}
 		</EmptyState>
 	{:else}
-		<div class="grid gap-2">
+		<div class="grid max-w-md gap-2">
 			<Label for="config-search">Search by filename or plugin</Label>
 			<Input id="config-search" type="search" bind:value={query} />
 			<p class="text-sm text-muted-foreground" role="status">
@@ -114,56 +117,43 @@
 				No filename or plugin name contains “{query.trim()}”.
 			</EmptyState>
 		{:else}
-			<ul class="divide-y rounded-lg border">
-				{#each shown as file (file.file)}
-					<li class="flex items-center">
-						<a
-							class="flex min-w-0 flex-1 items-center gap-3 p-4 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
-							href={resolve('/instances/[id]/configs/[file]', {
-								id,
-								file: encodeURIComponent(file.file)
-							})}
-						>
-							<div class="grid min-w-0 flex-1 gap-0.5">
-								<span class="truncate font-mono text-sm font-medium">{file.file}</span>
-								<span class="truncate text-sm text-muted-foreground">
-									{hasSettings(file.file)
-										? file.plugin || 'No plugin named in this file'
-										: 'Edited as text'}
-								</span>
-							</div>
-							{#if file.dir === ''}
-								<Badge variant="outline" class="shrink-0">Server root</Badge>
-							{/if}
-							{#if file.mod_replaced_edits}
-								{@const by = file.mod_replaced_edits}
-								<Badge
-									variant="outline"
-									class="max-w-40 min-w-0 truncate sm:max-w-64"
-									title="A mod update replaced this file while it held edits; the history keeps them."
-								>
-									Replaced by {by.mod}
-									{by.version}
-								</Badge>
-							{/if}
-							{#if file.installed_mods.length === 0}
-								<Badge variant="outline" class="shrink-0">No installed mod</Badge>
-							{/if}
-							<ChevronRight class="size-4 shrink-0 text-muted-foreground" />
-						</a>
-						{#if canDelete(file.file)}
-							<Button
-								variant="ghost"
-								size="sm"
-								class="mr-2 shrink-0"
-								disabled={busy}
-								onclick={() => askDelete(file)}
-							>
-								<Trash2 />
-								<span class="sr-only">Delete {file.file}</span>
-							</Button>
-						{/if}
-					</li>
+			<ul class="min-w-0 divide-y rounded-lg border">
+				{#each entries as entry (entry.kind === 'file' ? entry.file.file : `${entry.folder}/`)}
+					{#if entry.kind === 'file'}
+						<li>{@render fileRow(entry.file, entry.file.file)}</li>
+					{:else}
+						<li>
+							<!-- Made again for each search, so a folder holding matches opens whatever was
+							     toggled before. -->
+							{#key query.trim()}
+								<details class="group" open={searching}>
+									<summary
+										class="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+									>
+										<ChevronRight
+											class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+											aria-hidden="true"
+										/>
+										<span class="truncate font-mono font-medium">{entry.folder}/</span>
+										<span class="shrink-0 text-muted-foreground"
+											>{entry.files.length} {entry.files.length === 1 ? 'file' : 'files'}</span
+										>
+									</summary>
+									<ul class="divide-y border-t bg-muted/20">
+										{#each entry.files as file (file.file)}
+											<li class="pl-6">
+												{@render fileRow(
+													file,
+													file.file.slice(configFolder(file).length + 1),
+													entry.folder
+												)}
+											</li>
+										{/each}
+									</ul>
+								</details>
+							{/key}
+						</li>
+					{/if}
 				{/each}
 			</ul>
 		{/if}
@@ -196,3 +186,50 @@
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
+
+{#snippet fileRow(file: ConfigFile, name: string, folder = '')}
+	<div class="flex items-center">
+		<a
+			class="flex min-w-0 flex-1 items-center gap-3 px-4 py-2 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+			href={resolve('/instances/[id]/configs/[file]', {
+				id,
+				file: encodeURIComponent(file.file)
+			})}
+		>
+			<span class="min-w-0 shrink truncate font-mono text-sm font-medium"
+				>{#if folder}<span class="sr-only">{folder}/</span>{/if}{name}</span
+			>
+			<span class="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+				{hasSettings(file.file) ? file.plugin || 'No plugin named in this file' : 'Edited as text'}
+			</span>
+			{#if file.dir === ''}
+				<Badge variant="outline" class="shrink-0">Server root</Badge>
+			{/if}
+			{#if file.mod_replaced_edits}
+				{@const by = file.mod_replaced_edits}
+				<Badge variant="outline" class="max-w-40 min-w-0 truncate sm:max-w-64">
+					Replaced by {by.mod}
+					{by.version}
+				</Badge>
+			{/if}
+			{#if file.installed_mods.length === 0}
+				<Badge variant="outline" class="shrink-0">No installed mod</Badge>
+			{/if}
+		</a>
+		{#if canDelete(file.file)}
+			<div class="shrink-0 pr-2">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="hover:text-destructive focus-visible:text-destructive"
+					disabled={busy}
+					aria-label="Delete {file.file}"
+					title="Delete"
+					onclick={() => askDelete(file)}
+				>
+					<Trash2 />
+				</Button>
+			</div>
+		{/if}
+	</div>
+{/snippet}

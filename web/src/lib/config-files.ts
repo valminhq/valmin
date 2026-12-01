@@ -18,6 +18,43 @@ export function filterConfigs(files: ConfigFile[], query: string): ConfigFile[] 
 	);
 }
 
+/** One entry of the grouped list: a file on its own, or a folder holding several. */
+export type ConfigEntry =
+	{ kind: 'file'; file: ConfigFile } | { kind: 'folder'; folder: string; files: ConfigFile[] };
+
+/** The folder a file's path names, or '' for a file at the top of its directory. */
+export function configFolder(file: ConfigFile): string {
+	const slash = file.file.lastIndexOf('/');
+	return slash < 0 ? '' : file.file.slice(0, slash);
+}
+
+/**
+ * Groups files by the folder their path names. A folder holding at least `min` files becomes
+ * one entry, placed where its first file was; files at the top level or in smaller folders stay
+ * entries of their own. The order of files within the list is kept.
+ */
+export function groupConfigs(files: ConfigFile[], min = 4): ConfigEntry[] {
+	const counts = new Map<string, number>();
+	for (const f of files) counts.set(configFolder(f), (counts.get(configFolder(f)) ?? 0) + 1);
+	const entries: ConfigEntry[] = [];
+	const folders = new Map<string, ConfigFile[]>();
+	for (const f of files) {
+		const folder = configFolder(f);
+		if (!folder || (counts.get(folder) ?? 0) < min) {
+			entries.push({ kind: 'file', file: f });
+			continue;
+		}
+		let held = folders.get(folder);
+		if (!held) {
+			held = [];
+			folders.set(folder, held);
+			entries.push({ kind: 'folder', folder, files: held });
+		}
+		held.push(f);
+	}
+	return entries;
+}
+
 /** What produced a kept version, in words. */
 export function revisionLabel(rev: ConfigRevision): string {
 	switch (rev.source) {

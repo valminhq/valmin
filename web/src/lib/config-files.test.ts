@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigFile, ConfigRevision } from '#lib/api/configs.js';
-import { filterConfigs, newerModVersion, revisionLabel } from '#lib/config-files.js';
+import { filterConfigs, groupConfigs, newerModVersion, revisionLabel } from '#lib/config-files.js';
 
 const files: ConfigFile[] = [
 	{
@@ -72,6 +72,34 @@ function rev(id: string, over: Partial<ConfigRevision>): ConfigRevision {
 		...over
 	};
 }
+
+describe('groupConfigs', () => {
+	const at = (file: string): ConfigFile => ({ ...files[0], file });
+	const shape = (entries: ReturnType<typeof groupConfigs>) =>
+		entries.map((e) => (e.kind === 'file' ? e.file.file : `${e.folder} (${e.files.length})`));
+
+	it('folds a folder of at least four files into one entry where its first file was', () => {
+		const list = [
+			at('a.cfg'),
+			at('Quips/one.txt'),
+			at('b.cfg'),
+			at('Quips/two.txt'),
+			at('Quips/three.txt'),
+			at('Quips/four.txt')
+		];
+		expect(shape(groupConfigs(list))).toEqual(['a.cfg', 'Quips (4)', 'b.cfg']);
+	});
+
+	it('keeps files of a smaller folder, and top-level files, as entries of their own', () => {
+		const list = [at('x/1.cfg'), at('x/2.cfg'), at('top.cfg')];
+		expect(shape(groupConfigs(list))).toEqual(['x/1.cfg', 'x/2.cfg', 'top.cfg']);
+	});
+
+	it('groups by the whole folder path, not its first part', () => {
+		const list = ['A/t/1', 'A/t/2', 'A/t/3', 'A/t/4', 'A/u/1'].map(at);
+		expect(shape(groupConfigs(list))).toEqual(['A/t (4)', 'A/u/1']);
+	});
+});
 
 describe('revisionLabel', () => {
 	it('names what produced each version', () => {

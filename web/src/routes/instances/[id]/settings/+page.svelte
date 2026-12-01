@@ -45,8 +45,8 @@
 	import SaveBar from '#lib/components/save-bar.svelte';
 	import WorldModifiers from '#lib/components/world-modifiers.svelte';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
-	import Lock from '@lucide/svelte/icons/lock';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import { cpuProblem, memoryProblem } from '#lib/limits.js';
 
 	const id = $derived(page.params.id ?? '');
 	// The whole link, so an operator can copy it out of the panel and send it to a friend.
@@ -345,17 +345,13 @@
 		}
 		if (serverName.trim() === '') problems.server_name = 'Players need a name to find.';
 		if (panelName.trim() === '') problems.name = 'Give this server a name.';
-		if (memLimitMB === undefined || !Number.isInteger(memLimitMB)) {
-			problems.mem_limit_mb = 'Enter a whole number of megabytes.';
-		} else if (minMemory !== undefined && memLimitMB < minMemory) {
-			problems.mem_limit_mb = `Use at least ${minMemory} MB.`;
-		}
+		const memory = memoryProblem(memLimitMB, minMemory);
+		if (memory) problems.mem_limit_mb = memory;
 		if (!within(gameBackups, GAME_BACKUPS_MIN, GAME_BACKUPS_MAX)) {
 			problems.game_backups = `Keep ${GAME_BACKUPS_MIN} to ${GAME_BACKUPS_MAX} backups.`;
 		}
-		if (cpuLimit != null && (!Number.isFinite(cpuLimit) || cpuLimit <= 0)) {
-			problems.cpu_limit = 'Use a number greater than 0, or leave this blank.';
-		}
+		const cpu = cpuProblem(cpuLimit);
+		if (cpu) problems.cpu_limit = cpu;
 		const counts = {
 			backup_keep_cold: keepCold,
 			backup_keep_hot: keepHot,
@@ -457,15 +453,28 @@
 	label: string,
 	hint: string,
 	checked: boolean,
-	set: (on: boolean) => void
+	set: (on: boolean) => void,
+	rest?: string
 )}
 	<div class="flex items-center justify-between gap-4">
 		<div class="grid gap-1">
 			<Label for={field}>{label}</Label>
-			<p class="text-sm text-muted-foreground">{hint}</p>
+			{#if rest}
+				{@render more(hint, rest)}
+			{:else}
+				<p class="text-sm text-muted-foreground">{hint}</p>
+			{/if}
 		</div>
 		<Switch id={field} disabled={!may(field)} {checked} onCheckedChange={set} />
 	</div>
+{/snippet}
+
+<!-- A help paragraph's first sentence, with the rest folded behind it. -->
+{#snippet more(lead: string, rest: string)}
+	<details class="text-sm text-muted-foreground">
+		<summary class="cursor-pointer">{lead} <span class="underline">More</span></summary>
+		<p class="mt-1">{rest}</p>
+	</details>
 {/snippet}
 
 <div class="grid gap-6">
@@ -539,7 +548,13 @@
 							error={problem('name')}
 						>
 							{#snippet children(field)}
-								<Input id="name" bind:value={panelName} disabled={!canEdit} {...field} />
+								<Input
+									id="name"
+									class="max-w-md"
+									bind:value={panelName}
+									disabled={!canEdit}
+									{...field}
+								/>
 							{/snippet}
 						</Field>
 
@@ -550,21 +565,24 @@
 							error={problem('server_name')}
 						>
 							{#snippet children(field)}
-								<Input id="server_name" bind:value={serverName} disabled={!canEdit} {...field} />
+								<Input
+									id="server_name"
+									class="max-w-md"
+									bind:value={serverName}
+									disabled={!canEdit}
+									{...field}
+								/>
 							{/snippet}
 						</Field>
 
 						<!-- The world name is the save file's name on disk; renaming it would move files. -->
-						<div class="grid gap-2">
-							<Label for="world_name">World name</Label>
-							<div class="relative">
-								<Input id="world_name" value={instance.world_name} readonly disabled />
-								<Lock
-									class="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
-								/>
-							</div>
-							<p class="text-sm text-muted-foreground">
-								The name of the save file on disk. It cannot be changed here.
+						<div class="grid gap-1 text-sm" data-testid="world-name">
+							<span class="font-medium">World name</span>
+							<p>
+								<span class="font-mono">{instance.world_name}</span>
+								<span class="text-muted-foreground"
+									>· the name of the save file on disk. It cannot be changed here.</span
+								>
 							</p>
 						</div>
 
@@ -577,6 +595,7 @@
 							{#snippet children(field)}
 								<Input
 									id="password"
+									class="max-w-md"
 									type="password"
 									autocomplete="new-password"
 									placeholder="Unchanged"
@@ -606,6 +625,7 @@
 							{#snippet children(field)}
 								<Input
 									id="join_host"
+									class="max-w-md"
 									bind:value={joinHost}
 									disabled={!canEdit}
 									autocomplete="off"
@@ -666,7 +686,7 @@
 					</Card.Header>
 					<Card.Content class="grid gap-5">
 						{#if canSeeBackups}
-							<div class="grid gap-3 sm:grid-cols-2">
+							<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
 								<Field
 									id="keep-cold"
 									label="Consistent backups to keep"
@@ -675,6 +695,7 @@
 									{#snippet children(field)}
 										<Input
 											id="keep-cold"
+											class="w-24"
 											type="number"
 											min="0"
 											step="1"
@@ -692,6 +713,7 @@
 									{#snippet children(field)}
 										<Input
 											id="keep-hot"
+											class="w-24"
 											type="number"
 											min="0"
 											step="1"
@@ -702,12 +724,10 @@
 									{/snippet}
 								</Field>
 							</div>
-							<p class="-mt-2 text-sm text-muted-foreground">
-								Older backups are deleted after the next backup or scheduled cleanup; 0 keeps all of
-								that type. Snapshots taken before a restore, import or update are kept apart, up to
-								the same number as consistent backups. A backup kept with a mod history version
-								stays until that version is deleted.
-							</p>
+							{@render more(
+								'Older backups are deleted after the next backup or scheduled cleanup; 0 keeps all of that type.',
+								'Snapshots taken before a restore, import or update are kept apart, up to the same number as consistent backups. A backup kept with a mod history version stays until that version is deleted.'
+							)}
 							{@render toggle(
 								'backup_on_restart',
 								'Back up on restarts and automatic stops',
@@ -719,6 +739,7 @@
 
 						<Field
 							id="game_backups"
+							inline
 							label="Game backups kept"
 							hint="How many rolling saves the game keeps beside the world. They are separate from the panel's backups; load one from Backups, Worlds on disk."
 							error={problem('game_backups')}
@@ -726,6 +747,7 @@
 							{#snippet children(field)}
 								<Input
 									id="game_backups"
+									class="w-24"
 									type="number"
 									min={GAME_BACKUPS_MIN}
 									max={GAME_BACKUPS_MAX}
@@ -762,7 +784,7 @@
 										remoteEnabled,
 										(on) => (remoteEnabled = on)
 									)}
-									<div class="grid gap-3 sm:grid-cols-3">
+									<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
 										<Field
 											id="remote-cold"
 											label="Consistent copies to keep"
@@ -771,6 +793,7 @@
 											{#snippet children(field)}
 												<Input
 													id="remote-cold"
+													class="w-24"
 													type="number"
 													min="0"
 													step="1"
@@ -787,6 +810,7 @@
 											{#snippet children(field)}
 												<Input
 													id="remote-hot"
+													class="w-24"
 													type="number"
 													min="0"
 													step="1"
@@ -803,6 +827,7 @@
 											{#snippet children(field)}
 												<Input
 													id="remote-snapshots"
+													class="w-24"
 													type="number"
 													min="0"
 													step="1"
@@ -843,9 +868,10 @@
 							{@render toggle(
 								'setup_before_update',
 								'Save a version before mod changes',
-								"Each mod install, removal and update first saves this server's mods and configuration files as an automatic version. An update links it to the world backup it takes. Disabling or enabling a mod saves nothing.",
+								"Each mod install, removal and update first saves this server's mods and configuration files as an automatic version.",
 								setupEnabled,
-								(on) => (setupEnabled = on)
+								(on) => (setupEnabled = on),
+								'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing.'
 							)}
 							{#if setupEnabled}
 								{@render toggle(
@@ -858,7 +884,7 @@
 									(on) => (setupPackages = on)
 								)}
 							{/if}
-							<div class="grid gap-3 sm:grid-cols-2">
+							<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
 								<Field
 									id="setup-versions-kept"
 									label="Automatic versions to keep"
@@ -867,6 +893,7 @@
 									{#snippet children(field)}
 										<Input
 											id="setup-versions-kept"
+											class="w-24"
 											type="number"
 											min={SETUP_KEPT_MIN}
 											max={SETUP_KEPT_MAX}
@@ -884,6 +911,7 @@
 									{#snippet children(field)}
 										<Input
 											id="setup-worlds-kept"
+											class="w-24"
 											type="number"
 											min="0"
 											max={SETUP_KEPT_MAX}
@@ -894,11 +922,10 @@
 									{/snippet}
 								</Field>
 							</div>
-							<p class="text-sm text-muted-foreground">
-								The oldest automatic versions go first; lowering a number removes them when you
-								save. A world backup an automatic version keeps stays outside backup retention, so
-								each one adds to disk use. Versions you save yourself are never removed.
-							</p>
+							{@render more(
+								'The oldest automatic versions go first; lowering a number removes them when you save.',
+								'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself are never removed.'
+							)}
 						</Card.Content>
 					</Card.Root>
 				{/if}
@@ -915,19 +942,22 @@
 							{@render toggle(
 								'auto_stop_minutes',
 								'Stop when empty',
-								'Saves power. Players cannot join until the server is started again. While the player count is unknown, which can last up to 10 minutes after the server starts, the server counts as occupied.',
+								'Stops the server when nobody is on it, to save power.',
 								autoStopOn,
-								(on) => (autoStopOn = on)
+								(on) => (autoStopOn = on),
+								'Players cannot join until the server is started again. While the player count is unknown, which can last up to 10 minutes after the server starts, the server counts as occupied.'
 							)}
 							{#if autoStopOn}
 								<Field
 									id="auto-stop-minutes"
+									inline
 									label="Minutes with no players"
 									error={problem('auto_stop_minutes')}
 								>
 									{#snippet children(field)}
 										<Input
 											id="auto-stop-minutes"
+											class="w-24"
 											type="number"
 											min={AUTO_STOP_MIN}
 											max={AUTO_STOP_MAX}
@@ -942,19 +972,22 @@
 						</div>
 						<div class="grid gap-2 border-t pt-4">
 							<Label for="watchdog-mode">When the server stops responding</Label>
-							<NativeSelect id="watchdog-mode" disabled={!canEdit} bind:value={watchdog}>
+							<NativeSelect
+								id="watchdog-mode"
+								class="sm:w-80"
+								disabled={!canEdit}
+								bind:value={watchdog}
+							>
 								<option value="off">Do nothing</option>
 								<option value="alert">Alert me</option>
 								<option value="restart" disabled={!holds(actions.restart)}
 									>Alert me and restart the server</option
 								>
 							</NativeSelect>
-							<p class="text-sm text-muted-foreground">
-								The game writes a status line every 10 minutes while it works. A server counts as
-								not responding when it has logged none for 15 minutes, or for 25 minutes after it
-								starts. A restart puts the world back to its last autosave, up to 30 minutes old,
-								and happens at most once an hour.
-							</p>
+							{@render more(
+								'A server counts as not responding when it has logged no status line for 15 minutes, or for 25 minutes after it starts.',
+								'The game writes a status line every 10 minutes while it works. A restart puts the world back to its last autosave, up to 30 minutes old, and happens at most once an hour.'
+							)}
 						</div>
 					</Card.Content>
 				</Card.Root>
@@ -1038,7 +1071,7 @@
 
 						{#if options}
 							{@const count = Object.keys(setModifiers).length}
-							<details class="rounded-lg border">
+							<details class="rounded-lg bg-muted">
 								<summary
 									class="cursor-pointer rounded-lg p-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring"
 									>World modifiers <span class="ml-2 font-normal text-muted-foreground"
@@ -1155,9 +1188,10 @@
 							does not change the running container.
 						</Card.Description>
 					</Card.Header>
-					<Card.Content class="grid gap-4 sm:grid-cols-2" data-testid="limit-controls">
+					<Card.Content class="grid gap-4" data-testid="limit-controls">
 						<Field
 							id="mem_limit_mb"
+							inline
 							label="Memory limit (MB)"
 							hint={minMemory !== undefined
 								? `At least ${minMemory} MB. Use generous headroom: exhausting the limit can interrupt a save.`
@@ -1167,6 +1201,7 @@
 							{#snippet children(field)}
 								<Input
 									id="mem_limit_mb"
+									class="w-32"
 									type="number"
 									min={minMemory}
 									step="256"
@@ -1179,6 +1214,7 @@
 
 						<Field
 							id="cpu_limit"
+							inline
 							label="CPU limit (cores)"
 							hint="Leave blank for no CPU quota. A tight quota can hurt a simulation that depends heavily on one core."
 							error={problem('cpu_limit')}
@@ -1186,6 +1222,7 @@
 							{#snippet children(field)}
 								<Input
 									id="cpu_limit"
+									class="w-32"
 									type="number"
 									min="0.01"
 									step="0.25"
