@@ -4,6 +4,7 @@
 	import { warningBox } from '#lib/tone.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { hasCode } from '#lib/api/errors.js';
+	import { latestCall } from '#lib/latest.js';
 	import { setups, type SetupPreview } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -64,7 +65,7 @@
 	let startAfter = $state(true);
 	let confirmOpen = $state(false);
 	let jobId = $state<string | null>(null);
-	let request = 0;
+	const latest = latestCall();
 
 	const worldBackups = $derived(preview?.setup.world_backups ?? []);
 	const shownWorlds = $derived(allWorlds ? worldBackups : worldBackups.slice(0, worldsShown));
@@ -106,21 +107,21 @@
 		void load(instanceId, setupId, modsOnly);
 	});
 	// A reply that lands after this closes must not reach the parent's bound preview.
-	$effect(() => () => void ++request);
+	$effect(() => () => void latest());
 
 	/** Reads the preview of setup on server id, keeping only the newest reply. */
 	async function load(id: string, setup: string, onlyMods: boolean) {
-		const mine = ++request;
+		const current = latest();
 		preview = null;
 		failure = null;
 		loading = true;
 		try {
 			const result = await setups.preview(id, setup, onlyMods);
-			if (mine === request && result.setup.id === setup) preview = result;
+			if (current() && result.setup.id === setup) preview = result;
 		} catch (err) {
-			if (mine === request) failure = err;
+			if (current()) failure = err;
 		} finally {
-			if (mine === request) loading = false;
+			if (current()) loading = false;
 		}
 	}
 

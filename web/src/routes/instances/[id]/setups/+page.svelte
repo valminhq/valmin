@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { latestCall } from '#lib/latest.js';
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatInstant } from '#lib/format.js';
@@ -86,7 +87,7 @@
 	let jobRunning = $state(false);
 	let jobAction = $state<'save' | 'delete' | null>(null);
 	let jobTarget = $state('');
-	let loadRequest = 0;
+	const latest = latestCall();
 
 	const selected = $derived(list.find((setup) => setup.id === selectedId) ?? null);
 	/** Backups a version can keep: consistent ones taken with the mods installed now, or that
@@ -107,7 +108,7 @@
 	});
 
 	async function load(instanceId: string) {
-		const request = ++loadRequest;
+		const current = latest();
 		loading = true;
 		failure = null;
 		try {
@@ -116,7 +117,7 @@
 				setups.list(instanceId),
 				mods.installed(instanceId).catch(() => null)
 			]);
-			if (request !== loadRequest) return;
+			if (!current()) return;
 			instance = server;
 			list = saved.items;
 			currentMods = installed?.mods ?? null;
@@ -132,9 +133,9 @@
 				preview = null;
 			}
 		} catch (err) {
-			if (request === loadRequest) failure = err;
+			if (current()) failure = err;
 		} finally {
-			if (request === loadRequest) loading = false;
+			if (current()) loading = false;
 		}
 		if (canManage) void loadBackups(instanceId, false);
 	}

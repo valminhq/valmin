@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { latestCall } from '#lib/latest.js';
 	import {
 		mods,
 		sourceBadge,
@@ -48,8 +49,8 @@
 	let preview = $state<CodePreview | null>(null);
 	let failure = $state<unknown>(null);
 	let checking = $state(false);
-	/** Counts checks, so an answer that arrives after a newer check or after closing is dropped. */
-	let latest = 0;
+	/** Drops an answer that arrives after a newer check or after closing. */
+	const latest = latestCall();
 	/** Changes after every check, so the checkboxes follow the preview again if a re-check failed. */
 	let listKey = $state(0);
 
@@ -58,7 +59,7 @@
 
 	$effect(() => {
 		if (!open) {
-			latest++;
+			void latest();
 			code = '';
 			checkedCode = '';
 			preview = null;
@@ -70,21 +71,21 @@
 	/** Asks the daemon what the code would do; `select` re-asks after a row is ticked, since the
 	 * dependencies the change pulls in depend on the choice. */
 	async function check(select?: string[]) {
-		const mine = ++latest;
+		const current = latest();
 		const asked = select === undefined ? code.trim() : checkedCode;
 		checking = true;
 		failure = null;
 		try {
 			const answer = await mods.previewCode(id, asked, select);
-			if (mine !== latest) return;
+			if (!current()) return;
 			preview = answer;
 			checkedCode = asked;
 		} catch (err) {
-			if (mine !== latest) return;
+			if (!current()) return;
 			failure = err;
 			if (select === undefined) preview = null;
 		} finally {
-			if (mine === latest) {
+			if (current()) {
 				checking = false;
 				listKey++;
 			}

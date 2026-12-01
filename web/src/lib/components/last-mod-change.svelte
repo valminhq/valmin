@@ -5,6 +5,7 @@
 	import { formatInstant } from '#lib/format.js';
 	import { setups, type SavedSetup } from '#lib/api/setups.js';
 	import { changeSummary } from '#lib/compare.js';
+	import { latestCall } from '#lib/latest.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
 
@@ -32,7 +33,7 @@
 	let undoing = $state<SavedSetup | null>(null);
 	/** Whether the undo's rollback is running, which holds the panel open. */
 	let rolling = $state(false);
-	let request = 0;
+	const latest = latestCall();
 
 	const instanceId = $derived(instance.id);
 	// Reloads each time the installed list is read again, which every mod change does.
@@ -43,12 +44,12 @@
 
 	/** Reads the versions of server id, newest first. */
 	async function load(id: string) {
-		const mine = ++request;
+		const current = latest();
 		try {
 			const list = await setups.list(id);
-			if (mine === request) items = list.items;
+			if (current()) items = list.items;
 		} catch {
-			if (mine === request) items = null;
+			if (current()) items = null;
 		}
 	}
 

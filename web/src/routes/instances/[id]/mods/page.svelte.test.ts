@@ -1406,6 +1406,27 @@ describe('the mod screen', () => {
 			);
 		});
 
+		it('drops a check that answers after the dialog was closed', async () => {
+			await paste(manage);
+			let release: () => void = () => {};
+			const held = new Promise<void>((resolve) => (release = resolve));
+			daemon.on('POST', `${base}/code/preview`, async () => {
+				await held;
+				return Response.json(codePreview());
+			});
+			await click(screen.getByLabelText('Author-Old'));
+			await vi.waitFor(() =>
+				expect(daemon.requests('POST', `${base}/code/preview`)).toHaveLength(2)
+			);
+
+			await click(button('Cancel'));
+			release();
+			await flush();
+			await click(button('Update from code'));
+			await screen.findByLabelText('Profile code');
+			expect(screen.queryByTestId('code-rows')).toBeNull();
+		});
+
 		it('re-checks the code that was checked, not what has been typed since', async () => {
 			await paste(manage);
 			await fireEvent.input(screen.getByLabelText('Profile code'), { target: { value: 'other' } });
