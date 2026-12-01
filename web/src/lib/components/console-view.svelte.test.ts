@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConsoleBuffer } from '#lib/state/console.svelte.js';
 import { topics } from '#lib/socket/messages.js';
-import { click } from '#lib/testing/interact.js';
+import { click, flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import ConsoleView from './console-view.svelte';
 
@@ -49,7 +49,7 @@ function clipboard(writeText: (text: string) => Promise<void>) {
 }
 
 function deliver(message: Record<string, unknown>) {
-	socket.push(topics.console('i1'), message as never);
+	socket.push(message as never);
 }
 
 /** Renders a console holding `lines`, one per row, once they have been published. */
@@ -251,7 +251,7 @@ describe('copying the selected text', () => {
 		await open(sixty);
 		select(screen.getByText('Search the console'));
 
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await flush();
 		expect(disabled(COPY)).toBe(true);
 	});
 

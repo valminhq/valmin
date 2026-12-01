@@ -495,7 +495,7 @@ describe('Saved setups', () => {
 		serve({ state: 'stopped', result: preview({ stop_required: true }) });
 		await open();
 
-		socket.push('instance.inst-a.state', {
+		socket.push({
 			type: 'state',
 			instance: 'inst-a',
 			state: 'running',

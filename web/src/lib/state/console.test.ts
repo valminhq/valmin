@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerMessage } from '#lib/socket/messages.js';
+import { flush } from '#lib/testing/interact.js';
 
 /** The one socket, replaced by something that hands back the handler it was given. */
 let delivered: ((m: ServerMessage) => void) | null = null;
@@ -40,7 +41,7 @@ function line(seq: number, text: string): ServerMessage {
  * instead of one per line, which is what took 20 000 lines from 293 ms to 3.4 ms. So every
  * assertion about `rows` has to let a frame pass first, and `painted()` is that wait.
  */
-const painted = () => new Promise((r) => setTimeout(r, 0));
+const painted = () => flush();
 
 function open() {
 	const buffer = new ConsoleBuffer('i1');

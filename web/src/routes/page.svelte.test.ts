@@ -144,9 +144,9 @@ describe('the server list', () => {
 
 		await screen.findByRole('link', { name: 'inst-a' });
 		expect(within(card('inst-a')).getByText('111222')).toBeTruthy();
-		socket.push('instance.inst-a.state', { type: 'join_code', instance: 'inst-a', code: '333444' });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: '333444' });
 		await vi.waitFor(() => expect(within(card('inst-a')).getByText('333444')).toBeTruthy());
-		socket.push('instance.inst-a.state', { type: 'join_code', instance: 'inst-a', code: null });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: null });
 		await vi.waitFor(() => expect(within(card('inst-a')).queryByText('333444')).toBeNull());
 	});
 });

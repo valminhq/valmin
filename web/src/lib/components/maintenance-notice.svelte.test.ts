@@ -101,7 +101,7 @@ describe('the maintenance notice', () => {
 		await vi.waitFor(() => expect(daemon.requests('GET', '/schedules')).toHaveLength(1));
 
 		rows = [held({ kind: 'backup' })];
-		socket.push('instance.inst-a.state', { type: 'maintenance', instance: 'inst-a' });
+		socket.push({ type: 'maintenance', instance: 'inst-a' });
 		expect(
 			await screen.findByText('Scheduled backup is waiting for players to leave')
 		).toBeTruthy();

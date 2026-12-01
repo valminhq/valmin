@@ -99,9 +99,6 @@ async function open(
 	);
 }
 
-const push = (topic: string, message: Parameters<typeof socket.push>[1]) =>
-	socket.push(`instance.inst-a.${topic}`, message);
-
 beforeEach(() => {
 	daemon = new FakeDaemon();
 	daemon.install();
@@ -242,10 +239,10 @@ describe('the server page', () => {
 	it('shows the live crossplay join code, and drops it when the daemon clears it', async () => {
 		await open([actions.view], { row: instance({ state: 'running', crossplay: true }) });
 
-		push('state', { type: 'join_code', instance: 'inst-a', code: '482913' });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: '482913' });
 		expect(await screen.findByText('482913')).toBeTruthy();
 
-		push('state', { type: 'join_code', instance: 'inst-a', code: null });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: null });
 		await vi.waitFor(() => expect(screen.queryByText('482913')).toBeNull());
 	});
 
@@ -261,9 +258,9 @@ describe('the server page', () => {
 		await vi.waitFor(() => expect(reads()).toEqual([1, 1, 1, 1]));
 
 		for (let i = 0; i < 10; i++) {
-			push('state', { type: 'join_code', instance: 'inst-a', code: `${i}` });
+			socket.push({ type: 'join_code', instance: 'inst-a', code: `${i}` });
 		}
-		push('state', {
+		socket.push({
 			type: 'state',
 			instance: 'inst-a',
 			state: 'running',
@@ -272,7 +269,7 @@ describe('the server page', () => {
 		});
 		await vi.waitFor(() => expect(reads()).toEqual([1, 1, 1, 2]));
 
-		push('state', {
+		socket.push({
 			type: 'state',
 			instance: 'inst-a',
 			state: 'stopping',
@@ -290,7 +287,7 @@ describe('the server page', () => {
 		const players = (await screen.findByText('Players')).nextElementSibling;
 		await vi.waitFor(() => expect(text(players).trim()).toBe('—'));
 
-		push('stats', {
+		socket.push({
 			type: 'stats',
 			instance: 'inst-a',
 			ts: '2026-09-24T12:00:02Z',
@@ -315,7 +312,7 @@ describe('the server page', () => {
 		expect(screen.getByText('Received')).toBeTruthy();
 		expect(screen.getByText('Sent')).toBeTruthy();
 
-		push('stats', {
+		socket.push({
 			type: 'stats',
 			instance: 'inst-a',
 			ts: '2026-09-24T12:00:02Z',
@@ -417,7 +414,7 @@ describe('the operation history', () => {
 				next_cursor: 'cursor-2'
 			})
 		);
-		push('state', {
+		socket.push({
 			type: 'state',
 			instance: 'inst-a',
 			state: 'running',

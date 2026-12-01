@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backup, BackupRemoval } from '#lib/api/backups.js';
 import { actions, type Instance, type WorldOnDisk } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { click, text } from '#lib/testing/interact.js';
+import { click, flush, text } from '#lib/testing/interact.js';
 import { FakeDaemon, backup, instance, job, permissions } from '#lib/testing/daemon.js';
 import BackupsPanel from './backups-panel.svelte';
 
@@ -187,7 +187,7 @@ describe('the backups panel', () => {
 		await rerender({ instance: instance() });
 		await screen.findByText('Nothing has been backed up yet');
 		releaseOlder();
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(screen.getByText('Nothing has been backed up yet')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: /^Restore the backup from/ })).toBeNull();
@@ -214,7 +214,7 @@ describe('the backups panel', () => {
 		await vi.waitFor(() => expect(answers).toHaveLength(2));
 
 		answers[0]();
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 		expect(screen.queryByText('Nothing has been backed up yet')).toBeNull();
 
 		answers[1]();
@@ -255,7 +255,7 @@ describe('the backups panel', () => {
 		await rerender({ instance: instance() });
 		await screen.findByText('First2');
 		answerOlder();
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(screen.queryByText('Stale')).toBeNull();
 		expect(screen.getByRole('button', { name: 'Load older backups' })).toBeTruthy();
@@ -1000,7 +1000,7 @@ describe('the backups panel', () => {
 
 		const { socket } = await import('#lib/testing/socket.js');
 		status = 'succeeded';
-		socket.push('job.job-1', {
+		socket.push({
 			type: 'job',
 			id: 'job-1',
 			kind: 'backup',

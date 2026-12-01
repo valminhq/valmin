@@ -37,8 +37,8 @@ describe('job progress', () => {
 		render(JobProgress, { jobId: 'job-1', onfinish });
 
 		await vi.waitFor(() => expect(onfinish).toHaveBeenCalledTimes(1));
-		socket.push('job.job-1', done);
-		socket.push('job.job-1', { ...done, message: 'Done again' });
+		socket.push(done);
+		socket.push({ ...done, message: 'Done again' });
 		await screen.findByText(/Done again/);
 		expect(onfinish).toHaveBeenCalledTimes(1);
 	});
@@ -61,7 +61,7 @@ describe('job progress', () => {
 		await screen.findByText(/Copying/);
 		expect(screen.queryByRole('progressbar')).toBeTruthy();
 
-		socket.push('job.job-1', done);
+		socket.push(done);
 		await screen.findByText('Done');
 		expect(screen.queryByRole('progressbar')).toBeNull();
 	});

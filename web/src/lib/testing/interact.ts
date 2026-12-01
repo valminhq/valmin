@@ -25,3 +25,7 @@ export async function click(el: HTMLElement): Promise<void> {
 	el.click();
 	await tick();
 }
+
+/** Lets replies already answered land and the screen settle, so a test can then assert that
+ * something did not change. */
+export const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

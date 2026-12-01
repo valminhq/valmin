@@ -1,22 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeDaemon, instance } from '#lib/testing/daemon.js';
-import { socket } from '#lib/testing/socket.js';
+import { describe, expect, it, vi } from 'vitest';
+import { instance } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { instanceList } from './instances.svelte.js';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	instanceList.release();
-	socket.reset();
-	vi.unstubAllGlobals();
-});
+const daemon = useDaemon();
 
 describe('the instance list', () => {
 	// The next account to sign in on this tab is served its own list, not the last one's.

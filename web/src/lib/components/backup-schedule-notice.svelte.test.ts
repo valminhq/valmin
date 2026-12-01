@@ -4,7 +4,7 @@ import { actions, type Instance } from '#lib/api/instances.js';
 import type { ChainStep, Schedule } from '#lib/api/schedules.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, envelope, permissions } from '#lib/testing/daemon.js';
-import { click } from '#lib/testing/interact.js';
+import { click, flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import BackupScheduleNotice from './backup-schedule-notice.svelte';
 
@@ -98,7 +98,7 @@ describe('the backup schedule notice', () => {
 	])('says nothing and reads nothing %s', async (_name, allowed, inst) => {
 		session.permissions = permissions('inst-a', allowed);
 		render(BackupScheduleNotice, { instance: inst });
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(daemon.requests('GET', '/schedules')).toHaveLength(0);
 		expect(notice()).toBeNull();
@@ -138,7 +138,7 @@ describe('the backup schedule notice', () => {
 		await rerender({ instance: { ...instance, id: 'inst-b' } });
 		await vi.waitFor(() => expect(reads).toBe(2));
 		releaseFirst();
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(notice()).toBeNull();
 	});

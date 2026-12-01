@@ -7,6 +7,7 @@ import { instanceList } from '#lib/state/instances.svelte.js';
 import { FakeDaemon, gameOptions, instance, job, permissions } from '#lib/testing/daemon.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
+import { flush } from '#lib/testing/interact.js';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
@@ -138,7 +139,7 @@ describe('checking one code after another', () => {
 			expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Second')
 		);
 		answerFirst();
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(screen.queryByText('Someone-Stale')).toBeNull();
 		expect(screen.getByText('Smoothbrain-Sailing')).toBeTruthy();
@@ -180,7 +181,7 @@ describe('choosing an unreadable file while a code is checked', () => {
 		await fireEvent.change(input);
 		await screen.findByText(/could not be read as a template/);
 		answer();
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await flush();
 
 		expect(screen.queryByText('Smoothbrain-Sailing')).toBeNull();
 	});
