@@ -29,8 +29,33 @@ export default defineConfig(
 			'@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
 			'@typescript-eslint/no-non-null-assertion': 'error',
 			'svelte/prefer-const': 'error',
-			'svelte/no-target-blank': 'error'
+			'svelte/no-target-blank': 'error',
+			// The browser's dialog cannot say what is lost in the panel's words or style.
+			'no-restricted-globals': [
+				'error',
+				{ name: 'confirm', message: 'Confirm with <DestructiveConfirm> instead.' }
+			],
+			// Over plain HTTP the clipboard is refused, and only CopyButton shows that.
+			'no-restricted-properties': [
+				'error',
+				...['window', 'globalThis', 'self'].map((object) => ({
+					object,
+					property: 'confirm',
+					message: 'Confirm with <DestructiveConfirm> instead.'
+				})),
+				{ property: 'clipboard', message: 'Copy with <CopyButton> instead.' }
+			]
 		}
+	},
+	{
+		// The unsaved-changes guard must answer before a Back or Forward navigation continues,
+		// which only the browser's own dialog can do.
+		files: ['src/routes/+layout.svelte'],
+		rules: { 'no-restricted-globals': 'off' }
+	},
+	{
+		files: ['src/lib/components/copy-button.svelte', '**/*.test.ts'],
+		rules: { 'no-restricted-properties': 'off' }
 	},
 	{
 		// A test asserts what it set up, so a non-null assertion there states a fact.
