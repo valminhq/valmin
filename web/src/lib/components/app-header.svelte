@@ -13,12 +13,6 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Bug from '@lucide/svelte/icons/bug';
-	import UserRoundCog from '@lucide/svelte/icons/user-round-cog';
-	import Link from '@lucide/svelte/icons/link';
-	import ScrollText from '@lucide/svelte/icons/scroll-text';
-	import BellRing from '@lucide/svelte/icons/bell-ring';
-	import KeyRound from '@lucide/svelte/icons/key-round';
-	import PackageOpen from '@lucide/svelte/icons/package-open';
 	import LockKeyhole from '@lucide/svelte/icons/lock-keyhole';
 	import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
 	import Clock from '@lucide/svelte/icons/clock';
@@ -26,106 +20,19 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Moon from '@lucide/svelte/icons/moon';
 	import { setMode, userPrefersMode } from 'mode-watcher';
-	import Stethoscope from '@lucide/svelte/icons/stethoscope';
-	import CloudUpload from '@lucide/svelte/icons/cloud-upload';
-	import Bot from '@lucide/svelte/icons/bot';
-	import Zap from '@lucide/svelte/icons/zap';
-	import Users from '@lucide/svelte/icons/users';
-	import HardDrive from '@lucide/svelte/icons/hard-drive';
-	import { adminPageActions } from '#lib/admin-pages.js';
+	import { adminGroups, adminPages } from '#lib/admin-pages.js';
 
 	// Visibility comes from the granted actions, never from a role name (`09 §4`).
 	const granted = $derived(session.allowedGlobally());
 	const adminLinks = $derived(
-		[
-			{
-				href: resolve('admin/users'),
-				label: 'Users',
-				group: 'People',
-				icon: UserRoundCog,
-				visible: granted.includes(adminPageActions.users)
-			},
-			{
-				href: resolve('admin/invites'),
-				label: 'Invites',
-				group: 'People',
-				icon: Link,
-				visible: granted.includes(adminPageActions.invites)
-			},
-			{
-				href: resolve('admin/players'),
-				label: 'Players',
-				group: 'People',
-				icon: Users,
-				visible: granted.includes(adminPageActions.players)
-			},
-			{
-				href: resolve('admin/audit'),
-				label: 'Audit log',
-				group: 'System',
-				icon: ScrollText,
-				visible: granted.includes(adminPageActions.audit)
-			},
-			{
-				href: resolve('admin/remote-backups'),
-				label: 'Remote backups',
-				group: 'Integrations',
-				icon: CloudUpload,
-				visible: granted.includes(adminPageActions['remote-backups'])
-			},
-			{
-				href: resolve('admin/webhooks'),
-				label: 'Notifications',
-				group: 'Integrations',
-				icon: BellRing,
-				visible: granted.includes(adminPageActions.webhooks)
-			},
-			{
-				href: resolve('admin/shutdowns'),
-				label: 'Power cuts',
-				group: 'System',
-				icon: Zap,
-				visible: granted.includes(adminPageActions.shutdowns)
-			},
-			{
-				href: resolve('admin/discord'),
-				label: 'Discord bot',
-				group: 'Integrations',
-				icon: Bot,
-				visible: granted.includes(adminPageActions.discord)
-			},
-			{
-				href: resolve('admin/diagnostics'),
-				label: 'Diagnostics',
-				group: 'System',
-				icon: Stethoscope,
-				visible: granted.includes(adminPageActions.diagnostics)
-			},
-			{
-				href: resolve('admin/cache'),
-				label: 'Cache',
-				group: 'System',
-				icon: HardDrive,
-				visible: granted.includes(adminPageActions.cache)
-			},
-			{
-				href: resolve('admin/export'),
-				label: 'Export installation',
-				group: 'Advanced',
-				icon: PackageOpen,
-				visible: granted.includes(adminPageActions.export)
-			},
-			{
-				href: resolve('admin/keys'),
-				label: 'Encryption keys',
-				group: 'Advanced',
-				icon: KeyRound,
-				visible: granted.includes(adminPageActions.keys)
-			}
-		].filter((link) => link.visible)
+		adminPages.flatMap((p) =>
+			p.menu && granted.includes(p.action)
+				? [{ href: resolve(p.route), label: p.label, ...p.menu }]
+				: []
+		)
 	);
 	const groups = $derived(
-		['People', 'Integrations', 'System', 'Advanced']
+		adminGroups
 			.map((name) => ({ name, links: adminLinks.filter((link) => link.group === name) }))
 			.filter((group) => group.links.length > 0)
 	);

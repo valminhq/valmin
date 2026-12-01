@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { adminPageActions } from '#lib/admin-pages.js';
+import { adminPages } from '#lib/admin-pages.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { permissions } from '#lib/testing/daemon.js';
@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe('the admin layout', () => {
 	// The daemon answers 404 to a member; the page must not render its forms around that.
-	it.each(Object.entries(adminPageActions))(
+	it.each(adminPages.map((p) => [p.route.slice('/admin/'.length), p.action]))(
 		'renders %s only for a holder of %s',
 		(segment, action) => {
 			at(segment);
@@ -44,7 +44,11 @@ describe('the admin layout', () => {
 
 	it('answers not found for an admin path it does not know', () => {
 		at('nowhere');
-		session.permissions = permissions('', [], Object.values(adminPageActions));
+		session.permissions = permissions(
+			'',
+			[],
+			adminPages.map((p) => p.action)
+		);
 		render(Layout, { children });
 		expect(screen.getByText('Page not found')).toBeTruthy();
 	});
@@ -69,6 +73,6 @@ describe('the admin layout', () => {
 			(path) => path.split('/')[1]
 		);
 		expect(routes.length).toBeGreaterThan(0);
-		for (const segment of routes) expect(adminPageActions, segment).toHaveProperty([segment]);
+		expect(adminPages.map((p) => p.route.slice('/admin/'.length)).sort()).toEqual(routes.sort());
 	});
 });
