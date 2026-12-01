@@ -1,6 +1,23 @@
 // Browser copies of the daemon's launch and join-address rules, so a form can say what is wrong
 // before it is sent. The daemon checks again; these only spare a round trip.
 
+/** The shortest server password, used until the daemon's own limit has been read. */
+export const MIN_PASSWORD_FALLBACK = 5;
+
+/** What is wrong with a server password, or undefined when nothing is. An empty one is fine. */
+export function passwordProblem(o: {
+	password: string;
+	min: number;
+	serverName: string;
+	worldName: string;
+}): string | undefined {
+	if (o.password && o.password.length < o.min) return `At least ${o.min} characters.`;
+	if (passwordInName(o.password, o.serverName, o.worldName)) {
+		return 'Must not appear inside the server name or the world name.';
+	}
+	return undefined;
+}
+
 /** Whether password appears inside the server or world name, as the game refuses it. */
 export function passwordInName(password: string, serverName: string, worldName: string): boolean {
 	return password !== '' && (serverName.includes(password) || worldName.includes(password));

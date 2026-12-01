@@ -11,7 +11,7 @@ import {
 	type PatchInstance,
 	type WatchdogMode
 } from '#lib/api/instances.js';
-import { passwordInName, validJoinHost } from '#lib/launch-rules.js';
+import { passwordProblem, validJoinHost } from '#lib/launch-rules.js';
 import { cpuProblem, memoryProblem } from '#lib/limits.js';
 import { decodeModifiers, setModifiers, type Modifiers } from '#lib/modifiers.js';
 
@@ -175,11 +175,13 @@ export function settingsProblems(
 	limits: SettingsLimits
 ): Partial<Record<SettingsField, string>> {
 	const problems: Partial<Record<SettingsField, string>> = {};
-	if (d.password && d.password.length < limits.minPassword) {
-		problems.password = `At least ${limits.minPassword} characters.`;
-	} else if (passwordInName(d.password, d.serverName.trim(), limits.worldName)) {
-		problems.password = 'Must not appear inside the server name or the world name.';
-	}
+	const password = passwordProblem({
+		password: d.password,
+		min: limits.minPassword,
+		serverName: d.serverName.trim(),
+		worldName: limits.worldName
+	});
+	if (password) problems.password = password;
 	if (d.joinHost.trim() !== '' && !validJoinHost(d.joinHost.trim())) {
 		problems.join_host =
 			'Enter a host name or IP address without a port or http://, such as play.example.com.';
