@@ -189,7 +189,6 @@ export interface InstalledMods {
 	plugin_load: PluginLoad | null;
 }
 
-/** What a change does to one package's installed version. */
 /** What a queued mod change does to its package. */
 export type QueuedModAction = 'install' | 'uninstall' | 'enable' | 'disable';
 
@@ -206,6 +205,7 @@ export interface QueuedMod {
 	created_at: string;
 }
 
+/** What a change does to one package's installed version. */
 export type ModChange = 'none' | 'install' | 'upgrade' | 'downgrade';
 
 /** Keep files no installed mod owns, or let the mod replace and own them. */

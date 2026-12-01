@@ -44,14 +44,6 @@ export interface MyPermissions {
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
-/**
- * A job, as `11 §3`'s 202 stub and as the resource `GET /jobs/{id}` returns — the same
- * shape, grown.
- *
- * The identifier is `job_id` here and `id` on the socket's `job` message (`04 §4`). Two
- * spellings for one value is not a mistake to tidy: both are the specification, and the one
- * place that has to know is the reconciliation in jobs.ts.
- */
 /** Lets an action that needs a stopped server stop a running one first, and start it again
  * once done when `start` is set. Ignored on a stopped server. */
 export interface AroundStop {
@@ -65,6 +57,11 @@ export interface PlayerWait {
 	wait_minutes: number;
 }
 
+/**
+ * A job, as a 202 stub and as the resource `GET /jobs/{id}` returns: the same shape, grown.
+ * The identifier is `job_id` here and `id` on the socket's `job` message; jobs.ts reconciles
+ * the two.
+ */
 export interface Job {
 	job_id: string;
 	kind: string;
