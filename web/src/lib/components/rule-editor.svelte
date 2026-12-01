@@ -1,21 +1,6 @@
 <script lang="ts">
-	import type {
-		AlertRule,
-		CreateAlertRule,
-		NotificationsApi,
-		RuleKind,
-		Webhook
-	} from '#lib/api/notifications.js';
-	import { viewerZone } from '#lib/format.js';
-	import {
-		DEFAULT_STYLE,
-		MAX_TEMPLATE,
-		expand,
-		styleOf,
-		styleParams,
-		type MessageStyle,
-		type NotifyEvent
-	} from '#lib/message.js';
+	import type { AlertRule, NotificationsApi, RuleKind, Webhook } from '#lib/api/notifications.js';
+	import { expand } from '#lib/message.js';
 	import {
 		DEFAULT_CRASH_COUNT,
 		DEFAULT_CRASH_WINDOW_MINUTES,
@@ -25,12 +10,20 @@
 		HOST_WIDE,
 		NOTIFY_EVENTS,
 		TIMED,
-		clock,
 		eventOf,
-		isCondition,
-		minutesOf,
-		withoutFields
+		isCondition
 	} from '#lib/notification-events.js';
+	import {
+		badCount,
+		badFactor,
+		badMinutes,
+		badQuiet,
+		blankDraft,
+		fromRule,
+		ruleBody,
+		ruleProblem,
+		type RuleDraft
+	} from '#lib/rule-draft.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -45,27 +38,6 @@
 	import QuietHoursFields from '#lib/components/quiet-hours-fields.svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Send from '@lucide/svelte/icons/send';
-
-	interface Quiet {
-		on: boolean;
-		start: string;
-		end: string;
-		zone: string;
-	}
-
-	/** A rule as the form holds it. Thresholds as typed: null is an empty field, the default. */
-	interface Draft {
-		kind: RuleKind | null;
-		channels: string[];
-		template: string;
-		style: MessageStyle;
-		quiet: Quiet;
-		crashCount: number | null;
-		crashWindowMinutes: number | null;
-		stuckMinutes: number | null;
-		staleFactor: number | null;
-		timezone: string;
-	}
 
 	/**
 	 * Adds, edits and duplicates an alert rule in a dialog: first the event, then where it posts,
@@ -93,11 +65,10 @@
 
 	const zones =
 		typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
-	const noQuiet = (): Quiet => ({ on: false, start: '22:00', end: '07:00', zone: viewerZone() });
 
 	let open = $state(false);
 	let editing = $state<AlertRule | null>(null);
-	let draft = $state<Draft>(blank());
+	let draft = $state<RuleDraft>(blankDraft([]));
 	let baseline = $state('');
 	let saving = $state(false);
 	let failure = $state<unknown>(null);
@@ -106,7 +77,7 @@
 	const event = $derived(draft.kind ? eventOf(draft.kind) : null);
 	const offered = $derived(NOTIFY_EVENTS.filter((e) => hostWide || !HOST_WIDE.includes(e.kind)));
 	const dirty = $derived(open && JSON.stringify(draft) !== baseline);
-	const problem = $derived(event ? problemOf(event) : '');
+	const problem = $derived(event ? ruleProblem(draft, event) : '');
 	const previewServer = $derived(
 		event && HOST_WIDE.includes(event.kind) ? '' : server || 'Your server'
 	);
@@ -130,50 +101,11 @@
 
 	function start(target: AlertRule | null, source: AlertRule | null) {
 		editing = target;
-		draft = source ? fromRule(source) : blank();
+		draft = source ? fromRule(source) : blankDraft(channels);
 		baseline = JSON.stringify(draft);
 		failure = null;
 		tests = [];
 		open = true;
-	}
-
-	function blank(): Draft {
-		return {
-			kind: null,
-			channels: channels?.length === 1 ? [channels[0].id] : [],
-			template: '',
-			style: DEFAULT_STYLE,
-			quiet: noQuiet(),
-			crashCount: null,
-			crashWindowMinutes: null,
-			stuckMinutes: null,
-			staleFactor: null,
-			timezone: ''
-		};
-	}
-
-	/** A stored rule as the form holds it. A rule that hid fields before templates could gets the
-	 * default template without their lines. */
-	function fromRule(rule: AlertRule): Draft {
-		const p = rule.params;
-		const minutes = (seconds?: number) => (seconds === undefined ? null : seconds / 60);
-		const { quiet_start_minutes: from, quiet_end_minutes: until, quiet_timezone: zone } = rule;
-		return {
-			kind: rule.condition_kind,
-			channels: [...rule.webhook_ids],
-			template:
-				p.template || withoutFields(eventOf(rule.condition_kind).template, p.hidden_fields ?? []),
-			style: styleOf(p),
-			quiet:
-				from === null || until === null || !zone
-					? noQuiet()
-					: { on: true, start: clock(from), end: clock(until), zone },
-			crashCount: p.crash_count ?? null,
-			crashWindowMinutes: minutes(p.crash_window_seconds),
-			stuckMinutes: minutes(p.stuck_after_seconds),
-			staleFactor: p.stale_factor ?? null,
-			timezone: p.timezone ?? ''
-		};
 	}
 
 	function choose(kind: RuleKind) {
@@ -181,65 +113,12 @@
 		draft.template = eventOf(kind).template;
 	}
 
-	/** The rule as it is sent. The default message is stored as no template, so a better default
-	 * reaches the rule too. */
-	function bodyOf(e: NotifyEvent): CreateAlertRule {
-		const d = draft;
-		const seconds = (minutes: number | null) =>
-			minutes === null ? undefined : Math.round(minutes * 60);
-		const params: AlertRule['params'] = {};
-		if (e.kind === 'crash_loop') {
-			if (d.crashCount !== null) params.crash_count = d.crashCount;
-			if (d.crashWindowMinutes !== null)
-				params.crash_window_seconds = seconds(d.crashWindowMinutes);
-		} else if (e.kind === 'job_stuck') {
-			if (d.stuckMinutes !== null) params.stuck_after_seconds = seconds(d.stuckMinutes);
-		} else if (e.kind === 'stale_backup') {
-			if (d.staleFactor !== null) params.stale_factor = d.staleFactor;
-		}
-		if (TIMED.includes(e.kind) && d.timezone.trim()) params.timezone = d.timezone.trim();
-		const template = d.template.trim();
-		if (template && template !== e.template) params.template = template;
-		return {
-			condition_kind: e.kind,
-			webhook_ids: d.channels,
-			params: { ...params, ...styleParams(d.style) },
-			quiet_start_minutes: d.quiet.on ? minutesOf(d.quiet.start) : 0,
-			quiet_end_minutes: d.quiet.on ? minutesOf(d.quiet.end) : 0,
-			quiet_timezone: d.quiet.on ? d.quiet.zone.trim() : ''
-		};
-	}
-
-	// Mirrors the daemon: counts and durations are 0 or more, a stale factor 0 or above 1, and a
-	// window whose start equals its end is empty.
-	const badCount = (n: number | null) => n !== null && !(Number.isInteger(n) && n >= 0);
-	const badMinutes = (m: number | null) => m !== null && !(m >= 0);
-	const badFactor = (f: number | null) => f !== null && f !== 0 && !(f > 1);
-	const badQuiet = (q: Quiet) =>
-		q.on && (q.start === '' || q.end === '' || q.zone.trim() === '' || q.start === q.end);
-
-	/** Why the rule cannot be saved yet, or ''. */
-	function problemOf(e: NotifyEvent): string {
-		const d = draft;
-		if (d.channels.length === 0) return 'Choose at least one channel to post to.';
-		if (d.template.length > MAX_TEMPLATE)
-			return `The message can be at most ${MAX_TEMPLATE} characters.`;
-		if (badQuiet(d.quiet)) return 'Quiet hours need a start, a different end and a timezone.';
-		if (
-			(e.kind === 'crash_loop' && (badCount(d.crashCount) || badMinutes(d.crashWindowMinutes))) ||
-			(e.kind === 'job_stuck' && badMinutes(d.stuckMinutes)) ||
-			(e.kind === 'stale_backup' && badFactor(d.staleFactor))
-		)
-			return 'Check the numbers.';
-		return '';
-	}
-
 	async function save() {
 		if (!event || problem) return;
 		saving = true;
 		failure = null;
 		try {
-			const body = bodyOf(event);
+			const body = ruleBody(draft, event);
 			if (editing) await api.rules.update(editing.id, body);
 			else await api.rules.create(body);
 			open = false;
@@ -259,7 +138,7 @@
 	async function sendTest() {
 		if (!event || testing) return;
 		const e = event;
-		const params = bodyOf(e).params ?? {};
+		const params = ruleBody(draft, e).params ?? {};
 		failure = null;
 		testing = true;
 		try {
