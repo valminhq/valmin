@@ -368,6 +368,55 @@ describe('the rules for every server', () => {
 		expect(daemon.requests('POST', '/admin/alert-rules'), 'a test saves nothing').toHaveLength(0);
 	});
 
+	it('holds Send test until the daemon answers', async () => {
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		daemon.on('POST', '/admin/alert-rules/test', async () => {
+			await answered;
+			return Response.json({ job_id: 'job-1', status: 'queued' }, { status: 202 });
+		});
+		await open([actions.panelSettings]);
+		await screen.findAllByText('Ops channel');
+		await click(screen.getByRole('button', { name: 'Add rule' }));
+		const dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByTestId('pick-crash_loop'));
+		const send = within(dialog).getByRole('button', { name: 'Send test' }) as HTMLButtonElement;
+
+		await click(send);
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/admin/alert-rules/test')).toHaveLength(1)
+		);
+		expect(send.disabled).toBe(true);
+		answer();
+	});
+
+	// A channel that refuses its test does not hide the tests already queued on the others.
+	it('keeps the queued tests when one channel refuses', async () => {
+		const backup = webhook({ id: 'wh-2', name: 'Backup channel' });
+		daemon.on('POST', '/admin/alert-rules/test', ({ body }) =>
+			(body as { webhook_id: string }).webhook_id === 'wh-1'
+				? Response.json({ job_id: 'job-1', status: 'queued' }, { status: 202 })
+				: envelope(409, 'invalid_state', 'That channel is paused.')
+		);
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json({ job_id: 'job-1', kind: 'notify_test', status: 'running', progress: 0 })
+		);
+		await open([actions.panelSettings], [], [], [ops, backup]);
+		await screen.findAllByText('Ops channel');
+		await click(screen.getByRole('button', { name: 'Add rule' }));
+		const dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByTestId('pick-crash_loop'));
+		for (const name of ['Ops channel', 'Backup channel']) {
+			const box = within(dialog).getByRole('checkbox', { name }) as HTMLInputElement;
+			if (!box.checked) await click(box);
+		}
+
+		await click(within(dialog).getByRole('button', { name: 'Send test' }));
+
+		expect(await within(dialog).findByText('That channel is paused.')).toBeTruthy();
+		expect(within(dialog).getByText('Test to Ops channel')).toBeTruthy();
+	});
+
 	it('pauses a rule from its switch', async () => {
 		await open([actions.panelSettings], [], [rule()]);
 		daemon.on('PATCH', '/admin/alert-rules/rule-1', () => Response.json(rule({ enabled: false })));

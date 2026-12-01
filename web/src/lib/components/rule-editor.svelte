@@ -251,15 +251,19 @@
 		}
 	}
 
+	/** True while a test is being sent, so it is not sent twice. */
+	let testing = $state(false);
+
 	/** Posts the message this rule would send, over the preview's sample values, to each chosen
-	 * channel. */
+	 * channel. A channel that refuses is reported without hiding the tests queued on the others. */
 	async function sendTest() {
-		if (!event) return;
+		if (!event || testing) return;
 		const e = event;
 		const params = bodyOf(e).params ?? {};
 		failure = null;
+		testing = true;
 		try {
-			tests = await Promise.all(
+			const results = await Promise.allSettled(
 				draft.channels.map(async (id) => ({
 					id,
 					name: channels.find((c) => c.id === id)?.name ?? id,
@@ -273,8 +277,11 @@
 					).job_id
 				}))
 			);
-		} catch (err) {
-			failure = err;
+			tests = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+			const refused = results.find((r) => r.status === 'rejected');
+			if (refused) failure = refused.reason;
+		} finally {
+			testing = false;
 		}
 	}
 
@@ -492,7 +499,7 @@
 					{/if}
 					<Button
 						variant="outline"
-						disabled={draft.channels.length === 0 || problem !== ''}
+						disabled={draft.channels.length === 0 || problem !== '' || testing}
 						onclick={sendTest}
 					>
 						<Send /> Send test
