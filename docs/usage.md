@@ -1525,7 +1525,8 @@ from an invite, one recovered from the command line, and a member signed in by a
 **Give server access** (the server icon) on a member opens one list of the servers, where
 you choose **No access**, **Viewer** or **Operator** on each and save them together. Extra
 capabilities a server already gives that member stay as they are; set those on the
-server's **Panel access** page.
+server's **Panel access** page. A server whose grant has expired shows **No access**, and
+giving access there replaces the expired grant with a new one without extra capabilities.
 
 Making someone an administrator, disabling their sign-in and resetting their password each
 ask you to confirm first, and each ends that account's sessions. Changing an administrator

@@ -223,6 +223,35 @@ describe('giving a member access on several servers', () => {
 		expect(daemon.requests('PUT', '/instances/inst-b/grants/u-c')).toHaveLength(0);
 	});
 
+	it('gives access over an expired grant by removing it and granting afresh', async () => {
+		daemon.on('GET', '/instances/inst-b/grants', () =>
+			grantPage([{ ...grant('u-b', 'inst-b', 'viewer'), expires_at: '2026-01-01T00:00:00Z' }])
+		);
+		daemon.on('DELETE', '/instances/inst-b/grants/u-b', () => new Response(null, { status: 204 }));
+		daemon.on('PUT', '/instances/inst-b/grants/u-b', () =>
+			Response.json(grant('u-b', 'inst-b', 'operator'), { status: 201 })
+		);
+		await open();
+
+		await click(within(row('bob')).getByRole('button', { name: 'Give bob server access' }));
+		const dialog = await screen.findByRole('dialog');
+		expect((within(dialog).getByLabelText('Beta') as HTMLSelectElement).value).toBe('none');
+		await fireEvent.change(within(dialog).getByLabelText('Beta'), {
+			target: { value: 'operator' }
+		});
+		await click(within(dialog).getByRole('button', { name: 'Save access' }));
+
+		await vi.waitFor(() =>
+			expect(daemon.requests('PUT', '/instances/inst-b/grants/u-b')).toHaveLength(1)
+		);
+		expect(daemon.requests('DELETE', '/instances/inst-b/grants/u-b')[0].headers['If-Match']).toBe(
+			'"v1"'
+		);
+		const granted = daemon.requests('PUT', '/instances/inst-b/grants/u-b')[0];
+		expect(granted.body).toEqual({ role: 'operator', perms: [] });
+		expect(granted.headers['If-None-Match']).toBe('*');
+	});
+
 	it('offers nothing to an administrator, who reaches every server already', async () => {
 		await open();
 		expect(within(row('root')).queryByRole('button', { name: /server access/ })).toBeNull();
@@ -330,6 +359,26 @@ describe('confirming risky changes', () => {
 		await click(within(dialog).getByRole('button', { name: 'Reset password' }));
 		await screen.findByText('Copy this password now');
 		expect(reset).toHaveBeenCalledOnce();
+	});
+
+	it('hides a shown password once another change is made', async () => {
+		daemon.on('POST', '/users/u-a/password/reset', () => Response.json({ password: 'fresh' }));
+		daemon.on('PATCH', '/users/u-b', (request) =>
+			Response.json(user('u-b', 'bob', request.body as Partial<User>))
+		);
+		await open();
+
+		await click(within(row('alice')).getByRole('button', { name: "Reset alice's password" }));
+		await click(
+			within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset password' })
+		);
+		await screen.findByText('Copy this password now');
+
+		await click(within(row('bob')).getByRole('button', { name: 'Disable sign-in for bob' }));
+		await click(
+			within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disable sign-in' })
+		);
+		await vi.waitFor(() => expect(screen.queryByText('Copy this password now')).toBeNull());
 	});
 
 	it('disables sign-in only after confirming, and leaves it on when cancelled', async () => {
