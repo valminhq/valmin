@@ -12,7 +12,17 @@
 		type ConfigSchema,
 		type ConfigValue
 	} from '#lib/api/configs.js';
-	import { hasSettings, newerModVersion, revisionLabel } from '#lib/config-files.js';
+	import {
+		defaultsOf,
+		differingFields,
+		filterSections,
+		hasSettings,
+		newerModVersion,
+		pickCompare,
+		revisionLabel,
+		valuesOf
+	} from '#lib/config-files.js';
+	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
@@ -42,7 +52,7 @@
 	let failure = $state<unknown>(null);
 	let query = $state('');
 	let reviewing = $state(false);
-	let loadRequest = 0;
+	const latest = latestCall();
 
 	/**
 	 * What the form holds, and what the file held when it was read. Two maps rather than a list
@@ -81,11 +91,7 @@
 	/** Settings whose value in the reference differs from the file. Compared against the file
 	 * rather than the pending edits, so the list does not shift while the operator types. Keys
 	 * the file no longer has are dropped, since restoring one would patch nothing. */
-	const differences = $derived(
-		Object.keys(refValues).filter(
-			(field) => field in original && String(refValues[field]) !== String(original[field])
-		)
-	);
+	const differences = $derived(differingFields(refValues, original));
 
 	const allowed = $derived(session.allowed(id));
 	const canEdit = $derived(allowed.includes(actions.configEdit));
@@ -123,23 +129,8 @@
 		return apiError?.field(field) ?? '';
 	}
 
-	const needle = $derived(query.trim().toLowerCase());
-	/** The file as it will be shown: sections keep their order and names, and one with nothing
-	 * matching the filter drops out. */
-	const shown = $derived(
-		(schema?.sections ?? [])
-			.map((section) => ({
-				...section,
-				settings: section.settings.filter(
-					(s) =>
-						!needle ||
-						s.key.toLowerCase().includes(needle) ||
-						s.description.toLowerCase().includes(needle) ||
-						section.name.toLowerCase().includes(needle)
-				)
-			}))
-			.filter((section) => section.settings.length > 0)
-	);
+	/** The file as it will be shown under the filter. */
+	const shown = $derived(filterSections(schema?.sections ?? [], query));
 
 	// Subscribe, then fetch (G3, `14 §7.2`). The state topic is what tells this page the server
 	// was started from another tab, which disables the form instead of failing the save.
@@ -193,7 +184,7 @@
 	});
 
 	async function load(targetID: string, targetFile: string) {
-		const request = ++loadRequest;
+		const current = latest();
 		loading = true;
 		try {
 			const [nextInstance, nextSchema, nextHistory] = await Promise.all([
@@ -204,54 +195,18 @@
 					.then((read) => read.items)
 					.catch(() => [])
 			]);
-			if (request !== loadRequest) return;
+			if (!current()) return;
 			instance = nextInstance;
 			if (nextSchema) take(nextSchema);
 			history = nextHistory;
 			compare = pickCompare(nextHistory, compare, !hasSettings(targetFile));
 			failure = null;
 		} catch (err) {
-			if (request !== loadRequest) return;
+			if (!current()) return;
 			failure = err;
 		} finally {
-			if (request === loadRequest) loading = false;
+			if (current()) loading = false;
 		}
-	}
-
-	/**
-	 * What to compare against after a load: the current choice while it still applies, otherwise
-	 * the version a mod update replaced, otherwise the baseline. A file with no history compares
-	 * against nothing until one is chosen.
-	 */
-	function pickCompare(items: ConfigRevision[], current: string, textFile: boolean): string {
-		if (current === 'off' || items.some((rev) => rev.id === current)) return current;
-		if (current === 'defaults' && !textFile) return current;
-		if (items[0]?.source === 'mod' && items[0].replaced_edits && items[1]) return items[1].id;
-		return items.find((rev) => rev.baseline)?.id ?? 'off';
-	}
-
-	/** Each setting's declared default, keyed like the form. A setting the file declared no
-	 * metadata for has no known default and is left out. */
-	function defaultsOf(read: ConfigSchema | null): Record<string, ConfigValue> {
-		const values: Record<string, ConfigValue> = {};
-		for (const section of read?.sections ?? []) {
-			for (const setting of section.settings) {
-				if (setting.type !== '') values[fieldOf(section.name, setting.key)] = setting.default;
-			}
-		}
-		return values;
-	}
-
-	/** Each setting's value, keyed like the form. A withheld value is left out, so it is never
-	 * compared, listed as a difference or sent back. */
-	function valuesOf(read: ConfigSchema): Record<string, ConfigValue> {
-		const values: Record<string, ConfigValue> = {};
-		for (const section of read.sections) {
-			for (const setting of section.settings) {
-				if (setting.current !== null) values[fieldOf(section.name, setting.key)] = setting.current;
-			}
-		}
-		return values;
 	}
 
 	function take(read: ConfigSchema) {
