@@ -570,6 +570,8 @@
 				<Button variant="outline" onclick={closeConfirm}>Cancel</Button>
 				<Button
 					onclick={() => {
+						// A second click before the dialog unmounts must not run the change twice.
+						if (!confirmOpen) return;
 						closeConfirm();
 						void change.run();
 					}}>{change.confirmLabel}</Button
