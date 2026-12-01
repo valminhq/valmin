@@ -1009,6 +1009,50 @@ describe('the mod screen', () => {
 		});
 	});
 
+	it('reads the changelog of the version now picked, not the one picked before', async () => {
+		await open(manage, { mods: [installed({ version: '1.0.0' })] });
+		daemon.on('GET', '/mods/Author/Sailing', () =>
+			Response.json({
+				...summary({ full_name: 'Author-Sailing', name: 'Sailing' }),
+				versions: ['1.2.0', '1.1.0', '1.0.0'].map((version) => ({
+					version,
+					source: 'thunderstore',
+					dependencies: []
+				}))
+			})
+		);
+		daemon.on('POST', `${base}/resolve`, (request) => {
+			const version = (request.body as { version: string }).version;
+			return Response.json({
+				...noChange,
+				nodes: [node({ full_name: 'Author-Sailing', from_version: '1.0.0', version })]
+			});
+		});
+		const changelog = `${base}/Author-Sailing/changelog`;
+		daemon.on('GET', changelog, (request) => {
+			const version = request.query.get('version');
+			return Response.json({
+				version,
+				text: `Notes for ${version}`,
+				truncated: false,
+				registry_url: ''
+			});
+		});
+
+		await click(await rowAction('Author-Sailing', 'Change version'));
+		const dialog = await screen.findByRole('dialog');
+		await choose(await within(dialog).findByLabelText('Version'), '1.2.0');
+		await click(await within(dialog).findByText('Changelog'));
+		expect(await within(dialog).findByText('Notes for 1.2.0')).toBeTruthy();
+
+		await choose(within(dialog).getByLabelText('Version'), '1.1.0');
+		await vi.waitFor(() => expect(text(dialog)).toContain('1.0.0 → 1.1.0'));
+		await click(within(dialog).getByText('Changelog'));
+
+		expect(await within(dialog).findByText('Notes for 1.1.0')).toBeTruthy();
+		expect(within(dialog).queryByText('Notes for 1.2.0')).toBeNull();
+	});
+
 	it('names what a change would break and will not apply it', async () => {
 		await open(manage, { mods: [] });
 		daemon.on('POST', `${base}/resolve`, () =>
