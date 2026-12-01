@@ -635,6 +635,11 @@ describe('entries the summary cannot read', () => {
 			'a panel operation without a sentence',
 			{ action: 'panel.settings', detail: '{"operation":"frobnicate"}' },
 			'Alex: Panel settings: {"operation":"frobnicate"}'
+		],
+		[
+			'a player list saved',
+			{ action: 'instances.players.bannedlist.txt.write', detail: '3 entries' },
+			'Alex: Banned list edited: 3 entries'
 		]
 	];
 
@@ -679,6 +684,12 @@ describe('entries the summary cannot read', () => {
 			'jobs.cancel',
 			{ job_id: 'j-1' },
 			'Alex cancelled a background job on Viking World'
+		],
+		[
+			'schedule steps that are not objects',
+			'schedules.update',
+			{ kind: 'chain', changes: [{ field: 'steps', from: '', to: '{"steps":[null,1]}' }] },
+			'Alex changed the sequence schedule on Viking World: steps to ""'
 		],
 		[
 			'a field that is an object',

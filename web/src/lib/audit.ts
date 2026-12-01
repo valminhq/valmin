@@ -45,6 +45,9 @@ const LABELS: Record<string, string> = {
 	'instances.configs.write': 'Config file edited',
 	'instances.configs.delete': 'Config file deleted',
 	'instances.commands.send': 'Command sent',
+	'instances.players.adminlist.txt.write': 'Admins list edited',
+	'instances.players.bannedlist.txt.write': 'Banned list edited',
+	'instances.players.permittedlist.txt.write': 'Allowlist edited',
 	'schedules.create': 'Schedule created',
 	'schedules.update': 'Schedule changed',
 	'schedules.delete': 'Schedule deleted',
@@ -149,6 +152,10 @@ const text = (value: unknown): string =>
 
 const objects = (value: unknown): Detail[] => (Array.isArray(value) ? value.filter(isObject) : []);
 
+/** Whether a recorded schedule step can be described; anything else is skipped. */
+const isStep = (value: unknown): value is ChainStep =>
+	isObject(value) && typeof value.type === 'string';
+
 /** A value as it reads in a change: absent and empty are said so rather than left blank. */
 function show(value: unknown): string {
 	if (value === undefined || value === null) return '(none)';
@@ -194,7 +201,7 @@ function changePhrase(row: ChangeRow): string {
 function schedulePhrase(row: ChangeRow): string {
 	const steps = row.field === 'steps' ? parse(row.to)?.steps : undefined;
 	return Array.isArray(steps)
-		? `steps to "${describeSteps(steps as ChainStep[])}"`
+		? `steps to "${describeSteps(steps.filter(isStep))}"`
 		: changePhrase(row);
 }
 
