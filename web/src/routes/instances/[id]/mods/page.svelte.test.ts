@@ -566,6 +566,37 @@ describe('the mod screen', () => {
 		await vi.waitFor(() => expect(daemon.requests('GET', base)).toHaveLength(2));
 	});
 
+	// Each read clears only its own error, so a refused change stays on screen until the
+	// operator acts again.
+	it('keeps a refused change on screen across a search and a server state change', async () => {
+		await open(manage, { row: instance({ state: 'running' }) });
+		daemon.on('POST', `${base}/queue`, () =>
+			envelope(409, 'invalid_state', 'The queue cannot take this change.')
+		);
+		await click(await rowAction('Author-Sailing', 'Disable'));
+		await screen.findByText('The queue cannot take this change.');
+
+		await browse();
+		const searches = daemon.requests('GET', '/mods/search').length;
+		await fireEvent.input(screen.getByLabelText('Search mods'), { target: { value: 'farm' } });
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/mods/search').length).toBeGreaterThan(searches)
+		);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(screen.getByText('The queue cannot take this change.')).toBeTruthy();
+		socket.push('instance.inst-a.state', {
+			type: 'state',
+			instance: 'inst-a',
+			state: 'stopping',
+			restart_required: false,
+			pending_restart: false
+		});
+		await vi.waitFor(() => expect(daemon.requests('GET', base)).toHaveLength(2));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(screen.getByText('The queue cannot take this change.')).toBeTruthy();
+	});
+
 	it('refreshes the catalogue on request and re-reads it when the sync finishes', async () => {
 		await open(manage, { global: [actions.panelSettings] });
 		daemon.on('POST', '/mods/sync', () =>
@@ -1179,6 +1210,44 @@ describe('the mod screen', () => {
 
 			await screen.findByLabelText('Profile code');
 			expect(screen.getByText(/r2modman reads Thunderstore codes only/)).toBeTruthy();
+		});
+
+		// A code stays valid until the modpack it was made from changes.
+		it('keeps the code across a server state change', async () => {
+			await openPlayers([sailing]);
+			daemon.on('POST', `${base}/export/code`, () =>
+				Response.json({ code: key, registry: 'thunderstore' })
+			);
+			await click(button('Create profile code'));
+			await screen.findByLabelText('Profile code');
+
+			socket.push('instance.inst-a.state', {
+				type: 'state',
+				instance: 'inst-a',
+				state: 'starting',
+				restart_required: false,
+				pending_restart: false
+			});
+			await vi.waitFor(() => expect(daemon.requests('GET', `${base}/export`)).toHaveLength(3));
+			await new Promise((resolve) => setTimeout(resolve, 20));
+
+			expect(screen.getByLabelText('Profile code')).toBeTruthy();
+		});
+
+		it('drops the code once the modpack it was made from changes', async () => {
+			await openPlayers([sailing]);
+			daemon.on('POST', `${base}/export/code`, () =>
+				Response.json({ code: key, registry: 'thunderstore' })
+			);
+			await click(button('Create profile code'));
+			await screen.findByLabelText('Profile code');
+
+			daemon.on('GET', `${base}/export`, () =>
+				Response.json({ profile_name: 'p', mods: [], excluded: [], conflicts: [] })
+			);
+			socket.push('instance.inst-a.state', { type: 'mods', instance: 'inst-a' });
+
+			await vi.waitFor(() => expect(screen.queryByLabelText('Profile code')).toBeNull());
 		});
 
 		it('offers no code for an empty list', async () => {
