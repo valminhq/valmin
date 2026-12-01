@@ -9,6 +9,7 @@
 	 * loaders or the game is decided on this side (`02 §2.1`).
 	 */
 	import { mods, sourceBadge, sourceLabel, sourceText, type ModSummary } from '#lib/api/mods.js';
+	import { latestCall } from '#lib/latest.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -24,7 +25,7 @@
 	let nextCursor = $state<string | null>(null);
 	let searching = $state(false);
 	let failure = $state<string | null>(null);
-	let searchRequest = 0;
+	const latest = latestCall();
 
 	const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
 	const chosenNames = $derived(new Set(chosen.map((m) => m.full_name)));
@@ -38,21 +39,21 @@
 	});
 
 	async function search(q: string, cursor: string | null) {
-		const request = ++searchRequest;
+		const current = latest();
 		searching = true;
 		try {
 			const found = await mods.search(q, null, cursor);
-			if (request !== searchRequest) return;
+			if (!current()) return;
 			results = cursor ? [...results, ...found.items] : found.items;
 			nextCursor = found.next_cursor;
 			failure = null;
 		} catch {
-			if (request !== searchRequest) return;
+			if (!current()) return;
 			// The catalogue is a convenience on this screen and a server can be created
 			// without it, so a failed search says so quietly instead of failing the wizard.
 			failure = 'The mod catalogue could not be read. You can still create the server.';
 		} finally {
-			if (request === searchRequest) searching = false;
+			if (current()) searching = false;
 		}
 	}
 

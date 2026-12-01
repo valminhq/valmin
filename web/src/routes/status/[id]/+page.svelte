@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { latestCall } from '#lib/latest.js';
 	import { formatInstant } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -36,7 +37,7 @@
 	let loading = $state(true);
 	let checkedAt = $state<Date | null>(null);
 	let autoRefresh = $state(readAutoRefresh());
-	let request = 0;
+	const latest = latestCall();
 
 	$effect(() => {
 		void load(id);
@@ -70,24 +71,24 @@
 	}
 
 	async function load(instanceId: string) {
-		const current = ++request;
+		const current = latest();
 		loading = true;
 		try {
 			const response = await fetch(`/public/status/${instanceId}`);
 			// A server that has not been published and one that does not exist answer the same
 			// way, and this screen must not tell them apart either.
 			const result = response.ok ? ((await response.json()) as PublicStatus) : null;
-			if (current !== request) return;
+			if (!current()) return;
 			missing = !response.ok;
 			status = result;
 			checkedAt = response.ok ? new Date() : null;
 		} catch {
-			if (current !== request) return;
+			if (!current()) return;
 			checkedAt = null;
 			missing = true;
 			status = null;
 		} finally {
-			if (current === request) loading = false;
+			if (current()) loading = false;
 		}
 	}
 </script>

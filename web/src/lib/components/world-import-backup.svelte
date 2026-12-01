@@ -2,6 +2,7 @@
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { onMount } from 'svelte';
 	import { ApiError } from '#lib/api/errors.js';
+	import { latestCall } from '#lib/latest.js';
 	import { backups, type Backup, type OrphanedBackup } from '#lib/api/backups.js';
 	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -86,13 +87,12 @@
 		}
 	}
 
-	// Counts source choices, so a list that arrives after the operator chose again, even the same
-	// server again, is dropped. Not state: nothing renders from it.
-	let picks = 0;
+	// A list that arrives after the operator chose again, even the same server again, is dropped.
+	const latest = latestCall();
 
 	// Every page of the server's backups, since an older one is as much a choice as the newest.
 	async function chooseSource(value: string) {
-		const pick = ++picks;
+		const current = latest();
 		source = value;
 		archive = '';
 		archives = [];
@@ -107,10 +107,10 @@
 				const page = await backups.list(id, cursor);
 				all.push(...page.items);
 				cursor = page.next_cursor;
-			} while (cursor && pick === picks);
-			if (pick === picks) archives = all;
+			} while (cursor && current());
+			if (current()) archives = all;
 		} catch (err) {
-			if (pick === picks) failure = err;
+			if (current()) failure = err;
 		}
 	}
 

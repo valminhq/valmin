@@ -5,6 +5,7 @@ import type { SavedSetup } from '#lib/api/setups.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
+import { flush } from '#lib/testing/interact.js';
 import LastModChange from './last-mod-change.svelte';
 
 const mod = { full_name: 'Author-Plugin', source: 'thunderstore', enabled: true } as const;
@@ -90,6 +91,28 @@ describe('LastModChange', () => {
 			expect(daemon.requests('GET', '/instances/inst-a/setups')).toHaveLength(1)
 		);
 		expect(screen.queryByTestId('last-mod-change')).toBeNull();
+	});
+
+	it('keeps the versions read for the mods installed now when an older read lands late', async () => {
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let reads = 0;
+		daemon.on('GET', '/instances/inst-a/setups', async () => {
+			if (++reads === 1) {
+				await held;
+				return Response.json({ items: [setup({ created_by: 'late' })] });
+			}
+			return Response.json({ items: [setup({})] });
+		});
+		const view = render(LastModChange, { instance: server, installed });
+		await vi.waitFor(() => expect(reads).toBe(1));
+		await view.rerender({ instance: server, installed: [...installed] });
+		const line = await screen.findByTestId('last-mod-change');
+		expect(line.textContent).toContain('by sam');
+
+		release();
+		await flush();
+		expect(screen.getByTestId('last-mod-change').textContent).not.toContain('by late');
 	});
 
 	it('rolls back to that version right here, then has the page read the mods again', async () => {

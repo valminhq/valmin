@@ -5,6 +5,7 @@ import type { ManifestLaunch } from '#lib/api/manifest.js';
 import type { SetupDetail, SetupPreview } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
 import { FakeDaemon, backup, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import { flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
@@ -195,6 +196,31 @@ describe('Saved setups', () => {
 		expect(daemon.requests('POST', '/instances/inst-a/setups/setup-1/rollback')[0].body).toEqual({
 			mods_only: true
 		});
+	});
+
+	it('keeps the preview of the last choice when an earlier preview lands late', async () => {
+		serve();
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let reads = 0;
+		daemon.on('GET', '/instances/inst-a/setups/setup-1/preview', async () => {
+			if (++reads === 1) {
+				await held;
+				return Response.json(preview({ ready: false, problems: ['Late problem'] }));
+			}
+			return Response.json(preview());
+		});
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await vi.waitFor(() => expect(reads).toBe(1));
+		await fireEvent.click(
+			screen.getByRole('switch', { name: /Also restore launch and backup settings/ })
+		);
+		await screen.findByTestId('rollback-preview');
+
+		release();
+		await flush();
+		expect(screen.queryByText('Late problem')).toBeNull();
 	});
 
 	it('lets a member who manages mods roll back mods and config files only', async () => {

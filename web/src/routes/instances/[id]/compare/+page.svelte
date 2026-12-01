@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { latestCall } from '#lib/latest.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -45,7 +46,7 @@
 	let compared = $state<{ a: Side; b: Side } | null>(null);
 	let loading = $state(false);
 	let failure = $state<unknown>(null);
-	let loadRequest = 0;
+	const latest = latestCall();
 	/** Which differing files are expanded; a file's diff is computed only while it is open. */
 	let opened = $state<Record<string, boolean>>({});
 
@@ -74,7 +75,7 @@
 	});
 
 	async function load(self: string, peer: string, allowed: boolean) {
-		const request = ++loadRequest;
+		const current = latest();
 		compared = null;
 		failure = null;
 		opened = {};
@@ -83,11 +84,11 @@
 		if (!wanted) return;
 		try {
 			const [a, b] = await Promise.all([read(self), read(peer)]);
-			if (request === loadRequest) compared = { a, b };
+			if (current()) compared = { a, b };
 		} catch (err) {
-			if (request === loadRequest) failure = err;
+			if (current()) failure = err;
 		} finally {
-			if (request === loadRequest) loading = false;
+			if (current()) loading = false;
 		}
 	}
 
