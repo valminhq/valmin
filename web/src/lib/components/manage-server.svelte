@@ -48,6 +48,7 @@
 	let excluded = $state<string[]>([]);
 	let withSecrets = $state<string[]>([]);
 	let deleteOpen = $state(false);
+	/** Whether deleting also removes the worlds and backups; asked afresh each time. */
 	let deleteData = $state(false);
 
 	const flaggedFiles = $derived(
@@ -55,10 +56,6 @@
 			(c) => !c.excluded && c.settings.some((s) => carried(c, s) && (s.secret || s.suspicious))
 		)
 	);
-
-	$effect(() => {
-		if (!deleteOpen) deleteData = false;
-	});
 
 	/** Downloads the template file, built in the browser from the JSON the daemon answers. */
 	async function downloadManifest() {
@@ -302,7 +299,10 @@
 				variant="destructive"
 				size="sm"
 				disabled={isTransient(instance.state)}
-				onclick={() => (deleteOpen = true)}
+				onclick={() => {
+					deleteData = false;
+					deleteOpen = true;
+				}}
 			>
 				<Trash2 />
 				Delete server

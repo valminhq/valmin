@@ -8,6 +8,7 @@ import { instanceList } from '#lib/state/instances.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import type { Job } from '#lib/api/types.js';
 import { FakeDaemon, instance, job } from '#lib/testing/daemon.js';
+import { flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Layout from './+layout.svelte';
 
@@ -218,6 +219,46 @@ describe('the running job in the server header', () => {
 		} finally {
 			jobs = [];
 		}
+	});
+
+	it('keeps the newest reply when an older one lands after it', async () => {
+		await open('/instances/inst-a/backups', { 'inst-a': [actions.stop] }, live);
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/jobs')).toHaveLength(1)
+		);
+		const state = {
+			type: 'state',
+			instance: 'inst-a',
+			state: 'running',
+			restart_required: false,
+			pending_restart: false
+		} as const;
+
+		let answerOlder = () => {};
+		const older = new Promise<void>((resolve) => (answerOlder = resolve));
+		daemon.on('GET', '/instances/inst-a/jobs', async () => {
+			await older;
+			return Response.json({
+				items: [job({ job_id: 'job-1', kind: 'backup', status: 'running' })],
+				next_cursor: null
+			});
+		});
+		socket.push(state);
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/jobs')).toHaveLength(2)
+		);
+		daemon.on('GET', '/instances/inst-a/jobs', () =>
+			Response.json({ items: [], next_cursor: null })
+		);
+		socket.push(state);
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/jobs')).toHaveLength(3)
+		);
+		await flush();
+		answerOlder();
+		await flush();
+
+		expect(screen.queryByRole('link', { name: /running/ })).toBeNull();
 	});
 
 	it('says nothing while no job runs', async () => {
