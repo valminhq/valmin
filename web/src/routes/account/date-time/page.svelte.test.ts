@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { viewerZone } from '#lib/api/schedules.js';
+import { viewerZone } from '#lib/format.js';
 import type { User } from '#lib/api/types.js';
 import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';

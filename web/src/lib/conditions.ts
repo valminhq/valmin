@@ -1,6 +1,5 @@
 import type { InboxItem, InboxKind } from '#lib/api/inbox.js';
-import { formatBytes } from '#lib/format.js';
-import { formatInstant } from '#lib/api/schedules.js';
+import { formatBytes, formatInstant } from '#lib/format.js';
 import { jobLabel } from '#lib/job-history.js';
 
 /**
@@ -130,11 +129,4 @@ export function conditionAgeWords(item: InboxItem, now: number = Date.now()): st
 	const n = Number.parseInt(age, 10);
 	const unit = { m: 'minute', h: 'hour', d: 'day' }[age.slice(-1)] ?? '';
 	return `for ${n} ${unit}${n === 1 ? '' : 's'}`;
-}
-
-/** The full text a chip carries as its tooltip: what it means, its numbers, and its age. */
-export function conditionTitle(item: InboxItem): string {
-	return [CONDITION_SENTENCE[item.kind], conditionDetail(item), `open ${conditionAgeWords(item)}`]
-		.filter(Boolean)
-		.join(' · ');
 }

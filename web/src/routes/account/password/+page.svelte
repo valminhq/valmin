@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
-	import { api } from '#lib/api/client.js';
+	import { auth } from '#lib/api/auth.js';
 	import { hasCode } from '#lib/api/errors.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -31,7 +31,7 @@
 		changed = false;
 		failure = null;
 		try {
-			await api.post('/me/password', { current_password: current, new_password: next });
+			await auth.changePassword(current, next);
 			current = next = repeat = '';
 			changed = true;
 			if (session.user) session.user = { ...session.user, password_change_required: false };

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions } from '#lib/api/instances.js';
-import { viewerZone } from '#lib/api/schedules.js';
+import { viewerZone } from '#lib/format.js';
 import type { ModSummary } from '#lib/api/mods.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';

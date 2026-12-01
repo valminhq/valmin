@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { actions } from '#lib/api/instances.js';
 	import type { Job } from '#lib/api/types.js';

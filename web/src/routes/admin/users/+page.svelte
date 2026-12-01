@@ -2,7 +2,7 @@
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageWide } from '#lib/layout.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { userAdmin } from '#lib/api/admin.js';
 	import {

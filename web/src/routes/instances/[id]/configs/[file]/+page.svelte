@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '#lib/api/errors.js';

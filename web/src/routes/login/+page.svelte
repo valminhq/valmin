@@ -2,10 +2,9 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '#lib/api/client.js';
+	import { auth } from '#lib/api/auth.js';
 	import { leave, returnPath } from '#lib/nav.js';
 	import { ApiError, hasCode } from '#lib/api/errors.js';
-	import type { User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -33,7 +32,7 @@
 		busy = true;
 		failure = null;
 		try {
-			const user = await api.post<User>('/auth/login', { username, password });
+			const user = await auth.login(username, password);
 			session.signedIn(user);
 			// Back to whatever was being opened when the session ran out. A destination this
 			// user may not see resolves to its own 404, which is the honest answer. goto refuses

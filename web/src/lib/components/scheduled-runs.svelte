@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { instances } from '#lib/api/instances.js';
-	import { inZone, kindLabel, viewerZone } from '#lib/api/schedules.js';
+	import { kindLabel } from '#lib/api/schedules.js';
+	import { inZone, viewerZone } from '#lib/format.js';
 	import type { Job } from '#lib/api/types.js';
 	import { poll } from '#lib/poll.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';

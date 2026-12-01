@@ -5,7 +5,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { api } from '#lib/api/client.js';
+	import { auth } from '#lib/api/auth.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { socketStatus } from '#lib/socket/index.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -136,8 +136,7 @@
 	async function signOut() {
 		let redirect: string | undefined;
 		try {
-			redirect = (await api.post<{ redirect_url?: string } | undefined>('/auth/logout'))
-				?.redirect_url;
+			redirect = (await auth.logout())?.redirect_url;
 		} finally {
 			// Leaving for the gateway's logout page skips the sign-in page, whose session check
 			// would otherwise open a new session before the gateway's own one ends.

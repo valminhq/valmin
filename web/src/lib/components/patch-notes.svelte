@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { instances, STEAM_NEWS_URL, type PatchNote } from '#lib/api/instances.js';
 
 	let notes = $state<PatchNote[] | null>(null);

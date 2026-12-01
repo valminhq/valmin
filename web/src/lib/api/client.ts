@@ -7,6 +7,9 @@ import { trackPageRead } from '#lib/state/busy.svelte.js';
  */
 const BASE = '/api/v1';
 
+/** The address of an API path, for a link or download the browser fetches itself. */
+export const apiUrl = (path: string) => BASE + path;
+
 /** Where the double-submit CSRF cookie lives (`11 §6.2`). It is readable by JS by design. */
 const CSRF_COOKIE = 'valmin_csrf';
 const CSRF_HEADER = 'X-CSRF-Token';

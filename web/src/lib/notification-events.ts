@@ -10,7 +10,6 @@ export type PanelEvent = NotifyEvent<
 	Exclude<RuleKind, GameKind>,
 	'Server status' | 'Problems' | 'Maintenance'
 >;
-export type PanelKind = PanelEvent['kind'];
 
 const ALERT = '#D83C3E';
 const SERVER_TIME = '17 Oct 2026, 15:12 UTC';

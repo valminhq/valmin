@@ -3,12 +3,12 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { deferral, scheduleKinds, formatInstant } from '#lib/api/schedules.js';
+	import { deferral, scheduleKinds } from '#lib/api/schedules.js';
+	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { followWait } from '#lib/state/player-waits.svelte.js';
 	import PlayerWaitFields from '#lib/components/player-wait-fields.svelte';
 	import { backups, type Backup, type BackupMode, type BackupRemoval } from '#lib/api/backups.js';
 	import { backupAge, recoveryPoints } from '#lib/backup-points.js';
-	import { formatBytes } from '#lib/format.js';
 	import { actions, stateSentence, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';

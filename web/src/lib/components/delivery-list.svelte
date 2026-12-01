@@ -7,7 +7,7 @@
 		NotificationsApi,
 		Webhook
 	} from '#lib/api/notifications.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { GAME_EVENTS } from '#lib/game-events.js';
 	import { eventOf } from '#lib/notification-events.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';

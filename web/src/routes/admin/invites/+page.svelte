@@ -2,7 +2,7 @@
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageWide } from '#lib/layout.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { inviteAdmin, userAdmin, type Invite, type IssuedInvite } from '#lib/api/admin.js';
 	import { grants, type GrantPage, type GrantRole } from '#lib/api/grants.js';

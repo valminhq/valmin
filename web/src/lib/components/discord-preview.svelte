@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { HTMLAttributes } from 'svelte/elements';
 	import type { MessageStyle } from '#lib/message.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 
 	/** How one message reads in Discord, laid out as the daemon renders it (notify.discordPayload). */
 	let {

@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, apiUrl } from './client';
 import type { AroundStop, Job, Page, PlayerWait } from './types';
 
 /**
@@ -118,5 +118,5 @@ export const backups = {
 	 * write deadline (`11 §8.1`), and the browser's own download handles a multi-gigabyte body
 	 * without the SPA holding it in memory. */
 	downloadUrl: (instanceId: string, backupId: string) =>
-		`/api/v1/instances/${instanceId}/backups/${backupId}/download`
+		apiUrl(`/instances/${instanceId}/backups/${backupId}/download`)
 };

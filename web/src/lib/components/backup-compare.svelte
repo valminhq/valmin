@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant, formatBytes } from '#lib/format.js';
 	import type { Backup } from '#lib/api/backups.js';
 	import { actions, instances } from '#lib/api/instances.js';
 	import { auditLog, type AuditEntry } from '#lib/api/admin.js';
@@ -8,7 +8,6 @@
 	import type { Job } from '#lib/api/types.js';
 	import { describe } from '#lib/audit.js';
 	import { localDay, playersRetained, worldChange } from '#lib/backup-compare.js';
-	import { formatBytes } from '#lib/format.js';
 	import { formatDuration } from '#lib/job-history.js';
 	import { playerActivity, type PlayerActivity } from '#lib/player-activity.js';
 	import { session } from '#lib/state/session.svelte.js';

@@ -6,7 +6,7 @@
 		RuleKind,
 		Webhook
 	} from '#lib/api/notifications.js';
-	import { viewerZone } from '#lib/api/schedules.js';
+	import { viewerZone } from '#lib/format.js';
 	import {
 		DEFAULT_STYLE,
 		MAX_TEMPLATE,

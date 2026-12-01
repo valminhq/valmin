@@ -3,8 +3,8 @@
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
-	import { api } from '#lib/api/client.js';
-	import { browserZone, formatInstant } from '#lib/api/schedules.js';
+	import { auth } from '#lib/api/auth.js';
+	import { browserZone, formatInstant } from '#lib/format.js';
 	import type { User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -73,7 +73,7 @@
 		saved = null;
 		failure = null;
 		try {
-			session.user = await api.patch<User>('/me', body);
+			session.user = await auth.updateMe(body);
 			chosen = session.user.timezone;
 			saved = what;
 		} catch (err) {

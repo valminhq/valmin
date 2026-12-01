@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { untrack } from 'svelte';
 	import type { ConsoleBuffer } from '#lib/state/console.svelte.js';
 	import { VirtualList } from '#lib/virtual.svelte.js';

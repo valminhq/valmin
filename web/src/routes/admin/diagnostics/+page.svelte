@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { formatBytes } from '#lib/format.js';
+	import { formatBytes, formatInstant } from '#lib/format.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageWide } from '#lib/layout.js';
-	import { formatInstant } from '#lib/api/schedules.js';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import {

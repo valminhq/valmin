@@ -32,9 +32,6 @@ export interface RangedPlayerHistoryPage extends Page<PlayerObservation> {
 }
 
 export const playerHistory = {
-	/** Newest first, keyset-paginated. Authorized on `stats.read`, like the live count. */
-	list: (instanceId: string, limit = 200) =>
-		api.get<Page<PlayerObservation>>(`/instances/${instanceId}/players/history?limit=${limit}`),
 	range: (instanceId: string, from: string, to: string, cursor?: string) => {
 		const params = new URLSearchParams({ from, to, limit: '200' });
 		if (cursor) params.set('cursor', cursor);

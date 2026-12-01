@@ -1,7 +1,7 @@
 <script lang="ts">
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {

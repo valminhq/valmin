@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { AreaChart } from 'layerchart';
 	import { instances } from '#lib/api/instances.js';
-	import { viewerZone, formatInstant } from '#lib/api/schedules.js';
+	import { viewerZone, formatInstant } from '#lib/format.js';
 	import {
 		playerHistory,
 		type PlayerHistoryRange,

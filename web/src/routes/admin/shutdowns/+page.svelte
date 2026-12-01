@@ -2,7 +2,7 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { shutdowns, type PlannedShutdown } from '#lib/api/admin.js';
-	import { inZone, viewerZone } from '#lib/api/schedules.js';
+	import { inZone, viewerZone } from '#lib/format.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';

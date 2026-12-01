@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import type { Instance } from '#lib/api/instances.js';
 	import type { InstalledMod } from '#lib/api/mods.js';
-	import { formatInstant } from '#lib/api/schedules.js';
+	import { formatInstant } from '#lib/format.js';
 	import { setups, type SavedSetup } from '#lib/api/setups.js';
 	import { changeSummary } from '#lib/compare.js';
 	import { Button } from '#lib/components/ui/button/index.js';
