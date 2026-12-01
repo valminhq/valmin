@@ -100,6 +100,7 @@
 	 */
 	let tab = $state<'form' | 'raw'>('form');
 	let rawOpened = $state(false);
+	let rawEditor = $state<ConfigRaw>();
 	const onRaw = $derived(textOnly || tab === 'raw');
 
 	/** Why editing is unavailable, or null when it is available (B11). The daemon refuses a write
@@ -265,8 +266,8 @@
 		failure = null;
 	}
 
-	/** The form does not predict the save: what the file holds afterwards is read back from the
-	 * daemon rather than assumed (F4). */
+	/** Writes the changed settings, then re-reads the form and the raw editor rather than
+	 * assuming what the file now holds. */
 	async function saveConfirmed() {
 		reviewing = false;
 		saving = true;
@@ -275,6 +276,7 @@
 			const body: Record<string, ConfigValue> = {};
 			for (const field of changed) body[field] = edits[field];
 			await configs.patch(id, file, body);
+			rawEditor?.refresh();
 			await load(id, file);
 		} catch (err) {
 			failure = err;
@@ -299,12 +301,14 @@
 		compare === 'defaults' ? "the mod's defaults" : chosen ? revisionLabel(chosen) : ''
 	);
 
-	/** Folds the reference's values into the pending edits. It writes nothing on its own: the
-	 * operator confirms in the same dialog every other change goes through (F4). */
+	/** Folds the reference's values into the pending edits and shows them in the form. It writes
+	 * nothing on its own: the operator confirms in the same dialog every other change goes
+	 * through. */
 	function restoreAll() {
 		const restored: Record<string, ConfigValue> = {};
 		for (const field of differences) restored[field] = refValues[field];
 		edits = { ...edits, ...restored };
+		tab = 'form';
 	}
 
 	function show(value: ConfigValue): string {
@@ -404,6 +408,7 @@
 							<Button
 								variant="ghost"
 								size="sm"
+								disabled={changed.length > 0}
 								onclick={() => {
 									rawOpened = true;
 									tab = 'raw';
@@ -551,6 +556,7 @@
 	{#if canRaw && (rawOpened || textOnly)}
 		<div class:hidden={!onRaw}>
 			<ConfigRaw
+				bind:this={rawEditor}
 				{id}
 				{file}
 				revision={chosen?.id ?? null}

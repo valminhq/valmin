@@ -438,6 +438,78 @@ describe('the raw config editor', () => {
 			screen.getByText('Save or discard your changes to edit this file as text.')
 		).toBeTruthy();
 	});
+
+	it('cannot be reached through Compare as text while the form holds unsaved changes', async () => {
+		daemon.on('GET', `${path}/raw`, () => textResource('Speed = 2\n', '"v1"'));
+		await open(raw, {
+			read: schema([setting({ current: 2 })]),
+			history: [revision('base', { baseline: true })],
+			versions: {
+				base: { ...schema([setting({ current: 1 })]), captured_at: '2026-09-01T10:00:00Z' }
+			}
+		});
+		expect(disabled(await screen.findByRole('button', { name: 'Compare as text' }))).toBe(false);
+
+		await typeNumber('Speed', '2.5');
+
+		expect(disabled(button('Compare as text'))).toBe(true);
+	});
+
+	// The hidden raw editor would otherwise keep the bytes and ETag from before the form save,
+	// so its next save is refused and overwriting would undo the form save.
+	it('re-reads the text after a form save', async () => {
+		await openRaw('Speed = 1\n', '"v1"');
+		await click(button('Settings'));
+		daemon.on('PATCH', path, () => Response.json(schema([setting({ current: 2 })])));
+		daemon.on('GET', `${path}/raw`, () => textResource('Speed = 2\n', '"v2"'));
+
+		await typeNumber('Speed', '2');
+		await click(button('Review changes'));
+		await click(await screen.findByRole('button', { name: 'Save changes' }));
+		await vi.waitFor(() => expect(daemon.requests('GET', `${path}/raw`)).toHaveLength(2));
+		await vi.waitFor(() => expect(disabled(button('Raw text'))).toBe(false));
+
+		await click(button('Raw text'));
+		const area = screen.getByLabelText('Author.Sailing.cfg as text') as HTMLTextAreaElement;
+		await vi.waitFor(() => expect(area.value).toBe('Speed = 2\n'));
+		daemon.on('PUT', `${path}/raw`, () => textResource('Speed = 3\n', '"v3"'));
+		await fireEvent.input(area, { target: { value: 'Speed = 3\n' } });
+		await click(button('Save file'));
+		await vi.waitFor(() => expect(daemon.requests('PUT', `${path}/raw`)).toHaveLength(1));
+		expect(daemon.requests('PUT', `${path}/raw`)[0].headers['If-Match']).toBe('"v2"');
+	});
+
+	it('shows settings loaded from a kept version in the form, not behind the raw text', async () => {
+		daemon.on('GET', `${path}/raw`, () => textResource('Speed = 2\n', '"v1"'));
+		await open(raw, {
+			read: schema([setting({ current: 2 })]),
+			history: [revision('base', { baseline: true })],
+			versions: {
+				base: { ...schema([setting({ current: 1 })]), captured_at: '2026-09-01T10:00:00Z' }
+			}
+		});
+		await click(button('Raw text'));
+
+		await click(await screen.findByRole('button', { name: /Load 1 setting from/ }));
+
+		expect(button('Settings').getAttribute('aria-pressed')).toBe('true');
+		expect(button('Review changes')).toBeTruthy();
+	});
+
+	it('keeps typed text across a form save', async () => {
+		const area = await openRaw('Speed = 1\n', '"v1"');
+		await fireEvent.input(area, { target: { value: 'Speed = 9\n' } });
+		await click(button('Settings'));
+		daemon.on('PATCH', path, () => Response.json(schema([setting({ current: 2 })])));
+
+		await typeNumber('Speed', '2');
+		await click(button('Review changes'));
+		await click(await screen.findByRole('button', { name: 'Save changes' }));
+		await vi.waitFor(() => expect(daemon.requests('GET', path)).toHaveLength(2));
+
+		expect(daemon.requests('GET', `${path}/raw`)).toHaveLength(1);
+		expect(area.value).toBe('Speed = 9\n');
+	});
 });
 
 describe('a config file with no settings', () => {
