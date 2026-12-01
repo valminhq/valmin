@@ -132,7 +132,7 @@ describe('the operation history', () => {
 });
 
 describe('where a failure leads', () => {
-	const cases: Array<[kind: string, held: string, link: string, href: string]> = [
+	const cases: [kind: string, held: string, link: string, href: string][] = [
 		['start', actions.consoleRead, 'Check the console', '/instances/inst-a#console'],
 		['mod_install', actions.modsList, 'Open mods', '/instances/inst-a/mods'],
 		['mod_uninstall', actions.modsList, 'Open mods', '/instances/inst-a/mods'],

@@ -51,7 +51,7 @@ const files: ConfigFile[] = [
 const all = files.map((f) => f.file);
 
 describe('filterConfigs', () => {
-	const cases: Array<[name: string, query: string, want: string[]]> = [
+	const cases: [name: string, query: string, want: string[]][] = [
 		['a blank query keeps every file', '', all],
 		['whitespace alone is blank', '   ', all],
 		['matches part of a filename', 'sailing.c', ['Author.Sailing.cfg']],

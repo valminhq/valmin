@@ -21,12 +21,12 @@ function archive(id: string, createdAt: string, consistent: boolean): Backup {
 }
 
 describe('recoveryPoints', () => {
-	const cases: Array<{
+	const cases: {
 		name: string;
 		list: Backup[];
 		newest: string | null;
 		newestConsistent: string | null;
-	}> = [
+	}[] = [
 		{ name: 'an empty list has neither', list: [], newest: null, newestConsistent: null },
 		{
 			name: 'a consistent newest archive is both',
@@ -100,7 +100,7 @@ describe('recoveryPoints', () => {
 
 describe('backupAge', () => {
 	const now = Date.parse('2026-09-20T12:00:00Z');
-	const cases: Array<[name: string, createdAt: string, want: string]> = [
+	const cases: [name: string, createdAt: string, want: string][] = [
 		['seconds old', '2026-09-20T11:59:30Z', 'just now'],
 		['a moment in the future', '2026-09-20T12:00:30Z', 'just now'],
 		['one minute', '2026-09-20T11:59:00Z', '1 minute ago'],

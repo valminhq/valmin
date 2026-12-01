@@ -59,10 +59,10 @@ export interface InstanceManifest {
 export interface ManifestPreview {
 	name: string;
 	instance: ManifestLaunch;
-	mods: Array<ManifestMod & { available: boolean }>;
+	mods: (ManifestMod & { available: boolean })[];
 	/** `settings` is set for a code, whose configs are the changed settings alone. */
-	configs: Array<{ file: string; size_bytes: number; settings?: TemplateSetting[] }>;
-	problems: Array<{ field: string; detail: string }>;
+	configs: { file: string; size_bytes: number; settings?: TemplateSetting[] }[];
+	problems: { field: string; detail: string }[];
 }
 
 /** One changed setting. `secret` marks a name that reads as a credential, which the code leaves
@@ -121,9 +121,9 @@ export interface CatalogueTemplate {
 /** Every configured template repository: its templates, the template files it could not use,
  * and when each repository was last read. */
 export interface TemplateCatalogue {
-	sources: Array<{ url: string; fetched_at: string | null; error: string | null }>;
+	sources: { url: string; fetched_at: string | null; error: string | null }[];
 	templates: CatalogueTemplate[];
-	problems: Array<{ source: string; path: string; detail: string }>;
+	problems: { source: string; path: string; detail: string }[];
 }
 
 export const templates = {

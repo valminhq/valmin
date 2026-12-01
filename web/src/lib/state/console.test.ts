@@ -19,7 +19,11 @@ vi.mock('#lib/socket/index.svelte.js', () => ({
 	socketStatus: { value: 'open' }
 }));
 
-type LogLine = { ts: string; stream: 'stdout' | 'stderr'; line: string };
+interface LogLine {
+	ts: string;
+	stream: 'stdout' | 'stderr';
+	line: string;
+}
 const logs = vi.fn<(id: string, tail?: number) => Promise<LogLine[]>>(async () => []);
 vi.mock('#lib/api/instances.js', () => ({ instances: { logs } }));
 

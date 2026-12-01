@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sharedPrefix } from '#lib/api/mods.js';
 
 describe('sharedPrefix', () => {
-	const cases: Array<[name: string, names: string[], want: string]> = [
+	const cases: [name: string, names: string[], want: string][] = [
 		['nothing to share', [], ''],
 		['one name is its own prefix', ['Author.Sailing.cfg'], 'Author.Sailing.cfg'],
 		[

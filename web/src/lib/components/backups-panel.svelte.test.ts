@@ -194,7 +194,7 @@ describe('the backups panel', () => {
 	});
 
 	it('stays loading while a newer read of the list is still out', async () => {
-		const answers: Array<() => void> = [];
+		const answers: (() => void)[] = [];
 		daemon.on('GET', list, async () => {
 			await new Promise<void>((resolve) => answers.push(resolve));
 			return Response.json({

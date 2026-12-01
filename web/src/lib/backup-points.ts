@@ -29,7 +29,7 @@ export function recoveryPoints(list: Backup[]): RecoveryPoints {
 	return { newest, newestConsistent };
 }
 
-const units: Array<[unit: Intl.RelativeTimeFormatUnit, seconds: number]> = [
+const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
 	['day', 86400],
 	['hour', 3600],
 	['minute', 60]

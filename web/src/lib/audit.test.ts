@@ -32,7 +32,7 @@ function entry(overrides: Partial<AuditEntry> = {}): AuditEntry {
 const json = JSON.stringify;
 
 describe('summaries of recorded actions', () => {
-	const cases: Array<[name: string, action: string, detail: unknown, expected: string]> = [
+	const cases: [name: string, action: string, detail: unknown, expected: string][] = [
 		['start', 'instances.start', {}, 'Alex started Viking World'],
 		['stop', 'instances.stop', {}, 'Alex stopped Viking World'],
 		['restart', 'instances.restart', {}, 'Alex restarted Viking World'],
@@ -363,7 +363,7 @@ describe('summaries of recorded actions', () => {
 		expect(summarise(entry({ action, detail: json(detail) }))).toBe(expected);
 	});
 
-	const more: Array<[name: string, action: string, detail: unknown, expected: string]> = [
+	const more: [name: string, action: string, detail: unknown, expected: string][] = [
 		[
 			'own password',
 			'users.password.change',
@@ -557,7 +557,7 @@ describe('summaries of recorded actions', () => {
 		expect(summarise(entry({ detail: null }))).toBe('Alex started Viking World');
 	});
 
-	const subjects: Array<[name: string, overrides: Partial<AuditEntry>, expected: string]> = [
+	const subjects: [name: string, overrides: Partial<AuditEntry>, expected: string][] = [
 		['an actor who was deleted', { actor: null }, 'Deleted user started Viking World'],
 		[
 			'an action by the panel itself',
@@ -583,7 +583,7 @@ describe('summaries of recorded actions', () => {
 });
 
 describe('entries the summary cannot read', () => {
-	const cases: Array<[name: string, overrides: Partial<AuditEntry>, expected: string]> = [
+	const cases: [name: string, overrides: Partial<AuditEntry>, expected: string][] = [
 		[
 			'an action it does not know, with detail',
 			{ action: 'widgets.frobnicate', detail: '{"a":1}' },
@@ -653,7 +653,7 @@ describe('entries the summary cannot read', () => {
 		expect(said).toBe(`Alex: Widgets frobnicate: ${'x'.repeat(120)}…`);
 	});
 
-	const malformed: Array<[name: string, action: string, detail: unknown, expected: string]> = [
+	const malformed: [name: string, action: string, detail: unknown, expected: string][] = [
 		[
 			'changes that are not a list',
 			'instances.settings.update',
@@ -705,7 +705,7 @@ describe('entries the summary cannot read', () => {
 });
 
 describe('the changes an entry recorded', () => {
-	const cases: Array<[name: string, detail: string | null, expected: unknown]> = [
+	const cases: [name: string, detail: string | null, expected: unknown][] = [
 		[
 			'a settings diff',
 			json({ changes: [{ field: 'mem_limit_mb', from: 4096, to: 8192 }] }),
@@ -785,7 +785,7 @@ describe('the changes an entry recorded', () => {
 });
 
 describe('action labels', () => {
-	const cases: Array<[action: string, expected: string]> = [
+	const cases: [action: string, expected: string][] = [
 		['instances.mods.install', 'Mod installed'],
 		['schedules.delete', 'Schedule deleted'],
 		['schedules.run', 'Schedule run now'],
@@ -804,7 +804,7 @@ describe('action labels', () => {
 });
 
 describe('outcomes', () => {
-	const cases: Array<[AuditOutcome | null, string | null, string]> = [
+	const cases: [AuditOutcome | null, string | null, string][] = [
 		['requested', 'In progress', 'outline'],
 		['succeeded', 'Completed', 'secondary'],
 		['failed', 'Failed', 'destructive'],
@@ -839,7 +839,7 @@ describe('who and where', () => {
 describe('the local window for a range of days', () => {
 	beforeEach(() => vi.stubEnv('TZ', 'UTC'));
 	afterEach(() => vi.unstubAllEnvs());
-	const cases: Array<[name: string, from: string, to: string, expected: unknown]> = [
+	const cases: [name: string, from: string, to: string, expected: unknown][] = [
 		[
 			'both days, the end day included',
 			'2026-09-01',

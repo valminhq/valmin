@@ -11,7 +11,8 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
 	js.configs.recommended,
-	ts.configs.recommended,
+	ts.configs.strict,
+	ts.configs.stylistic,
 	svelte.configs.recommended,
 	prettier,
 	svelte.configs.prettier,
@@ -28,8 +29,21 @@ export default defineConfig(
 			eqeqeq: ['error', 'smart'],
 			'@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
 			'@typescript-eslint/no-non-null-assertion': 'error',
+			// Deleting a key from a $state record is how a reactive record drops an entry.
+			'@typescript-eslint/no-dynamic-delete': 'off',
+			// No-op defaults for optional callbacks are intended.
+			'@typescript-eslint/no-empty-function': 'off',
+			// api.del<void>() types a request that answers with no body.
+			'@typescript-eslint/no-invalid-void-type': 'off',
 			'svelte/prefer-const': 'error',
 			'svelte/no-target-blank': 'error',
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector: 'TSEnumDeclaration',
+					message: 'Use an as const table and a union derived from it.'
+				}
+			],
 			// The browser's dialog cannot say what is lost in the panel's words or style.
 			'no-restricted-globals': [
 				'error',

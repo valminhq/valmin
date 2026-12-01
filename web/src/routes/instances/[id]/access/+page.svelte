@@ -38,7 +38,11 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 
 	type Draft = ReplaceGrant;
-	type Conflict = { current: Grant | null; etag: string; revoke: boolean };
+	interface Conflict {
+		current: Grant | null;
+		etag: string;
+		revoke: boolean;
+	}
 
 	const id = $derived(page.params.id ?? '');
 	let instance = $state<Instance | null>(null);

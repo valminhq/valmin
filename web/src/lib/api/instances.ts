@@ -265,7 +265,7 @@ export interface CreateInstance {
 	/** Installed after provisioning and before the first start, so a mod affecting the world
 	 * applies before the world is written. The daemon resolves each one's dependencies and
 	 * refuses the whole request if any closure cannot be computed. */
-	mods?: Array<{ full_name: string; version: string; source?: ModSource }>;
+	mods?: { full_name: string; version: string; source?: ModSource }[];
 	/** Written to the custom seed package's config before the first start. Needs that package
 	 * in `mods`, directly or as a direct dependency of one. */
 	seed?: string;

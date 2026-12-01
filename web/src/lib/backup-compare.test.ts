@@ -62,7 +62,7 @@ describe('worldChange', () => {
 describe('playersRetained', () => {
 	const now = Date.parse('2026-10-30T00:00:00Z');
 	const iso = (ms: number) => new Date(ms).toISOString();
-	const cases: Array<{ name: string; from: number; to: number; want: boolean }> = [
+	const cases: { name: string; from: number; to: number; want: boolean }[] = [
 		{ name: 'a recent window', from: now - 86_400_000, to: now, want: true },
 		{ name: 'an empty window', from: now - 86_400_000, to: now - 86_400_000, want: false },
 		{ name: 'exactly the retention', from: now - PLAYER_HISTORY_MS, to: now, want: true },

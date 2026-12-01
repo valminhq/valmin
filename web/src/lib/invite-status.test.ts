@@ -4,13 +4,13 @@ import { expiresIn, expiringSoon, inviteStatus, type InviteStatus } from './invi
 const now = Date.parse('2026-09-20T12:00:00Z');
 
 describe('inviteStatus', () => {
-	const cases: Array<{
+	const cases: {
 		name: string;
 		expires_at: string;
 		redeemed_at?: string;
 		revoked_at?: string;
 		want: InviteStatus;
-	}> = [
+	}[] = [
 		{ name: 'unused and in date', expires_at: '2026-09-21T12:00:00Z', want: 'active' },
 		{ name: 'a millisecond before expiry', expires_at: '2026-09-20T12:00:00.001Z', want: 'active' },
 		{ name: 'at the instant of expiry', expires_at: '2026-09-20T12:00:00Z', want: 'expired' },
@@ -55,7 +55,7 @@ describe('inviteStatus', () => {
 });
 
 describe('expiresIn', () => {
-	const cases: Array<[name: string, expiresAt: string, want: string]> = [
+	const cases: [name: string, expiresAt: string, want: string][] = [
 		['seconds away', '2026-09-20T12:00:30Z', 'in under a minute'],
 		['one minute', '2026-09-20T12:01:00Z', 'in 1 minute'],
 		['under an hour', '2026-09-20T12:45:00Z', 'in 45 minutes'],
@@ -73,7 +73,7 @@ describe('expiresIn', () => {
 });
 
 describe('expiringSoon', () => {
-	const cases: Array<[name: string, expiresAt: string, want: boolean]> = [
+	const cases: [name: string, expiresAt: string, want: boolean][] = [
 		['within the hour', '2026-09-20T12:30:00Z', true],
 		['a millisecond inside a day', '2026-09-21T11:59:59.999Z', true],
 		['exactly a day away', '2026-09-21T12:00:00Z', false],

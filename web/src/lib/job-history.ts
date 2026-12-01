@@ -62,7 +62,7 @@ export function jobDuration(job: Pick<Job, 'started_at' | 'finished_at'>): strin
 }
 
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-const units: Array<[unit: Intl.RelativeTimeFormatUnit, seconds: number]> = [
+const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
 	['day', 86400],
 	['hour', 3600],
 	['minute', 60]
