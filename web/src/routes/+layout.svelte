@@ -2,6 +2,7 @@
 	import '../app.css';
 	import AppHeader from '#lib/components/app-header.svelte';
 	import { ModeWatcher } from 'mode-watcher';
+	import { untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { navigating, page, updated } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -10,6 +11,7 @@
 	import { loading, navigationStarted } from '#lib/state/busy.svelte.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { instanceList } from '#lib/state/instances.svelte.js';
+	import { releaseWaits } from '#lib/state/player-waits.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { discardUnsaved, hasUnsaved } from '#lib/state/dirty.svelte.js';
 	import { leave, loginWithReturn, returnPath } from '#lib/nav.js';
@@ -82,11 +84,23 @@
 		if (!isStatus) void session.load();
 	});
 
-	// The socket exists exactly while somebody is signed in. Opening one before that would
-	// be rejected at the handshake anyway (`11 §6.3`).
+	// The socket exists exactly while somebody is signed in. Signing out by any route, including
+	// an expired session, also drops the server list and player waits the account had open, so
+	// the next account to sign in on this tab starts from its own. Not state: nothing renders it.
+	let signedIn = false;
 	$effect(() => {
-		if (session.user) socket.connect();
-		else socket.close();
+		if (session.user) {
+			signedIn = true;
+			socket.connect();
+			return;
+		}
+		socket.close();
+		if (!signedIn) return;
+		signedIn = false;
+		untrack(() => {
+			instanceList.release();
+			releaseWaits();
+		});
 	});
 
 	$effect(() => {
