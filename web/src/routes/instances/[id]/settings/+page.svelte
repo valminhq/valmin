@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MIN_PASSWORD_FALLBACK } from '#lib/launch-rules.js';
 	import { canScheduleAny, canCompare } from '#lib/nav.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -110,7 +111,7 @@
 	);
 
 	const apiError = $derived(failure instanceof ApiError ? failure : null);
-	const minPassword = $derived(options?.min_password_length ?? 5);
+	const minPassword = $derived(options?.min_password_length ?? MIN_PASSWORD_FALLBACK);
 	const minMemory = $derived(options?.min_memory_limit_mb);
 
 	/** The page's sections, in order, as the index lists them. */

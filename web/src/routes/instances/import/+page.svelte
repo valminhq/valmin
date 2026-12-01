@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MIN_PASSWORD_FALLBACK } from '#lib/launch-rules.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
@@ -67,7 +68,7 @@
 			(t) => q === '' || `${t.name}\n${t.description}`.toLowerCase().includes(q)
 		);
 	});
-	const minPassword = $derived(options?.min_password_length ?? 5);
+	const minPassword = $derived(options?.min_password_length ?? MIN_PASSWORD_FALLBACK);
 	const blocking = $derived(preview?.problems ?? []);
 	const ready = $derived(
 		from !== null &&

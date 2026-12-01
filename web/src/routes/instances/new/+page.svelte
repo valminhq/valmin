@@ -18,7 +18,7 @@
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { tick, untrack } from 'svelte';
 	import Field, { focusFirstInvalid } from '#lib/components/field.svelte';
-	import { passwordInName } from '#lib/launch-rules.js';
+	import { MIN_PASSWORD_FALLBACK, passwordProblem } from '#lib/launch-rules.js';
 	import Problem from '#lib/components/problem.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import ModPicker from '#lib/components/mod-picker.svelte';
@@ -118,7 +118,7 @@
 	}
 
 	const apiError = $derived(failure instanceof ApiError ? failure : null);
-	const minPassword = $derived(options?.min_password_length ?? 5);
+	const minPassword = $derived(options?.min_password_length ?? MIN_PASSWORD_FALLBACK);
 	const newInstanceId = $derived(job?.instance_id ?? null);
 	/** There is no instance to ask about yet, so the question is the global one: the same
 	 * list the create button reads, which carries every action for whoever may create at all. */
@@ -132,11 +132,13 @@
 	// it serves or that are cheap to copy are checked here first.
 	const localProblems = $derived.by(() => {
 		const problems: Record<string, string> = {};
-		if (password && password.length < minPassword) {
-			problems.password = `At least ${minPassword} characters.`;
-		} else if (passwordInName(password, serverName.trim(), worldName.trim())) {
-			problems.password = 'Must not appear inside the server name or the world name.';
-		}
+		const passwordWrong = passwordProblem({
+			password,
+			min: minPassword,
+			serverName: serverName.trim(),
+			worldName: worldName.trim()
+		});
+		if (passwordWrong) problems.password = passwordWrong;
 		const memory = memoryProblem(memLimitMB, options?.min_memory_limit_mb);
 		if (memory) problems.mem_limit_mb = memory;
 		if (options && seedOn && worldFiles.length === 0) {

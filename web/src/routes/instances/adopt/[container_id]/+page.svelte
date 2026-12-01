@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MIN_PASSWORD_FALLBACK } from '#lib/launch-rules.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
@@ -58,7 +59,7 @@
 	let cpuLimit = $state('');
 	let advanced = $state(false);
 
-	const minPassword = $derived(options?.min_password_length ?? 5);
+	const minPassword = $derived(options?.min_password_length ?? MIN_PASSWORD_FALLBACK);
 	const apiError = $derived(failure instanceof ApiError ? failure : null);
 	const parsedCPULimit = $derived(cpuLimit.trim() === '' ? null : Number(cpuLimit));
 	const localProblems = $derived.by(() => {
