@@ -97,6 +97,25 @@ describe('the world import panel', () => {
 		expect(sent.query.get('allow_backup_variant')).toBe('false');
 	});
 
+	// An upload takes minutes; a second one in that window would archive the world twice.
+	it('cannot be started again while the upload is still being sent', async () => {
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		daemon.on('POST', upload, async () => {
+			await answered;
+			return Response.json(job(), { status: 202 });
+		});
+		open([actions.worldImport]);
+		await pick('Or files', [new File(['x'], 'MyWorld.db'), new File(['y'], 'MyWorld.fwl')]);
+		await confirmImport();
+		await vi.waitFor(() => expect(daemon.requests('POST', upload)).toHaveLength(1));
+		await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+		const again = screen.getByRole('button', { name: 'Import world' }) as HTMLButtonElement;
+		expect(again.disabled).toBe(true);
+		answer();
+	});
+
 	it('sends nothing when the confirmation is cancelled', async () => {
 		open([actions.worldImport]);
 		await pick('Or files', [new File(['x'], 'MyWorld.db'), new File(['y'], 'MyWorld.fwl')]);

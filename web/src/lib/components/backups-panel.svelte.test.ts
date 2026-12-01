@@ -1061,6 +1061,32 @@ describe('worlds on disk', () => {
 		expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(2);
 	});
 
+	it('holds every world action until the daemon answers a restore', async () => {
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		const path = '/instances/inst-a/worlds/MyWorld_backup_auto-1/restore';
+		daemon.on('POST', path, async () => {
+			await answered;
+			return Response.json(job(), { status: 202 });
+		});
+		await open([actions.backupsList, actions.worldImport], {
+			worlds: [
+				world(),
+				world({ name: 'MyWorld_backup_auto-1', loaded: false, game_backup: true }),
+				world({ name: 'MyWorld_backup_auto-2', loaded: false, game_backup: true })
+			]
+		});
+
+		await click((await screen.findAllByRole('button', { name: 'Restore' }))[0]);
+		await confirmPlain('Replace the world');
+		await vi.waitFor(() => expect(daemon.requests('POST', path)).toHaveLength(1));
+
+		for (const button of screen.getAllByRole('button', { name: 'Restore' })) {
+			expect((button as HTMLButtonElement).disabled).toBe(true);
+		}
+		answer();
+	});
+
 	it('asks to stop a running server before restoring a game backup', async () => {
 		await open([actions.backupsList, actions.worldImport], {
 			row: instance({ state: 'running' }),

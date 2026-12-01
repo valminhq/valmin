@@ -29,6 +29,8 @@
 	let confirming = $state(false);
 	let jobId = $state<string | null>(null);
 	let jobRunning = $state(false);
+	/** True from a confirmed start until the daemon answers, so the start cannot be sent twice. */
+	let sending = $state(false);
 	let failure = $state<unknown>(null);
 
 	const allowed = $derived(session.allowed(instance.id));
@@ -52,7 +54,7 @@
 
 	// The same refusal the upload card gives: the daemon only imports into a stopped server.
 	const blocked = $derived.by(() => {
-		if (jobRunning) return 'An import is running. Wait for it to finish.';
+		if (jobRunning || sending) return 'An import is running. Wait for it to finish.';
 		if (instance.state === 'running') return 'This server is running. Stop it to import a world.';
 		if (instance.state !== 'stopped') {
 			return `${stateSentence(instance.state)} A world is imported into a stopped server.`;
@@ -119,6 +121,8 @@
 	}
 
 	async function start() {
+		if (sending) return;
+		sending = true;
 		failure = null;
 		try {
 			const job = await backups.importWorld(instance.id, {
@@ -135,6 +139,8 @@
 				world = '';
 			}
 			failure = err;
+		} finally {
+			sending = false;
 		}
 	}
 </script>

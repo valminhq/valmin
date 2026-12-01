@@ -217,7 +217,12 @@
 		return out;
 	});
 
+	/** True from a save or delete until the daemon answers, so neither can be sent twice. */
+	let sending = $state(false);
+
 	async function run(action: 'save' | 'delete', target: string, call: () => Promise<Job>) {
+		if (sending) return;
+		sending = true;
 		actionFailure = null;
 		try {
 			const job = await call();
@@ -227,6 +232,8 @@
 			jobRunning = true;
 		} catch (err) {
 			actionFailure = err;
+		} finally {
+			sending = false;
 		}
 	}
 
@@ -385,7 +392,7 @@
 												{instance}
 												setupId={setup.id}
 												world={setup.id === linkedSetup ? linkedWorld : ''}
-												busy={jobRunning}
+												busy={jobRunning || sending}
 												bind:rolling
 												bind:preview
 												bind:restoreSettings
@@ -429,7 +436,7 @@
 														variant="ghost"
 														size="sm"
 														class="hover:text-destructive focus-visible:text-destructive"
-														disabled={jobRunning || rolling}
+														disabled={jobRunning || sending || rolling}
 														onclick={() => (deleteOpen = true)}>Delete this version</Button
 													>
 												</div>
@@ -519,8 +526,9 @@
 								</p>
 							</div>
 							<div class="grid justify-items-start gap-2">
-								<Button disabled={!canSave || jobRunning || rolling || !name.trim()} onclick={save}
-									>Save version</Button
+								<Button
+									disabled={!canSave || jobRunning || sending || rolling || !name.trim()}
+									onclick={save}>Save version</Button
 								>
 								{#if !canSave}
 									<p class="text-sm text-muted-foreground">{unsettled}</p>

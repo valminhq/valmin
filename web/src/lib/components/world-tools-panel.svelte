@@ -30,6 +30,8 @@
 	let failure = $state<unknown>(null);
 	let jobId = $state<string | null>(null);
 	let jobRunning = $state(false);
+	/** True from a confirmed start until the daemon answers, so the start cannot be sent twice. */
+	let sending = $state(false);
 	let minDistance = $state<number | null>(null);
 	let operation = $state('');
 	let pending = $state<{ request: WorldToolRequest; title: string; effect: string } | null>(null);
@@ -63,7 +65,7 @@
 				install: install(caps.packages.rcon)
 			};
 		}
-		if (jobRunning) return { text: 'A world tool is running. Wait for it to finish.' };
+		if (jobRunning || sending) return { text: 'A world tool is running. Wait for it to finish.' };
 		if (instance.state !== 'stopped' && !stopsFirst) {
 			const now = instance.state === 'running' ? '' : `${stateSentence(instance.state)} `;
 			return {
@@ -94,9 +96,10 @@
 	}
 
 	async function confirm() {
-		if (!pending) return;
+		if (!pending || sending) return;
 		const { request } = pending;
 		confirmOpen = false;
+		sending = true;
 		failure = null;
 		try {
 			const job = await instances.runWorldTool(
@@ -107,6 +110,8 @@
 			jobRunning = true;
 		} catch (err) {
 			failure = err;
+		} finally {
+			sending = false;
 		}
 	}
 
