@@ -115,6 +115,77 @@ describe('Import from a template code', () => {
 	});
 });
 
+describe('checking one code after another', () => {
+	// The import sends the last code checked, so the preview on screen must be that code's.
+	it('shows the preview of the last code checked, not a late earlier one', async () => {
+		let answerFirst = () => {};
+		const first = new Promise<void>((resolve) => (answerFirst = resolve));
+		daemon.on('POST', '/instances/manifest/preview', async ({ body }) => {
+			const code = (body as { code: string }).code;
+			if (code !== 'valmin1:first') return Response.json({ ...preview, name: 'Second' });
+			await first;
+			const mods = [{ ...preview.mods[0], full_name: 'Someone-Stale' }];
+			return Response.json({ ...preview, name: 'First', mods });
+		});
+		render(Page);
+		const field = screen.getByLabelText('Template code');
+
+		await fireEvent.input(field, { target: { value: 'valmin1:first' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+		await fireEvent.input(field, { target: { value: 'valmin1:second' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+		await vi.waitFor(() =>
+			expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Second')
+		);
+		answerFirst();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(screen.queryByText('Someone-Stale')).toBeNull();
+		expect(screen.getByText('Smoothbrain-Sailing')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText('Server password'), {
+			target: { value: 'hunter2' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
+		await vi.waitFor(() => expect(daemon.requests('POST', '/instances/import')).toHaveLength(1));
+		expect(daemon.requests('POST', '/instances/import')[0].body).toMatchObject({
+			code: 'valmin1:second',
+			name: 'Second'
+		});
+	});
+});
+
+describe('choosing an unreadable file while a code is checked', () => {
+	it('drops the code’s preview that lands after the file was refused', async () => {
+		let answer = () => {};
+		const answered = new Promise<void>((resolve) => (answer = resolve));
+		daemon.on('POST', '/instances/manifest/preview', async () => {
+			await answered;
+			return Response.json(preview);
+		});
+		render(Page);
+		await fireEvent.input(screen.getByLabelText('Template code'), {
+			target: { value: 'valmin1:abc' }
+		});
+		await fireEvent.click(screen.getByRole('button', { name: 'Check code' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/manifest/preview')).toHaveLength(1)
+		);
+
+		const input = screen.getByLabelText('File') as HTMLInputElement;
+		Object.defineProperty(input, 'files', {
+			value: [new File(['not json'], 'notes.txt')],
+			writable: true,
+			configurable: true
+		});
+		await fireEvent.change(input);
+		await screen.findByText(/could not be read as a template/);
+		answer();
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(screen.queryByText('Smoothbrain-Sailing')).toBeNull();
+	});
+});
+
 describe('the new server’s backups', () => {
 	async function checkCode(value: string) {
 		render(Page);
