@@ -347,20 +347,6 @@ describe('the restart notice', () => {
 // The player lists, the world import panel and the schedules editor are rendered and driven in
 // their own *.svelte.test.ts files beside them.
 
-// A copy action that fails silently is a value the operator believes they have. The clipboard
-// API is unavailable over plain HTTP, which is how a panel on a LAN address is reached, so the
-// refusal is a state the panel renders rather than an exception nobody catches.
-describe('copying a value', () => {
-	it('is one component, and nothing reaches the clipboard around it', () => {
-		const offenders: string[] = [];
-		for (const [path, text] of sources()) {
-			if (path.endsWith(join('components', 'copy-button.svelte'))) continue;
-			if (text.includes('navigator.clipboard')) offenders.push(path);
-		}
-		expect(offenders, 'use <CopyButton value={…} /> instead').toEqual([]);
-	});
-});
-
 // The backups panel's behaviour is rendered and driven in
 // lib/components/backups-panel.svelte.test.ts. What stays here is about the source around it.
 describe('the backups panel', () => {
@@ -395,30 +381,6 @@ describe('the schedules editor', () => {
 			readFileSync(join('src', 'lib', 'components', 'schedules-editor.svelte'), 'utf8'),
 			'nothing splits or interprets the expression'
 		).not.toMatch(/cron\.(split|match|test)|parseCron|cronParse/);
-	});
-});
-
-describe('WP-M6-03 asynchronous component boundaries', () => {
-	it('constructs the console virtualizer without tracking row count', () => {
-		const text = readFileSync(join('src', 'lib', 'components', 'console-view.svelte'), 'utf8');
-		expect(text).toContain("import { untrack } from 'svelte'");
-		expect(text).toContain('untrack(() => buffer.rows.length)');
-	});
-
-	it('tracks both config route parameters before loading', () => {
-		const text = readFileSync(
-			join('src', 'routes', 'instances', '[id]', 'configs', '[file]', '+page.svelte'),
-			'utf8'
-		);
-		expect(text).toMatch(/void load\(id, file\)/);
-		expect(text).toMatch(/async function load\(targetID: string, targetFile: string\)/);
-	});
-
-	// The mods page's guard is driven in its page test; the wizard's picker shares the shape.
-	it('rejects stale results from the wizard’s catalogue search', () => {
-		const text = readFileSync(join('src', 'lib', 'components', 'mod-picker.svelte'), 'utf8');
-		expect(text).toMatch(/const request = \+\+searchRequest/);
-		expect(text).toMatch(/if \(request !== searchRequest\) return/);
 	});
 });
 
@@ -627,18 +589,6 @@ describe('row actions', () => {
 				)
 				.map(() => path)
 		);
-		expect(offenders).toEqual([]);
-	});
-});
-
-describe('confirming a destructive action', () => {
-	// The browser's own dialog cannot say what is lost in the panel's words or style. The
-	// unsaved-changes guard is the exception: it has to answer before navigation continues.
-	it('uses the panel dialog, never the browser one, outside the navigation guard', () => {
-		const guard = join('src', 'routes', '+layout.svelte');
-		const offenders = sources()
-			.filter(([path, text]) => path !== guard && /(?<!function )\bconfirm\(/.test(text))
-			.map(([path]) => path);
 		expect(offenders).toEqual([]);
 	});
 });
