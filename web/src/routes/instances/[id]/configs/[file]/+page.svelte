@@ -533,7 +533,6 @@
 									{@const field = fieldOf(section.name, setting.key)}
 									<ConfigSetting
 										{setting}
-										{field}
 										bind:value={edits[field]}
 										reference={refValues[field]}
 										changed={edits[field] !== original[field]}

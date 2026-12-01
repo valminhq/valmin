@@ -17,7 +17,6 @@
 	 */
 	let {
 		setting,
-		field,
 		value = $bindable(),
 		reference,
 		changed = false,
@@ -25,9 +24,6 @@
 		problem = ''
 	}: {
 		setting: ConfigSetting;
-		/** `Section.Key`, and the label's target. A key is unique within its section but not
-		 * across the file, so the key alone would give two controls one id. */
-		field: string;
 		value: ConfigValue;
 		/** What this setting held in the version being compared against. Undefined when nothing is
 		 * being compared, and for a setting that version did not have. */
@@ -37,7 +33,10 @@
 		problem?: string;
 	} = $props();
 
-	const id = $derived(`setting-${field}`);
+	/** Generated rather than built from the setting's name: a key may hold spaces, and an id
+	 * list in aria-describedby is split on them. */
+	const uid = $props.id();
+	const id = `setting-${uid}`;
 	const fieldAttributes = $derived({
 		'aria-invalid': problem ? true : undefined,
 		'aria-describedby':

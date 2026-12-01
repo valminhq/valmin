@@ -264,6 +264,28 @@ describe('the config editor', () => {
 		);
 	});
 
+	// A .cfg key may hold spaces, and an id list is split on them.
+	it('ties the help and the error to a setting whose key has a space', async () => {
+		await open(edit, { read: schema([setting({ key: 'Max Speed' })]) });
+		daemon.on('PATCH', path, () =>
+			envelope(422, 'validation_failed', 'Some settings are invalid.', [
+				{ field: 'General.Max Speed', code: 'out_of_range', message: 'Must be at most 2.' }
+			])
+		);
+
+		await typeNumber('Max Speed', '9');
+		await click(button('Review changes'));
+		await click(
+			within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save changes' })
+		);
+		await screen.findByText(/Nothing was written/);
+
+		const described = (screen.getByLabelText('Max Speed').getAttribute('aria-describedby') ?? '')
+			.split(' ')
+			.map((id) => document.getElementById(id)?.textContent ?? '');
+		expect(described).toEqual(['How fast the boat goes.', 'Must be at most 2.']);
+	});
+
 	// The compared versions come from the daemon, and restoring one only fills the form: it
 	// goes through the same confirmation as anything typed by hand.
 	it('compares with the baseline and restores it into the form without writing', async () => {
