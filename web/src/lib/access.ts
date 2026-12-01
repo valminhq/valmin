@@ -1,3 +1,5 @@
+import type { GrantExtraOption, GrantPage } from './api/grants';
+
 /** What an action lets a person do: a verb and the thing it acts on. */
 interface Phrase {
 	verb: string;
@@ -53,15 +55,39 @@ function list(items: string[], separator = ', '): string {
 	return `${items.slice(0, -1).join(separator)}${separator}and ${items[items.length - 1]}`;
 }
 
+/** The roles and extra capabilities a server's grant list offers, as the daemon defines them. */
+export type GrantVocabulary = Pick<GrantPage, 'roles' | 'extra_capabilities'>;
+
+/** A base role's display name, such as "Viewer". */
+export function roleLabel(role: string): string {
+	return capitalise(role);
+}
+
+/** The actions a base role carries, as the daemon lists them. */
+export function roleActions(vocabulary: GrantVocabulary, role: string): string[] {
+	return vocabulary.roles.find((option) => option.role === role)?.allowed_actions ?? [];
+}
+
+/** The capabilities that the held ones grant as well. */
+export function impliedActions(extras: GrantExtraOption[], perms: string[]): string[] {
+	return extras.filter((extra) => perms.includes(extra.action)).flatMap((extra) => extra.implies);
+}
+
+/** The extra capabilities with one added or taken off, as a new list. */
+export function withPerm(perms: string[], action: string, held: boolean): string[] {
+	const rest = perms.filter((item) => item !== action);
+	return held ? [...rest, action] : rest;
+}
+
 /**
  * One deterministic sentence for what a set of actions allows. Neighbouring actions that share
  * a verb or an object fold into one clause, so the read-only set reads as "view the server,
  * console, stats, backups, mods, and configuration".
  */
-export function describeAccess(actions: string[]): string {
+export function describeAccess(actions: string[], extras: GrantExtraOption[] = []): string {
 	const held = new Set(actions);
-	// Raw editing includes form editing, so the narrower phrase would only repeat it.
-	if (held.has('config.raw')) held.delete('config.edit');
+	// An action another held one implies would only repeat it, such as form editing under raw.
+	for (const action of impliedActions(extras, [...held])) held.delete(action);
 	const known = Object.keys(PHRASES).filter((action) => held.has(action));
 	const unknown = [...held].filter((action) => !Object.hasOwn(PHRASES, action)).sort();
 
@@ -80,4 +106,12 @@ export function describeAccess(actions: string[]): string {
 	);
 	if (texts.length === 0) return 'Has no access.';
 	return `Can ${list(texts, texts.some((text) => text.includes(',')) ? '; ' : ', ')}.`;
+}
+
+/** The sentence for what a base role and its extra capabilities allow together. */
+export function describeGrant(vocabulary: GrantVocabulary, role: string, perms: string[]): string {
+	return describeAccess(
+		[...roleActions(vocabulary, role), ...perms],
+		vocabulary.extra_capabilities
+	);
 }

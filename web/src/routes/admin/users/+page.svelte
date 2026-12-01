@@ -5,7 +5,14 @@
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { resolve } from '$app/paths';
 	import { userAdmin } from '#lib/api/admin.js';
-	import { grants, type Grant, type GrantRole } from '#lib/api/grants.js';
+	import {
+		grants,
+		type Grant,
+		type GrantPage,
+		type GrantRole,
+		type GrantRoleOption
+	} from '#lib/api/grants.js';
+	import { roleLabel } from '#lib/access.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { adminRole, type Role, type User } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -24,10 +31,13 @@
 	import ServerCog from '@lucide/svelte/icons/server-cog';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import UserPlus from '@lucide/svelte/icons/user-plus';
+	import UserCheck from '@lucide/svelte/icons/user-check';
+	import UserX from '@lucide/svelte/icons/user-x';
+	import * as Table from '#lib/components/ui/table/index.js';
 
 	const roles: Role[] = ['member', adminRole];
 	const roleLabels: Record<Role, string> = { member: 'Member', admin: 'Administrator' };
-	/** A one-line explanation of what each panel role can do. */
+	/** A one-line explanation of what each panel role can do, shown once beside the create form. */
 	const roleHelp: Record<Role, string> = {
 		member: 'Uses only the servers they are given access to, at the level each grant allows.',
 		admin:
@@ -57,6 +67,8 @@
 	let servers = $state<Instance[] | null>(null);
 	let readable = $state<ServerGrants[]>([]);
 	let unreadable = $state<string[]>([]);
+	/** The base roles a grant can give, as the daemon lists them. */
+	let grantRoles = $state<GrantRoleOption[]>([]);
 
 	const accessNote = $derived(
 		servers === null
@@ -99,6 +111,10 @@
 			return read.status === 'fulfilled' ? [{ id, name, grants: read.value.items }] : [];
 		});
 		unreadable = list.filter((_, i) => reads[i].status === 'rejected').map((server) => server.name);
+		const first = reads.find(
+			(read): read is PromiseFulfilledResult<GrantPage> => read.status === 'fulfilled'
+		);
+		grantRoles = first?.value.roles ?? [];
 	}
 
 	/** The member whose access on every server is being set, while that dialog is open. */
@@ -281,6 +297,11 @@
 	}
 </script>
 
+<!-- Holds an absent row action's place, so each action stays at one x down the table. -->
+{#snippet spacer()}
+	<span class="inline-block size-7 align-middle" aria-hidden="true"></span>
+{/snippet}
+
 {#snippet serverLink(server: { id: string; name: string }, userId: string)}
 	<a class="underline hover:text-foreground" href={accessHref(server.id, userId)}>{server.name}</a>
 {/snippet}
@@ -393,116 +414,142 @@
 			<EmptyState>No users exist.</EmptyState>
 		{/if}
 
-		{#each people as person (person.id)}
-			<Card.Root>
-				<Card.Header>
-					<Card.Title class="flex flex-wrap items-center gap-2">
-						{person.username}
-						{#if person.id === session.user?.id}
-							<span class="text-xs font-normal text-muted-foreground">You</span>
-						{/if}
-						{#if person.owner}
-							<span class="text-xs font-normal text-muted-foreground">Owner</span>
-						{/if}
-						{#if person.disabled}
-							<span class="text-xs font-normal text-destructive">Disabled</span>
-						{/if}
-					</Card.Title>
-					<Card.Description>
-						Created {formatInstant(person.created_at)} · {person.last_login_at
-							? `Last signed in ${formatInstant(person.last_login_at)}`
-							: 'Never signed in'}
-					</Card.Description>
-				</Card.Header>
-				<Card.Content class="grid gap-3">
-					{#if person.owner}
-						<p class="text-sm text-muted-foreground">
-							The owner is always an admin, and cannot be disabled or deleted, so this panel can
-							never be left without one.
-						</p>
-					{:else}
-						<div class="grid gap-2 sm:max-w-xs">
-							<Label for={`role-${person.id}`}>Panel role</Label>
-							{#key roleReset}
-								<Select.Root
-									type="single"
-									value={person.role}
-									disabled={busy === person.id}
-									onValueChange={(next) => changeRole(person, next as Role)}
-								>
-									<Select.Trigger id={`role-${person.id}`}>{roleLabels[person.role]}</Select.Trigger
-									>
-									<Select.Content>
-										{#each roles as option (option)}
-											<Select.Item value={option}>{roleLabels[option]}</Select.Item>
-										{/each}
-									</Select.Content>
-								</Select.Root>
-							{/key}
-						</div>
-						<p class="text-sm text-muted-foreground">{roleHelp[person.role]}</p>
-					{/if}
-					<p class="text-sm">
-						<span class="text-muted-foreground">Server access:</span>
-						{#if person.role === adminRole}
-							Every server (administrator)
-						{:else if servers}
-							{@const reach = serversReached(person.id, readable)}
-							{#if reach.length}
-								{#each reach as item, i (item.id)}
-									{i ? ', ' : ''}{@render serverLink(item, person.id)} ({item.role})
-								{/each}
-							{:else}
-								No server access yet.
-								{#if servers.length}
-									Give server access:
-									{#each servers as server, i (server.id)}
-										{i ? ', ' : ''}{@render serverLink(server, person.id)}
-									{/each}
+		{#if people.length}
+			<Table.Root>
+				<Table.Header>
+					<Table.Row>
+						<Table.Head>User</Table.Head>
+						<Table.Head>Panel role</Table.Head>
+						<Table.Head>Server access</Table.Head>
+						<Table.Head><span class="sr-only">Actions</span></Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#each people as person (person.id)}
+						<Table.Row>
+							<th scope="row" class="py-2 pr-4 text-left align-middle font-normal">
+								<span class="flex flex-wrap items-center gap-x-2 font-medium">
+									<span class="wrap-anywhere">{person.username}</span>
+									{#if person.id === session.user?.id}
+										<span class="text-xs font-normal text-muted-foreground">You</span>
+									{/if}
+									{#if person.owner}
+										<span class="text-xs font-normal text-muted-foreground">Owner</span>
+									{/if}
+									{#if person.disabled}
+										<span class="text-xs font-normal text-destructive">Disabled</span>
+									{/if}
+								</span>
+								<span class="block text-xs text-muted-foreground">
+									{person.last_login_at
+										? `Last signed in ${formatInstant(person.last_login_at)}`
+										: 'Never signed in'}
+								</span>
+							</th>
+							<Table.Cell>
+								{#if person.owner}
+									{roleLabels[person.role]}
+								{:else}
+									{#key roleReset}
+										<Select.Root
+											type="single"
+											value={person.role}
+											disabled={busy === person.id}
+											onValueChange={(next) => changeRole(person, next as Role)}
+										>
+											<Select.Trigger
+												id={`role-${person.id}`}
+												size="sm"
+												class="w-36"
+												aria-label={`Panel role for ${person.username}`}
+												>{roleLabels[person.role]}</Select.Trigger
+											>
+											<Select.Content>
+												{#each roles as option (option)}
+													<Select.Item value={option}>{roleLabels[option]}</Select.Item>
+												{/each}
+											</Select.Content>
+										</Select.Root>
+									{/key}
 								{/if}
-							{/if}
-						{/if}
-					</p>
-				</Card.Content>
-				<Card.Footer class="flex flex-wrap gap-2">
-					{#if !person.owner}
-						<Button
-							variant="outline"
-							disabled={busy === person.id}
-							onclick={() => toggleSignIn(person)}
-						>
-							{person.disabled ? 'Enable sign-in' : 'Disable sign-in'}
-						</Button>
-					{/if}
-					{#if person.role !== adminRole && readable.length}
-						<Button
-							variant="outline"
-							disabled={busy === person.id}
-							onclick={() => askToGive(person)}
-						>
-							<ServerCog /> Give access
-						</Button>
-					{/if}
-					<Button
-						variant="outline"
-						disabled={busy === person.id}
-						onclick={() => askToReset(person)}
-					>
-						<KeyRound /> Reset password
-					</Button>
-					{#if !person.owner}
-						<Button
-							variant="ghost"
-							class="sm:ml-auto"
-							disabled={busy === person.id}
-							onclick={() => askToDelete(person)}
-						>
-							<Trash2 /> Delete
-						</Button>
-					{/if}
-				</Card.Footer>
-			</Card.Root>
-		{/each}
+							</Table.Cell>
+							<Table.Cell>
+								{#if person.role === adminRole}
+									Every server (administrator)
+								{:else if servers}
+									{@const reach = serversReached(person.id, readable)}
+									{#if reach.length}
+										{#each reach as item, i (item.id)}
+											{i ? ', ' : ''}{@render serverLink(item, person.id)} ({roleLabel(item.role)})
+										{/each}
+									{:else}
+										<span class="text-muted-foreground">None yet</span>
+									{/if}
+								{/if}
+							</Table.Cell>
+							<Table.Cell class="text-right whitespace-nowrap">
+								{#if person.role !== adminRole && readable.length}
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										disabled={busy === person.id}
+										aria-label={`Give ${person.username} server access`}
+										title="Give server access"
+										onclick={() => askToGive(person)}
+									>
+										<ServerCog />
+									</Button>
+								{:else}
+									{@render spacer()}
+								{/if}
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									disabled={busy === person.id}
+									aria-label={`Reset ${person.username}'s password`}
+									title="Reset password"
+									onclick={() => askToReset(person)}
+								>
+									<KeyRound />
+								</Button>
+								{#if person.owner}
+									{@render spacer()}
+									{@render spacer()}
+								{:else}
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										disabled={busy === person.id}
+										aria-label={`${person.disabled ? 'Enable' : 'Disable'} sign-in for ${person.username}`}
+										title={person.disabled ? 'Enable sign-in' : 'Disable sign-in'}
+										onclick={() => toggleSignIn(person)}
+									>
+										{#if person.disabled}<UserCheck />{:else}<UserX />{/if}
+									</Button>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										class="hover:text-destructive focus-visible:text-destructive"
+										disabled={busy === person.id}
+										aria-label={`Delete ${person.username}`}
+										title="Delete"
+										onclick={() => askToDelete(person)}
+									>
+										<Trash2 />
+									</Button>
+								{/if}
+							</Table.Cell>
+						</Table.Row>
+					{/each}
+				</Table.Body>
+			</Table.Root>
+			{#if people.some((person) => person.owner)}
+				<p class="text-sm text-muted-foreground">
+					The owner is always an administrator and cannot be disabled or deleted, so this panel
+					always has one.
+				</p>
+			{/if}
+		{/if}
 	</section>
 </main>
 
@@ -551,8 +598,9 @@
 						</Label>
 						<NativeSelect id={`give-${server.id}`} class="w-36" bind:value={draft[server.id]}>
 							<option value="none">No access</option>
-							<option value="viewer">Viewer</option>
-							<option value="operator">Operator</option>
+							{#each grantRoles as option (option.role)}
+								<option value={option.role}>{roleLabel(option.role)}</option>
+							{/each}
 						</NativeSelect>
 					</div>
 				{/each}

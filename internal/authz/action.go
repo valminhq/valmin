@@ -98,6 +98,12 @@ var (
 	}
 )
 
+// implied lists, for an extra capability, the others that holding it grants as well. An
+// implied capability implies nothing further, so entries must not chain.
+var implied = map[Action][]Action{
+	ConfigRaw: {ConfigEdit},
+}
+
 // roleActions is the base set each grant role carries.
 var roleActions = map[string]map[Action]bool{
 	"viewer":   set(viewerActions...),
@@ -141,12 +147,12 @@ type GrantRoleOption struct {
 }
 
 // GrantExtraOption describes one additive capability and the risk an admin accepts. Risk
-// is operator-facing copy, and 09 §3.2 requires the UI to state the consequence in these
-// terms — including config.raw's implication, which Can() applies whether or not the admin
-// ticked config.edit as well.
+// is operator-facing copy. Implies lists the capabilities that holding this one grants as
+// well, so a client can show them without knowing the rule.
 type GrantExtraOption struct {
-	Action Action `json:"action"`
-	Risk   string `json:"risk"`
+	Action  Action   `json:"action"`
+	Risk    string   `json:"risk"`
+	Implies []Action `json:"implies"`
 }
 
 // GrantRoleOptions returns the complete base-role vocabulary. The frontend does not derive
@@ -158,9 +164,13 @@ func GrantRoleOptions() []GrantRoleOption {
 	}
 }
 
-// GrantExtraOptions returns the complete additive vocabulary with operator-facing risk copy.
+// GrantExtraOptions returns the complete additive vocabulary with operator-facing risk copy
+// and what each capability implies.
 func GrantExtraOptions() []GrantExtraOption {
-	return []GrantExtraOption{
+	risks := []struct {
+		action Action
+		risk   string
+	}{
 		{ModsManage, "Can install, update, and extract arbitrary third-party archives, and roll mods and " +
 			"config files back to a version in the mod history."},
 		{ConfigEdit, "Can change mod settings through validated forms, see the passwords, tokens and " +
@@ -176,6 +186,11 @@ func GrantExtraOptions() []GrantExtraOption {
 		{NotificationsManage, "Can add webhooks for this server, which the panel then posts to, and " +
 			"choose what it posts about this server, including to shared webhooks."},
 	}
+	out := make([]GrantExtraOption, len(risks))
+	for i, r := range risks {
+		out[i] = GrantExtraOption{Action: r.action, Risk: r.risk, Implies: append([]Action{}, implied[r.action]...)}
+	}
+	return out
 }
 
 func set(actions ...Action) map[Action]bool {

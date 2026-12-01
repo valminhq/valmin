@@ -43,7 +43,10 @@ const grantPage = (items: Grant[]): Response =>
 	Response.json({
 		items,
 		next_cursor: null,
-		roles: [],
+		roles: [
+			{ role: 'viewer', allowed_actions: [] },
+			{ role: 'operator', allowed_actions: [] }
+		],
 		extra_capabilities: []
 	} satisfies GrantPage);
 
@@ -80,18 +83,21 @@ function serve() {
 async function open() {
 	render(Page);
 	await screen.findByRole('heading', { name: 'Existing users' });
-	await vi.waitFor(() => expect(screen.getAllByText('Server access:').length).toBeGreaterThan(0));
+	await vi.waitFor(() => expect(screen.getAllByRole('rowheader').length).toBeGreaterThan(0));
 }
 
-/** The card of one existing user, found by the name in its title. */
-function card(name: string): HTMLElement {
-	const title = screen
-		.getAllByRole('heading', { level: 2 })
-		.find((heading) => text(heading).trim().startsWith(name));
-	const root = title?.closest<HTMLElement>('[data-slot="card"]');
-	if (!root) throw new Error(`no card for ${name}`);
+/** The row of one existing user, found by the name in its row header. */
+function row(name: string): HTMLTableRowElement {
+	const header = screen
+		.getAllByRole('rowheader')
+		.find((cell) => cell.querySelector('.wrap-anywhere')?.textContent === name);
+	const root = header?.closest('tr');
+	if (!root) throw new Error(`no row for ${name}`);
 	return root;
 }
+
+/** The access cell of a user's row: the third column. */
+const access = (name: string) => row(name).cells[2];
 
 const links = (root: HTMLElement) =>
 	within(root)
@@ -120,31 +126,30 @@ describe('server access on each user', () => {
 	it('names the servers a member reaches with the base role, each linking to its access page', async () => {
 		await open();
 
-		const alice = card('alice');
-		expect(text(alice)).toContain('Server access: Alpha (operator), Beta (viewer)');
+		const alice = row('alice');
+		expect(text(access('alice')).trim()).toBe('Alpha (Operator), Beta (Viewer)');
 		expect(links(alice)).toEqual([
 			['Alpha', '/instances/inst-a/access?user=u-a'],
 			['Beta', '/instances/inst-b/access?user=u-a']
 		]);
-		expect(text(card('bob'))).toContain('Server access: Beta (viewer)');
+		expect(text(access('bob')).trim()).toBe('Beta (Viewer)');
 	});
 
-	it('says a member has no access yet and links to every server to give it', async () => {
+	it('says a member has no access yet and offers to give it on the row', async () => {
 		await open();
 
-		const carol = card('carol');
-		expect(text(carol)).toContain('No server access yet. Give server access: Alpha, Beta');
-		expect(links(carol)).toEqual([
-			['Alpha', '/instances/inst-a/access?user=u-c'],
-			['Beta', '/instances/inst-b/access?user=u-c']
-		]);
+		expect(text(access('carol')).trim()).toBe('None yet');
+		expect(links(row('carol'))).toEqual([]);
+		expect(
+			within(row('carol')).getByRole('button', { name: 'Give carol server access' })
+		).toBeTruthy();
 	});
 
 	it('says an administrator reaches every server, with no links', async () => {
 		await open();
 
-		const root = card('root');
-		expect(text(root)).toContain('Server access: Every server (administrator)');
+		const root = row('root');
+		expect(text(access('root')).trim()).toBe('Every server (administrator)');
 		expect(links(root)).toEqual([]);
 	});
 
@@ -152,9 +157,9 @@ describe('server access on each user', () => {
 		daemon.on('GET', '/instances', () => Response.json({ items: [], next_cursor: null }));
 		await open();
 
-		expect(text(card('carol'))).toContain('No server access yet.');
-		expect(text(card('carol'))).not.toContain('Give server access');
-		expect(links(card('carol'))).toEqual([]);
+		expect(text(access('carol')).trim()).toBe('None yet');
+		expect(within(row('carol')).queryByRole('button', { name: /server access/ })).toBeNull();
+		expect(links(row('carol'))).toEqual([]);
 	});
 
 	it('shows what loaded and names the server whose grants could not be read', async () => {
@@ -164,8 +169,7 @@ describe('server access on each user', () => {
 		expect((await screen.findByRole('status')).textContent).toBe(
 			'Access on Beta could not be read, so it may be missing below.'
 		);
-		expect(text(card('alice'))).toContain('Server access: Alpha (operator)');
-		expect(text(card('alice'))).not.toContain('Beta (viewer)');
+		expect(text(access('alice')).trim()).toBe('Alpha (Operator)');
 	});
 
 	it('keeps the user list and says so when the servers cannot be listed', async () => {
@@ -175,9 +179,9 @@ describe('server access on each user', () => {
 		expect((await screen.findByRole('status')).textContent).toBe(
 			'Server access could not be loaded.'
 		);
-		expect(text(card('root'))).toContain('Every server (administrator)');
-		expect(text(card('alice'))).not.toContain('Server access: No server access');
-		expect(links(card('alice'))).toEqual([]);
+		expect(text(row('root'))).toContain('Every server (administrator)');
+		expect(text(access('alice')).trim()).toBe('');
+		expect(links(row('alice'))).toEqual([]);
 	});
 });
 
@@ -192,7 +196,7 @@ describe('giving a member access on several servers', () => {
 		);
 		await open();
 
-		await click(within(card('alice')).getByRole('button', { name: 'Give access' }));
+		await click(within(row('alice')).getByRole('button', { name: 'Give alice server access' }));
 		const dialog = await screen.findByRole('dialog');
 		await fireEvent.change(within(dialog).getByLabelText('Alpha'), { target: { value: 'viewer' } });
 		await fireEvent.change(within(dialog).getByLabelText('Beta'), { target: { value: 'none' } });
@@ -204,7 +208,7 @@ describe('giving a member access on several servers', () => {
 		expect(changed.body).toEqual({ role: 'viewer', perms: [] });
 		expect(changed.headers['If-Match']).toBe('"v1"');
 
-		await click(within(card('carol')).getByRole('button', { name: 'Give access' }));
+		await click(within(row('carol')).getByRole('button', { name: 'Give carol server access' }));
 		const second = await screen.findByRole('dialog');
 		await fireEvent.change(within(second).getByLabelText('Alpha'), {
 			target: { value: 'operator' }
@@ -221,7 +225,7 @@ describe('giving a member access on several servers', () => {
 
 	it('offers nothing to an administrator, who reaches every server already', async () => {
 		await open();
-		expect(within(card('root')).queryByRole('button', { name: 'Give access' })).toBeNull();
+		expect(within(row('root')).queryByRole('button', { name: /server access/ })).toBeNull();
 	});
 });
 
@@ -268,7 +272,7 @@ describe('after creating a user', () => {
 		daemon.on('POST', '/users/u-a/password/reset', () => Response.json({ password: 'fresh' }));
 		await open();
 
-		await click(within(card('alice')).getByRole('button', { name: 'Reset password' }));
+		await click(within(row('alice')).getByRole('button', { name: "Reset alice's password" }));
 		await click(
 			within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset password' })
 		);
@@ -292,15 +296,23 @@ describe('role explanations', () => {
 		);
 	});
 
-	it('explains the role each existing user holds under its select', async () => {
+	it('does not repeat the role explanation on each user', async () => {
 		users.push(user('u-e', 'erin', { role: 'admin' }));
 		await open();
 
-		expect(text(card('alice'))).toContain(
-			'Uses only the servers they are given access to, at the level each grant allows.'
-		);
-		expect(text(card('erin'))).toContain('Reaches every server and manages the panel');
-		expect(text(card('erin'))).not.toContain('Uses only the servers');
+		expect(text(row('alice'))).not.toContain('Uses only the servers');
+		expect(text(row('erin'))).not.toContain('Reaches every server and manages the panel');
+	});
+
+	it('shows the owner as a fixed administrator who cannot be disabled or deleted', async () => {
+		await open();
+
+		const owner = row('root');
+		expect(text(owner.cells[1]).trim()).toBe('Administrator');
+		expect(within(owner).queryByRole('combobox')).toBeNull();
+		expect(within(owner).queryByRole('button', { name: /sign-in|^Delete/ })).toBeNull();
+		expect(within(owner).getByRole('button', { name: "Reset root's password" })).toBeTruthy();
+		expect(screen.getByText(/The owner is always an administrator/)).toBeTruthy();
 	});
 });
 
@@ -310,7 +322,7 @@ describe('confirming risky changes', () => {
 		daemon.on('POST', '/users/u-a/password/reset', reset);
 		await open();
 
-		await click(within(card('alice')).getByRole('button', { name: 'Reset password' }));
+		await click(within(row('alice')).getByRole('button', { name: "Reset alice's password" }));
 		const dialog = await screen.findByRole('dialog');
 		expect(text(dialog)).toContain('Reset the password of alice?');
 		expect(reset).not.toHaveBeenCalled();
@@ -327,11 +339,11 @@ describe('confirming risky changes', () => {
 		daemon.on('PATCH', '/users/u-a', patch);
 		await open();
 
-		await click(within(card('alice')).getByRole('button', { name: 'Disable sign-in' }));
+		await click(within(row('alice')).getByRole('button', { name: 'Disable sign-in for alice' }));
 		await click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
 		expect(patch).not.toHaveBeenCalled();
 
-		await click(within(card('alice')).getByRole('button', { name: 'Disable sign-in' }));
+		await click(within(row('alice')).getByRole('button', { name: 'Disable sign-in for alice' }));
 		await click(
 			within(await screen.findByRole('dialog')).getByRole('button', { name: 'Disable sign-in' })
 		);

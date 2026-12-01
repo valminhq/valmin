@@ -145,6 +145,13 @@ func TestGrantCollectionOwnsTheCapabilityVocabulary(t *testing.T) {
 		if extra.Action == authz.BackupsRestore.String() && !strings.Contains(extra.Risk, "delete backup") {
 			t.Errorf("backup restore risk does not mention archive deletion: %q", extra.Risk)
 		}
+		want := []string{}
+		if extra.Action == authz.ConfigRaw.String() {
+			want = []string{authz.ConfigEdit.String()}
+		}
+		if !slices.Equal(extra.Implies, want) || extra.Implies == nil {
+			t.Errorf("%s implies %v, want %v", extra.Action, extra.Implies, want)
+		}
 	}
 }
 

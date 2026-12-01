@@ -21,6 +21,8 @@ export interface GrantRoleOption {
 export interface GrantExtraOption {
 	action: string;
 	risk: string;
+	/** Capabilities that holding this one grants as well. */
+	implies: string[];
 }
 
 export interface GrantPage {

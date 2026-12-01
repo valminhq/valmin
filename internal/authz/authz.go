@@ -155,10 +155,12 @@ func granted(g *store.Grant) map[Action]bool {
 		out[act] = true
 	}
 
-	// 09 §3.2: config.raw implies config.edit. Raw text editing is strictly the larger
-	// power, so holding it without the form is a distinction with no meaning.
-	if out[ConfigRaw] {
-		out[ConfigEdit] = true
+	for act, also := range implied {
+		if out[act] {
+			for _, a := range also {
+				out[a] = true
+			}
+		}
 	}
 	return out
 }

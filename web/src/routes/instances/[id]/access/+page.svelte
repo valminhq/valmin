@@ -4,7 +4,15 @@
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { actionLabel, capitalise, describeAccess } from '#lib/access.js';
+	import {
+		actionLabel,
+		capitalise,
+		describeAccess,
+		describeGrant,
+		impliedActions,
+		roleLabel,
+		withPerm
+	} from '#lib/access.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import {
 		grants,
@@ -20,12 +28,13 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
+	import GrantFields from '#lib/components/grant-fields.svelte';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import Problem from '#lib/components/problem.svelte';
-	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 
 	type Draft = ReplaceGrant;
@@ -43,7 +52,7 @@
 	let revoking = $state<Grant | null>(null);
 	let failure = $state<unknown>(null);
 	let newUser = $state('');
-	let newRole = $state<GrantRole>('viewer');
+	let newRole = $state<GrantRole>();
 	let newPerms = $state<string[]>([]);
 
 	const canManage = $derived(session.allowedGlobally().includes(actions.grantsManage));
@@ -137,23 +146,6 @@
 		return people.some((person) => person.id === userId && person.role === adminRole);
 	}
 
-	/** The actions a base role carries, as the daemon lists them. */
-	function baseActions(role: GrantRole): string[] {
-		return catalogue?.roles.find((option) => option.role === role)?.allowed_actions ?? [];
-	}
-
-	function setRole(userId: string, role: string) {
-		drafts[userId].role = role as GrantRole;
-	}
-
-	function toggle(perms: string[], action: string, checked: boolean) {
-		if (checked && !perms.includes(action)) perms.push(action);
-		if (!checked) {
-			const at = perms.indexOf(action);
-			if (at >= 0) perms.splice(at, 1);
-		}
-	}
-
 	async function rememberConflict(userId: string) {
 		try {
 			const latest = await grants.get(id, userId);
@@ -229,7 +221,7 @@
 
 	async function createGrant() {
 		const userId = target;
-		if (!userId) return;
+		if (!userId || !newRole) return;
 		busy = userId;
 		failure = null;
 		try {
@@ -245,34 +237,7 @@
 	}
 </script>
 
-{#snippet extras(perms: string[])}
-	<fieldset class="grid gap-3">
-		<legend class="text-sm font-medium">Extra capabilities</legend>
-		{#each catalogue?.extra_capabilities ?? [] as extra (extra.action)}
-			<Label class="items-start gap-3 font-normal">
-				<input
-					type="checkbox"
-					class="mt-1 size-4 accent-primary"
-					checked={perms.includes(extra.action)}
-					onchange={(event) => toggle(perms, extra.action, event.currentTarget.checked)}
-				/>
-				<span class="grid gap-1">
-					<span>{capitalise(actionLabel(extra.action))}</span>
-					<span class="text-xs text-muted-foreground">{extra.risk}</span>
-				</span>
-			</Label>
-		{/each}
-	</fieldset>
-{/snippet}
-
-{#snippet effective(role: GrantRole, perms: string[])}
-	<p class="text-sm" aria-live="polite">
-		<span class="font-medium">Effective access:</span>
-		{describeAccess([...baseActions(role), ...perms])}
-	</p>
-{/snippet}
-
-<div class="grid max-w-3xl gap-6">
+<div class="grid gap-6">
 	<PageHeader title="Panel access" level={2}>
 		Choose what each person can see and change on {instance?.name ?? 'this server'}.
 	</PageHeader>
@@ -293,98 +258,155 @@
 				<EmptyState>Nobody has been given access to this server.</EmptyState>
 			{/if}
 
-			{#each catalogue.items as grant (grant.user_id)}
-				{@const draft = drafts[grant.user_id]}
-				{@const conflict = conflicts[grant.user_id]}
-				{#if draft}
-					<Card.Root>
-						<Card.Header>
-							<h3 class="font-semibold">{nameOf(grant.user_id)}</h3>
-							<Card.Description
-								>Access was last set {formatInstant(grant.granted_at)}.</Card.Description
-							>
-							{#if holdsAdmin(grant.user_id)}
-								<p class="text-sm text-muted-foreground">
-									This person is an administrator, so this grant changes nothing.
-								</p>
-							{/if}
-						</Card.Header>
-						<Card.Content class="grid gap-5">
-							<div class="grid gap-2">
-								<Label for={`role-${grant.user_id}`}>Base access</Label>
-								<Select.Root
-									type="single"
-									value={draft.role}
-									onValueChange={(role) => setRole(grant.user_id, role)}
-								>
-									<Select.Trigger id={`role-${grant.user_id}`}
-										>{capitalise(draft.role)}</Select.Trigger
-									>
-									<Select.Content>
-										{#each catalogue.roles as option (option.role)}
-											<Select.Item value={option.role}>{capitalise(option.role)}</Select.Item>
-										{/each}
-									</Select.Content>
-								</Select.Root>
-								<p class="text-sm text-muted-foreground">
-									{describeAccess(baseActions(draft.role))}
-								</p>
-							</div>
-
-							{@render extras(draft.perms)}
-							{@render effective(draft.role, draft.perms)}
-
-							{#if conflict}
-								<div
-									class="grid gap-3 rounded-lg border border-l-4 border-l-destructive bg-muted/40 p-4"
-								>
-									<p class="text-sm">
-										Someone else {conflict.current ? 'changed this access' : 'removed this access'} since
-										you loaded it. Your edits are still here.
-									</p>
-									{#if conflict.current}
-										<p class="text-sm text-muted-foreground">
-											Saved access: {capitalise(conflict.current.role)}.
-											{describeAccess([
-												...baseActions(conflict.current.role),
-												...conflict.current.perms
-											])}
-										</p>
-									{/if}
-									<div class="flex flex-wrap gap-2">
-										<Button variant="outline" onclick={() => load(id)}
-											>Discard all access edits</Button
+			{#if catalogue.items.length > 0}
+				{@const vocabulary = catalogue}
+				{@const columns = vocabulary.extra_capabilities.length + 3}
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>Person</Table.Head>
+							<Table.Head>Base access</Table.Head>
+							{#each vocabulary.extra_capabilities as extra (extra.action)}
+								<Table.Head class="w-20 text-center align-bottom leading-tight font-normal">
+									{capitalise(actionLabel(extra.action))}
+								</Table.Head>
+							{/each}
+							<Table.Head><span class="sr-only">Save and more actions</span></Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each vocabulary.items as grant (grant.user_id)}
+							{@const draft = drafts[grant.user_id]}
+							{@const conflict = conflicts[grant.user_id]}
+							{@const name = nameOf(grant.user_id)}
+							{#if draft}
+								{@const implied = impliedActions(vocabulary.extra_capabilities, draft.perms)}
+								<Table.Row>
+									<th scope="row" class="py-2 pr-4 text-left align-middle font-normal">
+										<span class="block font-medium wrap-anywhere">{name}</span>
+										<span class="block text-xs whitespace-nowrap text-muted-foreground">
+											{#if holdsAdmin(grant.user_id)}
+												Administrator, so this grant changes nothing
+											{:else if edited(grant, draft)}
+												Unsaved changes
+											{:else}
+												Set {formatInstant(grant.granted_at)}
+											{/if}
+										</span>
+									</th>
+									<Table.Cell>
+										<Select.Root type="single" bind:value={drafts[grant.user_id].role}>
+											<Select.Trigger
+												id={`role-${grant.user_id}`}
+												size="sm"
+												class="w-28"
+												aria-label={`Base access for ${name}`}
+											>
+												{roleLabel(draft.role)}
+											</Select.Trigger>
+											<Select.Content>
+												{#each vocabulary.roles as option (option.role)}
+													<Select.Item value={option.role}>{roleLabel(option.role)}</Select.Item>
+												{/each}
+											</Select.Content>
+										</Select.Root>
+									</Table.Cell>
+									{#each vocabulary.extra_capabilities as extra (extra.action)}
+										<Table.Cell class="text-center">
+											<input
+												type="checkbox"
+												class="size-4 align-middle accent-primary"
+												aria-label={`${capitalise(actionLabel(extra.action))} for ${name}`}
+												checked={draft.perms.includes(extra.action) ||
+													implied.includes(extra.action)}
+												disabled={implied.includes(extra.action)}
+												onchange={(event) =>
+													(drafts[grant.user_id].perms = withPerm(
+														draft.perms,
+														extra.action,
+														event.currentTarget.checked
+													))}
+											/>
+										</Table.Cell>
+									{/each}
+									<Table.Cell>
+										<div class="flex items-center justify-end gap-1">
+											<Button
+												size="sm"
+												variant={edited(grant, draft) ? 'default' : 'outline'}
+												disabled={busy === grant.user_id || !edited(grant, draft)}
+												aria-label={`Save access for ${name}`}
+												onclick={() => save(grant)}>Save</Button
+											>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												class="hover:text-destructive focus-visible:text-destructive"
+												disabled={busy === grant.user_id}
+												aria-label={`Revoke ${name}'s access`}
+												title="Revoke access"
+												onclick={() => {
+													revoking = grant;
+													revokeOpen = true;
+												}}
+											>
+												<Trash2 />
+											</Button>
+										</div>
+									</Table.Cell>
+								</Table.Row>
+								{#if conflict}
+									<Table.Detail colspan={columns}>
+										<div
+											class="grid gap-3 rounded-lg border border-l-4 border-l-destructive bg-muted/40 p-4"
 										>
-										<Button onclick={() => overwrite(grant)}>Overwrite saved access</Button>
-									</div>
-								</div>
+											<p class="text-sm">
+												Someone else {conflict.current
+													? 'changed this access'
+													: 'removed this access'} since you loaded it. Your edits are still here.
+											</p>
+											{#if conflict.current}
+												<p class="text-sm text-muted-foreground">
+													Saved access: {roleLabel(conflict.current.role)}.
+													{describeGrant(vocabulary, conflict.current.role, conflict.current.perms)}
+												</p>
+											{/if}
+											<div class="flex flex-wrap gap-2">
+												<Button variant="outline" onclick={() => load(id)}
+													>Discard all access edits</Button
+												>
+												<Button onclick={() => overwrite(grant)}>Overwrite saved access</Button>
+											</div>
+										</div>
+									</Table.Detail>
+								{/if}
 							{/if}
-						</Card.Content>
-						<Card.Footer class="flex flex-wrap items-center gap-2">
-							<Button disabled={busy === grant.user_id} onclick={() => save(grant)}
-								><ShieldCheck />Save access</Button
-							>
+						{/each}
+					</Table.Body>
+				</Table.Root>
 
-							<Button
-								variant="ghost"
-								disabled={busy === grant.user_id}
-								onclick={() => {
-									revoking = grant;
-									revokeOpen = true;
-								}}
-							>
-								<Trash2 /> Revoke access
-							</Button>
-							{#if edited(grant, draft)}
-								<span class="text-sm text-muted-foreground">Unsaved changes</span>
-							{/if}
-						</Card.Footer>
-					</Card.Root>
-				{/if}
-			{/each}
+				<section class="grid max-w-3xl gap-2" aria-labelledby="access-legend">
+					<h3 id="access-legend" class="text-sm font-medium">What each column allows</h3>
+					<dl class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+						{#each vocabulary.roles as option (option.role)}
+							<dt class="font-medium">{roleLabel(option.role)}</dt>
+							<dd class="text-muted-foreground">{describeAccess(option.allowed_actions)}</dd>
+						{/each}
+						{#each vocabulary.extra_capabilities as extra (extra.action)}
+							<dt class="font-medium">{capitalise(actionLabel(extra.action))}</dt>
+							<dd class="text-muted-foreground">
+								{extra.risk}
+								{#if extra.implies.length}
+									Includes {extra.implies.map(actionLabel).join(', ')}.
+								{/if}
+							</dd>
+						{/each}
+					</dl>
+				</section>
+			{/if}
 		</section>
 
-		<section class="grid gap-3" aria-labelledby="give-access">
+		<section class="grid max-w-3xl gap-3" aria-labelledby="give-access">
 			<h2 id="give-access" class="text-lg font-semibold">Give access</h2>
 			{#if canInvite}
 				<a
@@ -413,22 +435,12 @@
 								</Select.Content>
 							</Select.Root>
 						</div>
-						<div class="grid gap-2">
-							<Label for="new-role">Base access</Label>
-							<Select.Root type="single" bind:value={newRole}>
-								<Select.Trigger id="new-role">{capitalise(newRole)}</Select.Trigger>
-								<Select.Content>
-									{#each catalogue.roles as option (option.role)}
-										<Select.Item value={option.role}>{capitalise(option.role)}</Select.Item>
-									{/each}
-								</Select.Content>
-							</Select.Root>
-							<p class="text-sm text-muted-foreground">
-								{describeAccess(baseActions(newRole))}
-							</p>
-						</div>
-						{@render extras(newPerms)}
-						{@render effective(newRole, newPerms)}
+						<GrantFields
+							vocabulary={catalogue}
+							id="new-role"
+							bind:role={newRole}
+							bind:perms={newPerms}
+						/>
 					</Card.Content>
 					<Card.Footer>
 						<Button disabled={!target || busy === target} onclick={createGrant}>Give access</Button>

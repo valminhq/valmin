@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { actionLabel, capitalise, describeAccess } from './access';
+import type { GrantExtraOption } from './api/grants';
+import {
+	actionLabel,
+	capitalise,
+	describeAccess,
+	describeGrant,
+	impliedActions,
+	roleActions,
+	roleLabel,
+	withPerm,
+	type GrantVocabulary
+} from './access';
 
 const viewer = [
 	'instance.view',
@@ -18,6 +29,19 @@ const operatorExtra = [
 	'players.manage',
 	'commands.send'
 ];
+/** Extras as the daemon lists them; only raw editing implies another. */
+const extras: GrantExtraOption[] = [
+	{ action: 'mods.manage', risk: '', implies: [] },
+	{ action: 'config.edit', risk: '', implies: [] },
+	{ action: 'config.raw', risk: '', implies: ['config.edit'] }
+];
+const vocabulary: GrantVocabulary = {
+	roles: [
+		{ role: 'viewer', allowed_actions: viewer },
+		{ role: 'operator', allowed_actions: [...viewer, ...operatorExtra] }
+	],
+	extra_capabilities: extras
+};
 const grantable = [
 	'mods.manage',
 	'config.edit',
@@ -110,11 +134,48 @@ describe('access descriptions', () => {
 		['nothing', [], 'Has no access.']
 	];
 	it.each(cases)('describes %s', (_name, actions, sentence) => {
-		expect(describeAccess(actions)).toBe(sentence);
+		expect(describeAccess(actions, extras)).toBe(sentence);
 	});
 
 	it('does not depend on the order actions arrive in', () => {
 		const all = [...viewer, ...operatorExtra, ...grantable];
-		expect(describeAccess([...all].reverse())).toBe(describeAccess(all));
+		expect(describeAccess([...all].reverse(), extras)).toBe(describeAccess(all, extras));
+	});
+
+	it('keeps an action no held capability implies', () => {
+		expect(describeAccess(['config.edit', 'config.raw'])).toBe(
+			'Can edit configuration and raw configuration files.'
+		);
+	});
+});
+
+describe('grant vocabulary', () => {
+	it('reads a role through the daemon list, and nothing for a role it does not list', () => {
+		expect(roleActions(vocabulary, 'viewer')).toEqual(viewer);
+		expect(roleActions(vocabulary, 'owner')).toEqual([]);
+		expect(roleLabel('operator')).toBe('Operator');
+	});
+
+	it.each([
+		['nothing held', [], []],
+		['raw editing', ['config.raw'], ['config.edit']],
+		['an extra that implies nothing', ['mods.manage'], []]
+	])('lists what %s implies', (_name, perms, implied) => {
+		expect(impliedActions(extras, perms)).toEqual(implied);
+	});
+
+	it('describes a grant with the role, its extras and what they imply said once', () => {
+		expect(describeGrant(vocabulary, 'viewer', ['config.raw'])).toBe(
+			'Can view the server, console, stats, backups, mods, and configuration; ' +
+				'and edit raw configuration files.'
+		);
+	});
+
+	it('adds or takes off one extra without touching the list it was given', () => {
+		const perms = ['mods.manage'];
+		expect(withPerm(perms, 'config.raw', true)).toEqual(['mods.manage', 'config.raw']);
+		expect(withPerm(perms, 'mods.manage', true)).toEqual(['mods.manage']);
+		expect(withPerm(perms, 'mods.manage', false)).toEqual([]);
+		expect(perms).toEqual(['mods.manage']);
 	});
 });

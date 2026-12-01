@@ -62,7 +62,8 @@ function serve() {
 		invite('i-far', {
 			instance_ids: ['inst-a', 'inst-b'],
 			instance_id: 'inst-a',
-			grant_role: 'viewer'
+			grant_role: 'viewer',
+			grant_perms: ['mods.manage']
 		}),
 		invite('i-soon', { expires_at: at(2 * hour) }),
 		invite('i-used', { redeemed_at: at(-hour), redeemed_by: 'u-a' }),
@@ -250,5 +251,11 @@ describe('the ?instance= link', () => {
 	it('names every server an invite gives access to', async () => {
 		await open();
 		expect(text(rows()[0])).toContain('Alpha, Beta');
+	});
+
+	it('names the access an invite gives in words, not identifiers', async () => {
+		await open();
+		expect(text(rows()[0])).toContain('Viewer access, and can manage mods');
+		expect(text(rows()[0])).not.toContain('mods.manage');
 	});
 });
