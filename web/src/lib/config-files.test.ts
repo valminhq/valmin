@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { ConfigFile, ConfigRevision } from '#lib/api/configs.js';
-import { filterConfigs, groupConfigs, newerModVersion, revisionLabel } from '#lib/config-files.js';
+import type {
+	ConfigFile,
+	ConfigRevision,
+	ConfigSchema,
+	ConfigSetting,
+	ConfigValue
+} from '#lib/api/configs.js';
+import {
+	defaultsOf,
+	differingFields,
+	filterConfigs,
+	filterSections,
+	groupConfigs,
+	newerModVersion,
+	pickCompare,
+	revisionLabel,
+	valuesOf
+} from '#lib/config-files.js';
 
 const files: ConfigFile[] = [
 	{
@@ -129,5 +145,103 @@ describe('newerModVersion', () => {
 		expect(newerModVersion(history, 'edit-after')).toBeNull();
 		expect(newerModVersion(history, 'mod')).toBeNull();
 		expect(newerModVersion(history, 'missing')).toBeNull();
+	});
+});
+
+describe('pickCompare', () => {
+	const baseline = rev('base', { baseline: true, source: 'found' });
+	const edit = rev('e1', {});
+	const modUpdate = rev('m1', { source: 'mod', replaced_edits: true });
+
+	it.each<[string, ConfigRevision[], string, boolean, string]>([
+		['keeps a choice of nothing', [edit, baseline], 'off', false, 'off'],
+		['keeps a version still in the history', [edit, baseline], 'e1', false, 'e1'],
+		['keeps the defaults of a file with settings', [edit, baseline], 'defaults', false, 'defaults'],
+		['drops the defaults of a text file', [edit, baseline], 'defaults', true, 'base'],
+		['takes the version a mod update replaced', [modUpdate, edit, baseline], '', false, 'e1'],
+		[
+			'takes the baseline after a mod update that replaced no edits',
+			[rev('m2', { source: 'mod' }), edit, baseline],
+			'',
+			false,
+			'base'
+		],
+		[
+			'takes the baseline for a choice gone from the history',
+			[edit, baseline],
+			'gone',
+			false,
+			'base'
+		],
+		['compares against nothing without a baseline', [edit], '', false, 'off'],
+		['compares against nothing without history', [], '', false, 'off'],
+		['compares against nothing after a lone mod update', [modUpdate], '', false, 'off']
+	])('%s', (_, items, current, textFile, want) => {
+		expect(pickCompare(items, current, textFile)).toBe(want);
+	});
+});
+
+function setting(key: string, over: Partial<ConfigSetting> = {}): ConfigSetting {
+	return {
+		key,
+		type: 'Int32',
+		description: '',
+		default: 1,
+		current: 2,
+		range: null,
+		options: null,
+		widget: 'number',
+		step: 1,
+		secret: false,
+		...over
+	};
+}
+
+const schema: ConfigSchema = {
+	file: 'a.cfg',
+	plugin: 'A',
+	sections: [
+		{
+			name: 'General',
+			settings: [setting('Speed'), setting('Token', { current: null, secret: true })]
+		},
+		{ name: '', settings: [setting('Loose', { type: '', default: '' })] },
+		{
+			name: 'Combat',
+			settings: [setting('Damage', { description: 'How Hard Hits Land', current: 5 })]
+		}
+	]
+};
+
+describe('a settings file as form values', () => {
+	it('keys each declared default like the form, leaving out undeclared ones', () => {
+		expect(defaultsOf(schema)).toEqual({
+			'General.Speed': 1,
+			'General.Token': 1,
+			'Combat.Damage': 1
+		});
+		expect(defaultsOf(null)).toEqual({});
+	});
+
+	it('keys each value like the form, leaving out withheld ones', () => {
+		expect(valuesOf(schema)).toEqual({ 'General.Speed': 2, Loose: 2, 'Combat.Damage': 5 });
+	});
+
+	it('lists the fields a reference changes, as text, only where the file has them', () => {
+		const file: Record<string, ConfigValue> = { a: 1, b: true, c: 'x' };
+		expect(differingFields({ a: '1', b: false, c: 'y', gone: 3 }, file)).toEqual(['b', 'c']);
+	});
+
+	it.each<[string, string, string[]]>([
+		['nothing typed', ' ', ['General: Speed, Token', ': Loose', 'Combat: Damage']],
+		['a key, ignoring case', 'speed', ['General: Speed']],
+		['a description', 'hits LAND', ['Combat: Damage']],
+		['a section name', 'combat', ['Combat: Damage']],
+		['nothing matching', 'zzz', []]
+	])('filters sections by %s', (_, query, want) => {
+		const shown = filterSections(schema.sections, query).map(
+			(s) => `${s.name}: ${s.settings.map((x) => x.key).join(', ')}`
+		);
+		expect(shown).toEqual(want);
 	});
 });

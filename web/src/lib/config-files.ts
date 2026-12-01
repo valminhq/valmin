@@ -1,4 +1,11 @@
-import type { ConfigFile, ConfigRevision } from '#lib/api/configs.js';
+import {
+	fieldOf,
+	type ConfigFile,
+	type ConfigRevision,
+	type ConfigSchema,
+	type ConfigSection,
+	type ConfigValue
+} from '#lib/api/configs.js';
 
 /** Whether the daemon serves settings for this file. Only a `.cfg` has them; any other config
  * file is edited as text. */
@@ -81,4 +88,69 @@ export function newerModVersion(history: ConfigRevision[], id: string): ConfigRe
 	const at = history.findIndex((rev) => rev.id === id);
 	const mod = history.findIndex((rev) => rev.source === 'mod');
 	return at >= 0 && mod >= 0 && at > mod ? history[mod] : null;
+}
+
+/**
+ * What to compare against after a load: the current choice while it still applies, otherwise
+ * the version a mod update replaced, otherwise the baseline. A file with no history compares
+ * against nothing until one is chosen.
+ */
+export function pickCompare(items: ConfigRevision[], current: string, textFile: boolean): string {
+	if (current === 'off' || items.some((rev) => rev.id === current)) return current;
+	if (current === 'defaults' && !textFile) return current;
+	if (items[0]?.source === 'mod' && items[0].replaced_edits && items[1]) return items[1].id;
+	return items.find((rev) => rev.baseline)?.id ?? 'off';
+}
+
+/** Each setting's declared default, keyed like the form. A setting the file declared no
+ * metadata for has no known default and is left out. */
+export function defaultsOf(read: ConfigSchema | null): Record<string, ConfigValue> {
+	const values: Record<string, ConfigValue> = {};
+	for (const section of read?.sections ?? []) {
+		for (const setting of section.settings) {
+			if (setting.type !== '') values[fieldOf(section.name, setting.key)] = setting.default;
+		}
+	}
+	return values;
+}
+
+/** Each setting's value, keyed like the form. A withheld value is left out, so it is never
+ * compared, listed as a difference or sent back. */
+export function valuesOf(read: ConfigSchema): Record<string, ConfigValue> {
+	const values: Record<string, ConfigValue> = {};
+	for (const section of read.sections) {
+		for (const setting of section.settings) {
+			if (setting.current !== null) values[fieldOf(section.name, setting.key)] = setting.current;
+		}
+	}
+	return values;
+}
+
+/** The fields whose reference value differs from the file's. A field the file no longer has is
+ * left out, since restoring it would patch nothing. */
+export function differingFields(
+	reference: Record<string, ConfigValue>,
+	file: Record<string, ConfigValue>
+): string[] {
+	return Object.keys(reference).filter(
+		(field) => field in file && String(reference[field]) !== String(file[field])
+	);
+}
+
+/** The sections as the filter shows them: a setting matches on its key, its description or its
+ * section's name, ignoring case; sections keep their order, and one left empty drops out. */
+export function filterSections(sections: ConfigSection[], query: string): ConfigSection[] {
+	const needle = query.trim().toLowerCase();
+	return sections
+		.map((section) => ({
+			...section,
+			settings: section.settings.filter(
+				(s) =>
+					!needle ||
+					s.key.toLowerCase().includes(needle) ||
+					s.description.toLowerCase().includes(needle) ||
+					section.name.toLowerCase().includes(needle)
+			)
+		}))
+		.filter((section) => section.settings.length > 0);
 }
