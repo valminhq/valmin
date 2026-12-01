@@ -95,6 +95,21 @@ describe('the remote backups panel', () => {
 		expect(screen.queryByLabelText('Consistent copies to keep')).toBeNull();
 	});
 
+	it('says how old the last copied archive is, and keeps it current', async () => {
+		vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+		vi.setSystemTime(new Date('2026-09-29T12:00:00Z'));
+		try {
+			await open([actions.backupsList]);
+			const line = screen.getByText(/Last copied archive/);
+			expect(line.textContent).toContain('1 hour ago');
+
+			vi.advanceTimersByTime(60 * 60 * 1000);
+			await vi.waitFor(() => expect(line.textContent).toContain('2 hours ago'));
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('cancels a pending copy and retries a failed copy when the destination is enabled', async () => {
 		const pending = copy({ id: 'pending-1' });
 		const failed = copy({ id: 'failed-1', status: 'failed', last_error: 'temporary error' });

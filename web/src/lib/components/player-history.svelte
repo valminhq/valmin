@@ -204,7 +204,10 @@
 		return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 	}
 	function intervalText(interval: PlayerInterval): string {
-		const count = interval.players === null ? 'not observed' : `${interval.players} players`;
+		const count =
+			interval.players === null
+				? 'not observed'
+				: `${interval.players} ${interval.players === 1 ? 'player' : 'players'}`;
 		return `${formatTime(interval.from)} to ${formatTime(interval.to)}: ${count} for ${formatDuration(interval.to - interval.from)}`;
 	}
 	function selectAt(event: PointerEvent) {

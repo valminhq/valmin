@@ -163,7 +163,7 @@ it('exposes gaps and interval details to keyboard and table readers', async () =
 	render(PlayerHistory, { instanceId: 'inst-a' });
 	const chart = await screen.findByRole('button', { name: /Player activity timeline/ });
 	await fireEvent.keyDown(chart, { key: 'ArrowRight' });
-	expect(screen.getByText(/1 players for 1 h 0 min/)).toBeTruthy();
+	expect(screen.getByText(/1 player for 1 h 0 min/)).toBeTruthy();
 	await fireEvent.keyDown(chart, { key: 'ArrowRight' });
 	expect(screen.getByText(/not observed for/)).toBeTruthy();
 	await fireEvent.click(screen.getByText(/View observations/));
