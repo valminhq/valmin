@@ -170,8 +170,11 @@ export interface SettingsLimits {
 
 /** The problems the form can find before the daemon does, by field. The daemon checks every
  * rule again; these are the ones it serves or that are cheap to copy. */
-export function settingsProblems(d: SettingsDraft, limits: SettingsLimits): Record<string, string> {
-	const problems: Record<string, string> = {};
+export function settingsProblems(
+	d: SettingsDraft,
+	limits: SettingsLimits
+): Partial<Record<SettingsField, string>> {
+	const problems: Partial<Record<SettingsField, string>> = {};
 	if (d.password && d.password.length < limits.minPassword) {
 		problems.password = `At least ${limits.minPassword} characters.`;
 	} else if (passwordInName(d.password, d.serverName.trim(), limits.worldName)) {
@@ -190,14 +193,14 @@ export function settingsProblems(d: SettingsDraft, limits: SettingsLimits): Reco
 	}
 	const cpu = cpuProblem(d.cpuLimit);
 	if (cpu) problems.cpu_limit = cpu;
-	const counts = {
-		backup_keep_cold: d.keepCold,
-		backup_keep_hot: d.keepHot,
-		remote_keep_cold: d.remoteCold,
-		remote_keep_hot: d.remoteHot,
-		remote_keep_snapshots: d.remoteSnapshots
-	};
-	for (const [field, count] of Object.entries(counts)) {
+	const counts: [SettingsField, number | null | undefined][] = [
+		['backup_keep_cold', d.keepCold],
+		['backup_keep_hot', d.keepHot],
+		['remote_keep_cold', d.remoteCold],
+		['remote_keep_hot', d.remoteHot],
+		['remote_keep_snapshots', d.remoteSnapshots]
+	];
+	for (const [field, count] of counts) {
 		if (!validKeepCount(count ?? null)) problems[field] = keepCountError;
 	}
 	if (!within(d.setupVersions, SETUP_KEPT_MIN, SETUP_KEPT_MAX)) {

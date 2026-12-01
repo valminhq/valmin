@@ -36,7 +36,7 @@
 		};
 	});
 
-	const titles: Record<string, string> = {
+	const titles: Partial<Record<Schedule['kind'], string>> = {
 		backup: 'Scheduled backup is waiting for players to leave',
 		chain: 'Scheduled maintenance is waiting for players to leave'
 	};

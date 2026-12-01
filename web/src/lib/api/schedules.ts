@@ -13,7 +13,7 @@ export interface Schedule {
 	id: string;
 	/** Null for a global schedule — one that sweeps every instance rather than naming one. */
 	instance_id: string | null;
-	kind: string;
+	kind: ScheduleKind | GlobalScheduleKind;
 	cron: string;
 	enabled: boolean;
 	last_run_at: string | null;
@@ -60,7 +60,7 @@ export interface ChainStep {
 
 export interface CreateSchedule {
 	instance_id?: string | null;
-	kind: string;
+	kind: ScheduleKind;
 	cron: string;
 	timezone?: string;
 	enabled?: boolean;
@@ -248,10 +248,10 @@ interface Page<T> {
 
 /**
  * The kinds this screen offers for one instance, each with the capability that gates it. The
- * daemon holds the authoritative set and refuses anything else (`12 §3.1`); this is the label
- * and the gate, which no endpoint sends. The global kinds — `update_check` and `prune` — are
- * not here: they belong to no instance and need `schedules.global`. `playerAware` marks the
- * kinds that stop a running server and so can wait for its players to leave.
+ * daemon holds the authoritative set and refuses anything else; this is the label and the gate,
+ * which no endpoint sends. The global kinds are not here: they belong to no instance and need
+ * `schedules.global`. `playerAware` marks the kinds that stop a running server and so can wait
+ * for its players to leave.
  */
 export const scheduleKinds = [
 	{ kind: 'backup', action: 'backups.create', label: 'Back up this server', playerAware: true },
@@ -275,6 +275,9 @@ export const scheduleKinds = [
 
 /** A kind a member can schedule on one server. */
 export type ScheduleKind = (typeof scheduleKinds)[number]['kind'];
+
+/** A kind that belongs to no server; the daemon lists these to a holder of `schedules.global`. */
+export type GlobalScheduleKind = 'update_check' | 'prune' | 'alert_scan';
 
 /**
  * The steps a chain offers, each with the capability that gates it. The daemon holds the
