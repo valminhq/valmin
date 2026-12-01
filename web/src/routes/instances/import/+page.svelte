@@ -5,6 +5,7 @@
 	import { pageNarrow } from '#lib/layout.js';
 	import { goto } from '$app/navigation';
 	import { tick } from 'svelte';
+	import { latestCall } from '#lib/latest.js';
 	import { resolve } from '$app/paths';
 	import { actions, type GameOptions, instances } from '#lib/api/instances.js';
 	import { dailyBackup, schedules } from '#lib/api/schedules.js';
@@ -144,18 +145,25 @@
 		await check({ code: code.trim() });
 	}
 
-	function reset() {
+	const latest = latestCall();
+
+	/** Clears the definition and its preview, and drops a preview still being read. Returns the
+	 * check that stays true until the next reset. */
+	function reset(): () => boolean {
 		from = null;
 		preview = null;
 		failure = null;
+		return latest();
 	}
 
-	/** The daemon decides what is wrong with a definition; the page holds no copy of the rules. */
+	/** Previews a definition; the daemon decides what is wrong with it, and the page holds no
+	 * copy of the rules. Only the last definition checked lands. */
 	async function check(next: ManifestSource) {
-		reset();
+		const current = reset();
 		from = next;
 		try {
 			const [read] = await Promise.all([manifest.preview(next), instanceList.load()]);
+			if (!current()) return;
 			preview = read;
 			// The card starts from what the template keeps; one that carries no policy, such as a
 			// mod manager profile, starts from the panel's own suggestion.
@@ -163,7 +171,7 @@
 			backupOnRestart = read.instance.backup_on_restart ?? true;
 			if (!name) name = unusedName(read.name ?? '');
 		} catch (err) {
-			failure = err;
+			if (current()) failure = err;
 		}
 	}
 
