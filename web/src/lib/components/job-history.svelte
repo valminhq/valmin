@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { formatInstant } from '#lib/api/schedules.js';
 	import { resolve } from '$app/paths';
 	import { actions } from '#lib/api/instances.js';
@@ -19,7 +20,9 @@
 		more = false,
 		loadingMore = false,
 		onmore,
-		empty = 'Nothing has run yet.'
+		fold,
+		empty = 'Nothing has run yet.',
+		actions: offered
 	}: {
 		instanceId: string;
 		/** Newest first. */
@@ -28,11 +31,18 @@
 		more?: boolean;
 		loadingMore?: boolean;
 		onmore?: () => void;
+		/** Show only this many until the list is opened; all of them when unset. */
+		fold?: number;
 		/** What the card says when there are no jobs. */
 		empty?: string;
+		/** What can be run now, shown above the list. */
+		actions?: Snippet;
 	} = $props();
 
 	const canAudit = $derived(session.allowedGlobally().includes(actions.auditRead));
+	let unfolded = $state(false);
+	const shown = $derived(fold && !unfolded ? jobs.slice(0, fold) : jobs);
+	const folded = $derived(shown.length < jobs.length);
 	const auditHref = $derived(resolve(`admin/audit?instance_id=${encodeURIComponent(instanceId)}`));
 </script>
 
@@ -44,12 +54,15 @@
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="grid gap-3">
+		{#if offered}
+			<div class="grid gap-4 border-b pb-4 empty:hidden">{@render offered()}</div>
+		{/if}
 		{#if jobs.length}
-			<ul class="grid gap-2">
-				{#each jobs as job (job.job_id)}
+			<ul class="divide-y rounded-md border">
+				{#each shown as job (job.job_id)}
 					{@const failed = job.status === 'failed'}
 					{@const outcome = jobOutcome(job.status)}
-					<li class="rounded-md border {failed ? 'border-destructive/40 bg-destructive/5' : ''}">
+					<li class={failed ? 'border-l-2 border-l-destructive bg-destructive/5' : ''}>
 						<details class="group">
 							<summary class="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
 								<ChevronRight
@@ -62,7 +75,9 @@
 								<span class="font-medium {failed ? 'text-destructive' : ''}">
 									{jobLabel(job.kind, job.changes)}
 								</span>
-								<Badge variant={outcomeVariant(outcome)}>{outcomeLabel(outcome)}</Badge>
+								{#if outcome !== 'succeeded'}
+									<Badge variant={outcomeVariant(outcome)}>{outcomeLabel(outcome)}</Badge>
+								{/if}
 								<span
 									class="ml-auto text-xs text-muted-foreground"
 									title={formatInstant(job.created_at)}
@@ -78,11 +93,17 @@
 			</ul>
 		{/if}
 
-		{#if more || canAudit}
+		{#if folded || more || canAudit}
 			<div class="flex flex-wrap items-center gap-3">
-				{#if more}
-					<Button variant="outline" size="sm" disabled={loadingMore} onclick={onmore}>
-						{loadingMore ? 'Loading…' : 'Show older operations'}
+				{#if folded || more}
+					<!-- One button for both steps, so focus stays on it after the fold opens. -->
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={!folded && loadingMore}
+						onclick={folded ? () => (unfolded = true) : onmore}
+					>
+						{!folded && loadingMore ? 'Loading…' : 'Show older operations'}
 					</Button>
 				{/if}
 				{#if canAudit}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageHeader from '#lib/components/page-header.svelte';
+	import * as Table from '#lib/components/ui/table/index.js';
 	import { pageWide } from '#lib/layout.js';
 	import {
 		caches,
@@ -160,28 +161,28 @@
 				</Card.Description>
 			</Card.Header>
 			<Card.Content class="grid gap-4">
-				<div class="overflow-x-auto">
-					<table class="w-full text-left text-sm">
-						<thead class="text-xs text-muted-foreground">
-							<tr>
-								<th class="py-2 pr-4 font-medium">What</th>
-								<th class="py-2 pr-4 text-right font-medium">Items</th>
-								<th class="py-2 pr-4 text-right font-medium">On disk</th>
-								<th class="py-2 text-right font-medium">Pruning frees</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each inventory.summary as s (s.kind)}
-								<tr class="border-t">
-									<td class="py-2 pr-4">{KIND_LABELS[s.kind]}</td>
-									<td class="py-2 pr-4 text-right tabular-nums">{s.count}</td>
-									<td class="py-2 pr-4 text-right tabular-nums">{formatBytes(s.size_bytes)}</td>
-									<td class="py-2 text-right tabular-nums">{formatBytes(s.reclaimable_bytes)}</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>What</Table.Head>
+							<Table.Head class="text-right">Items</Table.Head>
+							<Table.Head class="text-right">On disk</Table.Head>
+							<Table.Head class="text-right">Pruning frees</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each inventory.summary as s (s.kind)}
+							<Table.Row>
+								<Table.Cell>{KIND_LABELS[s.kind]}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{s.count}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{formatBytes(s.size_bytes)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums"
+									>{formatBytes(s.reclaimable_bytes)}</Table.Cell
+								>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
 				<p class="text-sm text-muted-foreground">
 					Jobs on servers are refused while the prune runs, which takes seconds. Anything used in
 					the last {graceMinutes} minutes is kept, so a server being created keeps its game build.
@@ -220,35 +221,33 @@
 						{unusedOnly ? 'Every cached item is in use.' : 'The cache is empty.'}
 					</EmptyState>
 				{:else}
-					<div class="overflow-x-auto">
-						<table class="w-full text-left text-sm">
-							<thead class="text-xs text-muted-foreground">
-								<tr>
-									<th class="py-2 pr-4 font-medium">Item</th>
-									<th class="py-2 pr-4 text-right font-medium">On disk</th>
-									<th class="py-2 font-medium">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each rows as e (`${e.kind}/${e.registry ?? ''}/${e.name}`)}
-									<tr class="border-t align-top">
-										<td class="py-2 pr-4">
-											<span class="font-medium break-all">{e.name}</span>
-											<span class="block text-xs text-muted-foreground">
-												{KIND_LABELS[e.kind]}{e.registry ? `, ${e.registry}` : ''}
-											</span>
-										</td>
-										<td class="py-2 pr-4 text-right whitespace-nowrap tabular-nums">
-											{formatBytes(e.size_bytes)}
-										</td>
-										<td class="py-2" class:text-muted-foreground={!e.prunable}>
-											{status(e)}
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+					<Table.Root>
+						<Table.Header>
+							<Table.Row>
+								<Table.Head>Item</Table.Head>
+								<Table.Head class="text-right">On disk</Table.Head>
+								<Table.Head>Status</Table.Head>
+							</Table.Row>
+						</Table.Header>
+						<Table.Body>
+							{#each rows as e (`${e.kind}/${e.registry ?? ''}/${e.name}`)}
+								<Table.Row class="align-top">
+									<Table.Cell>
+										<span class="font-medium break-all">{e.name}</span>
+										<span class="block text-xs text-muted-foreground">
+											{KIND_LABELS[e.kind]}{e.registry ? `, ${e.registry}` : ''}
+										</span>
+									</Table.Cell>
+									<Table.Cell class="text-right whitespace-nowrap tabular-nums">
+										{formatBytes(e.size_bytes)}
+									</Table.Cell>
+									<Table.Cell class={e.prunable ? '' : 'text-muted-foreground'}>
+										{status(e)}
+									</Table.Cell>
+								</Table.Row>
+							{/each}
+						</Table.Body>
+					</Table.Root>
 				{/if}
 			</Card.Content>
 		</Card.Root>
@@ -265,62 +264,60 @@
 				</Card.Description>
 			</Card.Header>
 			<Card.Content>
-				<div class="overflow-x-auto">
-					<table class="w-full text-left text-sm">
-						<thead class="text-xs text-muted-foreground">
-							<tr>
-								<th class="py-2 pr-4 font-medium">Server</th>
-								<th class="py-2 pr-4 font-medium">Worlds</th>
-								<th class="py-2 pr-4 text-right font-medium">Backups</th>
-								<th class="py-2 pr-4 text-right font-medium">On disk</th>
-								<th class="py-2"><span class="sr-only">Actions</span></th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each deleted as l (l.instance_id)}
-								<tr class="border-t align-top">
-									<td class="py-2 pr-4">
-										<span class="font-medium break-all">{leftoverName(l)}</span>
-										{#if l.deleted_at}
-											<span class="block text-xs text-muted-foreground">
-												Deleted {formatInstant(l.deleted_at)}
-											</span>
-										{/if}
-									</td>
-									<td class="py-2 pr-4">
-										{l.worlds.length > 0 ? l.worlds.join(', ') : 'None'}
-										{#if l.worlds_bytes > 0}
-											<span class="block text-xs text-muted-foreground">
-												{formatBytes(l.worlds_bytes)}
-											</span>
-										{/if}
-									</td>
-									<td class="py-2 pr-4 text-right tabular-nums">
-										{l.backups}
-										{#if l.backups_bytes > 0}
-											<span class="block text-xs text-muted-foreground">
-												{formatBytes(l.backups_bytes)}
-											</span>
-										{/if}
-									</td>
-									<td class="py-2 pr-4 text-right whitespace-nowrap tabular-nums">
-										{formatBytes(l.size_bytes)}
-									</td>
-									<td class="py-2 text-right">
-										<Button
-											variant="outline"
-											size="sm"
-											aria-label="Delete what {leftoverName(l)} left"
-											onclick={() => ((removing = l), (removeOpen = true))}
-										>
-											<Trash2 /> Delete
-										</Button>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>Server</Table.Head>
+							<Table.Head>Worlds</Table.Head>
+							<Table.Head class="text-right">Backups</Table.Head>
+							<Table.Head class="text-right">On disk</Table.Head>
+							<Table.Head><span class="sr-only">Actions</span></Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						{#each deleted as l (l.instance_id)}
+							<Table.Row class="align-top">
+								<Table.Cell>
+									<span class="font-medium break-all">{leftoverName(l)}</span>
+									{#if l.deleted_at}
+										<span class="block text-xs text-muted-foreground">
+											Deleted {formatInstant(l.deleted_at)}
+										</span>
+									{/if}
+								</Table.Cell>
+								<Table.Cell>
+									{l.worlds.length > 0 ? l.worlds.join(', ') : 'None'}
+									{#if l.worlds_bytes > 0}
+										<span class="block text-xs text-muted-foreground">
+											{formatBytes(l.worlds_bytes)}
+										</span>
+									{/if}
+								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{l.backups}
+									{#if l.backups_bytes > 0}
+										<span class="block text-xs text-muted-foreground">
+											{formatBytes(l.backups_bytes)}
+										</span>
+									{/if}
+								</Table.Cell>
+								<Table.Cell class="text-right whitespace-nowrap tabular-nums">
+									{formatBytes(l.size_bytes)}
+								</Table.Cell>
+								<Table.Cell class="text-right">
+									<Button
+										variant="outline"
+										size="sm"
+										aria-label="Delete what {leftoverName(l)} left"
+										onclick={() => ((removing = l), (removeOpen = true))}
+									>
+										<Trash2 /> Delete
+									</Button>
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
 			</Card.Content>
 		</Card.Root>
 	{/if}

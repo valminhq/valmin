@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { actions, instances, type Instance, type UpdateStatus } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import * as Alert from '#lib/components/ui/alert/index.js';
+	import type { Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -11,7 +11,16 @@
 	import Problem from '#lib/components/problem.svelte';
 	import ArrowUpCircle from '@lucide/svelte/icons/arrow-up-circle';
 
-	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
+	let {
+		instance,
+		onchange,
+		test
+	}: {
+		instance: Instance;
+		onchange?: () => void;
+		/** The test on a copy, offered before the update itself. */
+		test?: Snippet;
+	} = $props();
 
 	let status = $state<UpdateStatus | null>(null);
 	let failure = $state<unknown>(null);
@@ -95,109 +104,97 @@
 	}
 </script>
 
-{#if settled && (newsworthy || canUpdate)}
-	<div id="update" class="grid gap-3">
-		{#if newsworthy}
-			<Alert.Root>
-				<ArrowUpCircle />
-				<Alert.Title>
-					{#if !available}
-						Game update
-					{:else if branch === 'public'}
-						A newer game build is available
-					{:else}
-						Branch {branch} has a different game build
-					{/if}
-				</Alert.Title>
-				<Alert.Description class="[&_p:not(:last-child)]:mb-0">
-					<div class="grid gap-3">
-						{#if available}
-							<p>
-								This server runs build <span class="font-mono"
-									>{status?.installed_build_id ?? 'unknown'}</span
-								>; the {branch} branch is on
-								<span class="font-mono">{head}</span>.
-							</p>
-						{:else}
-							<p>
-								No update check has completed yet. Updating fetches the current build of the {branch}
-								branch directly.
-							</p>
-						{/if}
-						{#if available}
-							<PatchNotes />
-						{/if}
-						{#if branch !== 'public'}
-							<p>
-								Players need the same branch: in Steam, open Valheim's Properties, then Betas. An
-								older build may not load a world a newer one saved; the archive taken first restores
-								it.
-							</p>
-						{/if}
-
-						{#if instance.modded}
-							<!--
-								Nothing auto-updates a modded server. A new build can break every mod on
-								it, and the panel has no way to know in advance which ones — so the operator is
-								told and decides, and the schedule that exists for vanilla servers skips this one.
-							-->
-							<p data-testid="modded-notice">
-								This server has mods. Updating installs the new build and puts the mods back on it,
-								but a new build can break a mod in ways the panel cannot check for. Test the update
-								on a copy first. Nothing updates this server on its own — a schedule skips it and
-								records the skip.
-							</p>
-						{/if}
-
-						{#if canUpdate}
-							<div class="flex flex-wrap items-center gap-3">
-								<Button size="sm" disabled={blocked !== null} onclick={ask}>
-									{stopsFirst ? 'Stop and update' : 'Update the game'}
-								</Button>
-								<span class="text-sm text-muted-foreground">
-									{blocked ??
-										(stopsFirst
-											? 'Players are disconnected while the server stops. The world is archived first.'
-											: 'The world is archived first, and this server is left stopped afterwards.')}
-								</span>
-							</div>
-						{/if}
-					</div>
-				</Alert.Description>
-			</Alert.Root>
-		{:else}
-			<div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
-				<p class="text-sm text-muted-foreground">
-					{#if installed && unlisted}
-						Game build <span class="font-mono text-foreground">{installed}</span> from branch {branch}.
-						Steam does not list this branch's builds, so updating downloads its latest one.
-					{:else if installed}
-						Game build <span class="font-mono text-foreground">{installed}</span> is the current {branch}
-						build.
-					{:else}
-						This server's game build is unknown.
-					{/if}
+<!-- The test on a copy is rendered once, outside the branches that follow the status, so a
+     status read never rebuilds it. -->
+{#if settled && newsworthy}
+	<div id="update" role="region" class="grid gap-2" aria-labelledby="update-heading">
+		<h3 id="update-heading" class="flex items-center gap-2 text-sm font-semibold">
+			<ArrowUpCircle class="size-4" aria-hidden="true" />
+			{#if !available}
+				Game update
+			{:else if branch === 'public'}
+				A newer game build is available
+			{:else}
+				Branch {branch} has a different game build
+			{/if}
+		</h3>
+		<div class="grid gap-2 text-sm text-muted-foreground">
+			{#if available}
+				<p>
+					This server runs build <span class="font-mono">{installed ?? 'unknown'}</span>; the
+					{branch} branch is on <span class="font-mono">{head}</span>.
 				</p>
-				<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
-					{stopsFirst ? `Stop and ${verb.toLowerCase()}` : verb}
-				</Button>
-			</div>
-		{/if}
-
-		<Problem error={failure} />
-
-		{#if jobId}
-			<!--
-				The update takes a pre-update archive, downloads the build, clones it and
-				replays every installed package, and parks the server stopped afterwards rather
-				than starting it (B7). All of that is the daemon's job to report.
-			-->
-			<div class="rounded-lg border p-4">
-				<JobProgress {jobId} onfinish={finished} />
-			</div>
-		{/if}
+				<PatchNotes />
+			{:else}
+				<p>
+					No update check has completed yet. Updating fetches the current build of the {branch}
+					branch directly.
+				</p>
+			{/if}
+			{#if branch !== 'public'}
+				<p>
+					Players need the same branch: in Steam, open Valheim's Properties, then Betas. An older
+					build may not load a world a newer one saved; the archive taken first restores it.
+				</p>
+			{/if}
+			{#if instance.modded}
+				<p data-testid="modded-notice">
+					A new build can break a mod, and the panel cannot check which.{test
+						? ' Test it on a copy first.'
+						: ''}
+				</p>
+			{/if}
+		</div>
 	</div>
+{:else if settled && canUpdate}
+	<div id="update" class="flex flex-wrap items-center justify-between gap-3">
+		<p class="text-sm text-muted-foreground">
+			{#if installed && unlisted}
+				Game build <span class="font-mono text-foreground">{installed}</span> from branch {branch}.
+				Steam does not list this branch's builds, so updating downloads its latest one.
+			{:else if installed}
+				Game build <span class="font-mono text-foreground">{installed}</span> is the current {branch}
+				build.
+			{:else}
+				This server's game build is unknown.
+			{/if}
+		</p>
+		<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
+			{stopsFirst ? `Stop and ${verb.toLowerCase()}` : verb}
+		</Button>
+	</div>
+{/if}
 
+{@render test?.()}
+
+{#if settled && newsworthy && canUpdate}
+	<div class="flex flex-wrap items-center gap-3">
+		<Button size="sm" disabled={blocked !== null} onclick={ask}>
+			{stopsFirst ? 'Stop and update' : 'Update the game'}
+		</Button>
+		<span class="text-sm text-muted-foreground">
+			{blocked ??
+				(stopsFirst
+					? 'Players are disconnected while the server stops. The world is archived first.'
+					: 'The world is archived first, and this server is left stopped afterwards.')}
+		</span>
+	</div>
+{/if}
+
+<Problem error={failure} />
+
+{#if jobId}
+	<!--
+		The update takes a pre-update archive, downloads the build, clones it and
+		replays every installed package, and parks the server stopped afterwards rather
+		than starting it (B7). All of that is the daemon's job to report.
+	-->
+	<div class="rounded-lg border p-4">
+		<JobProgress {jobId} onfinish={finished} />
+	</div>
+{/if}
+
+{#if settled && (newsworthy || canUpdate)}
 	<!--
 		An update replaces the whole server tree, and on a modded server it also decides what
 		happens to the mods — which is the confirmation the daemon refuses to run without.

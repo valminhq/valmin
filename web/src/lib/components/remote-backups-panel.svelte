@@ -29,7 +29,10 @@
 	const canAdmin = $derived(session.allowedGlobally().includes(actions.panelSettings));
 	const inFlight = new Set<RemoteCopy['status']>(['pending', 'retry_wait', 'uploading']);
 	let copies = $state<RemoteCopy[]>([]);
-	const configured = $derived(Boolean(summary?.destination_id));
+	/** How many listed copies are on the current destination rather than an earlier one. */
+	const current = $derived(
+		copies.filter((copy) => copy.destination_id === summary?.destination_id).length
+	);
 	let cursor = $state<string | null>(null);
 	let failure = $state<unknown>(null);
 	let loading = $state(true);
@@ -142,24 +145,29 @@
 						{/if}
 					</p>
 				{:else}
-					<div class="grid gap-2 text-sm sm:grid-cols-2">
-						<p>Last successful copy: {when(summary.last_success_at)}</p>
-						<p>
-							Last copied archive: {when(summary.last_archive_at)} · {archiveAge(
-								summary.last_archive_at
-							)} old
-						</p>
-						<p>Latest consistent remote backup: {when(summary.last_consistent_archive_at)}</p>
-						<p>{summary.pending} pending · {summary.failed} failed</p>
-					</div>
-					{#if !summary.enabled}<p class="text-sm">
+					{#if current > 0}
+						<div class="grid gap-2 text-sm sm:grid-cols-2">
+							<p>Last successful copy: {when(summary.last_success_at)}</p>
+							<p>
+								Last copied archive: {when(summary.last_archive_at)} · {archiveAge(
+									summary.last_archive_at
+								)} old
+							</p>
+							<p>Latest consistent remote backup: {when(summary.last_consistent_archive_at)}</p>
+							<p>{summary.pending} pending · {summary.failed} failed</p>
+						</div>
+					{/if}
+					{#if !summary.enabled}
+						<p class="text-sm">
 							Remote storage is disabled. Pending uploads expire after 24 hours.
-						</p>{/if}
+						</p>
+					{:else if current === 0}
+						<p class="text-sm text-muted-foreground">
+							No remote copies yet. Use Upload now beside a local backup.
+						</p>
+					{/if}
 				{/if}
 			{/if}
-			{#if configured && copies.length === 0}<p class="text-sm text-muted-foreground">
-					No remote copies yet. Use Upload now beside a local backup.
-				</p>{/if}
 			{#if copies.length > 0}
 				<ul class="grid gap-3">
 					{#each copies as copy (copy.id)}

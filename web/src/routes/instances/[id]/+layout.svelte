@@ -130,7 +130,7 @@
 {#if session.user}
 	<div class="border-b bg-card">
 		<div class="mx-auto grid max-w-6xl gap-3 px-4 pt-4 sm:px-6">
-			<div class="flex flex-wrap items-center gap-3">
+			<div class="relative flex flex-wrap items-center gap-3">
 				<h1 class="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere">
 					{instance?.name ?? 'Server'}
 				</h1>
@@ -189,15 +189,16 @@
 						</NativeSelect>
 					{/if}
 					{#if instance && more.length > 0}
-						<details use:navigationMenu class="relative">
+						<details use:navigationMenu class="sm:relative">
 							<summary
 								class="group inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
 							>
 								<Ellipsis class="size-4" aria-hidden="true" />
 								More
 							</summary>
+							<!-- On a phone the menu spans the header row, wherever More sits in it. -->
 							<ul
-								class="absolute left-0 z-20 mt-1 grid min-w-56 gap-0.5 rounded-md border bg-card p-1 shadow-md sm:right-0 sm:left-auto"
+								class="absolute inset-x-0 z-20 mt-1 grid gap-0.5 rounded-md border bg-card p-1 shadow-md sm:right-0 sm:left-auto sm:min-w-56"
 							>
 								{#each more as item (item.href)}
 									<li>

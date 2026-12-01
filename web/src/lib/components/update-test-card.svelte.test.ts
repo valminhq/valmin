@@ -115,7 +115,7 @@ describe('the update test card', () => {
 		render(UpdateTestCard, { instance: instance({ modded: false }) });
 
 		await tick();
-		expect(screen.queryByText('Test an update on a copy')).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Test on a copy' })).toBeNull();
 		expect(daemon.requests('GET', '/instances/inst-a/update-test')).toHaveLength(0);
 	});
 
@@ -124,7 +124,7 @@ describe('the update test card', () => {
 		render(UpdateTestCard, { instance: instance({ modded: true }) });
 
 		await tick();
-		expect(screen.queryByText('Test an update on a copy')).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Test on a copy' })).toBeNull();
 		expect(daemon.requests('GET', '/instances/inst-a/update-test')).toHaveLength(0);
 	});
 

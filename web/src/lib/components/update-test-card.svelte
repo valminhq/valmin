@@ -13,7 +13,6 @@
 	import { topics } from '#lib/socket/messages.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import ChangelogToggle from '#lib/components/changelog-toggle.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
@@ -162,152 +161,142 @@
 		</Alert.Description>
 	</Alert.Root>
 {:else if modded && canTest}
-	<Card.Root id="update-test">
-		<Card.Header>
-			<Card.Title>Test an update on a copy</Card.Title>
-			<Card.Description>
-				{#if test}
-					Compare {instance.name} with its copy before changing it.
-				{:else if loaded}
-					Copies this server with its latest world and mods, puts the update on the copy, starts it
-					and reports which mods failed to load.
-				{/if}
-			</Card.Description>
-		</Card.Header>
-		<Card.Content class="grid gap-4">
-			{#if busy && jobId}
-				<div class="rounded-lg border p-4">
-					<JobProgress {jobId} onfinish={finished} />
+	<section id="update-test" class="grid gap-3" aria-labelledby="update-test-heading">
+		<h3 id="update-test-heading" class="text-sm font-semibold">Test on a copy</h3>
+		{#if busy && jobId}
+			<div class="rounded-lg border p-4">
+				<JobProgress {jobId} onfinish={finished} />
+			</div>
+		{:else if test}
+			<div class="grid gap-1 text-sm">
+				<p class="flex flex-wrap items-center gap-2">
+					<a class="font-medium underline" href={resolve('/instances/[id]', { id: test.copy_id })}
+						>{test.copy_name}</a
+					>
+					<StateBadge state={test.copy_state} />
+					<span class="text-muted-foreground">
+						port {test.copy_port}, {limits(test)}
+					</span>
+				</p>
+				<p>
+					Game build
+					{#if !test.copy_build_id}
+						<span class="text-muted-foreground">not known yet</span>
+					{:else if gameChanged}
+						<span class="font-mono">{test.source_build_id}</span> becomes
+						<span class="font-mono">{test.copy_build_id}</span>
+					{:else}
+						<span class="font-mono">{test.copy_build_id}</span> is unchanged
+					{/if}
+				</p>
+			</div>
+
+			{#if test.mod_changes.length > 0}
+				<div class="grid gap-2">
+					<p class="text-sm font-medium">{test.mod_changes.length} mod updates on the copy</p>
+					<ul class="grid gap-2">
+						{#each test.mod_changes as change (change.full_name)}
+							<li class="rounded-md border px-3 py-2 text-sm">
+								<span class="font-medium">{change.full_name}</span>
+								<span class="text-muted-foreground">
+									{change.from ?? 'new'} to {change.to}
+								</span>
+								<ChangelogToggle
+									instanceId={id}
+									fullName={change.full_name}
+									version={change.to}
+									source={change.source}
+								/>
+							</li>
+						{/each}
+					</ul>
 				</div>
-			{:else if test}
-				<div class="grid gap-1 text-sm">
-					<p class="flex flex-wrap items-center gap-2">
-						<a class="font-medium underline" href={resolve('/instances/[id]', { id: test.copy_id })}
-							>{test.copy_name}</a
-						>
-						<StateBadge state={test.copy_state} />
-						<span class="text-muted-foreground">
-							port {test.copy_port}, {limits(test)}
-						</span>
+			{/if}
+
+			<div class="grid gap-2 text-sm" data-testid="boot-result">
+				{#if test.failed.length > 0}
+					<Alert.Root variant="destructive">
+						<Alert.Title>
+							{test.failed.length}
+							{test.failed.length === 1 ? 'mod' : 'mods'} failed to load on the copy
+						</Alert.Title>
+						<Alert.Description>
+							<ul class="grid gap-1">
+								{#each test.failed as f (f.full_name)}
+									<li>
+										<span class="font-medium">{f.full_name}</span>
+										<span class="font-mono text-xs break-all">{f.load_error}</span>
+									</li>
+								{/each}
+							</ul>
+						</Alert.Description>
+					</Alert.Root>
+				{:else if test.plugin_load === null}
+					<p class="text-muted-foreground">
+						The copy has not written a mod loader log, so no mod has been checked yet.
 					</p>
+				{:else if test.plugin_load.complete}
 					<p>
-						Game build
-						{#if !test.copy_build_id}
-							<span class="text-muted-foreground">not known yet</span>
-						{:else if gameChanged}
-							<span class="font-mono">{test.source_build_id}</span> becomes
-							<span class="font-mono">{test.copy_build_id}</span>
-						{:else}
-							<span class="font-mono">{test.copy_build_id}</span> is unchanged
-						{/if}
+						{test.plugin_load.loaded}
+						{test.plugin_load.loaded === 1 ? 'mod' : 'mods'} loaded on the copy and none failed.
 					</p>
-				</div>
-
-				{#if test.mod_changes.length > 0}
-					<div class="grid gap-2">
-						<p class="text-sm font-medium">{test.mod_changes.length} mod updates on the copy</p>
-						<ul class="grid gap-2">
-							{#each test.mod_changes as change (change.full_name)}
-								<li class="rounded-md border px-3 py-2 text-sm">
-									<span class="font-medium">{change.full_name}</span>
-									<span class="text-muted-foreground">
-										{change.from ?? 'new'} to {change.to}
-									</span>
-									<ChangelogToggle
-										instanceId={id}
-										fullName={change.full_name}
-										version={change.to}
-										source={change.source}
-									/>
-								</li>
-							{/each}
-						</ul>
-					</div>
 				{/if}
+				{#if test.plugin_load && !test.plugin_load.complete}
+					<p class="text-muted-foreground">
+						The mod loader on the copy had not finished: {test.plugin_load.loaded}
+						{test.plugin_load.loaded === 1 ? 'mod' : 'mods'} loaded so far.
+					</p>
+				{/if}
+				{#if test.not_seen.length > 0}
+					<p class="text-muted-foreground">
+						The loader said nothing about {test.not_seen.join(', ')}.
+					</p>
+				{/if}
+			</div>
 
-				<div class="grid gap-2 text-sm" data-testid="boot-result">
-					{#if test.failed.length > 0}
-						<Alert.Root variant="destructive">
-							<Alert.Title>
-								{test.failed.length}
-								{test.failed.length === 1 ? 'mod' : 'mods'} failed to load on the copy
-							</Alert.Title>
-							<Alert.Description>
-								<ul class="grid gap-1">
-									{#each test.failed as f (f.full_name)}
-										<li>
-											<span class="font-medium">{f.full_name}</span>
-											<span class="font-mono text-xs break-all">{f.load_error}</span>
-										</li>
-									{/each}
-								</ul>
-							</Alert.Description>
-						</Alert.Root>
-					{:else if test.plugin_load === null}
-						<p class="text-muted-foreground">
-							The copy has not written a mod loader log, so no mod has been checked yet.
-						</p>
-					{:else if test.plugin_load.complete}
-						<p>
-							{test.plugin_load.loaded}
-							{test.plugin_load.loaded === 1 ? 'mod' : 'mods'} loaded on the copy and none failed.
-						</p>
-					{/if}
-					{#if test.plugin_load && !test.plugin_load.complete}
-						<p class="text-muted-foreground">
-							The mod loader on the copy had not finished: {test.plugin_load.loaded}
-							{test.plugin_load.loaded === 1 ? 'mod' : 'mods'} loaded so far.
-						</p>
-					{/if}
-					{#if test.not_seen.length > 0}
-						<p class="text-muted-foreground">
-							The loader said nothing about {test.not_seen.join(', ')}.
-						</p>
-					{/if}
-				</div>
-
-				<div class="flex flex-wrap items-center gap-3">
+			<div class="flex flex-wrap items-center gap-3">
+				<Button
+					size="sm"
+					disabled={!test.applicable || !sourceSettled}
+					onclick={() => (confirmingApply = true)}
+				>
+					Apply to {instance.name}
+				</Button>
+				{#if copyRunning}
+					<Button size="sm" variant="outline" onclick={stopCopy}>Stop the copy</Button>
+				{:else}
 					<Button
 						size="sm"
-						disabled={!test.applicable || !sourceSettled}
-						onclick={() => (confirmingApply = true)}
+						variant="outline"
+						disabled={!copySettled}
+						onclick={() => (confirmingDiscard = true)}
 					>
-						Apply to {instance.name}
+						Discard the copy
 					</Button>
-					{#if copyRunning}
-						<Button size="sm" variant="outline" onclick={stopCopy}>Stop the copy</Button>
-					{:else}
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={!copySettled}
-							onclick={() => (confirmingDiscard = true)}
-						>
-							Discard the copy
-						</Button>
-					{/if}
-					<span class="text-sm text-muted-foreground">
-						{#if copyRunning}
-							Join the copy on port {test.copy_port} to try it, and stop it before discarding it.
-						{:else}
-							Applying stops {instance.name} if it runs, installs this update and starts it again.
-						{/if}
-					</span>
-				</div>
-				{#if test.apply_blocker}
-					<p class="text-sm text-muted-foreground first-letter:uppercase">{test.apply_blocker}.</p>
-				{:else if !sourceSettled}
-					<p class="text-sm text-muted-foreground">
-						{instance.name} is {instance.state}; the update can be applied once it is stopped or
-						running.
-					</p>
 				{/if}
-			{:else if loaded}
-				<div class="grid gap-3 text-sm">
-					<p class="text-muted-foreground">
-						{instance.name} keeps running and nothing on it changes. The copy runs on half the CPU, is
-						not listed publicly, and stops itself after 10 minutes with nobody on it.
-					</p>
+				<span class="text-sm text-muted-foreground">
+					{#if copyRunning}
+						Join the copy on port {test.copy_port} to try it, and stop it before discarding it.
+					{:else}
+						Applying stops {instance.name} if it runs, installs this update and starts it again.
+					{/if}
+				</span>
+			</div>
+			{#if test.apply_blocker}
+				<p class="text-sm text-muted-foreground first-letter:uppercase">{test.apply_blocker}.</p>
+			{:else if !sourceSettled}
+				<p class="text-sm text-muted-foreground">
+					{instance.name} is {instance.state}; the update can be applied once it is stopped or
+					running.
+				</p>
+			{/if}
+		{:else if loaded}
+			<div class="grid gap-3 text-sm">
+				<p class="text-muted-foreground">
+					The copy gets the latest world and mods, runs beside {instance.name} on half the CPU, unlisted,
+					and stops itself after 10 minutes with nobody on it.
+				</p>
+				<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
 					<div class="flex items-start gap-2">
 						<input
 							id="try-game"
@@ -335,17 +324,17 @@
 						<Label for="try-mods" class="text-sm font-normal">Install the pending mod updates</Label
 						>
 					</div>
-					<div>
-						<Button size="sm" disabled={!tryGame && !tryMods} onclick={startTest}>
-							Test on a copy
-						</Button>
-					</div>
 				</div>
-			{/if}
+				<div>
+					<Button size="sm" variant="outline" disabled={!tryGame && !tryMods} onclick={startTest}>
+						Test on a copy
+					</Button>
+				</div>
+			</div>
+		{/if}
 
-			<Problem error={failure} />
-		</Card.Content>
-	</Card.Root>
+		<Problem error={failure} />
+	</section>
 
 	{#if test}
 		<DestructiveConfirm

@@ -54,7 +54,7 @@ async function open(
 	session.permissions = permissions('inst-a', held);
 	render(SchedulesEditor, { instance: instance() });
 	if (held.some((a) => a !== actions.view))
-		await vi.waitFor(() => expect(daemon.requests('GET', '/schedules')).toHaveLength(1));
+		await vi.waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
 }
 
 const created = () => daemon.requests('POST', '/schedules');
@@ -292,12 +292,32 @@ describe('the schedules editor', () => {
 			rows: [schedule({ timezone: 'UTC', last_run_at: '2026-09-24T01:15:00Z' })]
 		});
 
-		// The plain time leads; the cron and its zone are the detail under it.
+		// The plain time leads; the schedule's zone is named once, on the line that says when it runs.
 		const line = text(await screen.findByText(/times shown in Asia\/Kolkata/));
 		expect(text(screen.getByText(/^next /))).toMatch(/next [^·]*\b0?9:00\b/);
-		expect(line).toMatch(/last [^·]*\b0?6:45\b/);
-		expect(line).toContain('in UTC');
-		expect(screen.getByText('30 3 * * *')).toBeTruthy();
+		expect(line).toMatch(/last [^·]*\b0?6:45\b[^·]*· times shown/);
+		expect(line).not.toContain('UTC');
+		expect(text(screen.getByTestId('schedule-words'))).toContain('(UTC)');
+		expect(screen.queryByText('30 3 * * *')).toBeNull();
+	});
+
+	it('folds the add form once schedules exist, and folds it again after an edit', async () => {
+		await open([actions.backupsCreate], { rows: [schedule()] });
+		await screen.findByTestId('schedule-words');
+		const summary = () => screen.getByText('Add a schedule', { selector: 'summary' });
+		expect(summary().closest('details')!.open).toBe(false);
+
+		await click(screen.getByRole('button', { name: /^Edit the / }));
+		expect(await screen.findByRole('heading', { name: /^Edit “/ })).toBeTruthy();
+		await click(screen.getByRole('button', { name: 'Cancel' }));
+		await vi.waitFor(() => expect(document.activeElement).toBe(summary()));
+		expect(summary().closest('details')!.open).toBe(false);
+	});
+
+	it('shows the add form unfolded when nothing is scheduled', async () => {
+		await open([actions.backupsCreate]);
+		await screen.findByText('Nothing is scheduled for this server.');
+		expect(screen.getByRole('heading', { name: 'Add a schedule' }).closest('details')).toBeNull();
 	});
 
 	it('refuses to create a schedule while the server’s timezone is unknown', async () => {
@@ -365,6 +385,15 @@ describe('the schedules editor', () => {
 			await screen.findByTestId('schedule-words');
 			expect(screen.queryByText(/run in another time zone/)).toBeNull();
 		});
+
+		it('takes another name of the viewer’s zone as the viewer’s', async () => {
+			await open([actions.backupsCreate], {
+				rows: [schedule({ cron: '0 4 * * *', timezone: 'Asia/Calcutta' })]
+			});
+			expect(text(await screen.findByTestId('schedule-words'))).toBe('Every day at 04:00');
+			expect(screen.queryByText(/run in another time zone/)).toBeNull();
+			expect(text(document.body)).not.toContain('times shown in');
+		});
 	});
 
 	describe('editing a schedule', () => {
@@ -394,7 +423,9 @@ describe('the schedules editor', () => {
 			expect(patched()[0].body).toEqual({ cron: '15 04 * * *' });
 			expect(created()).toHaveLength(0);
 			await vi.waitFor(() =>
-				expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Add a schedule' }))
+				expect(document.activeElement).toBe(
+					screen.getByText('Add a schedule', { selector: 'summary' })
+				)
 			);
 		});
 
@@ -542,7 +573,7 @@ describe('the schedules editor', () => {
 				Response.json({ items: [], next_cursor: null, timezone: 'Europe/Oslo' })
 			);
 
-			await click(screen.getByRole('button', { name: 'Delete schedule' }));
+			await click(screen.getByRole('button', { name: /^Delete the .* schedule$/ }));
 			await click(
 				within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete schedule' })
 			);
@@ -637,7 +668,9 @@ describe('the schedules editor', () => {
 		await open([actions.backupsCreate], { rows: [schedule()] });
 		daemon.on('DELETE', '/schedules/sch-1', () => new Response(null, { status: 204 }));
 
-		await click(await screen.findByRole('button', { name: 'Delete schedule' }));
+		await click(
+			await screen.findByRole('button', { name: 'Delete the Back up this server schedule' })
+		);
 		const dialog = await screen.findByRole('dialog');
 		expect(text(dialog)).toContain('Back up this server (30 3 * * *) stops running on its own.');
 		expect(daemon.requests('DELETE', '/schedules/sch-1'), 'not before confirming').toHaveLength(0);
@@ -754,33 +787,24 @@ describe('the schedules editor', () => {
 		await vi.waitFor(() => expect(daemon.requests('GET', '/schedules')).toHaveLength(2));
 	});
 
-	it('lists the next runs of enabled schedules earliest first in browser time', async () => {
+	// Each schedule's next run is on its own row, so the list adds something only when a run is
+	// held for players.
+	it('leaves Upcoming runs out while no run is held, however many schedules there are', async () => {
 		const rows = [
-			schedule({
-				id: 'a',
-				timezone: 'UTC',
-				upcoming_runs: ['2026-09-26T04:00:00Z', '2026-09-27T04:00:00Z']
-			}),
+			schedule({ id: 'a', timezone: 'UTC', upcoming_runs: ['2026-09-26T04:00:00Z'] }),
 			schedule({
 				id: 'b',
 				kind: 'restart',
 				timezone: 'UTC',
 				upcoming_runs: ['2026-09-25T03:00:00Z']
-			}),
-			schedule({ id: 'c', kind: 'game_update', timezone: 'UTC', enabled: false })
+			})
 		];
-		await open([actions.backupsCreate], { rows, timezone: 'UTC' });
-
-		await screen.findByRole('heading', { name: 'Upcoming runs' });
-		const items = upcoming();
-		expect(items).toHaveLength(2);
-		expect(items[0]).toMatch(/Restart this server.*\b0?8:30\b.*Asia\/Kolkata/);
-		expect(items[0]).not.toContain('Then');
-		expect(items[1]).toMatch(/Back up this server.*\b0?9:30\b.*Asia\/Kolkata.*Then .*27/);
-		expect(items.join(' ')).not.toContain('Update the game');
+		await open([actions.backupsCreate, actions.restart], { rows, timezone: 'UTC' });
+		await screen.findAllByText(/^next /);
+		expect(screen.queryByRole('heading', { name: 'Upcoming runs' })).toBeNull();
 	});
 
-	it('lists a held run first and one entry per schedule however often it runs', async () => {
+	it('lists a held run first and leaves paused schedules out', async () => {
 		const runs = [1, 2, 3, 4, 5].map((d) => `2026-10-0${d}T04:00:00Z`);
 		const rows = [
 			schedule({ id: 'a', timezone: 'UTC', upcoming_runs: runs }),
@@ -792,9 +816,13 @@ describe('the schedules editor', () => {
 				deferred_since: '2026-09-25T03:30:00Z',
 				deferred_until: '2026-09-25T05:30:00Z',
 				upcoming_runs: runs.map((r) => r.replace('04:00', '03:00'))
-			})
+			}),
+			schedule({ id: 'c', kind: 'game_update', timezone: 'UTC', enabled: false })
 		];
-		await open([actions.backupsCreate, actions.restart], { rows, timezone: 'UTC' });
+		await open([actions.backupsCreate, actions.restart, actions.gameUpdate], {
+			rows,
+			timezone: 'UTC'
+		});
 
 		await screen.findByRole('heading', { name: 'Upcoming runs' });
 		const items = upcoming();
@@ -803,28 +831,6 @@ describe('the schedules editor', () => {
 			/Restart this server ?Waiting for players to leave\. Runs at [^.]*\b0?11:00\b[^.]*Asia\/Kolkata at the latest\./
 		);
 		expect(items[1]).toMatch(/^Back up this server.*Then /);
-	});
-
-	it('shows a run time once when the viewer shares the schedule’s zone', async () => {
-		zones.viewer = 'UTC';
-		const rows = [
-			schedule({ id: 'a', timezone: 'UTC', upcoming_runs: ['2026-09-26T04:00:00Z'] }),
-			schedule({ id: 'b', timezone: 'UTC', upcoming_runs: ['2026-09-27T04:00:00Z'] })
-		];
-		await open([actions.backupsCreate], { rows, timezone: 'UTC' });
-
-		await screen.findByRole('heading', { name: 'Upcoming runs' });
-		expect(upcoming()[0]).toMatch(/\b0?4:00\b[^·]*UTC/);
-		expect(text(document.body)).not.toContain('your time');
-	});
-
-	it('says no runs are coming up while every schedule is paused', async () => {
-		await open([actions.backupsCreate], {
-			rows: [schedule({ id: 'a', enabled: false }), schedule({ id: 'b', enabled: false })]
-		});
-
-		expect(await screen.findByText('No runs are coming up.')).toBeTruthy();
-		expect(upcoming()).toHaveLength(0);
 	});
 
 	it('leaves Upcoming runs out for one schedule unless its run is held', async () => {
