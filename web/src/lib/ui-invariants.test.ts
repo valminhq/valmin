@@ -615,6 +615,22 @@ describe('warning and success colours', () => {
 	});
 });
 
+describe('row actions', () => {
+	// A delete repeated on every row is drawn neutral and turns red on hover or focus; red at
+	// rest is kept for the confirmation and for states that need attention.
+	it('are not red until pointed at', () => {
+		// An opening tag runs to the first `>` that is not part of an arrow function.
+		const offenders = sources().flatMap(([path, text]) =>
+			(text.match(/<Button\b(?:=>|[^>])*>/g) ?? [])
+				.filter(
+					(tag) => tag.includes('variant="ghost"') && /(?<![\w:-])text-destructive\b/.test(tag)
+				)
+				.map(() => path)
+		);
+		expect(offenders).toEqual([]);
+	});
+});
+
 describe('confirming a destructive action', () => {
 	// The browser's own dialog cannot say what is lost in the panel's words or style. The
 	// unsaved-changes guard is the exception: it has to answer before navigation continues.

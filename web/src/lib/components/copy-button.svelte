@@ -8,13 +8,16 @@
 		label = 'Copy',
 		variant = 'outline',
 		size = 'default',
-		ariaLabel = undefined
+		ariaLabel = undefined,
+		iconOnly = false
 	}: {
 		value: string;
 		label?: string;
 		variant?: ButtonVariant;
 		size?: ButtonSize;
 		ariaLabel?: string;
+		/** Shows only the icon, with the label as its hover title. */
+		iconOnly?: boolean;
 	} = $props();
 
 	let copied = $state(false);
@@ -40,9 +43,15 @@
 </script>
 
 <span class="inline-grid justify-items-start gap-1">
-	<Button {variant} {size} onclick={copy} aria-label={ariaLabel}>
+	<Button
+		{variant}
+		{size}
+		onclick={copy}
+		aria-label={ariaLabel ?? (iconOnly ? label : undefined)}
+		title={iconOnly ? label : undefined}
+	>
 		{#if copied}<Check />{:else}<Copy />{/if}
-		<span>{copied ? 'Copied' : label}</span>
+		{#if !iconOnly}<span>{copied ? 'Copied' : label}</span>{/if}
 	</Button>
 	<span aria-live="polite" class="sr-only">{copied ? 'Copied' : ''}</span>
 	{#if failed}

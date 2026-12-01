@@ -26,6 +26,7 @@
 		hint,
 		error,
 		required = false,
+		inline = false,
 		children
 	}: {
 		id: string;
@@ -33,6 +34,9 @@
 		hint?: string;
 		error?: string;
 		required?: boolean;
+		/** Puts a short control on the right of its label and hint instead of under them, from
+		 * the small breakpoint up when there is a hint. */
+		inline?: boolean;
 		children: Snippet<[Record<string, string | undefined>]>;
 	} = $props();
 
@@ -47,7 +51,14 @@
 	});
 </script>
 
-<div class="grid gap-2">
+<!-- An inline field with a hint stacks on a phone, where the hint would be squeezed beside the control. -->
+<div
+	class={!inline
+		? 'grid gap-2'
+		: hint
+			? 'grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center'
+			: 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1'}
+>
 	<Label for={id}>
 		{label}
 		{#if required}
@@ -55,11 +66,17 @@
 			<span class="sr-only">(required)</span>
 		{/if}
 	</Label>
-	{@render children(attributes)}
+	{#if inline}
+		<div class={hint ? 'sm:col-start-2 sm:row-span-2 sm:row-start-1' : 'col-start-2 row-start-1'}>
+			{@render children(attributes)}
+		</div>
+	{:else}
+		{@render children(attributes)}
+	{/if}
 	{#if hint}
 		<p id={`${id}-hint`} class="text-sm text-muted-foreground">{hint}</p>
 	{/if}
 	{#if error}
-		<p id={`${id}-error`} class="text-sm text-destructive" role="alert">{error}</p>
+		<p id={`${id}-error`} class="col-span-full text-sm text-destructive" role="alert">{error}</p>
 	{/if}
 </div>
