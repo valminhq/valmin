@@ -114,6 +114,8 @@
 		}
 	}
 	const when = (value: string | null | undefined) => (value ? formatInstant(value) : 'Never');
+	/** How a copy is named in its row, and in the names of its row's buttons. */
+	const copyName = (copy: RemoteCopy) => `${copy.world_name} · ${when(copy.archive_created_at)}`;
 	function archiveAge(value: string | null) {
 		if (!value) return 'Unknown';
 		const hours = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 3600000));
@@ -173,7 +175,7 @@
 					{#each copies as copy (copy.id)}
 						<li class="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-[1fr_auto]">
 							<div class="grid gap-1">
-								<p class="font-medium">{copy.world_name} · {when(copy.archive_created_at)}</p>
+								<p class="font-medium">{copyName(copy)}</p>
 								<p>
 									{copy.consistent ? 'Consistent' : 'Best-effort'} · {copy.status.replaceAll(
 										'_',
@@ -208,6 +210,7 @@
 											variant="outline"
 											size="sm"
 											disabled={busy !== null}
+											aria-label="Cancel upload of {copyName(copy)}"
 											onclick={() => change(copy, 'cancel')}>Cancel upload</Button
 										>
 									{:else if ['failed', 'cancelled'].includes(copy.status) && copy.source_available}
@@ -217,6 +220,7 @@
 											disabled={busy !== null ||
 												!summary?.enabled ||
 												copy.destination_id !== summary.destination_id}
+											aria-label="Retry upload of {copyName(copy)}"
 											onclick={() => change(copy, 'retry')}>Retry upload</Button
 										>
 									{/if}

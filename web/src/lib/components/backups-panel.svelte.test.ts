@@ -110,7 +110,7 @@ async function expectRollbackWithWorld(archiveId: string) {
 
 /** Opens Restore on the row at index and takes the dialog's offer to roll back with its mods. */
 async function rollBackFromRestore(index = 0) {
-	await click(screen.getAllByRole('button', { name: 'Restore' })[index]);
+	await click(screen.getAllByRole('button', { name: /^Restore the backup from/ })[index]);
 	const warning = within(await screen.findByRole('dialog')).getByTestId('restore-mods-warning');
 	await click(within(warning).getByRole('button', { name: /^Roll back to .* instead$/ }));
 	await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -190,7 +190,7 @@ describe('the backups panel', () => {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
 		expect(screen.getByText('Nothing has been backed up yet')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^Restore the backup from/ })).toBeNull();
 	});
 
 	it('stays loading while a newer read of the list is still out', async () => {
@@ -265,12 +265,36 @@ describe('the backups panel', () => {
 		await open([actions.backupsList]);
 
 		expect(screen.getByText('Consistent')).toBeTruthy();
-		for (const name of ['Stop and back up', 'Back up without stopping', 'Restore']) {
-			expect(screen.queryByRole('button', { name }), name).toBeNull();
+		for (const name of ['Stop and back up', 'Back up without stopping', /^Restore/]) {
+			expect(screen.queryByRole('button', { name }), String(name)).toBeNull();
 		}
 		expect(rowAction(/^Delete /)).toBeNull();
 		expect(rowAction(/^Download /)).toBeNull();
 		expect(screen.queryByText('Backup settings')).toBeNull();
+	});
+
+	// A screen reader lists buttons by name; one "Restore" per row says nothing about which.
+	it('names each row’s actions after its row', async () => {
+		await open([actions.backupsList, actions.backupsRestore, actions.worldImport], {
+			archives: [
+				backup({ id: 'a', created_at: '2026-09-20T12:00:00Z' }),
+				backup({ id: 'b', created_at: '2026-09-19T12:00:00Z' })
+			],
+			worlds: [
+				world(),
+				world({ name: 'MyWorld_backup_auto-1', loaded: false, game_backup: true }),
+				world({ name: 'MyWorld_backup_auto-2', loaded: false, game_backup: true })
+			]
+		});
+		await screen.findByText('Game backups');
+
+		const names = (pattern: RegExp) =>
+			screen.getAllByRole('button', { name: pattern }).map((b) => b.getAttribute('aria-label'));
+		for (const pattern of [/^Restore the backup from/, /^Restore \(/]) {
+			const found = names(pattern);
+			expect(found, String(pattern)).toHaveLength(2);
+			expect(new Set(found).size, String(pattern)).toBe(2);
+		}
 	});
 
 	it('tells a member who cannot list backups so, and shows no catalogue', async () => {
@@ -294,7 +318,7 @@ describe('the backups panel', () => {
 		expect(rowAction(/^Download /)!.getAttribute('href')).toBe(
 			'/api/v1/instances/inst-a/backups/bk-1/download'
 		);
-		expect(button('Restore')).toBeTruthy();
+		expect(button(/^Restore the backup from/)).toBeTruthy();
 		expect(rowAction(/^Delete /)).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
 			'/instances/inst-a/settings#backups'
@@ -695,7 +719,7 @@ describe('the backups panel', () => {
 		);
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		await click(screen.getAllByRole('button', { name: 'Restore' })[1]);
+		await click(screen.getAllByRole('button', { name: /^Restore the backup from/ })[1]);
 		expect((await screen.findByRole('dialog')).textContent).toContain('Restore the backup from');
 		await confirmPlain('Restore backup');
 
@@ -756,13 +780,13 @@ describe('the backups panel', () => {
 			]
 		});
 
-		await click(screen.getAllByRole('button', { name: 'Restore' })[0]);
+		await click(screen.getAllByRole('button', { name: /^Restore the backup from/ })[0]);
 		expect(
 			within(await screen.findByRole('dialog')).queryByTestId('restore-mods-warning')
 		).toBeNull();
 		await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
 
-		await click(screen.getAllByRole('button', { name: 'Restore' })[1]);
+		await click(screen.getAllByRole('button', { name: /^Restore the backup from/ })[1]);
 		mockPreview();
 		const warning = within(await screen.findByRole('dialog')).getByTestId('restore-mods-warning');
 		await click(
@@ -859,7 +883,7 @@ describe('the backups panel', () => {
 		await open([actions.backupsList, actions.backupsRestore]);
 		const text = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
 
-		await click(button('Restore'));
+		await click(button(/^Restore the backup from/));
 		const dialog = text(await screen.findByRole('dialog'));
 		expect(dialog).toContain('Every world on this server is replaced by this backup;');
 		expect(dialog).toContain('What is there now is backed up first.');
@@ -871,7 +895,7 @@ describe('the backups panel', () => {
 		await open([actions.backupsList, actions.backupsRestore, actions.stop], {
 			row: instance({ state: 'running' })
 		});
-		await click(button('Stop and restore'));
+		await click(button(/^Stop and restore the backup from/));
 		const dialog = await screen.findByRole('dialog');
 		expect(dialog.textContent).toContain('The server stays stopped.');
 		expect(within(dialog).queryByLabelText('Start the server again when done')).toBeNull();
@@ -886,7 +910,7 @@ describe('the backups panel', () => {
 		);
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		await click(button('Stop and restore'));
+		await click(button(/^Stop and restore the backup from/));
 		const dialog = await screen.findByRole('dialog');
 		expect(dialog.textContent).toContain('Players are disconnected while the server stops.');
 		expect(within(dialog).getByLabelText('Start the server again when done')).toBeTruthy();
@@ -910,7 +934,7 @@ describe('the backups panel', () => {
 		);
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 
-		await click(button('Stop and restore'));
+		await click(button(/^Stop and restore the backup from/));
 		const dialog = await screen.findByRole('dialog');
 		const start = within(dialog).getByLabelText('Start the server again when done');
 		expect(start.getAttribute('aria-checked')).toBe('false');
@@ -929,7 +953,7 @@ describe('the backups panel', () => {
 			row: instance({ state: 'running' })
 		});
 
-		await click(button('Stop and restore'));
+		await click(button(/^Stop and restore the backup from/));
 		const dialog = await screen.findByRole('dialog');
 		expect(within(dialog).queryByLabelText('Start the server again when done')).toBeNull();
 	});
@@ -939,7 +963,7 @@ describe('the backups panel', () => {
 			row: instance({ state: 'running' })
 		});
 
-		expect(disabled(button('Restore'))).toBe(true);
+		expect(disabled(button(/^Restore the backup from/))).toBe(true);
 		expect(screen.getByText('Stop this server to restore a world into it.')).toBeTruthy();
 	});
 
@@ -1058,7 +1082,7 @@ describe('worlds on disk', () => {
 		await screen.findByText('Game backups');
 		const names = screen.getAllByText(/_backup_auto-/).map((el) => el.textContent);
 		expect(names).toEqual(['MyWorld_backup_auto-2', 'MyWorld_backup_auto-1']);
-		expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(2);
+		expect(screen.getAllByRole('button', { name: /^Restore \(/ })).toHaveLength(2);
 	});
 
 	it('holds every world action until the daemon answers a restore', async () => {
@@ -1077,11 +1101,11 @@ describe('worlds on disk', () => {
 			]
 		});
 
-		await click((await screen.findAllByRole('button', { name: 'Restore' }))[0]);
+		await click((await screen.findAllByRole('button', { name: /^Restore \(/ }))[0]);
 		await confirmPlain('Replace the world');
 		await vi.waitFor(() => expect(daemon.requests('POST', path)).toHaveLength(1));
 
-		for (const button of screen.getAllByRole('button', { name: 'Restore' })) {
+		for (const button of screen.getAllByRole('button', { name: /^Restore \(/ })) {
 			expect((button as HTMLButtonElement).disabled).toBe(true);
 		}
 		answer();
@@ -1094,7 +1118,7 @@ describe('worlds on disk', () => {
 		});
 
 		expect(await screen.findByText('Stop the server to restore one of these.')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /^Restore \(/ })).toBeNull();
 	});
 
 	it('stops a running server to restore a game backup for a member who may stop it', async () => {
@@ -1105,7 +1129,7 @@ describe('worlds on disk', () => {
 		const path = '/instances/inst-a/worlds/MyWorld_backup_auto-1/restore';
 		daemon.on('POST', path, () => Response.json(job(), { status: 202 }));
 
-		await click(await screen.findByRole('button', { name: 'Stop and restore this backup' }));
+		await click(await screen.findByRole('button', { name: /^Stop and restore this backup/ }));
 		expect(screen.queryByText('Stop the server to restore one of these.')).toBeNull();
 		await confirmPlain('Stop and replace the world');
 

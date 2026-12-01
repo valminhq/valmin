@@ -659,6 +659,7 @@
 												variant="ghost"
 												size="sm"
 												disabled={restoreBlocked !== null}
+												aria-label="{stopsFirst ? 'Stop and restore' : 'Restore'} {name}"
 												onclick={() => askRestore(archive)}
 											>
 												<History />

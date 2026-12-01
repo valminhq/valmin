@@ -96,6 +96,14 @@
 
 	const configured = $derived(worlds.find((w) => w.loaded));
 	const savedWorlds = $derived(worlds.filter((w) => !w.game_backup));
+	/** What a world's restore button says: loading another world, or restoring a game backup,
+	 * stopping the server first when it runs. */
+	function restoreLabel(world: WorldOnDisk): string {
+		if (stopsFirst)
+			return world.game_backup ? 'Stop and restore this backup' : 'Stop and load this one';
+		return world.game_backup ? 'Restore' : 'Load this one instead';
+	}
+
 	/** Newest first, since the newest is the one usually wanted. */
 	const gameBackups = $derived(
 		worlds.filter((w) => w.game_backup).sort((a, b) => b.modified_at.localeCompare(a.modified_at))
@@ -124,14 +132,11 @@
 					size="sm"
 					class="h-6 px-2 text-xs"
 					disabled={sending}
+					aria-label="{restoreLabel(world)} ({world.name})"
 					onclick={() => ((picked = world), (pickedStops = stopsFirst), (confirming = true))}
 				>
 					<History />
-					{#if stopsFirst}
-						{world.game_backup ? 'Stop and restore this backup' : 'Stop and load this one'}
-					{:else}
-						{world.game_backup ? 'Restore' : 'Load this one instead'}
-					{/if}
+					{restoreLabel(world)}
 				</Button>
 			{/if}
 			{#if canDelete}
@@ -140,6 +145,7 @@
 					size="sm"
 					class="h-6 px-2 text-xs hover:text-destructive focus-visible:text-destructive"
 					disabled={sending}
+					aria-label="Delete {world.name}"
 					onclick={() => ((doomed = world), (confirmingDelete = true))}
 				>
 					<Trash2 />

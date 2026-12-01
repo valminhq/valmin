@@ -108,7 +108,7 @@ describe('the remote backups panel', () => {
 			Response.json({ copy_id: 'failed-1', status: 'pending', job_id: 'job-2' })
 		);
 
-		await click(screen.getAllByRole('button', { name: 'Cancel upload' })[0]);
+		await click(screen.getAllByRole('button', { name: /^Cancel upload of/ })[0]);
 		await vi.waitFor(() =>
 			expect(
 				daemon.requests('POST', '/instances/inst-a/remote-copies/pending-1/cancel')
@@ -116,10 +116,10 @@ describe('the remote backups panel', () => {
 		);
 		await vi.waitFor(() =>
 			expect(
-				(screen.getByRole('button', { name: 'Retry upload' }) as HTMLButtonElement).disabled
+				(screen.getByRole('button', { name: /^Retry upload of/ }) as HTMLButtonElement).disabled
 			).toBe(false)
 		);
-		await click(screen.getByRole('button', { name: 'Retry upload' }));
+		await click(screen.getByRole('button', { name: /^Retry upload of/ }));
 		await vi.waitFor(() =>
 			expect(
 				daemon.requests('POST', '/instances/inst-a/remote-copies/failed-1/retry')
