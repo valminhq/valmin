@@ -8,6 +8,7 @@
 	import SaveFooter from '#lib/components/save-footer.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
+	import { latestCall } from '#lib/latest.js';
 	import Problem from '#lib/components/problem.svelte';
 	import DiffView from '#lib/components/diff-view.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -84,16 +85,28 @@
 		conflict = null;
 	}
 
+	const latest = latestCall();
+
+	/** Reads the file and its ETag. Only the newest of overlapping reads lands. */
 	async function load() {
+		const current = latest();
 		loading = true;
 		try {
-			take(await configs.readRaw(id, file));
+			const read = await configs.readRaw(id, file);
+			if (!current()) return;
+			take(read);
 			failure = null;
 		} catch (err) {
-			failure = err;
+			if (current()) failure = err;
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
+	}
+
+	/** Re-reads the file after something else wrote it, unless the editor holds typed text:
+	 * that text keeps its ETag, so saving it shows the usual conflict. */
+	export function refresh() {
+		if (!changed) void load();
 	}
 
 	async function save() {
