@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { AroundStop, Job, PlayerWait } from './types';
+import type { AroundStop, Job, Page, PlayerWait } from './types';
 
 /**
  * One archive in the catalogue (`04 §3`). No path: the daemon keeps a filesystem path out of
@@ -78,11 +78,6 @@ export interface ImportFromBackup {
 	backup_id?: string;
 	filename?: string;
 	world?: string;
-}
-
-export interface Page<T> {
-	items: T[];
-	next_cursor: string | null;
 }
 
 /**

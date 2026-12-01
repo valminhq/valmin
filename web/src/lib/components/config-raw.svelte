@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { configs } from '#lib/api/configs.js';
-	import { ApiError } from '#lib/api/errors.js';
+	import { hasCode } from '#lib/api/errors.js';
 	import type { TextResource } from '#lib/api/client.js';
 	import { diffLines, hunks } from '#lib/diff.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -118,7 +118,7 @@
 			onsaved();
 		} catch (err) {
 			failure = err;
-			if (err instanceof ApiError && err.code === 'stale_write') {
+			if (hasCode(err, 'stale_write')) {
 				conflict = await configs.readRaw(id, file).catch(() => null);
 			}
 		} finally {

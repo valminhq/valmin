@@ -1,5 +1,6 @@
 import { api, type JSONResource } from './client';
-import { ApiError } from './errors';
+import { hasCode } from './errors';
+import type { Page } from './types';
 
 export type PlayerListKind = 'admins' | 'bans' | 'permitted';
 
@@ -18,11 +19,6 @@ export interface PlayerObservation {
 	id: string;
 	observed_at: string;
 	players: number | null;
-}
-
-interface Page<T> {
-	items: T[];
-	next_cursor: string | null;
 }
 
 export interface PlayerHistoryRange {
@@ -131,7 +127,7 @@ export async function addToPlayerList(
 			await playerLists.put(instanceId, kind, [...current.data.ids, id], current.etag);
 			return 'added';
 		} catch (err) {
-			if (attempt > 0 || !(err instanceof ApiError) || err.code !== 'stale_write') throw err;
+			if (attempt > 0 || !hasCode(err, 'stale_write')) throw err;
 		}
 	}
 }

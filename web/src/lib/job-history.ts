@@ -1,5 +1,5 @@
 import type { AuditOutcome } from '#lib/api/admin.js';
-import { actions } from '#lib/api/instances.js';
+import { actions, type Action } from '#lib/api/instances.js';
 import type { Job, JobChange, JobChangeAction, JobStatus } from '#lib/api/types.js';
 
 const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -105,7 +105,7 @@ export interface NextAction {
 	label: string;
 	section: Section;
 	/** The action a person needs on the server for the section to be of use to them. */
-	requires: string;
+	requires: Action;
 }
 
 const failedStart: NextAction = {

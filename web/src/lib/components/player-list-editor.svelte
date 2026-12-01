@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { ApiError } from '#lib/api/errors.js';
+	import { ApiError, hasCode } from '#lib/api/errors.js';
 	import {
 		playerLists,
 		type PlayerList,
@@ -116,7 +116,7 @@
 			const saved = await playerLists.put(instanceId, kind, asIDs(text), match);
 			adopt(saved.data, saved.etag);
 		} catch (err) {
-			if (err instanceof ApiError && err.code === 'stale_write') {
+			if (hasCode(err, 'stale_write')) {
 				try {
 					conflict = await playerLists.get(instanceId, kind);
 				} catch (reloadError) {

@@ -1,5 +1,6 @@
 import { api } from './client';
 import type { GrantRole } from './grants';
+import type { InstanceState } from './instances';
 import type { Job, Role, User } from './types';
 
 interface Page<T> {
@@ -233,7 +234,7 @@ export interface DiagnosticCheck {
 export interface DiagnosticInstance {
 	id: string;
 	name: string;
-	state: string;
+	state: InstanceState;
 	image: string;
 	base_port: number;
 	expected_ports: number[];

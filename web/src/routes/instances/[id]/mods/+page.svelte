@@ -8,7 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ApiError } from '#lib/api/errors.js';
+	import { ApiError, hasCode } from '#lib/api/errors.js';
 	import { getJob, isTerminal, watchJob } from '#lib/api/jobs.js';
 	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
 	import {
@@ -450,8 +450,7 @@
 			syncJob = (await mods.sync()).job_id;
 		} catch (err) {
 			// A sync already running is the one to wait for.
-			const running =
-				err instanceof ApiError && err.code === 'job_in_progress' ? err.details.job_id : null;
+			const running = hasCode(err, 'job_in_progress') ? err.details.job_id : null;
 			if (typeof running === 'string') syncJob = running;
 			else failure = err;
 		}

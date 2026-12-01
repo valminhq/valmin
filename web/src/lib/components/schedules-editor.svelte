@@ -34,6 +34,7 @@
 		type Every,
 		type PatchSchedule,
 		type Schedule,
+		type ScheduleKind,
 		type WaitCondition,
 		waitConditions
 	} from '#lib/api/schedules.js';
@@ -65,7 +66,7 @@
 	let loading = $state(true);
 	let failure = $state<unknown>(null);
 	let saving = $state(false);
-	let kind = $state('');
+	let kind = $state<ScheduleKind | ''>('');
 	let deleting = $state<Schedule | null>(null);
 	let deleteOpen = $state(false);
 
@@ -159,7 +160,14 @@
 
 	/** Common schedules, each filling the form for review. Only those whose kind this member may
 	 * schedule are offered. */
-	const recipes = [
+	const recipes: {
+		label: string;
+		kind: ScheduleKind;
+		atTime: string;
+		wait: boolean;
+		maxDeferral: string;
+		apply: boolean;
+	}[] = [
 		{
 			label: 'Nightly restart with warning',
 			kind: 'restart',

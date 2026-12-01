@@ -6,6 +6,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { navigating, page, updated } from '$app/state';
 	import { resolve } from '$app/paths';
+	import type { RouteId } from '$app/types';
 	import ReloadNotice from '#lib/components/reload-notice.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import { loading, navigationStarted } from '#lib/state/busy.svelte.js';
@@ -27,7 +28,7 @@
 	 * per route drifts, and a nested `<title>` would render twice.
 	 * A route left out keeps whatever title it sets for itself.
 	 */
-	const SECTION: Record<string, string> = {
+	const SECTION: Partial<Record<RouteId, string>> = {
 		'/': 'Servers',
 		'/instances/new': 'New server',
 		'/instances/import': 'New from template',
@@ -70,7 +71,7 @@
 	const serverName = $derived(
 		instanceList.items.find((instance) => instance.id === page.params.id)?.name ?? ''
 	);
-	const section = $derived(SECTION[page.route.id ?? '']);
+	const section = $derived(page.route.id ? SECTION[page.route.id] : undefined);
 	const title = $derived([serverName, section, 'Valmin'].filter(Boolean).join(' · '));
 
 	const isPublic = $derived(

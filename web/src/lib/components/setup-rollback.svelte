@@ -4,7 +4,7 @@
 	import { backupAge } from '#lib/backup-points.js';
 	import { warningBox } from '#lib/tone.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
-	import { ApiError } from '#lib/api/errors.js';
+	import { hasCode } from '#lib/api/errors.js';
 	import { setups, type SetupPreview } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -142,7 +142,7 @@
 		} catch (err) {
 			rolling = false;
 			// A preview the server no longer matches is read again rather than retried.
-			if (err instanceof ApiError && err.code === 'stale_write') {
+			if (hasCode(err, 'stale_write')) {
 				preview = null;
 				failure = err;
 			} else {

@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { Page } from './types';
 
 /** One open operational condition. The daemon sends the facts; the copy is written here. */
 export interface InboxItem {
@@ -23,10 +24,5 @@ export type InboxKind =
 	| 'backup_attention'
 	| 'mods_failed'
 	| 'mod_updates';
-
-interface Page<T> {
-	items: T[];
-	next_cursor: string | null;
-}
 
 export const inbox = () => api.get<Page<InboxItem>>('/instances/inbox').then((p) => p.items);
