@@ -1,11 +1,12 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PatchNote } from '#lib/api/instances.js';
-import { FakeDaemon, envelope } from '#lib/testing/daemon.js';
+import { envelope } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import PatchNotes from './patch-notes.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const note: PatchNote = {
 	title: 'Patch 1.0.20',
@@ -15,11 +16,6 @@ const note: PatchNote = {
 };
 
 const patches = () => daemon.requests('GET', '/game/patch-notes');
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
 
 afterEach(() => vi.unstubAllGlobals());
 

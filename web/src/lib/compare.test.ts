@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { launch } from '#lib/testing/daemon.js';
 import type { ManifestLaunch } from '#lib/api/manifest.js';
 import {
 	changeSummary,
@@ -11,21 +12,6 @@ import {
 	type ModState,
 	type Row
 } from './compare';
-
-function launch(overrides: Partial<ManifestLaunch> = {}): ManifestLaunch {
-	return {
-		server_name: 'My Server',
-		world_name: 'MyWorld',
-		public: false,
-		crossplay: false,
-		mem_limit_mb: 4096,
-		cpu_limit: null,
-		backup_keep_cold: 7,
-		backup_keep_hot: 3,
-		backup_on_restart: false,
-		...overrides
-	};
-}
 
 const mod = (
 	full_name: string,

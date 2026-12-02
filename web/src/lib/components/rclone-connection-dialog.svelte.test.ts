@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RcloneSetup } from '#lib/api/remote-backups.js';
 import { leave } from '#lib/nav.js';
-import { envelope, FakeDaemon, job } from '#lib/testing/daemon.js';
+import { envelope, job } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Dialog from './rclone-connection-dialog.svelte';
 
@@ -16,7 +17,7 @@ vi.mock('#lib/nav.js', async (original) => ({
 	leave: vi.fn()
 }));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function setup(overrides: Partial<RcloneSetup> = {}): RcloneSetup {
 	return {
@@ -35,13 +36,7 @@ async function type(label: RegExp, value: string) {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	vi.mocked(leave).mockClear();
-});
-
-afterEach(() => {
-	vi.unstubAllGlobals();
 });
 
 describe('the create connection dialog', () => {

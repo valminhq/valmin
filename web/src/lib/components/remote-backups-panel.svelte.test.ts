@@ -1,16 +1,17 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RemoteCopy, RemoteCopyPage, RemoteSummary } from '#lib/api/remote-backups.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, permissions } from '#lib/testing/daemon.js';
+import { instance, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import RemoteBackupsPanel from './remote-backups-panel.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const summary: RemoteSummary = {
 	destination_id: 'dest-1',
@@ -75,17 +76,6 @@ async function open(
 		else await screen.findByText(/Remote storage is not configured/);
 	}
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	socket.reset();
-	vi.unstubAllGlobals();
-});
 
 describe('the remote backups panel', () => {
 	it('shows remote health and leaves the upload policy to Settings', async () => {

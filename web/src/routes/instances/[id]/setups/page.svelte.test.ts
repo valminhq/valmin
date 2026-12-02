@@ -1,10 +1,17 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
-import type { ManifestLaunch } from '#lib/api/manifest.js';
 import type { SetupDetail, SetupPreview } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, backup, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import {
+	FakeDaemon,
+	backup,
+	envelope,
+	instance,
+	job,
+	permissions,
+	launch
+} from '#lib/testing/daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -15,21 +22,6 @@ const app = vi.hoisted(() => ({
 
 vi.mock('$app/state', () => app);
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
-
-function launch(overrides: Partial<ManifestLaunch> = {}): ManifestLaunch {
-	return {
-		server_name: 'My Server',
-		world_name: 'MyWorld',
-		public: false,
-		crossplay: false,
-		mem_limit_mb: 4096,
-		cpu_limit: null,
-		backup_keep_cold: 7,
-		backup_keep_hot: 3,
-		backup_on_restart: false,
-		...overrides
-	};
-}
 
 const saved: SetupDetail = {
 	id: 'setup-1',

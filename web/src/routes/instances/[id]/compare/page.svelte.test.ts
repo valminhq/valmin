@@ -7,7 +7,7 @@ import type { InstalledMod } from '#lib/api/mods.js';
 import type { MyPermissions } from '#lib/api/types.js';
 import { instanceList } from '#lib/state/instances.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance } from '#lib/testing/daemon.js';
+import { FakeDaemon, instance, launch, grants } from '#lib/testing/daemon.js';
 import { text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -21,33 +21,6 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const full = [actions.view, actions.settings, actions.modsList, actions.configEdit];
-
-function grants(held: Record<string, string[]>): MyPermissions {
-	return {
-		user_id: 'u-test',
-		role: 'member',
-		allowed_actions: [],
-		instances: Object.entries(held).map(([instance_id, allowed_actions]) => ({
-			instance_id,
-			allowed_actions
-		}))
-	};
-}
-
-function launch(overrides: Partial<ManifestLaunch> = {}): ManifestLaunch {
-	return {
-		server_name: 'My Server',
-		world_name: 'MyWorld',
-		public: false,
-		crossplay: false,
-		mem_limit_mb: 4096,
-		cpu_limit: null,
-		backup_keep_cold: 7,
-		backup_keep_hot: 3,
-		backup_on_restart: false,
-		...overrides
-	};
-}
 
 function mod(
 	full_name: string,

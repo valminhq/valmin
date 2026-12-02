@@ -1,18 +1,14 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeDaemon, envelope } from '#lib/testing/daemon.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { envelope } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import ChangelogToggle from './changelog-toggle.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const path = '/instances/inst-a/mods/Author-Mod/changelog';
 const props = { instanceId: 'inst-a', fullName: 'Author-Mod', version: '1.1.0' } as const;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
 
 afterEach(() => vi.unstubAllGlobals());
 

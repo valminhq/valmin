@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { InstalledMod } from '#lib/api/mods.js';
 import type { SavedSetup } from '#lib/api/setups.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import LastModChange from './last-mod-change.svelte';
 
@@ -31,17 +32,7 @@ function setup(overrides: Partial<SavedSetup>): SavedSetup {
 
 const installed = [{ ...mod, version: '2.0.0' }] as InstalledMod[];
 
-let daemon: FakeDaemon;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
+const daemon = useDaemon();
 
 const server = instance({ id: 'inst-a', name: 'Live', state: 'stopped' });
 

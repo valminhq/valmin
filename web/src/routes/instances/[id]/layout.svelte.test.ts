@@ -3,11 +3,10 @@ import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions, type Instance } from '#lib/api/instances.js';
-import type { MyPermissions } from '#lib/api/types.js';
 import { instanceList } from '#lib/state/instances.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import type { Job } from '#lib/api/types.js';
-import { FakeDaemon, instance, job } from '#lib/testing/daemon.js';
+import { FakeDaemon, instance, job, grants } from '#lib/testing/daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Layout from './+layout.svelte';
@@ -29,18 +28,6 @@ const servers = [
 	instance({ id: 'inst-b', name: 'Test' }),
 	instance({ id: 'inst-c', name: 'Scratch' })
 ];
-
-function grants(held: Record<string, string[]>): MyPermissions {
-	return {
-		user_id: 'u-test',
-		role: 'member',
-		allowed_actions: [],
-		instances: Object.entries(held).map(([instance_id, allowed_actions]) => ({
-			instance_id,
-			allowed_actions
-		}))
-	};
-}
 
 let daemon: FakeDaemon;
 let jobs: Job[] = [];

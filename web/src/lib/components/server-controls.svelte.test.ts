@@ -1,29 +1,23 @@
 import { render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
-import { FakeDaemon, instance, job } from '#lib/testing/daemon.js';
+import { instance, job } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
-import { socket } from '#lib/testing/socket.js';
+
 import { playerWaits } from '#lib/state/player-waits.svelte.js';
 import ServerControls from './server-controls.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 const all = [actions.start, actions.stop, actions.restart];
 const accepted = () => Response.json({ job_id: 'job-1' }, { status: 202 });
 const playing = (players: number | null) => () =>
 	Response.json({ available: true, players, ts: null, cpu_pct: null, mem_bytes: null });
 
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
 afterEach(() => {
 	for (const id of Object.keys(playerWaits)) delete playerWaits[id];
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 function show(state: InstanceState, allowed: string[] = all) {

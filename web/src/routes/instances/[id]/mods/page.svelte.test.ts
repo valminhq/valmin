@@ -13,7 +13,14 @@ import type {
 	UpdatePreview
 } from '#lib/api/mods.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import {
+	FakeDaemon,
+	envelope,
+	instance,
+	job,
+	permissions,
+	modSummary
+} from '#lib/testing/daemon.js';
 import { choose, click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -55,23 +62,6 @@ function installed(overrides: Partial<InstalledMod> = {}): InstalledMod {
 	};
 }
 
-function summary(overrides: Partial<ModSummary> = {}): ModSummary {
-	return {
-		full_name: 'Author-Farming',
-		source: 'thunderstore',
-		namespace: 'Author',
-		name: 'Farming',
-		description: 'Crops.',
-		latest_version: '2.1.0',
-		downloads: 1200,
-		rating: 5,
-		is_deprecated: false,
-		categories: [],
-		icon_url: '',
-		...overrides
-	};
-}
-
 function node(overrides: Partial<ResolvedNode> = {}): ResolvedNode {
 	return {
 		full_name: 'Author-Farming',
@@ -103,7 +93,7 @@ async function open(
 	{
 		mods = [installed()],
 		row = instance(),
-		catalogue = [summary()],
+		catalogue = [modSummary()],
 		load = boot,
 		queued = [],
 		global = [],
@@ -953,7 +943,7 @@ describe('the mod screen', () => {
 		let release = () => {};
 		const page = (name: string) =>
 			Response.json({
-				items: [summary({ name, full_name: `Author-${name}` })],
+				items: [modSummary({ name, full_name: `Author-${name}` })],
 				next_cursor: null,
 				synced_at: null,
 				registries: []
@@ -987,7 +977,7 @@ describe('the mod screen', () => {
 	it('lists a package carried by both registries as two rows', async () => {
 		await open(manage, {
 			mods: [],
-			catalogue: [summary(), summary({ source: 'hexium' })]
+			catalogue: [modSummary(), modSummary({ source: 'hexium' })]
 		});
 		await browse();
 
@@ -1001,7 +991,7 @@ describe('the mod screen', () => {
 		await open(manage, { mods: [installed({ version: '1.2.0' })] });
 		daemon.on('GET', '/mods/Author/Sailing', () =>
 			Response.json({
-				...summary({ full_name: 'Author-Sailing', name: 'Sailing' }),
+				...modSummary({ full_name: 'Author-Sailing', name: 'Sailing' }),
 				versions: [
 					{ version: '1.2.0', source: 'thunderstore', dependencies: [] },
 					{ version: '1.0.0', source: 'thunderstore', dependencies: [] }
@@ -1044,7 +1034,7 @@ describe('the mod screen', () => {
 		await open(manage, { mods: [installed({ version: '1.0.0' })] });
 		daemon.on('GET', '/mods/Author/Sailing', () =>
 			Response.json({
-				...summary({ full_name: 'Author-Sailing', name: 'Sailing' }),
+				...modSummary({ full_name: 'Author-Sailing', name: 'Sailing' }),
 				versions: ['1.2.0', '1.1.0', '1.0.0'].map((version) => ({
 					version,
 					source: 'thunderstore',

@@ -3,6 +3,9 @@ import type { GameOptions, Instance } from '#lib/api/instances.js';
 import type { Backup } from '#lib/api/backups.js';
 import type { Job, MyPermissions } from '#lib/api/types.js';
 import type { Schedule } from '#lib/api/schedules.js';
+import type { ManifestLaunch } from '#lib/api/manifest.js';
+import type { ModSummary } from '#lib/api/mods.js';
+import type { UpdateStatus } from '#lib/api/instances.js';
 
 /** One request the screen under test sent, as the daemon received it. */
 export interface Sent {
@@ -236,4 +239,64 @@ export function textResource(text: string, etag: string): Response {
 	return new Response(text, {
 		headers: { 'Content-Type': 'text/plain; charset=utf-8', ETag: etag }
 	});
+}
+
+/** A member's permissions holding, on each server named in held, the actions listed for it. */
+export function grants(held: Record<string, string[]>): MyPermissions {
+	return {
+		user_id: 'u-test',
+		role: 'member',
+		allowed_actions: [],
+		instances: Object.entries(held).map(([instance_id, allowed_actions]) => ({
+			instance_id,
+			allowed_actions
+		}))
+	};
+}
+
+/** A manifest's launch settings. */
+export function launch(overrides: Partial<ManifestLaunch> = {}): ManifestLaunch {
+	return {
+		server_name: 'My Server',
+		world_name: 'MyWorld',
+		public: false,
+		crossplay: false,
+		mem_limit_mb: 4096,
+		cpu_limit: null,
+		backup_keep_cold: 7,
+		backup_keep_hot: 3,
+		backup_on_restart: false,
+		...overrides
+	};
+}
+
+/** A catalogue entry, as a search returns it. */
+export function modSummary(overrides: Partial<ModSummary> = {}): ModSummary {
+	return {
+		full_name: 'Author-Farming',
+		source: 'thunderstore',
+		namespace: 'Author',
+		name: 'Farming',
+		description: 'Crops.',
+		latest_version: '2.1.0',
+		downloads: 1200,
+		rating: 5,
+		is_deprecated: false,
+		categories: [],
+		icon_url: '',
+		...overrides
+	};
+}
+
+/** A server's game update status, with a newer public build waiting. */
+export function updateStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
+	return {
+		installed_build_id: '21981590',
+		public_build_id: '22110001',
+		branch: 'public',
+		branch_build_id: '22110001',
+		observed_at: '2026-09-24T08:00:00Z',
+		update_available: true,
+		...overrides
+	};
 }
