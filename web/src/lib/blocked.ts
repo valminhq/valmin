@@ -36,6 +36,39 @@ export function restoreBlocked(o: {
 	return null;
 }
 
+/**
+ * Why every mod change is unavailable right now, or null. Mods change on a stopped server; a
+ * running one takes changes as queued. state is null while the server is still loading.
+ */
+export function modChangeBlocked(o: {
+	running: boolean;
+	tagging: boolean;
+	toggling: boolean;
+	state: InstanceState | null;
+}): string | null {
+	if (o.running) return 'A mod change is running. Wait for it to finish.';
+	if (o.tagging) return 'A mod label is being saved.';
+	if (o.toggling) return 'A mod is being turned on or off.';
+	if (!o.state) return 'Loading this server.';
+	if (o.state === 'running') {
+		return 'This server is running. Mod changes wait until it stops or restarts.';
+	}
+	if (o.state !== 'stopped')
+		return `${stateSentence(o.state)} Mods change only on a stopped server.`;
+	return null;
+}
+
+/** Why a code cannot be applied, given why mod changes are blocked: a code is never queued, so a
+ * running server must be stopped first. */
+export function codeApplyBlocked(
+	blocked: string | null,
+	state: InstanceState | null
+): string | null {
+	return blocked !== null && state === 'running'
+		? 'This server is running. Stop it to apply a code.'
+		: blocked;
+}
+
 /** Why a rollback to a saved version cannot start, or null when it can. */
 export function rollbackBlocked(o: {
 	busy: boolean;
