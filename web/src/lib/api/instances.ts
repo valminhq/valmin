@@ -153,18 +153,18 @@ export interface Instance {
 	setup_versions_kept: number;
 	/** How many of those, newest first, keep their world backup. */
 	setup_worlds_kept: number;
-	remote_backup_enabled?: boolean;
-	remote_keep_cold?: number;
-	remote_keep_hot?: number;
-	remote_keep_snapshots?: number;
+	remote_backup_enabled: boolean;
+	remote_keep_cold: number;
+	remote_keep_hot: number;
+	remote_keep_snapshots: number;
 	/** Whether this server's status is readable without signing in. Off unless an admin turned
 	 * it on; it is the whole authorization for that route (`ADR-156`). Distinct from `public`,
 	 * which is the game's own community-browser listing. */
 	status_published: boolean;
 	/** Plain text shown on the public status page: an announcement, and how to join. Empty
 	 * when unset. */
-	status_notice?: string;
-	status_connect_info?: string;
+	status_notice: string;
+	status_connect_info: string;
 	/** Whether the status page shows how to join, and the current profile code. */
 	status_show_join: boolean;
 	status_show_modpack: boolean;

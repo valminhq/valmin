@@ -20,7 +20,7 @@ export interface Backup {
 	created_at: string;
 	/** When a later backup found the world unchanged and kept this one instead; null until one
 	 * did. */
-	confirmed_at?: string | null;
+	confirmed_at: string | null;
 	filename: string;
 	/** True when retention would remove this archive on its next run. The daemon decides it
 	 * over the whole catalogue — a count kept here would be a second copy of one policy. */
@@ -36,7 +36,7 @@ export interface Backup {
 	/** The setups linking it, sent only to someone who may manage setups. */
 	linked_setups?: { id: string; name: string }[];
 	/** Whether the archive was taken with the mods installed now; null when it recorded none. */
-	mods_match_current?: boolean | null;
+	mods_match_current: boolean | null;
 	/** The saved setups holding the mods the archive was taken with, newest first, sent only to
 	 * someone who may see setups. */
 	matching_setups?: { id: string; name: string }[];

@@ -13,6 +13,7 @@ function job(status: Job['status'], progress = 0): Job {
 		progress,
 		message: '',
 		instance_id: 'inst-a',
+		scheduled: false,
 		created_at: '2026-08-31T00:00:00Z'
 	};
 }

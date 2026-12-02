@@ -59,10 +59,16 @@ direct remote browser access, serve the dev frontend through HTTPS and set
 | `make images`                    | The integration images alone. `save-images` and `load-images` move them between machines as `images.tar`.                                                 |
 | `make race`                      | Race checks for backups, jobs, and mods.                                                                                                                  |
 | `make fuzz FUZZ_TIME=30s`        | Bounded configuration parser fuzzing.                                                                                                                     |
+| `make contract`                  | Rewrites `web/src/lib/api/contract`; run after changing a checked response view.                                                                          |
 
 Backend code lives in `cmd/valmind` and `internal`; frontend code lives in `web`.
 Frontend tests named `*.svelte.test.ts` render a screen in jsdom and drive it against the
 fake daemon in `web/src/lib/testing`; prefer them to asserting on a component's source.
+The frontend's types for the response views listed in `internal/api/contract_test.go` are
+checked against JSON the Go tests write from those structs (`internal/contracttest`,
+`web/src/lib/api/contract.test.ts`). `make test-go` fails when that JSON is out of date, and
+svelte-check names the frontend field that no longer matches. Nested objects are checked for
+their shape, not for keys an empty row leaves out.
 Deployment files are in `deploy`, and container definitions are in `docker`.
 See [Architecture](architecture.md) for how the components fit together and
 [the API guide](api.md) for the browser/backend contract.

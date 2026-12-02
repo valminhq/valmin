@@ -8,3 +8,6 @@ bun.lockb
 # Copied in from shadcn-svelte, not written here (ADR-002). Keeping them byte-identical to
 # upstream is what makes a re-run of the CLI a readable diff rather than a reformat.
 src/lib/components/ui/
+
+# Written by the Go tests (make contract); a reformat would fail their check.
+src/lib/api/contract/
