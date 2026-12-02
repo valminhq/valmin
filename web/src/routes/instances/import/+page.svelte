@@ -29,6 +29,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Problem from '#lib/components/problem.svelte';
+	import BackupSetupFailed from '#lib/components/backup-setup-failed.svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import Field, { focusFirstInvalid } from '#lib/components/field.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
@@ -253,23 +254,7 @@
 				<JobProgress jobId={job.job_id} onfinish={finished} />
 				<Problem error={failure} />
 				{#if backup.failure && !provisionFailed}
-					<div class="grid gap-2 border-t pt-4" data-testid="backup-failed">
-						<p class="text-sm font-medium">Daily backup</p>
-						<p class="text-sm text-muted-foreground">
-							The daily backup could not be added. Add it under Maintenance.
-						</p>
-						<Problem error={backup.failure} />
-						{#if finishedId}
-							<Button
-								variant="outline"
-								size="sm"
-								class="justify-self-start"
-								href={resolve('/instances/[id]', { id: finishedId })}
-							>
-								Go to {name}
-							</Button>
-						{/if}
-					</div>
+					<BackupSetupFailed failure={backup.failure} serverId={finishedId} {name} />
 				{/if}
 				{#if fileError}<p class="text-sm text-destructive" role="alert">{fileError}</p>{/if}
 			</Card.Content>

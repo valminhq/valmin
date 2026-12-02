@@ -15,12 +15,14 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { tick, untrack } from 'svelte';
 	import Field, { focusFirstInvalid } from '#lib/components/field.svelte';
 	import { MIN_PASSWORD_FALLBACK, passwordProblem } from '#lib/launch-rules.js';
 	import Problem from '#lib/components/problem.svelte';
+	import BackupSetupFailed from '#lib/components/backup-setup-failed.svelte';
+	import ConnectionCard from '#lib/components/connection-card.svelte';
+	import ServerDetailsCard from '#lib/components/server-details-card.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import ModPicker from '#lib/components/mod-picker.svelte';
 	import WorldFilePicker from '#lib/components/world-file-picker.svelte';
@@ -31,7 +33,6 @@
 	import { AutoBackupChoice } from '#lib/state/auto-backup-choice.svelte.js';
 	import { mods, type ModSummary } from '#lib/api/mods.js';
 	import { SvelteSet } from 'svelte/reactivity';
-	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { memoryProblem } from '#lib/limits.js';
 
 	let options = $state<GameOptions | null>(null);
@@ -320,23 +321,11 @@
 				<Problem error={failure} />
 
 				{#if backup.failure && !provisionFailed}
-					<div class="grid gap-2 border-t pt-4" data-testid="backup-failed">
-						<p class="text-sm font-medium">Daily backup</p>
-						<p class="text-sm text-muted-foreground">
-							The daily backup could not be added. Add it under Maintenance.
-						</p>
-						<Problem error={backup.failure} />
-						{#if finishedId && !importJob}
-							<Button
-								variant="outline"
-								size="sm"
-								class="justify-self-start"
-								href={resolve('/instances/[id]', { id: finishedId })}
-							>
-								Go to {name}
-							</Button>
-						{/if}
-					</div>
+					<BackupSetupFailed
+						failure={backup.failure}
+						serverId={finishedId && !importJob ? finishedId : null}
+						{name}
+					/>
 				{/if}
 
 				{#if importJob}
@@ -368,113 +357,9 @@
 	{:else}
 		<Problem error={failure} />
 		<form onsubmit={submit} class="grid gap-4">
-			<Card.Root>
-				<Card.Header
-					><Card.Title>Server details</Card.Title><Card.Description
-						>Choose the names and password for this server.</Card.Description
-					></Card.Header
-				>
-				<Card.Content class="grid gap-4 sm:grid-cols-2">
-					<Field
-						id="name"
-						label="Panel name"
-						required
-						hint="What this server is called in the panel."
-						error={problem('name')}
-					>
-						{#snippet children(field)}
-							<Input id="name" bind:value={name} placeholder="Friday Vikings" {...field} />
-						{/snippet}
-					</Field>
+			<ServerDetailsCard bind:name bind:serverName bind:worldName bind:password {problem} />
 
-					<Field
-						id="server_name"
-						label="Server name"
-						required
-						hint="What players see in the server browser."
-						error={problem('server_name')}
-					>
-						{#snippet children(field)}
-							<Input id="server_name" bind:value={serverName} {...field} />
-						{/snippet}
-					</Field>
-
-					<Field
-						id="world_name"
-						label="World name"
-						required
-						hint="The save to create, or the name of an existing world to import."
-						error={problem('world_name')}
-					>
-						{#snippet children(field)}
-							<Input id="world_name" bind:value={worldName} {...field} />
-						{/snippet}
-					</Field>
-
-					<Field
-						id="password"
-						label="Server password"
-						required
-						hint="Players need this to join. It must not appear inside the server or world name."
-						error={problem('password')}
-					>
-						{#snippet children(field)}
-							<Input
-								id="password"
-								type="password"
-								autocomplete="new-password"
-								bind:value={password}
-								{...field}
-							/>
-						{/snippet}
-					</Field>
-				</Card.Content>
-			</Card.Root>
-
-			<Card.Root>
-				<Card.Header
-					><Card.Title>Player connections</Card.Title><Card.Description
-						>Choose how players find and join this server.</Card.Description
-					></Card.Header
-				>
-				<Card.Content class="grid gap-4">
-					<SwitchRow id="public" label="List publicly" bind:checked={isPublic}>
-						<p class="text-sm text-muted-foreground">Show this server in the community browser.</p>
-					</SwitchRow>
-
-					<Separator />
-
-					<SwitchRow id="crossplay" label="Crossplay" bind:checked={crossplay}>
-						<p class="text-sm text-muted-foreground">
-							Lets players on other platforms find and join this server.
-						</p>
-					</SwitchRow>
-
-					<!--
-						`03 §1.4` rule 5, with the list from the daemon so the panel cannot quietly stop
-						warning (Q6). The join code belongs to the instance screens, not here.
-					-->
-					{#if crossplay && options && options.crossplay_untested.length > 0}
-						<div class="grid gap-2 rounded-lg border border-dashed border-muted-foreground/30 p-3">
-							<p class="flex items-center gap-2 text-sm font-medium">
-								<TriangleAlert class="size-4" />
-								Untested combinations
-							</p>
-							<p class="text-sm text-muted-foreground">
-								Compatibility has not been tested for these combinations:
-							</p>
-							<ul class="list-inside list-disc text-sm text-muted-foreground">
-								{#each options.crossplay_untested as combination (combination)}
-									<li>{combination}</li>
-								{/each}
-							</ul>
-							<p class="text-sm text-muted-foreground">
-								Turning this off and restarting undoes it; it does not change how worlds are saved.
-							</p>
-						</div>
-					{/if}
-				</Card.Content>
-			</Card.Root>
+			<ConnectionCard bind:isPublic bind:crossplay untested={options?.crossplay_untested ?? []} />
 
 			<Card.Root>
 				<Card.Header
