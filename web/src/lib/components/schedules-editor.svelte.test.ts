@@ -6,7 +6,7 @@ import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import { envelope, instance, permissions, schedule as scheduleRow } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
-import { choose, click, text } from '#lib/testing/interact.js';
+import { choose, click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import SchedulesEditor from './schedules-editor.svelte';
 
@@ -765,6 +765,31 @@ describe('the schedules editor', () => {
 		await open([actions.restart]);
 		socket.push({ type: 'maintenance', instance: 'inst-a' });
 		await vi.waitFor(() => expect(daemon.requests('GET', '/schedules')).toHaveLength(2));
+	});
+
+	it('keeps the newest list when an older read lands late', async () => {
+		const a = schedule({ id: 'a', kind: 'restart', timezone: 'UTC' });
+		const b = schedule({ id: 'b', kind: 'restart', timezone: 'UTC', cron: '0 5 * * *' });
+		await open([actions.restart], { rows: [a], timezone: 'UTC' });
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let reads = 0;
+		daemon.on('GET', '/schedules', async () => {
+			if (++reads === 1) {
+				await held;
+				return Response.json({ items: [], next_cursor: null, timezone: 'UTC' });
+			}
+			return Response.json({ items: [a, b], next_cursor: null, timezone: 'UTC' });
+		});
+
+		socket.push({ type: 'maintenance', instance: 'inst-a' });
+		await vi.waitFor(() => expect(reads).toBe(1));
+		socket.push({ type: 'maintenance', instance: 'inst-a' });
+		await vi.waitFor(() => expect(screen.getAllByText(/^next /)).toHaveLength(2));
+
+		release();
+		await flush();
+		expect(screen.getAllByText(/^next /)).toHaveLength(2);
 	});
 
 	// Each schedule's next run is on its own row, so the list adds something only when a run is

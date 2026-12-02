@@ -34,6 +34,7 @@
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics } from '#lib/socket/messages.js';
 	import { poll } from '#lib/poll.js';
+	import { latestCall } from '#lib/latest.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -272,18 +273,23 @@
 		};
 	});
 
+	const latest = latestCall();
+
+	/** Reads the schedules; a reply older than the latest read is dropped. */
 	async function load() {
+		const current = latest();
 		try {
 			const page = await schedules.list();
+			if (!current()) return;
 			list = page.items;
 			zone = page.timezone;
 			const base = editBase;
 			if (base && !list.some((s) => s.id === base.id)) stopEditing();
 			failure = null;
 		} catch (err) {
-			failure = err;
+			if (current()) failure = err;
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
