@@ -1,9 +1,13 @@
 import {
 	buildCron,
 	defaultCronForm,
+	describeSteps,
 	firstHourOf,
+	kindLabel,
+	kindPlayerAware,
 	maxWaitSeconds,
 	readCron,
+	stopsServer,
 	type ChainStep,
 	type ChainStepType,
 	type CreateSchedule,
@@ -165,4 +169,20 @@ export function schedulePatch(
 		body.unknown_players = f.unknownPlayers;
 	}
 	return body;
+}
+
+/** What running s now does, for its confirmation, as saved. unsaved is whether the form holds
+ * changes to s that the run leaves out. */
+export function runDescription(s: Schedule, o: { unsaved: boolean }): string {
+	const label = kindLabel(s.kind);
+	const what = s.steps ? `${label}: ${describeSteps(s.steps)}.` : `${label}.`;
+	const stops = s.steps ? stopsServer(s.steps) : kindPlayerAware(s.kind);
+	return [
+		what,
+		stops && 'Connected players are disconnected.',
+		`It runs now${s.wait_for_empty ? ' without waiting for players to leave' : ''}, and its next run stays as it is.`,
+		o.unsaved && 'It runs as saved, without the changes in the form.'
+	]
+		.filter(Boolean)
+		.join(' ');
 }

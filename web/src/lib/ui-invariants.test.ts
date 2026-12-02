@@ -376,12 +376,15 @@ describe('the schedules editor', () => {
 	// field and its own help. The editor reads an expression back only through readCron, which
 	// accepts nothing the builder could not have produced, so no second parser can drift from the
 	// one that runs.
-	it('the cron expression is not parsed in the SPA', () => {
-		expect(
-			readFileSync(join('src', 'lib', 'components', 'schedules-editor.svelte'), 'utf8'),
-			'nothing splits or interprets the expression'
-		).not.toMatch(/cron\.(split|match|test)|parseCron|cronParse/);
-	});
+	it.each(['schedules-editor.svelte', 'schedule-row.svelte'])(
+		'the cron expression is not parsed in %s',
+		(file) => {
+			expect(
+				readFileSync(join('src', 'lib', 'components', file), 'utf8'),
+				'nothing splits or interprets the expression'
+			).not.toMatch(/cron\.(split|match|test)|parseCron|cronParse/);
+		}
+	);
 });
 
 // One condition, one place on the screen. A server's own conditions are chips on

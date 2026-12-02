@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultCronForm, type CronForm } from '#lib/api/schedules.js';
+import { defaultCronForm, type CronForm, type Schedule } from '#lib/api/schedules.js';
 import { schedule } from '#lib/testing/daemon.js';
 import {
 	clashNote,
 	createBody,
+	runDescription,
 	runMinutes,
 	schedulePatch,
 	stepDraft,
@@ -169,5 +170,31 @@ describe('the schedule form', () => {
 		const applying = described({ apply: true, playerAware: false, waitForEmpty: false });
 		expect(schedulePatch(test, applying, null)).toEqual({ apply: true });
 		expect(schedulePatch(test, { ...applying, apply: false }, null)).toEqual({});
+	});
+});
+
+describe('runDescription', () => {
+	it('says a backup disconnects players and leaves the next run alone', () => {
+		expect(
+			runDescription(schedule({ kind: 'backup', wait_for_empty: false }), { unsaved: false })
+		).toBe(
+			'Back up this server. Connected players are disconnected. It runs now, and its next run stays as it is.'
+		);
+	});
+	it('says a game update runs without waiting, and as saved while the form holds changes', () => {
+		expect(
+			runDescription(schedule({ kind: 'game_update', wait_for_empty: true }), { unsaved: true })
+		).toBe(
+			'Update the game. It runs now without waiting for players to leave, and its next run stays as it is. It runs as saved, without the changes in the form.'
+		);
+	});
+	it('names a sequence by its steps and disconnects players only when a step stops the server', () => {
+		const chain = (steps: Schedule['steps']) => schedule({ kind: 'chain', steps });
+		expect(
+			runDescription(chain([{ type: 'command', command: 'say hi' }]), { unsaved: false })
+		).not.toContain('disconnected');
+		expect(runDescription(chain([{ type: 'stop' }]), { unsaved: false })).toContain(
+			'Connected players are disconnected.'
+		);
 	});
 });

@@ -367,6 +367,12 @@ export function kindLabel(kind: string): string {
 	return scheduleKinds.find((k) => k.kind === kind)?.label ?? kind.replaceAll('_', ' ');
 }
 
+/** Whether a run of the kind stops the server, and so can wait for players to leave. A chain
+ * answers by its steps, through stopsServer. */
+export function kindPlayerAware(kind: string): boolean {
+	return scheduleKinds.find((k) => k.kind === kind)?.playerAware ?? false;
+}
+
 /** The daily backup a new server starts with: at atTime on the viewer's clock, held while
  * players are connected. */
 export function dailyBackup(instanceId: string, atTime = '04:00'): CreateSchedule {
