@@ -1,5 +1,8 @@
 <script lang="ts">
 	import SwitchRow from '#lib/components/switch-row.svelte';
+	import ScheduleDeleteDialog from '#lib/components/schedule-delete-dialog.svelte';
+	import ScheduleRow from '#lib/components/schedule-row.svelte';
+	import UpcomingRuns from '#lib/components/upcoming-runs.svelte';
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { type Instance } from '#lib/api/instances.js';
@@ -8,12 +11,12 @@
 		chainSteps,
 		deferral,
 		defaultCronForm,
-		describeSteps,
 		deferralChoices,
 		describeCron,
 		describeExpression,
 		hourChoices,
 		kindLabel,
+		kindPlayerAware,
 		maxChainSteps,
 		maxWaitSeconds,
 		monthDays,
@@ -29,33 +32,29 @@
 		type ScheduleKind,
 		waitConditions
 	} from '#lib/api/schedules.js';
-	import { clockChanges, inClockChange, inZone, sameZone, viewerZone } from '#lib/format.js';
+	import { clockChanges, inClockChange, sameZone, viewerZone } from '#lib/format.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics } from '#lib/socket/messages.js';
 	import { poll } from '#lib/poll.js';
 	import { latestCall } from '#lib/latest.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import Pencil from '@lucide/svelte/icons/pencil';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import Plus from '@lucide/svelte/icons/plus';
-	import Play from '@lucide/svelte/icons/play';
 	import { warningText } from '#lib/tone.js';
 	import {
 		clashNote,
 		createBody,
+		runDescription,
 		runMinutes,
 		schedulePatch,
 		stepDraft,
@@ -222,11 +221,7 @@
 		[draft[i], draft[j]] = [draft[j], draft[i]];
 	}
 
-	const playerAware = $derived(
-		isChain
-			? stopsServer(steps)
-			: (scheduleKinds.find((k) => k.kind === effectiveKind)?.playerAware ?? false)
-	);
+	const playerAware = $derived(isChain ? stopsServer(steps) : kindPlayerAware(effectiveKind));
 
 	/** The schedule as the form describes it, whether added or edited. */
 	const described = $derived<ScheduleForm>({
@@ -427,22 +422,6 @@
 	let runOpen = $state(false);
 	let started = $state<string | null>(null);
 
-	/** What running s now does, for its confirmation, as saved rather than as the form holds it. */
-	function runDescription(s: Schedule): string {
-		const what = s.steps ? `${label(s.kind)}: ${describeSteps(s.steps)}.` : `${label(s.kind)}.`;
-		const stops = s.steps
-			? stopsServer(s.steps)
-			: (scheduleKinds.find((k) => k.kind === s.kind)?.playerAware ?? false);
-		return [
-			what,
-			stops && 'Connected players are disconnected.',
-			`It runs now${s.wait_for_empty ? ' without waiting for players to leave' : ''}, and its next run stays as it is.`,
-			formDirty && editBase?.id === s.id && 'It runs as saved, without the changes in the form.'
-		]
-			.filter(Boolean)
-			.join(' ');
-	}
-
 	function askRun(s: Schedule) {
 		runTarget = s;
 		runOpen = true;
@@ -459,10 +438,6 @@
 	}
 
 	const label = kindLabel;
-
-	function when(iso: string | null): string {
-		return iso ? inZone(iso, viewer) : 'never';
-	}
 </script>
 
 <Card.Root>
@@ -491,29 +466,7 @@
 
 			<!-- Only while a run waits for players: otherwise each row already says when it runs next. -->
 			{#if !loading && upcoming.some((run) => run.held)}
-				<section class="grid gap-2" aria-labelledby="upcoming-runs">
-					<h3 id="upcoming-runs" class="text-sm font-medium">Upcoming runs</h3>
-					<ul class="grid gap-2">
-						{#each upcoming as run (`${run.s.id} ${run.at} ${run.held}`)}
-							<li class="grid gap-0.5 rounded-lg border px-3 py-2 text-sm">
-								<span class="font-medium">{label(run.s.kind)}</span>
-								{#if run.held}
-									<span>
-										Waiting for players to leave. Runs at {inZone(run.at, viewer)}
-										{viewer} at the latest.
-									</span>
-								{:else}
-									<span>{inZone(run.at, viewer)} {viewer}</span>
-								{/if}
-								{#if run.later.length > 0}
-									<span class="text-muted-foreground">
-										Then {run.later.map((t) => inZone(t, viewer)).join(', ')}
-									</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				</section>
+				<UpcomingRuns {upcoming} {viewer} />
 			{/if}
 
 			{#if loading}
@@ -541,96 +494,16 @@
 				{/if}
 				<div class="divide-y">
 					{#each mine as s (s.id)}
-						{@const words = describeExpression(s.cron)}
-						<div class="flex flex-wrap items-start gap-3 py-3">
-							<Switch
-								class="mt-0.5"
-								checked={s.enabled}
-								disabled={saving}
-								onCheckedChange={(v) => toggle(s, v)}
-								aria-label="Enable {label(s.kind)} schedule"
-							/>
-							<div class="grid min-w-0 flex-1 gap-1">
-								<div class="flex flex-wrap items-center gap-2">
-									<span class="text-sm font-medium">{label(s.kind)}</span>
-									{#if s.enabled}
-										<span class="text-sm">next {when(s.next_run_at)}</span>
-									{/if}
-									{#if !s.enabled}<Badge variant="secondary">paused</Badge>{/if}
-									{#if s.deferred_since}<Badge>waiting for players</Badge>{/if}
-								</div>
-								{#if words}
-									<p class="text-sm" data-testid="schedule-words">
-										{words}{!sameZone(s.timezone, viewer) ? ` (${s.timezone})` : ''}
-									</p>
-								{/if}
-								{#if s.steps}
-									<p class="text-sm" data-testid="chain-steps">{describeSteps(s.steps)}</p>
-								{/if}
-								<!-- Times are in the viewer's zone; the cron is written in the schedule's own. -->
-								<p class="text-sm text-muted-foreground">
-									last {when(s.last_run_at)}
-									{#if !words}· <span class="font-mono">{s.cron}</span>{sameZone(s.timezone, viewer)
-											? ''
-											: ` in ${s.timezone}`}{/if}
-									{#if !sameZone(s.timezone, viewer)}· times shown in {viewer}{/if}
-									{#if s.created_by_username}· set up by {s.created_by_username}{/if}
-									{#if s.wait_for_empty}· waits up to {deferral(s.max_deferral_seconds)} for players to
-										leave{/if}
-									{#if s.apply}· applies the updates when every mod loads and nobody is on{/if}
-								</p>
-								{#if s.deferred_since}
-									<p class="text-sm">
-										Waiting since {when(s.deferred_since)}. Runs when no players are connected, or
-										at
-										{when(s.deferred_until)}
-										{viewer} at the latest.
-									</p>
-								{/if}
-							</div>
-							<div class="flex items-center gap-1">
-								<!-- An action a schedule lacks keeps its place, so each one stays at one x. -->
-								{#if canEdit(s) && !s.deferred_since}
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										disabled={saving}
-										aria-label="Run now: {label(s.kind)}"
-										title="Run now"
-										onclick={() => askRun(s)}
-									>
-										<Play />
-									</Button>
-								{:else}
-									<span class="inline-block size-7" aria-hidden="true"></span>
-								{/if}
-								{#if canEdit(s)}
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										disabled={saving}
-										aria-label="Edit the {label(s.kind)} schedule"
-										title="Edit"
-										onclick={() => edit(s)}
-									>
-										<Pencil />
-									</Button>
-								{:else}
-									<span class="inline-block size-7" aria-hidden="true"></span>
-								{/if}
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									class="hover:text-destructive focus-visible:text-destructive"
-									disabled={saving}
-									aria-label="Delete the {label(s.kind)} schedule"
-									title="Delete"
-									onclick={() => ask(s)}
-								>
-									<Trash2 />
-								</Button>
-							</div>
-						</div>
+						<ScheduleRow
+							{s}
+							{viewer}
+							{saving}
+							editable={canEdit(s)}
+							ontoggle={(v) => toggle(s, v)}
+							onrun={() => askRun(s)}
+							onedit={() => edit(s)}
+							ondelete={() => ask(s)}
+						/>
 					{/each}
 				</div>
 			{/if}
@@ -999,23 +872,7 @@
 	</Card.Content>
 </Card.Root>
 
-<Dialog.Root bind:open={deleteOpen}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>Delete this schedule?</Dialog.Title>
-			<Dialog.Description>
-				{deleting ? label(deleting.kind) : ''}
-				<span class="font-mono">({deleting?.cron})</span> stops running on its own. Runs already listed
-				under Operations are kept.
-			</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Footer>
-			<Button variant="outline" onclick={() => (deleteOpen = false)}>Cancel</Button>
-
-			<Button variant="destructive" onclick={remove}>Delete schedule</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<ScheduleDeleteDialog bind:open={deleteOpen} {deleting} onconfirm={remove} />
 
 <DestructiveConfirm
 	bind:open={discardOpen}
@@ -1042,7 +899,9 @@
 <DestructiveConfirm
 	bind:open={runOpen}
 	title="Run this schedule now?"
-	description={runTarget ? runDescription(runTarget) : ''}
+	description={runTarget
+		? runDescription(runTarget, { unsaved: formDirty && editBase?.id === runTarget.id })
+		: ''}
 	confirmLabel="Run now"
 	onconfirm={runNow}
 />

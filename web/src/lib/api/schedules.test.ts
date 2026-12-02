@@ -10,6 +10,7 @@ import {
 	readCron,
 	type CronForm,
 	kindLabel,
+	kindPlayerAware,
 	stopsServer,
 	waitWords
 } from './schedules';
@@ -76,6 +77,19 @@ describe('kindLabel', () => {
 		{ kind: 'update_check', want: 'update check' }
 	])('labels $kind', ({ kind, want }) => {
 		expect(kindLabel(kind)).toBe(want);
+	});
+});
+
+describe('kindPlayerAware', () => {
+	it.each([
+		{ kind: 'backup', want: true },
+		{ kind: 'restart', want: true },
+		{ kind: 'game_update', want: false },
+		{ kind: 'update_test', want: false },
+		{ kind: 'chain', want: false },
+		{ kind: 'update_check', want: false }
+	])('$kind is $want', ({ kind, want }) => {
+		expect(kindPlayerAware(kind)).toBe(want);
 	});
 });
 
