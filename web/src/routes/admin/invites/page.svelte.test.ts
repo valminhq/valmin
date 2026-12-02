@@ -1,10 +1,11 @@
 import { formatInstant } from '#lib/format.js';
 import { render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Invite } from '#lib/api/admin.js';
 import type { GrantPage } from '#lib/api/grants.js';
 import type { User } from '#lib/api/types.js';
-import { FakeDaemon, instance } from '#lib/testing/daemon.js';
+import { instance } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -52,7 +53,7 @@ function invite(id: string, overrides: Partial<Invite> = {}): Invite {
 	};
 }
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 let invites: Invite[];
 
 /** Serves two servers, Alpha and Beta, and five invites: two active (one expiring within the
@@ -111,13 +112,7 @@ function rows(): HTMLElement[] {
 const pick = (name: RegExp) => click(screen.getByRole('button', { name }));
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	serve();
-});
-
-afterEach(() => {
-	vi.unstubAllGlobals();
 });
 
 describe('invite history filters', () => {

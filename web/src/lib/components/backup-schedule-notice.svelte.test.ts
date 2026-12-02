@@ -1,16 +1,16 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import type { ChainStep, Schedule } from '#lib/api/schedules.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, permissions, schedule } from '#lib/testing/daemon.js';
+import { envelope, permissions, schedule } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, flush } from '#lib/testing/interact.js';
-import { socket } from '#lib/testing/socket.js';
 import BackupScheduleNotice from './backup-schedule-notice.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 let rows: Schedule[] = [];
 
 const chain = (...types: ChainStep['type'][]) =>
@@ -25,16 +25,8 @@ const loaded = () => vi.waitFor(() => expect(daemon.requests('GET', '/schedules'
 
 beforeEach(() => {
 	rows = [];
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/schedules', () => Response.json({ items: rows, next_cursor: null }));
 	session.permissions = permissions('inst-a', [actions.backupsCreate]);
-});
-
-afterEach(() => {
-	session.permissions = null;
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 describe('the backup schedule notice', () => {

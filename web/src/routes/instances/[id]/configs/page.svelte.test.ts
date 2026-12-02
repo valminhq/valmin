@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { click } from '#lib/testing/interact.js';
 import { page } from '$app/state';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, permissions } from '#lib/testing/daemon.js';
+import { envelope, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import Page from './+page.svelte';
 
 vi.mock('$app/state', async () => {
@@ -17,7 +18,7 @@ vi.mock('$app/state', async () => {
 	};
 });
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const listed = [
 	{
@@ -53,14 +54,7 @@ async function typeQuery(value: string) {
 
 beforeEach(() => {
 	(page.url as URL).search = '';
-	daemon = new FakeDaemon();
-	daemon.install();
 	session.permissions = permissions('inst-a', [actions.configRead, actions.configEdit]);
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the mod configuration list', () => {

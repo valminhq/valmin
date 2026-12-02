@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions } from '#lib/api/instances.js';
 import { viewerZone } from '#lib/format.js';
@@ -7,21 +7,15 @@ import type { ModSummary } from '#lib/api/mods.js';
 import type { Job } from '#lib/api/types.js';
 import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import {
-	FakeDaemon,
-	envelope,
-	gameOptions,
-	job,
-	permissions,
-	modSummary
-} from '#lib/testing/daemon.js';
+import { envelope, gameOptions, job, permissions, modSummary } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 /** Answers GET /jobs/{id} with whatever `jobs` holds for that id when it is asked. */
 function jobs(state: Record<string, Partial<Job>>) {
@@ -60,14 +54,7 @@ const create = () => screen.getByRole('button', { name: /Create/ }) as HTMLButto
 const creates = () => daemon.requests('POST', '/instances');
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	vi.mocked(goto).mockClear();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the create wizard', () => {

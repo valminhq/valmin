@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AlertRule, Webhook } from '#lib/api/notifications.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, permissions } from '#lib/testing/daemon.js';
+import { instance, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -15,7 +16,7 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function webhook(id: string, name: string, owner: string | null): Webhook {
 	return {
@@ -78,16 +79,6 @@ function open({
 	session.permissions = permissions('inst-a', held);
 	render(Page);
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe("a server's notifications", () => {
 	it('is closed without notifications.manage on the server', () => {

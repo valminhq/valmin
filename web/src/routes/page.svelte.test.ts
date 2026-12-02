@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance, type Orphan } from '#lib/api/instances.js';
 import type { InboxItem } from '#lib/api/inbox.js';
 import type { MyPermissions } from '#lib/api/types.js';
-import { instanceList } from '#lib/state/instances.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance } from '#lib/testing/daemon.js';
+import { envelope, instance } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function grants(global: string[], onA: string[] = [actions.view]): MyPermissions {
 	return {
@@ -60,20 +60,6 @@ const card = (name: string) => {
 	if (!root) throw new Error(`no card for ${name}`);
 	return root;
 };
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	// The list is a module singleton that remembers its subscriptions; release it the way a
-	// sign-out does, so the next test subscribes afresh against a fresh socket.
-	instanceList.release();
-	socket.reset();
-	vi.unstubAllGlobals();
-});
 
 describe('the server list', () => {
 	// What a member may do comes from the actions the daemon sent.

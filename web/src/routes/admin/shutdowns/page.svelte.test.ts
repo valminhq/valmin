@@ -1,13 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PlannedShutdown } from '#lib/api/admin.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, permissions } from '#lib/testing/daemon.js';
+import { permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const planned: PlannedShutdown = {
 	id: 'cut-1',
@@ -27,16 +28,6 @@ async function open(global: string[], items: PlannedShutdown[] = [planned]) {
 	if (global.includes(actions.schedulesGlobal))
 		await screen.findByRole('button', { name: 'Add power cut' });
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the power cuts screen', () => {
 	it('lists planned power cuts with who added them', async () => {

@@ -3,10 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import type { AuditEntry, AuditFilters, AuditPage } from '#lib/api/admin.js';
-import { instanceList } from '#lib/state/instances.svelte.js';
-import { FakeDaemon, envelope, instance, type Sent } from '#lib/testing/daemon.js';
+import { envelope, instance, type Sent } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { choose, click, text } from '#lib/testing/interact.js';
-import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
 // The address is a reactive URL and goto rewrites it, so the screen sees its own navigation
@@ -25,7 +24,7 @@ vi.mock('$app/navigation', async () => {
 });
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function entry(overrides: Partial<AuditEntry> = {}): AuditEntry {
 	return {
@@ -108,16 +107,11 @@ const exportHref = () => screen.getByRole('link', { name: 'Export CSV' }).getAtt
 
 beforeEach(() => {
 	vi.stubEnv('TZ', 'Europe/Kyiv');
-	daemon = new FakeDaemon();
-	daemon.install();
 	(page.url as URL).href = 'http://localhost/admin/audit';
 	vi.mocked(goto).mockClear();
 });
 
 afterEach(() => {
-	socket.reset();
-	instanceList.release();
-	vi.unstubAllGlobals();
 	vi.unstubAllEnvs();
 });
 

@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { goto } from '$app/navigation';
 import { leave } from '#lib/nav.js';
 import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon } from '#lib/testing/daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -30,7 +30,7 @@ const ada: User = {
 	date_order: ''
 };
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 async function signIn(search: string) {
 	app.page.url = new URL('http://localhost/login' + search);
@@ -41,8 +41,6 @@ async function signIn(search: string) {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('POST', '/auth/login', () => Response.json(ada));
 	vi.mocked(goto).mockReset();
 	vi.mocked(leave).mockReset();
@@ -51,7 +49,6 @@ beforeEach(() => {
 
 afterEach(() => {
 	session.signedOut();
-	vi.unstubAllGlobals();
 });
 
 describe('signing in', () => {

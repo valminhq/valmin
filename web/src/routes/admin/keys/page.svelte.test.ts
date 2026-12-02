@@ -1,25 +1,19 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, job, permissions } from '#lib/testing/daemon.js';
+import { job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('POST', '/admin/keys/rotate', () => Response.json(job(), { status: 202 }));
 	daemon.on('GET', '/jobs/job-1', () => Response.json(job({ message: 'Re-encrypting secrets' })));
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 // ADR-166: rotation leaves the master key alone, so what it does not do is read before the

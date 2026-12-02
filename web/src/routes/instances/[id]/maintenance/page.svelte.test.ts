@@ -1,11 +1,11 @@
 import { render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import { envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { text } from '#lib/testing/interact.js';
-import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
 vi.mock('$app/state', () => ({
@@ -19,7 +19,7 @@ vi.mock('#lib/format.js', async (importOriginal) => ({
 }));
 
 const jobsPath = '/instances/inst-a/jobs';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 async function open(runs: Job[] | Response) {
 	daemon.on('GET', '/instances/inst-a', () => Response.json(instance()));
@@ -36,17 +36,6 @@ async function open(runs: Job[] | Response) {
 
 const runsCard = () =>
 	screen.getByText('Skipped and failed runs').closest('[data-slot="card"]') as HTMLElement;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	socket.reset();
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the maintenance screen', () => {
 	it('shows the schedules editor beside the runs that did not complete', async () => {

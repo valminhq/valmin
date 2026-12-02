@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click } from '#lib/testing/interact.js';
-import { FakeDaemon, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import { envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import Page from './+page.svelte';
 
 vi.mock('$app/state', () => ({
@@ -11,7 +12,7 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 /** A player list as the daemon serves it: the ids and the ETag guarding a replacement. */
 function list(ids: string[], etag: string): Response {
@@ -71,16 +72,6 @@ async function card(title: string) {
 }
 
 const puts = () => daemon.requests('PUT', '/instances/inst-a/admins');
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the player-list screen', () => {
 	it('shows the three lists to a holder of players.manage', async () => {

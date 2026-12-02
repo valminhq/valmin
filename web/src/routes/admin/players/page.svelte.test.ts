@@ -1,13 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HostPlayer } from '#lib/api/players.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance, permissions } from '#lib/testing/daemon.js';
+import { envelope, instance, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const troll: HostPlayer = {
 	platform_id: 'Steam_76561198000000001',
@@ -61,16 +62,6 @@ async function open(global: string[]) {
 	render(Page);
 	if (global.includes(actions.playersManage)) await screen.findByText('Steam_76561198000000001');
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the players page', () => {
 	it('lists each account once, with its names and the servers it was seen on', async () => {

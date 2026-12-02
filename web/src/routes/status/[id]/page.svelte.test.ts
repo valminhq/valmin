@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeDaemon } from '#lib/testing/daemon.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -9,7 +9,7 @@ vi.mock('$app/state', () => ({ page: { params: { id: 'inst-a' } } }));
 const PATH = '/public/status/inst-a';
 const AUTO_REFRESH_KEY = 'valmin.status.auto-refresh';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 let stored: Map<string, string>;
 
 /** The public payload, with only the fields a test cares about overridden. */
@@ -34,19 +34,12 @@ function visibility(state: DocumentVisibilityState) {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	stored = new Map();
 	vi.stubGlobal('localStorage', {
 		getItem: (key: string) => stored.get(key) ?? null,
 		setItem: (key: string, value: string) => void stored.set(key, value)
 	});
 	visibility('visible');
-});
-
-afterEach(() => {
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
 });
 
 describe('the public status page', () => {

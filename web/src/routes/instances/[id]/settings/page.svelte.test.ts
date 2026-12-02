@@ -1,16 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { choose, click, flush } from '#lib/testing/interact.js';
-import {
-	FakeDaemon,
-	envelope,
-	gameOptions,
-	instance,
-	job,
-	permissions
-} from '#lib/testing/daemon.js';
+import { envelope, gameOptions, instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { goto } from '$app/navigation';
 import Page from './+page.svelte';
 
@@ -19,7 +13,7 @@ vi.mock('$app/state', () => ({
 	page: { params: { id: 'inst-a' }, url: new URL('http://localhost/instances/inst-a/settings') }
 }));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 /** Renders the screen for a member holding `held` on inst-a, once its first load has settled.
  * The daemon serves `/game/options` to every signed-in account, whatever it holds. */
@@ -37,16 +31,6 @@ async function type(label: string, value: string) {
 
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
 const patches = () => daemon.requests('PATCH', '/instances/inst-a');
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the server settings screen', () => {
 	// A refused read is a problem to retry, not proof that the server is gone.

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import type {
 	CodePreview,
@@ -13,14 +13,8 @@ import type {
 	UpdatePreview
 } from '#lib/api/mods.js';
 import { session } from '#lib/state/session.svelte.js';
-import {
-	FakeDaemon,
-	envelope,
-	instance,
-	job,
-	permissions,
-	modSummary
-} from '#lib/testing/daemon.js';
+import { envelope, instance, job, permissions, modSummary } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { choose, click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -32,7 +26,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const base = '/instances/inst-a/mods';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function installed(overrides: Partial<InstalledMod> = {}): InstalledMod {
 	return {
@@ -142,17 +136,6 @@ async function rowAction(mod: string, name: string): Promise<HTMLElement> {
 }
 const disabled = (el: HTMLElement) => (el as HTMLButtonElement).disabled;
 const manage = [actions.modsList, actions.modsManage];
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	socket.reset();
-	vi.unstubAllGlobals();
-});
 
 describe('the mod screen', () => {
 	// Q38. `failed` is the loader saying it could not load a plugin; the screen names the mod

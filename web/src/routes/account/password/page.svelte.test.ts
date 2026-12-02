@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope } from '#lib/testing/daemon.js';
+import { envelope } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import { goto } from '$app/navigation';
 import Page from './+page.svelte';
@@ -10,7 +11,7 @@ import Page from './+page.svelte';
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const ada: User = {
 	id: 'u-1',
@@ -27,15 +28,11 @@ const ada: User = {
 };
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	session.user = ada;
 });
 
 afterEach(() => {
-	session.user = null;
 	vi.mocked(goto).mockClear();
-	vi.unstubAllGlobals();
 });
 
 async function fill(current: string, next: string, repeat: string) {

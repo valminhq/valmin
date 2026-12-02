@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { actions, type DiskUsage } from '#lib/api/instances.js';
 import type { Operation } from '#lib/api/operations.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -14,7 +15,7 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function disk(overrides: Partial<DiskUsage> = {}): DiskUsage {
 	return {
@@ -98,17 +99,6 @@ async function open(
 		expect(daemon.requests('GET', '/instances/inst-a/operation')).toHaveLength(1)
 	);
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	socket.reset();
-	vi.unstubAllGlobals();
-});
 
 describe('the server page', () => {
 	it('reads each resource once when the permission set arrives after the page opened', async () => {

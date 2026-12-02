@@ -1,17 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import type { SetupDetail, SetupPreview } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
-import {
-	FakeDaemon,
-	backup,
-	envelope,
-	instance,
-	job,
-	permissions,
-	launch
-} from '#lib/testing/daemon.js';
+import { backup, envelope, instance, job, permissions, launch } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -99,7 +92,7 @@ function preview(overrides: Partial<SetupPreview> = {}): SetupPreview {
 	};
 }
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function serve({
 	state = 'stopped',
@@ -133,15 +126,7 @@ async function open() {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	session.permissions = permissions('inst-a', [actions.setupsManage, actions.configRaw]);
-});
-
-afterEach(() => {
-	session.permissions = null;
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 describe('Saved setups', () => {
