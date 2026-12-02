@@ -1,11 +1,10 @@
 <script lang="ts">
+	import { watchMaintenance } from '#lib/poll.js';
 	import { resolve } from '$app/paths';
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { dailyBackup, schedules, type Schedule } from '#lib/api/schedules.js';
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import { socket } from '#lib/socket/index.svelte.js';
-	import { topics } from '#lib/socket/messages.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Problem from '#lib/components/problem.svelte';
@@ -39,15 +38,7 @@
 		if (!watching) return;
 		own = null;
 		failure = null;
-		const off = socket.subscribe(topics.state(id), (m) => {
-			if (m.type === 'maintenance') void load(id);
-		});
-		const unhook = socket.onConnected(() => void load(id));
-		void load(id);
-		return () => {
-			off();
-			unhook();
-		};
+		return watchMaintenance(id, () => void load(id));
 	});
 
 	/** Whether s takes a backup of this server when it runs. */
