@@ -1,5 +1,8 @@
 <script lang="ts">
 	import SwitchRow from '#lib/components/switch-row.svelte';
+	import ChainStepsEditor from '#lib/components/chain-steps-editor.svelte';
+	import CronBuilder from '#lib/components/cron-builder.svelte';
+	import ScheduleWaitFields from '#lib/components/schedule-wait-fields.svelte';
 	import ScheduleDeleteDialog from '#lib/components/schedule-delete-dialog.svelte';
 	import ScheduleRow from '#lib/components/schedule-row.svelte';
 	import UpcomingRuns from '#lib/components/upcoming-runs.svelte';
@@ -9,28 +12,18 @@
 	import {
 		buildCron,
 		chainSteps,
-		deferral,
 		defaultCronForm,
-		deferralChoices,
 		describeCron,
 		describeExpression,
-		hourChoices,
 		kindLabel,
 		kindPlayerAware,
-		maxChainSteps,
-		maxWaitSeconds,
-		monthDays,
-		ordinal,
 		readCron,
 		schedules,
 		scheduleKinds,
 		stopsServer,
-		weekdayChoices,
 		type CronForm,
-		type Every,
 		type Schedule,
-		type ScheduleKind,
-		waitConditions
+		type ScheduleKind
 	} from '#lib/api/schedules.js';
 	import { clockChanges, inClockChange, sameZone, viewerZone } from '#lib/format.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -42,17 +35,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
-	import ArrowUp from '@lucide/svelte/icons/arrow-up';
-	import ArrowDown from '@lucide/svelte/icons/arrow-down';
-	import Plus from '@lucide/svelte/icons/plus';
-	import { warningText } from '#lib/tone.js';
 	import {
-		clashNote,
 		createBody,
 		runDescription,
 		runMinutes,
@@ -87,25 +73,11 @@
 	/** Whether an update test schedule applies what it tested. */
 	let applyTested = $state(false);
 
-	const everyLabels: Record<Every, string> = {
-		hours: 'Every few hours',
-		day: 'Every day',
-		days: 'On days of the week',
-		month: 'Every month',
-		custom: 'Cron expression'
-	};
-
 	const built = $derived(buildCron(form));
 
 	/** What the built expression means, said from the controls rather than read back off the
 	 * string. */
 	const meaning = $derived(describeCron(form));
-
-	function toggleDay(value: string) {
-		form.weekdays = form.weekdays.includes(value)
-			? form.weekdays.filter((d) => d !== value)
-			: [...form.weekdays, value];
-	}
 
 	let zone = $state<string | null>(null);
 	const viewer = $derived(viewerZone());
@@ -213,12 +185,6 @@
 	function addStep() {
 		const first = offeredSteps[0]?.type ?? 'wait';
 		draft.push(stepDraft({ type: first }, nextStepId++));
-	}
-
-	function moveStep(i: number, by: -1 | 1) {
-		const j = i + by;
-		if (j < 0 || j >= draft.length) return;
-		[draft[i], draft[j]] = [draft[j], draft[i]];
 	}
 
 	const playerAware = $derived(isChain ? stopsServer(steps) : kindPlayerAware(effectiveKind));
@@ -558,215 +524,16 @@
 						</Select.Root>
 					</div>
 					{#if isChain}
-						<div class="grid gap-2" data-testid="chain-editor">
-							<Label>Steps, in order</Label>
-							{#each draft as d, i (d.id)}
-								<!-- Number, the step's own fields, and a fixed icon group, so every row's controls
-							     line up whatever the step asks for. -->
-								<div class="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-start gap-2">
-									<span class="pt-2 text-sm text-muted-foreground">{i + 1}.</span>
-									<div class="flex min-w-0 flex-wrap items-center gap-2">
-										<Select.Root type="single" bind:value={d.type}>
-											<Select.Trigger class="w-56 max-w-full" aria-label="Step {i + 1} type">
-												{chainSteps.find((c) => c.type === d.type)?.label}
-											</Select.Trigger>
-											<Select.Content>
-												{#each offeredSteps as option (option.type)}
-													<Select.Item value={option.type}>{option.label}</Select.Item>
-												{/each}
-											</Select.Content>
-										</Select.Root>
-										{#if d.type === 'command'}
-											<Input
-												bind:value={d.command}
-												class="min-w-48 flex-1 font-mono"
-												autocomplete="off"
-												placeholder="say Restarting in 5 minutes"
-												aria-label="Step {i + 1} command"
-											/>
-										{:else if d.type === 'wait'}
-											<Input
-												inputmode="numeric"
-												autocomplete="off"
-												bind:value={d.seconds}
-												class="w-28"
-												aria-label="Step {i + 1} seconds (1 to {maxWaitSeconds})"
-											/>
-											<span class="text-sm text-muted-foreground">seconds</span>
-										{:else if d.type === 'wait_for'}
-											<Select.Root type="single" bind:value={d.condition}>
-												<Select.Trigger class="w-48" aria-label="Step {i + 1} condition">
-													{waitConditions.find((c) => c.value === d.condition)?.label}
-												</Select.Trigger>
-												<Select.Content>
-													{#each waitConditions as option (option.value)}
-														<Select.Item value={option.value}>{option.label}</Select.Item>
-													{/each}
-												</Select.Content>
-											</Select.Root>
-											<span class="text-sm text-muted-foreground">for at most</span>
-											<Input
-												inputmode="numeric"
-												autocomplete="off"
-												bind:value={d.seconds}
-												class="w-28"
-												aria-label="Step {i + 1} longest wait in seconds (1 to {maxWaitSeconds})"
-											/>
-											<span class="text-sm text-muted-foreground">seconds</span>
-										{/if}
-									</div>
-									<div class="flex items-center">
-										<Button
-											variant="ghost"
-											size="sm"
-											disabled={i === 0}
-											onclick={() => moveStep(i, -1)}
-										>
-											<ArrowUp />
-											<span class="sr-only">Move step {i + 1} up</span>
-										</Button>
-										<Button
-											variant="ghost"
-											size="sm"
-											disabled={i === draft.length - 1}
-											onclick={() => moveStep(i, 1)}
-										>
-											<ArrowDown />
-											<span class="sr-only">Move step {i + 1} down</span>
-										</Button>
-										<Button variant="ghost" size="sm" onclick={() => draft.splice(i, 1)}>
-											<Trash2 />
-											<span class="sr-only">Remove step {i + 1}</span>
-										</Button>
-									</div>
-								</div>
-							{/each}
-							<Button
-								size="sm"
-								variant="outline"
-								class="justify-self-start"
-								disabled={draft.length >= maxChainSteps}
-								onclick={addStep}
-							>
-								<Plus /> Add step
-							</Button>
-							<p class="text-sm text-muted-foreground">
-								Steps run one after another and the sequence stops at the first that fails. A
-								command is skipped when the server is not running or has no RCON mod. Stopping a
-								stopped server, or starting a running one, counts as done. A wait for the server
-								ends when its condition holds or after its longest wait, whichever comes first, and
-								the sequence goes on either way.
-							</p>
-						</div>
+						<ChainStepsEditor bind:draft {offeredSteps} {addStep} />
 					{/if}
-					<div class="grid gap-2">
-						<Label for="schedule-every">How often</Label>
-						<div class="flex flex-wrap items-end gap-2">
-							<Select.Root type="single" bind:value={form.every}>
-								<Select.Trigger id="schedule-every" class="w-48"
-									>{everyLabels[form.every]}</Select.Trigger
-								>
-								<Select.Content>
-									{#each Object.entries(everyLabels) as [value, text] (value)}
-										<Select.Item {value}>{text}</Select.Item>
-									{/each}
-								</Select.Content>
-							</Select.Root>
-
-							{#if form.every === 'hours'}
-								<Select.Root type="single" bind:value={form.everyHours}>
-									<Select.Trigger class="w-32" aria-label="Hours between runs">
-										{form.everyHours} hours
-									</Select.Trigger>
-									<Select.Content>
-										{#each hourChoices as h (h)}
-											<Select.Item value={h}>{h} hours</Select.Item>
-										{/each}
-									</Select.Content>
-								</Select.Root>
-								<Input
-									type="time"
-									class="w-32"
-									bind:value={form.startAt}
-									aria-label="Starting at"
-									step="60"
-								/>
-							{/if}
-
-							{#if form.every === 'month'}
-								<Select.Root type="single" bind:value={form.monthDay}>
-									<Select.Trigger class="w-36" aria-label="Day of the month">
-										on the {ordinal(Number(form.monthDay))}
-									</Select.Trigger>
-									<Select.Content>
-										{#each monthDays as d (d)}
-											<Select.Item value={d}>{ordinal(Number(d))}</Select.Item>
-										{/each}
-									</Select.Content>
-								</Select.Root>
-							{/if}
-
-							{#if form.every === 'day' || form.every === 'days' || form.every === 'month'}
-								<!-- Native time input: a locale-correct picker with no library behind it. -->
-								<Input
-									type="time"
-									class="w-32"
-									bind:value={form.atTime}
-									aria-label="Time of day"
-									step="60"
-								/>
-							{/if}
-						</div>
-						{#if form.every === 'days'}
-							<div class="flex flex-wrap gap-1" role="group" aria-label="Days of the week">
-								{#each weekdayChoices as d (d.value)}
-									{@const on = form.weekdays.includes(d.value)}
-									<Button
-										size="sm"
-										variant={on ? 'default' : 'outline'}
-										aria-pressed={on}
-										aria-label={d.label}
-										onclick={() => toggleDay(d.value)}
-									>
-										{d.label.slice(0, 3)}
-									</Button>
-								{/each}
-							</div>
-						{/if}
-					</div>
-
-					{#if form.every === 'custom'}
-						<div class="grid gap-2">
-							<Label for="schedule-cron">Cron expression</Label>
-							<!--
-							The expression is the daemon's to validate: it answers an invalid one with the
-							field and its own help text, so there is no second, weaker parser here.
-						-->
-							<Input
-								id="schedule-cron"
-								bind:value={form.custom}
-								autocomplete="off"
-								placeholder="0 4 * * *"
-								class="font-mono"
-							/>
-							<p class="text-sm text-muted-foreground">
-								Five fields: minute, hour, day of month, month, day of week. Shorthands such as
-								<span class="font-mono">@daily</span> work too. Once {editBase ? 'saved' : 'added'},
-								its next run shows in the schedule list.
-							</p>
-						</div>
-					{:else}
-						<!-- The generated expression stays visible, so it can be read and written by hand. -->
-						<p class="text-sm text-muted-foreground">
-							{meaning} · <span class="font-mono">{built}</span>
-						</p>
-						{#if clashes.length > 0}
-							<p class={['text-sm', warningText]} data-testid="clock-change">
-								{runZone} changes its clocks at this time. {clashNote(clashes)} Choose another time to
-								avoid it.
-							</p>
-						{/if}
-					{/if}
+					<CronBuilder
+						bind:form
+						{built}
+						{meaning}
+						{clashes}
+						{runZone}
+						editing={editBase !== null}
+					/>
 
 					<p class="text-sm text-muted-foreground">
 						{#if zone}
@@ -811,47 +578,7 @@
 					{/if}
 
 					{#if playerAware}
-						<SwitchRow
-							id="schedule-wait"
-							label="Wait until no players are connected"
-							bind:checked={waitForEmpty}
-						/>
-						{#if waitForEmpty}
-							<div class="grid gap-4 sm:grid-cols-2">
-								<div class="grid gap-2">
-									<Label for="schedule-max-deferral">Wait at most</Label>
-									<Select.Root type="single" bind:value={maxDeferral}>
-										<Select.Trigger id="schedule-max-deferral" class="w-full">
-											{deferral(Number(maxDeferral))}
-										</Select.Trigger>
-										<Select.Content>
-											{#each deferralChoices as seconds (seconds)}
-												<Select.Item value={String(seconds)}>{deferral(seconds)}</Select.Item>
-											{/each}
-										</Select.Content>
-									</Select.Root>
-								</div>
-								<div class="grid gap-2">
-									<Label for="schedule-unknown">If the player count is unknown</Label>
-									<Select.Root type="single" bind:value={unknownPlayers}>
-										<Select.Trigger id="schedule-unknown" class="w-full">
-											{unknownPlayers === 'wait'
-												? 'Wait, as if players are connected'
-												: 'Run, as if the server is empty'}
-										</Select.Trigger>
-										<Select.Content>
-											<Select.Item value="wait">Wait, as if players are connected</Select.Item>
-											<Select.Item value="run">Run, as if the server is empty</Select.Item>
-										</Select.Content>
-									</Select.Root>
-								</div>
-							</div>
-							<p class="text-sm text-muted-foreground">
-								Valmin reads the player count from the server log. It can be unknown for up to 10
-								minutes after the server starts. With the RCON mod installed, players are warned in
-								chat when the run starts waiting and 5 minutes before the latest time.
-							</p>
-						{/if}
+						<ScheduleWaitFields bind:waitForEmpty bind:maxDeferral bind:unknownPlayers />
 					{/if}
 
 					{#if editBase}

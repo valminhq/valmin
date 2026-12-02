@@ -376,7 +376,7 @@ describe('the schedules editor', () => {
 	// field and its own help. The editor reads an expression back only through readCron, which
 	// accepts nothing the builder could not have produced, so no second parser can drift from the
 	// one that runs.
-	it.each(['schedules-editor.svelte', 'schedule-row.svelte'])(
+	it.each(['schedules-editor.svelte', 'schedule-row.svelte', 'cron-builder.svelte'])(
 		'the cron expression is not parsed in %s',
 		(file) => {
 			expect(
