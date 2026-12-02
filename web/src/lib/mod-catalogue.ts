@@ -3,6 +3,8 @@ import {
 	modSources,
 	sourceLabel,
 	type InstalledMod,
+	type KeptMember,
+	type ModConflict,
 	type ModInstallTarget,
 	type ModSource,
 	type ModSummary,
@@ -102,4 +104,28 @@ export function listedMod(m: InstalledMod, filter: InstalledFilter, query: strin
 					: true;
 	const q = query.trim().toLowerCase();
 	return passes && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
+}
+
+const keptReasons: Record<KeptMember['reason'], string> = {
+	locked: 'it is locked',
+	manual: 'you installed this version yourself',
+	newer: 'it is already newer',
+	changed: 'it changed since the modpack installed it',
+	disabled: 'it is disabled',
+	required: 'another mod still needs it'
+};
+
+/** Why a modpack member stays at another version than the pack's, as one sentence. */
+export function keptText(kept: KeptMember): string {
+	const where = kept.pack_version
+		? `stays at ${kept.version}, not the modpack's ${kept.pack_version}`
+		: `${kept.version} stays although the modpack no longer includes it`;
+	return `${where}: ${keptReasons[kept.reason]}.`;
+}
+
+/** A dependency a change would leave unmet, as one sentence. */
+export function conflictText(conflict: ModConflict): string {
+	const left = conflict.have ? `leaves it at ${conflict.have}` : 'removes it';
+	const lock = conflict.locked ? ` ${conflict.dependency} is locked.` : '';
+	return `${conflict.full_name} ${conflict.version} needs ${conflict.dependency} ${conflict.requires} or newer, and this change ${left}.${lock}`;
 }

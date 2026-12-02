@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '#lib/api/errors.js';
 import {
 	catalogueStatus,
+	conflictText,
 	explainModError,
 	installedUpdateTarget,
+	keptText,
 	listedMod,
 	mainSource,
 	modOffer,
@@ -170,5 +172,38 @@ describe('a refused mod change', () => {
 		['with empty lists', refused({ required_by: [], disabled: [], locked: '' }), null]
 	])('is explained when refused %s', (_, err, said) => {
 		expect(explainModError(err)).toBe(said);
+	});
+});
+
+describe('change wording', () => {
+	const conflict = {
+		full_name: 'A-Mod',
+		version: '2.0.0',
+		dependency: 'B-Lib',
+		requires: '1.5.0',
+		have: '1.0.0',
+		locked: false
+	};
+	it.each([
+		[conflict, 'A-Mod 2.0.0 needs B-Lib 1.5.0 or newer, and this change leaves it at 1.0.0.'],
+		[
+			{ ...conflict, have: '', locked: true },
+			'A-Mod 2.0.0 needs B-Lib 1.5.0 or newer, and this change removes it. B-Lib is locked.'
+		]
+	])('says why a change breaks a mod: %j', (c, want) => {
+		expect(conflictText(c)).toBe(want);
+	});
+
+	it.each([
+		[
+			{ full_name: 'A', version: '1.0.0', pack_version: '2.0.0', reason: 'locked' as const },
+			"stays at 1.0.0, not the modpack's 2.0.0: it is locked."
+		],
+		[
+			{ full_name: 'A', version: '1.0.0', pack_version: '', reason: 'required' as const },
+			'1.0.0 stays although the modpack no longer includes it: another mod still needs it.'
+		]
+	])('says why a pack member is kept: %j', (k, want) => {
+		expect(keptText(k)).toBe(want);
 	});
 });

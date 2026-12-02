@@ -506,6 +506,11 @@ describe('the mod registry switch', () => {
 	const modsPage = () =>
 		readFileSync(join('src', 'routes', 'instances', '[id]', 'mods', '+page.svelte'), 'utf8');
 	const picker = () => readFileSync(join('src', 'lib', 'components', 'mod-picker.svelte'), 'utf8');
+	const updateAll = () =>
+		readFileSync(
+			join('src', 'routes', 'instances', '[id]', 'mods', 'update-all-dialog.svelte'),
+			'utf8'
+		);
 
 	// One package on both registries is two rows with one `full_name`. Keyed on the name
 	// alone, Svelte throws on a duplicate key the first time that happens — a runtime crash on
@@ -517,6 +522,7 @@ describe('the mod registry switch', () => {
 		const lists: [where: string, list: string, text: string][] = [
 			['the mods page', 'results', modsPage()],
 			['the mods page', 'pending.nodes', modsPage()],
+			['the update-all dialog', 'pending.nodes', updateAll()],
 			['the picker', 'results', picker()],
 			['the picker', 'chosen', picker()]
 		];
@@ -536,6 +542,7 @@ describe('the mod registry switch', () => {
 	it('registry colours come from the shared map, never spelled out per screen', () => {
 		for (const [where, text] of [
 			['the mods page', modsPage()],
+			['the update-all dialog', updateAll()],
 			['the picker', picker()]
 		] as const) {
 			expect(text, `${where} does not spell out a registry colour`).not.toMatch(
@@ -553,6 +560,7 @@ describe('the mod registry switch', () => {
 	it('every screen that colours a version also names the registry', () => {
 		for (const [name, text] of [
 			['the mods page', modsPage()],
+			['the update-all dialog', updateAll()],
 			['the picker', picker()]
 		] as const) {
 			expect(text, `${name} colours the version`).toContain('sourceText[');
