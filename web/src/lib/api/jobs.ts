@@ -40,6 +40,7 @@ function fromMessage(current: Job | null, message: JobMessage): Job {
 		status: message.status as Job['status'],
 		progress: message.progress,
 		message: message.message,
+		scheduled: current?.scheduled ?? false,
 		created_at: current?.created_at ?? ''
 	};
 }

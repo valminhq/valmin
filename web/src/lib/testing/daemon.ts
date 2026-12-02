@@ -109,11 +109,17 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
 		setup_before_update: 'full',
 		setup_versions_kept: 10,
 		setup_worlds_kept: 3,
+		remote_backup_enabled: false,
+		remote_keep_cold: 10,
+		remote_keep_hot: 5,
+		remote_keep_snapshots: 10,
 		game_branch: 'public',
 		game_backups: 4,
 		status_published: false,
 		status_show_join: false,
 		status_show_modpack: false,
+		status_notice: '',
+		status_connect_info: '',
 		join_host: '',
 		join_address: null,
 		steam_join_url: null,
@@ -190,11 +196,13 @@ export function backup(overrides: Partial<Backup> = {}): Backup {
 		trigger: 'manual',
 		consistent: true,
 		created_at: '2026-09-20T12:00:00Z',
+		confirmed_at: null,
 		filename: 'inst-a-MyWorld-20260920T120000Z-bk-1.tar.gz',
 		prunes_next: false,
 		world_bytes: 2 * 1024 * 1024,
 		world_attention: [],
 		kept_for_setup: false,
+		mods_match_current: null,
 		...overrides
 	};
 }
@@ -229,6 +237,7 @@ export function job(overrides: Partial<Job> = {}): Job {
 		kind: 'backup',
 		status: 'running',
 		progress: 0,
+		scheduled: false,
 		created_at: '2026-09-20T12:00:00Z',
 		...overrides
 	};

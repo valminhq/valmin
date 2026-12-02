@@ -17,8 +17,6 @@ import { decodeModifiers, setModifiers, type Modifiers } from '#lib/modifiers.js
 
 /** The auto-stop delay offered when auto-stop is turned on. */
 export const DEFAULT_AUTO_STOP = 30;
-/** What a server that never set off-host retention keeps, as the daemon applies it. */
-const REMOTE_KEEP = { cold: 10, hot: 5, snapshots: 10 };
 
 /** The server settings form as the operator edits it. Numbers are undefined while a field is
  * blank; a password left blank keeps the current one. */
@@ -68,8 +66,8 @@ export function fromRow(row: Instance): SettingsDraft {
 		password: '',
 		isPublic: row.public,
 		statusPublished: row.status_published,
-		statusNotice: row.status_notice ?? '',
-		statusConnectInfo: row.status_connect_info ?? '',
+		statusNotice: row.status_notice,
+		statusConnectInfo: row.status_connect_info,
 		statusShowJoin: row.status_show_join,
 		statusShowModpack: row.status_show_modpack,
 		joinHost: row.join_host,
@@ -82,10 +80,10 @@ export function fromRow(row: Instance): SettingsDraft {
 		keepCold: row.backup_keep_cold,
 		keepHot: row.backup_keep_hot,
 		onRestart: row.backup_on_restart,
-		remoteEnabled: row.remote_backup_enabled ?? false,
-		remoteCold: row.remote_keep_cold ?? REMOTE_KEEP.cold,
-		remoteHot: row.remote_keep_hot ?? REMOTE_KEEP.hot,
-		remoteSnapshots: row.remote_keep_snapshots ?? REMOTE_KEEP.snapshots,
+		remoteEnabled: row.remote_backup_enabled,
+		remoteCold: row.remote_keep_cold,
+		remoteHot: row.remote_keep_hot,
+		remoteSnapshots: row.remote_keep_snapshots,
 		setupEnabled: row.setup_before_update !== 'off',
 		setupPackages: row.setup_before_update !== 'light',
 		setupVersions: row.setup_versions_kept,

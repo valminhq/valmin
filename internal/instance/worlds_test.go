@@ -253,6 +253,7 @@ func TestOnlyTheAuditedHelperWritesFiles(t *testing.T) {
 		"internal/export/job.go":                      "writes the installation export under data.root/exports/, atomically via .part+rename",
 		"internal/export/restore.go":                  "unpacks an export into an empty data root before any panel runs; every entry is written through an os.Root, and only files and directories are accepted",
 		"internal/store/storetest/storetest.go":       "test support: copies a migrated database into a test's temporary directory, never under data.root",
+		"internal/contracttest/contracttest.go":       "test support: writes the web contract fixtures under web/src/lib/api/contract, never under data.root",
 	}
 	writers := map[string]bool{"WriteFile": true, "Create": true, "CreateTemp": true, "OpenFile": true}
 

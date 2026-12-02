@@ -12,11 +12,13 @@ function archive(id: string, createdAt: string, extra: Partial<Backup> = {}): Ba
 		trigger: 'manual',
 		consistent: true,
 		created_at: createdAt,
+		confirmed_at: null,
 		filename: `${id}.tar.gz`,
 		prunes_next: false,
 		world_bytes: null,
 		world_attention: [],
 		kept_for_setup: false,
+		mods_match_current: null,
 		...extra
 	};
 }

@@ -53,15 +53,15 @@ describe('job labels', () => {
 
 describe('who started a job', () => {
 	const cases: [name: string, job: Pick<Job, 'requested_by_name' | 'scheduled'>, string][] = [
-		['a person', { requested_by_name: 'ada' }, 'ada'],
+		['a person', { requested_by_name: 'ada', scheduled: false }, 'ada'],
 		['a schedule', { scheduled: true }, 'Schedule'],
 		[
 			'a schedule run by hand',
 			{ scheduled: true, requested_by_name: 'ada' },
 			'Schedule, run by ada'
 		],
-		['nobody the panel can name', {}, 'Panel'],
-		['an empty name', { requested_by_name: '' }, 'Panel']
+		['nobody the panel can name', { scheduled: false }, 'Panel'],
+		['an empty name', { requested_by_name: '', scheduled: false }, 'Panel']
 	];
 	it.each(cases)('%s', (_, job, expected) => {
 		expect(jobActor(job)).toBe(expected);

@@ -4,7 +4,7 @@ VERSION ?=
 .PHONY: build panel-image test test-go test-web test-integration test-integration-run \
 	test-integration-as-panel test-integration-as-panel-run game-network lint lint-go vet lint-web \
 	fmt dev dev-setup clean stub-image game-image steamcmd-stub-image images save-images \
-	load-images race fuzz release-snapshot release-check inventory web-install web-build
+	load-images race fuzz release-snapshot release-check inventory web-install web-build contract
 
 GO       ?= go
 NPM      ?= npm
@@ -47,6 +47,11 @@ test-go:
 
 test-web: web-install
 	cd $(WEB) && $(NPM) test
+
+# Rewrites web/src/lib/api/contract from the daemon's response types, after a response struct
+# changes. The web check then reports where the SPA's types no longer match.
+contract:
+	UPDATE_CONTRACT=1 $(GO) test -run '^TestContract$$' -count=1 $(PKGS)
 
 images:
 	$(MAKE) -j4 $(IMAGE_TARGETS)

@@ -1,0 +1,248 @@
+{
+  "views": {
+    "backup": {
+      "full": {
+        "id": "x",
+        "instance_id": "x",
+        "size_bytes": 1,
+        "sha256": "x",
+        "world_name": "x",
+        "trigger": "x",
+        "consistent": true,
+        "created_at": "0001-01-01T00:00:00Z",
+        "confirmed_at": "0001-01-01T00:00:00Z",
+        "filename": "x",
+        "prunes_next": true,
+        "world_bytes": 1,
+        "world_attention": [
+          {
+            "code": "x",
+            "message": "x"
+          }
+        ],
+        "kept_for_setup": true,
+        "linked_setups": [
+          {
+            "id": "x",
+            "name": "x"
+          }
+        ],
+        "mods_match_current": true,
+        "matching_setups": [
+          {
+            "id": "x",
+            "name": "x"
+          }
+        ]
+      },
+      "zero": {
+        "id": "",
+        "instance_id": "",
+        "size_bytes": 0,
+        "sha256": "",
+        "world_name": "",
+        "trigger": "",
+        "consistent": false,
+        "created_at": "0001-01-01T00:00:00Z",
+        "confirmed_at": null,
+        "filename": ".",
+        "prunes_next": false,
+        "world_bytes": null,
+        "world_attention": [],
+        "kept_for_setup": false,
+        "mods_match_current": null
+      }
+    },
+    "instance": {
+      "full": {
+        "id": "x",
+        "name": "x",
+        "state": "x",
+        "container_id": "x",
+        "base_port": 1,
+        "server_name": "x",
+        "world_name": "x",
+        "public": true,
+        "crossplay": true,
+        "crossplay_instance_id": "x",
+        "preset": "x",
+        "modifiers": "x",
+        "extra_args": "x",
+        "modded": true,
+        "bepinex_version": "x",
+        "restart_required": true,
+        "pending_restart": true,
+        "mem_limit_mb": 1,
+        "cpu_limit": 1.5,
+        "game_build_id": "x",
+        "game_branch": "x",
+        "game_backups": 1,
+        "backup_keep_cold": 1,
+        "backup_keep_hot": 1,
+        "backup_on_restart": true,
+        "remote_backup_enabled": true,
+        "remote_keep_cold": 1,
+        "remote_keep_hot": 1,
+        "remote_keep_snapshots": 1,
+        "status_published": true,
+        "status_notice": "x",
+        "status_connect_info": "x",
+        "status_show_join": true,
+        "status_show_modpack": true,
+        "join_host": "x",
+        "auto_stop_minutes": 1,
+        "watchdog": "x",
+        "setup_before_update": "x",
+        "setup_versions_kept": 1,
+        "setup_worlds_kept": 1,
+        "test_of": "x",
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z",
+        "crossplay_join_code": "x",
+        "join_address": "x",
+        "steam_join_url": "x"
+      },
+      "zero": {
+        "id": "",
+        "name": "",
+        "state": "",
+        "base_port": 0,
+        "server_name": "",
+        "world_name": "",
+        "public": false,
+        "crossplay": false,
+        "crossplay_instance_id": "",
+        "modded": false,
+        "restart_required": false,
+        "pending_restart": false,
+        "mem_limit_mb": 0,
+        "cpu_limit": null,
+        "game_branch": "",
+        "game_backups": 0,
+        "backup_keep_cold": 0,
+        "backup_keep_hot": 0,
+        "backup_on_restart": false,
+        "remote_backup_enabled": false,
+        "remote_keep_cold": 0,
+        "remote_keep_hot": 0,
+        "remote_keep_snapshots": 0,
+        "status_published": false,
+        "status_notice": "",
+        "status_connect_info": "",
+        "status_show_join": false,
+        "status_show_modpack": false,
+        "join_host": "",
+        "auto_stop_minutes": 0,
+        "watchdog": "",
+        "setup_before_update": "",
+        "setup_versions_kept": 0,
+        "setup_worlds_kept": 0,
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z",
+        "crossplay_join_code": null,
+        "join_address": null,
+        "steam_join_url": null
+      }
+    },
+    "job": {
+      "full": {
+        "job_id": "x",
+        "kind": "x",
+        "status": "x",
+        "instance_id": "x",
+        "progress": 1,
+        "message": "x",
+        "error_code": "x",
+        "error": "x",
+        "clean": true,
+        "created_at": "x",
+        "started_at": "x",
+        "finished_at": "x",
+        "requested_by_name": "x",
+        "scheduled": true,
+        "changes": [
+          {
+            "action": "x",
+            "full_name": "x",
+            "from_version": "x",
+            "to_version": "x"
+          }
+        ],
+        "snapshot_backup_id": "x"
+      },
+      "zero": {
+        "job_id": "",
+        "kind": "",
+        "status": "",
+        "progress": 0,
+        "created_at": "0001-01-01T00:00:00Z",
+        "scheduled": false
+      }
+    },
+    "page": {
+      "full": {
+        "items": [
+          {}
+        ],
+        "next_cursor": "x",
+        "total": 1
+      },
+      "zero": {
+        "items": [],
+        "next_cursor": null,
+        "total": null
+      }
+    },
+    "permissions": {
+      "full": {
+        "user_id": "x",
+        "role": "x",
+        "allowed_actions": [
+          ""
+        ],
+        "instances": [
+          {
+            "instance_id": "x",
+            "allowed_actions": [
+              ""
+            ]
+          }
+        ]
+      },
+      "zero": {
+        "user_id": "",
+        "role": "",
+        "allowed_actions": [],
+        "instances": []
+      }
+    },
+    "user": {
+      "full": {
+        "id": "x",
+        "username": "x",
+        "role": "x",
+        "disabled": true,
+        "owner": true,
+        "created_at": "0001-01-01T00:00:00Z",
+        "last_login_at": "0001-01-01T00:00:00Z",
+        "timezone": "x",
+        "hour_cycle": "x",
+        "date_order": "x",
+        "password_change_required": true
+      },
+      "zero": {
+        "id": "",
+        "username": "",
+        "role": "",
+        "disabled": false,
+        "owner": false,
+        "created_at": "0001-01-01T00:00:00Z",
+        "last_login_at": null,
+        "timezone": "",
+        "hour_cycle": "",
+        "date_order": "",
+        "password_change_required": false
+      }
+    }
+  }
+}
