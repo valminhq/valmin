@@ -1,9 +1,9 @@
 <script lang="ts">
+	import SourceBadge from '#lib/components/source-badge.svelte';
 	import { latestCall } from '#lib/latest.js';
 	import { conflictText } from '#lib/mod-catalogue.js';
 	import {
 		mods,
-		sourceBadge,
 		sourceLabel,
 		type CodePreview,
 		type CodeSkip,
@@ -167,9 +167,7 @@
 								</span>
 								<Badge variant="outline">{row.change ? changeLabel[row.change] : ''}</Badge>
 								{#if row.source}
-									<Badge variant="outline" class={sourceBadge[row.source]}>
-										{sourceLabel[row.source]}
-									</Badge>
+									<SourceBadge source={row.source} />
 								{/if}
 							</li>
 						{/each}

@@ -1,11 +1,6 @@
 <script lang="ts">
-	import {
-		sourceBadge,
-		sourceLabel,
-		sourceText,
-		type ModInstallTarget,
-		type ResolveResult
-	} from '#lib/api/mods.js';
+	import SourceBadge from '#lib/components/source-badge.svelte';
+	import { sourceText, type ModInstallTarget, type ResolveResult } from '#lib/api/mods.js';
 	import { conflictText, explainModError, keptText } from '#lib/mod-catalogue.js';
 	import { preUpdateNotice } from '#lib/pre-update.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -121,9 +116,7 @@
 							<span class={['tabular-nums', sourceText[node.source] ?? 'text-muted-foreground']}>
 								{replaces ? `${node.from_version} → ` : ''}{node.version}
 							</span>
-							<Badge variant="outline" class={sourceBadge[node.source]}>
-								{sourceLabel[node.source] ?? node.source}
-							</Badge>
+							<SourceBadge source={node.source} />
 							{#if node.no_op}
 								<Badge variant="secondary">already installed</Badge>
 							{:else if node.change === 'downgrade'}

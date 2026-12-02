@@ -571,7 +571,7 @@ describe('the mod registry switch', () => {
 			['the picker', picker()]
 		] as const) {
 			expect(text, `${name} colours the version`).toContain('sourceText[');
-			expect(text, `${name} also names the registry`).toContain('sourceLabel[');
+			expect(text, `${name} also names the registry`).toMatch(/sourceLabel\[|<SourceBadge/);
 		}
 	});
 });

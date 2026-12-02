@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { sourceBadge, sourceLabel, sourceText, type UpdatePreview } from '#lib/api/mods.js';
+	import SourceBadge from '#lib/components/source-badge.svelte';
+	import { sourceText, type UpdatePreview } from '#lib/api/mods.js';
 	import { conflictText } from '#lib/mod-catalogue.js';
 	import { preUpdateNotice } from '#lib/pre-update.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -49,9 +50,7 @@
 						<span class={['tabular-nums', sourceText[node.source] ?? 'text-muted-foreground']}>
 							{node.from_version ? `${node.from_version} → ` : ''}{node.version}
 						</span>
-						<Badge variant="outline" class={sourceBadge[node.source]}>
-							{sourceLabel[node.source] ?? node.source}
-						</Badge>
+						<SourceBadge source={node.source} />
 						{#if !node.from_version}
 							<Badge variant="outline">new dependency</Badge>
 						{:else}
