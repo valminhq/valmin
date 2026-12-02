@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from '$app/state';
 import type { ConfigCopy, ConfigRevision, ConfigSchema, ConfigSetting } from '#lib/api/configs.js';
 import { actions, type Instance } from '#lib/api/instances.js';
@@ -10,16 +10,15 @@ import { click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
-vi.mock('$app/state', () => ({
-	page: {
-		params: { id: 'inst-a', file: 'Author.Sailing.cfg' },
-		url: new URL('http://localhost/instances/inst-a/configs/Author.Sailing.cfg')
-	}
-}));
+vi.mock('$app/state', () => import('#lib/testing/page.svelte.js'));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const path = '/instances/inst-a/configs/Author.Sailing.cfg';
 const daemon = useDaemon();
+
+beforeEach(() => {
+	page.params = { id: 'inst-a', file: 'Author.Sailing.cfg' };
+});
 
 function setting(overrides: Partial<ConfigSetting> = {}): ConfigSetting {
 	return {
@@ -107,6 +106,28 @@ async function typeNumber(label: string, value: string) {
 }
 
 describe('the config editor', () => {
+	it('starts afresh when another file is opened in its place', async () => {
+		const other = '/instances/inst-a/configs/Author.Wards.cfg';
+		daemon.on('GET', other, () =>
+			Response.json({
+				...schema([setting({ key: 'Radius' })]),
+				file: 'Author.Wards.cfg',
+				plugin: 'Wards'
+			})
+		);
+		serveHistory(other, [], {});
+		await open(edit);
+		await fireEvent.input(screen.getByLabelText('Filter settings'), {
+			target: { value: 'speed' }
+		});
+
+		page.params.file = 'Author.Wards.cfg';
+
+		await vi.waitFor(() => expect(daemon.requests('GET', other)).toHaveLength(1));
+		expect(((await screen.findByLabelText('Filter settings')) as HTMLInputElement).value).toBe('');
+		expect(await screen.findByLabelText('Radius')).toBeTruthy();
+	});
+
 	it('keeps unsaved edits across a reconnect and re-reads only the server row', async () => {
 		await open(edit);
 		await typeNumber('Speed', '2.5');
@@ -527,14 +548,9 @@ describe('the raw config editor', () => {
 describe('a config file with no settings', () => {
 	const name = 'expand_world/expand_biomes.yaml';
 	const filePath = `/instances/inst-a/configs/${encodeURIComponent(name)}`;
-	const params = page.params as Record<string, string>;
 
 	beforeEach(() => {
-		params.file = name;
-	});
-
-	afterEach(() => {
-		params.file = 'Author.Sailing.cfg';
+		page.params.file = name;
 	});
 
 	function serve() {
