@@ -139,6 +139,12 @@ export function differingFields(
 	);
 }
 
+/** A setting's value as a change list shows it: a switch as on or off, an empty value as empty. */
+export function valueText(value: ConfigValue): string {
+	if (typeof value === 'boolean') return value ? 'on' : 'off';
+	return String(value) || 'empty';
+}
+
 /** The sections as the filter shows them: a setting matches on its key, its description or its
  * section's name, ignoring case; sections keep their order, and one left empty drops out. */
 export function filterSections(sections: ConfigSection[], query: string): ConfigSection[] {

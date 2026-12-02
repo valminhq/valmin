@@ -18,7 +18,8 @@ import {
 	newerModVersion,
 	pickCompare,
 	revisionLabel,
-	valuesOf
+	valuesOf,
+	valueText
 } from '#lib/config-files.js';
 
 const files: ConfigFile[] = [
@@ -296,5 +297,17 @@ describe('codeSummary', () => {
 		).toBe(
 			'11 characters · 1 mod · 2 changed settings · 1 config file left out · 1 secret-looking setting left out · 2 disabled mods left out'
 		);
+	});
+});
+
+describe('valueText', () => {
+	it.each([
+		[true, 'on'],
+		[false, 'off'],
+		['', 'empty'],
+		[0, '0'],
+		['fast', 'fast']
+	] as const)('shows %j as %s', (value, shown) => {
+		expect(valueText(value)).toBe(shown);
 	});
 });
