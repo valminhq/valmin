@@ -8,6 +8,7 @@ import {
 	type ModInstallTarget,
 	type ModSource,
 	type ModSummary,
+	type QueuedMod,
 	type RegistryStatus
 } from '#lib/api/mods.js';
 
@@ -128,4 +129,12 @@ export function conflictText(conflict: ModConflict): string {
 	const left = conflict.have ? `leaves it at ${conflict.have}` : 'removes it';
 	const lock = conflict.locked ? ` ${conflict.dependency} is locked.` : '';
 	return `${conflict.full_name} ${conflict.version} needs ${conflict.dependency} ${conflict.requires} or newer, and this change ${left}.${lock}`;
+}
+
+/** The enabled state a mod has once the queue runs: its queued switch, or as installed. */
+export function enabledAfterQueue(mod: InstalledMod, queue: readonly QueuedMod[]): boolean {
+	const queued = queue.find(
+		(q) => q.full_name === mod.full_name && (q.action === 'enable' || q.action === 'disable')
+	);
+	return queued ? queued.action === 'enable' : mod.enabled;
 }

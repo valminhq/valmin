@@ -3,6 +3,7 @@ import { ApiError } from '#lib/api/errors.js';
 import {
 	catalogueStatus,
 	conflictText,
+	enabledAfterQueue,
 	explainModError,
 	installedUpdateTarget,
 	keptText,
@@ -11,7 +12,7 @@ import {
 	modOffer,
 	type InstalledFilter
 } from './mod-catalogue';
-import type { InstalledMod, ModSummary, RegistryStatus } from '#lib/api/mods.js';
+import type { InstalledMod, ModSummary, QueuedMod, RegistryStatus } from '#lib/api/mods.js';
 
 const listing = { source: 'hexium', latest_version: '1.0.0' } as ModSummary;
 const installed = { source: 'thunderstore', version: '2.0.0', update_version: '' } as InstalledMod;
@@ -205,5 +206,22 @@ describe('change wording', () => {
 		]
 	])('says why a pack member is kept: %j', (k, want) => {
 		expect(keptText(k)).toBe(want);
+	});
+});
+
+describe('enabledAfterQueue', () => {
+	const mod = { full_name: 'A', enabled: true } as InstalledMod;
+	const queued = (full_name: string, action: QueuedMod['action']) =>
+		({ full_name, action }) as QueuedMod;
+	it.each([
+		['nothing queued keeps it as installed', [], true],
+		['a queued disable turns it off', [queued('A', 'disable')], false],
+		['another mod queued leaves it alone', [queued('B', 'disable')], true],
+		['a queued removal is not a switch', [queued('A', 'uninstall')], true]
+	])('%s', (_, queue, want) => {
+		expect(enabledAfterQueue(mod, queue)).toBe(want);
+	});
+	it('a queued enable turns a disabled mod on', () => {
+		expect(enabledAfterQueue({ ...mod, enabled: false }, [queued('A', 'enable')])).toBe(true);
 	});
 });

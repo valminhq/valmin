@@ -3,7 +3,9 @@ import type { CommandCapabilities } from '#lib/api/instances.js';
 import type { SetupPreview } from '#lib/api/setups.js';
 import {
 	backupBusy,
+	codeApplyBlocked,
 	importBlocked,
+	modChangeBlocked,
 	restoreBlocked,
 	rollbackBlocked,
 	rollbackDescription,
@@ -189,5 +191,40 @@ describe('restoreBlocked', () => {
 		]
 	] as const)('%j', (o, want) => {
 		expect(restoreBlocked(o)).toBe(want);
+	});
+});
+
+describe('modChangeBlocked', () => {
+	const idle = { running: false, tagging: false, toggling: false };
+	it.each([
+		[
+			{ ...idle, running: true, state: 'stopped' },
+			'A mod change is running. Wait for it to finish.'
+		],
+		[{ ...idle, tagging: true, state: 'stopped' }, 'A mod label is being saved.'],
+		[{ ...idle, toggling: true, state: 'stopped' }, 'A mod is being turned on or off.'],
+		[{ ...idle, state: null }, 'Loading this server.'],
+		[
+			{ ...idle, state: 'running' },
+			'This server is running. Mod changes wait until it stops or restarts.'
+		],
+		[
+			{ ...idle, state: 'starting' },
+			'This server is starting. Mods change only on a stopped server.'
+		],
+		[{ ...idle, state: 'stopped' }, null]
+	] as const)('%j', (o, want) => {
+		expect(modChangeBlocked(o)).toBe(want);
+	});
+});
+
+describe('codeApplyBlocked', () => {
+	it.each([
+		['Busy.', 'running', 'This server is running. Stop it to apply a code.'],
+		['Busy.', 'starting', 'Busy.'],
+		[null, 'running', null],
+		[null, 'stopped', null]
+	] as const)('%s on %s', (blocked, state, want) => {
+		expect(codeApplyBlocked(blocked, state)).toBe(want);
 	});
 });

@@ -8,6 +8,7 @@
 	import { Tabs } from 'bits-ui';
 	import {
 		catalogueStatus,
+		enabledAfterQueue,
 		explainModError,
 		hasProblem,
 		installedUpdateTarget,
@@ -16,12 +17,13 @@
 		modOffer,
 		type InstalledFilter
 	} from '#lib/mod-catalogue.js';
+	import { codeApplyBlocked, modChangeBlocked } from '#lib/blocked.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { hasCode } from '#lib/api/errors.js';
 	import { getJob, isTerminal, watchJob } from '#lib/api/jobs.js';
-	import { actions, instances, stateSentence, type Instance } from '#lib/api/instances.js';
+	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import {
 		modSides,
 		modSources,
@@ -165,33 +167,17 @@
 	const canEditConfig = $derived(allowed.includes(actions.configEdit));
 	const canSyncCatalogue = $derived(session.allowedGlobally().includes(actions.panelSettings));
 
-	/**
-	 * Why every mod action is unavailable right now, or null when they are available.
-	 *
-	 * B11 / C19: mods are applied to a stopped server, and no job here will stop one for
-	 * the operator. The server refuses independently — this exists so the refusal is legible
-	 * before the click rather than after it.
-	 */
-	const blocked = $derived.by(() => {
-		if (jobRunning) return 'A mod change is running. Wait for it to finish.';
-		if (taggingName !== null) return 'A mod label is being saved.';
-		if (togglingName !== null) return 'A mod is being turned on or off.';
-		if (!instance) return 'Loading this server.';
-		if (instance.state === 'running') {
-			return 'This server is running. Mod changes wait until it stops or restarts.';
-		}
-		if (instance.state !== 'stopped') {
-			return `${stateSentence(instance.state)} Mods change only on a stopped server.`;
-		}
-		return null;
-	});
-	const canAct = $derived(canManage && blocked === null);
-	/** A code is never queued: it applies to a stopped server or not at all. */
-	const codeBlocked = $derived(
-		blocked !== null && instance?.state === 'running'
-			? 'This server is running. Stop it to apply a code.'
-			: blocked
+	/** Why every mod action is unavailable right now, or null when they are available. */
+	const blocked = $derived(
+		modChangeBlocked({
+			running: jobRunning,
+			tagging: taggingName !== null,
+			toggling: togglingName !== null,
+			state: instance?.state ?? null
+		})
 	);
+	const canAct = $derived(canManage && blocked === null);
+	const codeBlocked = $derived(codeApplyBlocked(blocked, instance?.state ?? null));
 	let codeOpen = $state(false);
 	/** A running server takes a mod change as a queued one: it runs when the server stops, and a
 	 * restart stops it, applies the change, and starts it again. */
@@ -203,13 +189,6 @@
 			togglingName === null
 	);
 	const canInstall = $derived(canAct || canQueue);
-	/** The enabled state a mod will have once the queue runs: its queued switch, or as installed. */
-	function enabledAfterQueue(mod: InstalledMod): boolean {
-		const queued = queuedMods.find(
-			(q) => q.full_name === mod.full_name && (q.action === 'enable' || q.action === 'disable')
-		);
-		return queued ? queued.action === 'enable' : mod.enabled;
-	}
 	/** How the queue names a change other than an install. */
 	const queuedActions: Record<Exclude<QueuedModAction, 'install'>, string> = {
 		uninstall: 'Remove',
@@ -230,8 +209,8 @@
 		lock: canManage && installed.some((m) => !m.locked),
 		unlock: canManage && installed.some((m) => m.locked),
 		version: canManage && installed.some((m) => m.enabled && !m.locked && m.namespace),
-		disable: canManage && installed.some((m) => enabledAfterQueue(m)),
-		enable: canManage && installed.some((m) => !enabledAfterQueue(m)),
+		disable: canManage && installed.some((m) => enabledAfterQueue(m, queuedMods)),
+		enable: canManage && installed.some((m) => !enabledAfterQueue(m, queuedMods)),
 		remove: canManage
 	});
 	const mixedSources = $derived(installed.some((m) => m.source !== mainSource));
@@ -1218,7 +1197,7 @@
 			<div class="flex flex-wrap items-center gap-1">
 				{#if togglingName === mod.full_name}
 					<span class="text-xs text-muted-foreground"
-						>{enabledAfterQueue(mod) ? 'Disabling…' : 'Enabling…'}</span
+						>{enabledAfterQueue(mod, queuedMods) ? 'Disabling…' : 'Enabling…'}</span
 					>
 				{:else if !mod.enabled}
 					<Badge variant="secondary">disabled</Badge>
@@ -1322,11 +1301,11 @@
 						variant="ghost"
 						size="icon-sm"
 						disabled={!canInstall}
-						aria-label="{enabledAfterQueue(mod) ? 'Disable' : 'Enable'} {mod.full_name}"
-						title={enabledAfterQueue(mod) ? 'Disable' : 'Enable'}
-						onclick={() => void setEnabled(mod, !enabledAfterQueue(mod))}
+						aria-label="{enabledAfterQueue(mod, queuedMods) ? 'Disable' : 'Enable'} {mod.full_name}"
+						title={enabledAfterQueue(mod, queuedMods) ? 'Disable' : 'Enable'}
+						onclick={() => void setEnabled(mod, !enabledAfterQueue(mod, queuedMods))}
 					>
-						{#if enabledAfterQueue(mod)}<PowerOff />{:else}<Power />{/if}
+						{#if enabledAfterQueue(mod, queuedMods)}<PowerOff />{:else}<Power />{/if}
 					</Button>
 					<Button
 						variant="ghost"
