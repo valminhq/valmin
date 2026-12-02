@@ -25,7 +25,7 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { instanceList } from '#lib/state/instances.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
+	import SettingsSection from '#lib/components/settings-section.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -327,723 +327,683 @@
 						{/each}
 					</NativeSelect>
 				</div>
-				<Card.Root id="general" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>General</Card.Title>
-						<Card.Description>
-							The names this server goes by and the password players use to join. A new server name
-							or password applies on the next start.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-4">
-						<Field
-							id="name"
-							label="Panel name"
-							hint="What this server is called in the panel."
-							error={problem('name')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="name"
-									class="max-w-md"
-									bind:value={form.panelName}
-									disabled={!canEdit}
-									{...field}
-								/>
-							{/snippet}
-						</Field>
+				<SettingsSection
+					id="general"
+					title="General"
+					description="The names this server goes by and the password players use to join. A new server name or password applies on the next start."
+					class="grid gap-4"
+				>
+					<Field
+						id="name"
+						label="Panel name"
+						hint="What this server is called in the panel."
+						error={problem('name')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="name"
+								class="max-w-md"
+								bind:value={form.panelName}
+								disabled={!canEdit}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
 
-						<Field
-							id="server_name"
-							label="Server name"
-							hint="What players see in the server browser."
-							error={problem('server_name')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="server_name"
-									class="max-w-md"
-									bind:value={form.serverName}
-									disabled={!canEdit}
-									{...field}
-								/>
-							{/snippet}
-						</Field>
+					<Field
+						id="server_name"
+						label="Server name"
+						hint="What players see in the server browser."
+						error={problem('server_name')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="server_name"
+								class="max-w-md"
+								bind:value={form.serverName}
+								disabled={!canEdit}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
 
-						<!-- The world name is the save file's name on disk; renaming it would move files. -->
-						<div class="grid gap-1 text-sm" data-testid="world-name">
-							<span class="font-medium">World name</span>
-							<p>
-								<span class="font-mono">{instance.world_name}</span>
-								<span class="text-muted-foreground"
-									>· the name of the save file on disk. It cannot be changed here.</span
-								>
+					<!-- The world name is the save file's name on disk; renaming it would move files. -->
+					<div class="grid gap-1 text-sm" data-testid="world-name">
+						<span class="font-medium">World name</span>
+						<p>
+							<span class="font-mono">{instance.world_name}</span>
+							<span class="text-muted-foreground"
+								>· the name of the save file on disk. It cannot be changed here.</span
+							>
+						</p>
+					</div>
+
+					<Field
+						id="password"
+						label="Server password"
+						hint="Leave blank to keep the current password. The overview can show the current one."
+						error={problem('password')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="password"
+								class="max-w-md"
+								type="password"
+								autocomplete="new-password"
+								placeholder="Unchanged"
+								disabled={!canEdit}
+								bind:value={form.password}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
+				</SettingsSection>
+
+				<SettingsSection
+					id="connections"
+					title="Connections"
+					description="How players find and join this server. Listing and crossplay apply on the next start."
+					class="grid gap-4"
+				>
+					<Field
+						id="join_host"
+						label="Join address"
+						hint="The host name or IP address players type to join, without the port, such as play.example.com."
+						error={problem('join_host')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="join_host"
+								class="max-w-md"
+								bind:value={form.joinHost}
+								disabled={!canEdit}
+								autocomplete="off"
+								spellcheck="false"
+								{...field}
+							/>
+						{/snippet}
+					</Field>
+
+					{@render toggle(
+						'public',
+						'List publicly',
+						'Show this server in the community browser.',
+						form.isPublic,
+						(on) => (form.isPublic = on)
+					)}
+					{@render toggle(
+						'crossplay',
+						'Crossplay',
+						'Lets players on other platforms find and join this server.',
+						form.crossplay,
+						(on) => (form.crossplay = on)
+					)}
+
+					<!-- The daemon serves the list, so the panel cannot quietly stop warning. -->
+					{#if form.crossplay && options && options.crossplay_untested.length > 0}
+						<div class="grid gap-2 rounded-lg border border-dashed border-muted-foreground/30 p-3">
+							<p class="flex items-center gap-2 text-sm font-medium">
+								<TriangleAlert class="size-4" />
+								Untested combinations
+							</p>
+							<p class="text-sm text-muted-foreground">
+								Compatibility has not been tested for these combinations:
+							</p>
+							<ul class="list-inside list-disc text-sm text-muted-foreground">
+								{#each options.crossplay_untested as combination (combination)}
+									<li>{combination}</li>
+								{/each}
+							</ul>
+							<p class="text-sm text-muted-foreground">
+								Turning this off and restarting undoes it. The server is rebuilt on the next start
+								either way, and keeps the identity it was given when it was created.
 							</p>
 						</div>
+					{/if}
+				</SettingsSection>
 
-						<Field
-							id="password"
-							label="Server password"
-							hint="Leave blank to keep the current password. The overview can show the current one."
-							error={problem('password')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="password"
-									class="max-w-md"
-									type="password"
-									autocomplete="new-password"
-									placeholder="Unchanged"
-									disabled={!canEdit}
-									bind:value={form.password}
-									{...field}
-								/>
-							{/snippet}
-						</Field>
-					</Card.Content>
-				</Card.Root>
-
-				<Card.Root id="connections" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>Connections</Card.Title>
-						<Card.Description>
-							How players find and join this server. Listing and crossplay apply on the next start.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-4">
-						<Field
-							id="join_host"
-							label="Join address"
-							hint="The host name or IP address players type to join, without the port, such as play.example.com."
-							error={problem('join_host')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="join_host"
-									class="max-w-md"
-									bind:value={form.joinHost}
-									disabled={!canEdit}
-									autocomplete="off"
-									spellcheck="false"
-									{...field}
-								/>
-							{/snippet}
-						</Field>
-
-						{@render toggle(
-							'public',
-							'List publicly',
-							'Show this server in the community browser.',
-							form.isPublic,
-							(on) => (form.isPublic = on)
-						)}
-						{@render toggle(
-							'crossplay',
-							'Crossplay',
-							'Lets players on other platforms find and join this server.',
-							form.crossplay,
-							(on) => (form.crossplay = on)
-						)}
-
-						<!-- The daemon serves the list, so the panel cannot quietly stop warning. -->
-						{#if form.crossplay && options && options.crossplay_untested.length > 0}
-							<div
-								class="grid gap-2 rounded-lg border border-dashed border-muted-foreground/30 p-3"
+				<SettingsSection
+					id="backups"
+					title="Backups"
+					description="How many backups are kept and when the panel takes one. Changes apply at once, apart from game backups kept, which applies on the next start."
+					class="grid gap-5"
+				>
+					{#if canSeeBackups}
+						<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+							<Field
+								id="keep-cold"
+								label="Consistent backups to keep"
+								error={problem('backup_keep_cold')}
 							>
-								<p class="flex items-center gap-2 text-sm font-medium">
-									<TriangleAlert class="size-4" />
-									Untested combinations
-								</p>
+								{#snippet children(field)}
+									<Input
+										id="keep-cold"
+										class="w-24"
+										type="number"
+										min="0"
+										step="1"
+										disabled={!may('backup_keep_cold')}
+										bind:value={form.keepCold}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+							<Field
+								id="keep-hot"
+								label="Best-effort backups to keep"
+								error={problem('backup_keep_hot')}
+							>
+								{#snippet children(field)}
+									<Input
+										id="keep-hot"
+										class="w-24"
+										type="number"
+										min="0"
+										step="1"
+										disabled={!may('backup_keep_hot')}
+										bind:value={form.keepHot}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+						</div>
+						{@render more(
+							'Older backups are deleted after the next backup or scheduled cleanup; 0 keeps all of that type.',
+							'Snapshots taken before a restore, import or update are kept apart, up to the same number as consistent backups. A backup kept with a mod history version stays until that version is deleted.'
+						)}
+						{@render toggle(
+							'backup_on_restart',
+							'Back up on restarts and automatic stops',
+							'Restarts, scheduled stops and auto-stops wait for the backup to finish. Large worlds can add several minutes. A stop you make by hand does not back up.',
+							form.onRestart,
+							(on) => (form.onRestart = on)
+						)}
+					{/if}
+
+					<Field
+						id="game_backups"
+						inline
+						label="Game backups kept"
+						hint="How many rolling saves the game keeps beside the world. They are separate from the panel's backups; load one from Backups, Worlds on disk."
+						error={problem('game_backups')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="game_backups"
+								class="w-24"
+								type="number"
+								min={GAME_BACKUPS_MIN}
+								max={GAME_BACKUPS_MAX}
+								step="1"
+								disabled={!canEdit}
+								bind:value={form.gameBackups}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
+
+					{#if canSeeBackups && may('remote_backup_enabled')}
+						<div class="grid gap-3 border-t pt-4" data-testid="remote-policy">
+							<p class="text-sm font-medium">Remote backups</p>
+							<Problem error={remoteFailure} />
+							{#if remoteConfigured === null && !remoteFailure}
+								<p class="text-sm text-muted-foreground">Checking remote storage…</p>
+							{:else if remoteConfigured === false}
 								<p class="text-sm text-muted-foreground">
-									Compatibility has not been tested for these combinations:
+									Remote storage is not configured.
+									{#if canAdmin}
+										<a class="underline" href={resolve('/admin/remote-backups')}
+											>Configure destination</a
+										>
+									{:else}
+										Ask an administrator to configure it.
+									{/if}
 								</p>
-								<ul class="list-inside list-disc text-sm text-muted-foreground">
-									{#each options.crossplay_untested as combination (combination)}
-										<li>{combination}</li>
-									{/each}
-								</ul>
+							{:else if remoteConfigured}
+								{@render toggle(
+									'remote_backup_enabled',
+									'Automatically upload new backups',
+									'Existing local backups are uploaded only when requested. Pending archives stay protected locally for up to 24 hours.',
+									form.remoteEnabled,
+									(on) => (form.remoteEnabled = on)
+								)}
+								<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+									<Field
+										id="remote-cold"
+										label="Consistent copies to keep"
+										error={problem('remote_keep_cold')}
+									>
+										{#snippet children(field)}
+											<Input
+												id="remote-cold"
+												class="w-24"
+												type="number"
+												min="0"
+												step="1"
+												bind:value={form.remoteCold}
+												{...field}
+											/>
+										{/snippet}
+									</Field>
+									<Field
+										id="remote-hot"
+										label="Best-effort copies to keep"
+										error={problem('remote_keep_hot')}
+									>
+										{#snippet children(field)}
+											<Input
+												id="remote-hot"
+												class="w-24"
+												type="number"
+												min="0"
+												step="1"
+												bind:value={form.remoteHot}
+												{...field}
+											/>
+										{/snippet}
+									</Field>
+									<Field
+										id="remote-snapshots"
+										label="Safety snapshots to keep"
+										error={problem('remote_keep_snapshots')}
+									>
+										{#snippet children(field)}
+											<Input
+												id="remote-snapshots"
+												class="w-24"
+												type="number"
+												min="0"
+												step="1"
+												bind:value={form.remoteSnapshots}
+												{...field}
+											/>
+										{/snippet}
+									</Field>
+								</div>
 								<p class="text-sm text-muted-foreground">
-									Turning this off and restarting undoes it. The server is rebuilt on the next start
-									either way, and keeps the identity it was given when it was created.
+									Local and remote retention are independent; 0 keeps every copy of that type.
 								</p>
-							</div>
-						{/if}
-					</Card.Content>
-				</Card.Root>
+							{/if}
+						</div>
+					{/if}
 
-				<Card.Root id="backups" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>Backups</Card.Title>
-						<Card.Description>
-							How many backups are kept and when the panel takes one. Changes apply at once, apart
-							from game backups kept, which applies on the next start.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-5">
-						{#if canSeeBackups}
-							<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
-								<Field
-									id="keep-cold"
-									label="Consistent backups to keep"
-									error={problem('backup_keep_cold')}
-								>
-									{#snippet children(field)}
-										<Input
-											id="keep-cold"
-											class="w-24"
-											type="number"
-											min="0"
-											step="1"
-											disabled={!may('backup_keep_cold')}
-											bind:value={form.keepCold}
-											{...field}
-										/>
-									{/snippet}
-								</Field>
-								<Field
-									id="keep-hot"
-									label="Best-effort backups to keep"
-									error={problem('backup_keep_hot')}
-								>
-									{#snippet children(field)}
-										<Input
-											id="keep-hot"
-											class="w-24"
-											type="number"
-											min="0"
-											step="1"
-											disabled={!may('backup_keep_hot')}
-											bind:value={form.keepHot}
-											{...field}
-										/>
-									{/snippet}
-								</Field>
-							</div>
-							{@render more(
-								'Older backups are deleted after the next backup or scheduled cleanup; 0 keeps all of that type.',
-								'Snapshots taken before a restore, import or update are kept apart, up to the same number as consistent backups. A backup kept with a mod history version stays until that version is deleted.'
-							)}
-							{@render toggle(
-								'backup_on_restart',
-								'Back up on restarts and automatic stops',
-								'Restarts, scheduled stops and auto-stops wait for the backup to finish. Large worlds can add several minutes. A stop you make by hand does not back up.',
-								form.onRestart,
-								(on) => (form.onRestart = on)
-							)}
-						{/if}
-
-						<Field
-							id="game_backups"
-							inline
-							label="Game backups kept"
-							hint="How many rolling saves the game keeps beside the world. They are separate from the panel's backups; load one from Backups, Worlds on disk."
-							error={problem('game_backups')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="game_backups"
-									class="w-24"
-									type="number"
-									min={GAME_BACKUPS_MIN}
-									max={GAME_BACKUPS_MAX}
-									step="1"
-									disabled={!canEdit}
-									bind:value={form.gameBackups}
-									{...field}
-								/>
-							{/snippet}
-						</Field>
-
-						{#if canSeeBackups && may('remote_backup_enabled')}
-							<div class="grid gap-3 border-t pt-4" data-testid="remote-policy">
-								<p class="text-sm font-medium">Remote backups</p>
-								<Problem error={remoteFailure} />
-								{#if remoteConfigured === null && !remoteFailure}
-									<p class="text-sm text-muted-foreground">Checking remote storage…</p>
-								{:else if remoteConfigured === false}
-									<p class="text-sm text-muted-foreground">
-										Remote storage is not configured.
-										{#if canAdmin}
-											<a class="underline" href={resolve('/admin/remote-backups')}
-												>Configure destination</a
-											>
-										{:else}
-											Ask an administrator to configure it.
-										{/if}
-									</p>
-								{:else if remoteConfigured}
-									{@render toggle(
-										'remote_backup_enabled',
-										'Automatically upload new backups',
-										'Existing local backups are uploaded only when requested. Pending archives stay protected locally for up to 24 hours.',
-										form.remoteEnabled,
-										(on) => (form.remoteEnabled = on)
-									)}
-									<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
-										<Field
-											id="remote-cold"
-											label="Consistent copies to keep"
-											error={problem('remote_keep_cold')}
-										>
-											{#snippet children(field)}
-												<Input
-													id="remote-cold"
-													class="w-24"
-													type="number"
-													min="0"
-													step="1"
-													bind:value={form.remoteCold}
-													{...field}
-												/>
-											{/snippet}
-										</Field>
-										<Field
-											id="remote-hot"
-											label="Best-effort copies to keep"
-											error={problem('remote_keep_hot')}
-										>
-											{#snippet children(field)}
-												<Input
-													id="remote-hot"
-													class="w-24"
-													type="number"
-													min="0"
-													step="1"
-													bind:value={form.remoteHot}
-													{...field}
-												/>
-											{/snippet}
-										</Field>
-										<Field
-											id="remote-snapshots"
-											label="Safety snapshots to keep"
-											error={problem('remote_keep_snapshots')}
-										>
-											{#snippet children(field)}
-												<Input
-													id="remote-snapshots"
-													class="w-24"
-													type="number"
-													min="0"
-													step="1"
-													bind:value={form.remoteSnapshots}
-													{...field}
-												/>
-											{/snippet}
-										</Field>
-									</div>
-									<p class="text-sm text-muted-foreground">
-										Local and remote retention are independent; 0 keeps every copy of that type.
-									</p>
-								{/if}
-							</div>
-						{/if}
-
-						{#if canSchedule}
-							<p class="text-sm text-muted-foreground">
-								Automatic backups are scheduled under
-								<a class="underline" href={resolve('/instances/[id]/maintenance', { id })}
-									>Maintenance</a
-								>.
-							</p>
-						{/if}
-					</Card.Content>
-				</Card.Root>
+					{#if canSchedule}
+						<p class="text-sm text-muted-foreground">
+							Automatic backups are scheduled under
+							<a class="underline" href={resolve('/instances/[id]/maintenance', { id })}
+								>Maintenance</a
+							>.
+						</p>
+					{/if}
+				</SettingsSection>
 
 				{#if canSeeSetups}
-					<Card.Root id="setups" class="scroll-mt-16 lg:scroll-mt-6">
-						<Card.Header>
-							<Card.Title>Mod history</Card.Title>
-							<Card.Description>
-								What a mod install, removal or update saves first, so it can be undone from Mod
-								history. Changes apply at once.
-							</Card.Description>
-						</Card.Header>
-						<Card.Content class="grid gap-4">
+					<SettingsSection
+						id="setups"
+						title="Mod history"
+						description="What a mod install, removal or update saves first, so it can be undone from Mod history. Changes apply at once."
+						class="grid gap-4"
+					>
+						{@render toggle(
+							'setup_before_update',
+							'Save a version before mod changes',
+							"Each mod install, removal and update first saves this server's mods and configuration files as an automatic version.",
+							form.setupEnabled,
+							(on) => (form.setupEnabled = on),
+							'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing.'
+						)}
+						{#if form.setupEnabled}
 							{@render toggle(
-								'setup_before_update',
-								'Save a version before mod changes',
-								"Each mod install, removal and update first saves this server's mods and configuration files as an automatic version.",
-								form.setupEnabled,
-								(on) => (form.setupEnabled = on),
-								'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing.'
+								'setup_packages',
+								'Keep package files (restore works offline)',
+								form.setupPackages
+									? 'The version keeps a copy of every mod package, so a restore needs neither the registry nor the download cache. Packages the download cache holds take no extra space.'
+									: 'Light: the version keeps only mods that cannot be downloaded again, and a restore fetches the rest from the download cache or the registry. It fails for a version the registry has removed.',
+								form.setupPackages,
+								(on) => (form.setupPackages = on)
 							)}
-							{#if form.setupEnabled}
-								{@render toggle(
-									'setup_packages',
-									'Keep package files (restore works offline)',
-									form.setupPackages
-										? 'The version keeps a copy of every mod package, so a restore needs neither the registry nor the download cache. Packages the download cache holds take no extra space.'
-										: 'Light: the version keeps only mods that cannot be downloaded again, and a restore fetches the rest from the download cache or the registry. It fails for a version the registry has removed.',
-									form.setupPackages,
-									(on) => (form.setupPackages = on)
-								)}
-							{/if}
-							<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
-								<Field
-									id="setup-versions-kept"
-									label="Automatic versions to keep"
-									error={problem('setup_versions_kept')}
-								>
-									{#snippet children(field)}
-										<Input
-											id="setup-versions-kept"
-											class="w-24"
-											type="number"
-											min={SETUP_KEPT_MIN}
-											max={SETUP_KEPT_MAX}
-											step="1"
-											bind:value={form.setupVersions}
-											{...field}
-										/>
-									{/snippet}
-								</Field>
-								<Field
-									id="setup-worlds-kept"
-									label="Of those, with their world backup"
-									error={problem('setup_worlds_kept')}
-								>
-									{#snippet children(field)}
-										<Input
-											id="setup-worlds-kept"
-											class="w-24"
-											type="number"
-											min="0"
-											max={SETUP_KEPT_MAX}
-											step="1"
-											bind:value={form.setupWorlds}
-											{...field}
-										/>
-									{/snippet}
-								</Field>
-							</div>
-							{@render more(
-								'The oldest automatic versions go first; lowering a number removes them when you save.',
-								'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself are never removed.'
-							)}
-						</Card.Content>
-					</Card.Root>
+						{/if}
+						<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+							<Field
+								id="setup-versions-kept"
+								label="Automatic versions to keep"
+								error={problem('setup_versions_kept')}
+							>
+								{#snippet children(field)}
+									<Input
+										id="setup-versions-kept"
+										class="w-24"
+										type="number"
+										min={SETUP_KEPT_MIN}
+										max={SETUP_KEPT_MAX}
+										step="1"
+										bind:value={form.setupVersions}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+							<Field
+								id="setup-worlds-kept"
+								label="Of those, with their world backup"
+								error={problem('setup_worlds_kept')}
+							>
+								{#snippet children(field)}
+									<Input
+										id="setup-worlds-kept"
+										class="w-24"
+										type="number"
+										min="0"
+										max={SETUP_KEPT_MAX}
+										step="1"
+										bind:value={form.setupWorlds}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+						</div>
+						{@render more(
+							'The oldest automatic versions go first; lowering a number removes them when you save.',
+							'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself are never removed.'
+						)}
+					</SettingsSection>
 				{/if}
 
-				<Card.Root id="power" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>Power</Card.Title>
-						<Card.Description>
-							Stop the server when nobody plays, and notice when it hangs. Changes apply at once.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-5">
-						<div class="grid gap-3">
-							{@render toggle(
-								'auto_stop_minutes',
-								'Stop when empty',
-								'Stops the server when nobody is on it, to save power.',
-								form.autoStopOn,
-								(on) => (form.autoStopOn = on),
-								'Players cannot join until the server is started again. While the player count is unknown, which can last up to 10 minutes after the server starts, the server counts as occupied.'
-							)}
-							{#if form.autoStopOn}
-								<Field
-									id="auto-stop-minutes"
-									inline
-									label="Minutes with no players"
-									error={problem('auto_stop_minutes')}
-								>
-									{#snippet children(field)}
-										<Input
-											id="auto-stop-minutes"
-											class="w-24"
-											type="number"
-											min={AUTO_STOP_MIN}
-											max={AUTO_STOP_MAX}
-											step="1"
-											disabled={!may('auto_stop_minutes')}
-											bind:value={form.autoStopMinutes}
-											{...field}
-										/>
-									{/snippet}
-								</Field>
-							{/if}
-						</div>
-						<div class="grid gap-2 border-t pt-4">
-							<Label for="watchdog-mode">When the server stops responding</Label>
-							<NativeSelect
-								id="watchdog-mode"
-								class="sm:w-80"
-								disabled={!canEdit}
-								bind:value={form.watchdog}
+				<SettingsSection
+					id="power"
+					title="Power"
+					description="Stop the server when nobody plays, and notice when it hangs. Changes apply at once."
+					class="grid gap-5"
+				>
+					<div class="grid gap-3">
+						{@render toggle(
+							'auto_stop_minutes',
+							'Stop when empty',
+							'Stops the server when nobody is on it, to save power.',
+							form.autoStopOn,
+							(on) => (form.autoStopOn = on),
+							'Players cannot join until the server is started again. While the player count is unknown, which can last up to 10 minutes after the server starts, the server counts as occupied.'
+						)}
+						{#if form.autoStopOn}
+							<Field
+								id="auto-stop-minutes"
+								inline
+								label="Minutes with no players"
+								error={problem('auto_stop_minutes')}
 							>
-								<option value="off">Do nothing</option>
-								<option value="alert">Alert me</option>
-								<option value="restart" disabled={!holds(actions.restart)}
-									>Alert me and restart the server</option
-								>
-							</NativeSelect>
-							{@render more(
-								'A server counts as not responding when it has logged no status line for 15 minutes, or for 25 minutes after it starts.',
-								'The game writes a status line every 10 minutes while it works. A restart puts the world back to its last autosave, up to 30 minutes old, and happens at most once an hour.'
-							)}
-						</div>
-					</Card.Content>
-				</Card.Root>
+								{#snippet children(field)}
+									<Input
+										id="auto-stop-minutes"
+										class="w-24"
+										type="number"
+										min={AUTO_STOP_MIN}
+										max={AUTO_STOP_MAX}
+										step="1"
+										disabled={!may('auto_stop_minutes')}
+										bind:value={form.autoStopMinutes}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+						{/if}
+					</div>
+					<div class="grid gap-2 border-t pt-4">
+						<Label for="watchdog-mode">When the server stops responding</Label>
+						<NativeSelect
+							id="watchdog-mode"
+							class="sm:w-80"
+							disabled={!canEdit}
+							bind:value={form.watchdog}
+						>
+							<option value="off">Do nothing</option>
+							<option value="alert">Alert me</option>
+							<option value="restart" disabled={!holds(actions.restart)}
+								>Alert me and restart the server</option
+							>
+						</NativeSelect>
+						{@render more(
+							'A server counts as not responding when it has logged no status line for 15 minutes, or for 25 minutes after it starts.',
+							'The game writes a status line every 10 minutes while it works. A restart puts the world back to its last autosave, up to 30 minutes old, and happens at most once an hour.'
+						)}
+					</div>
+				</SettingsSection>
 
 				{#if canEditBranch}
-					<Card.Root id="game-version" class="scroll-mt-16 lg:scroll-mt-6">
-						<Card.Header>
-							<Card.Title>Game version</Card.Title>
-							<Card.Description>
-								The Steam branch this server installs: the current release, an older one, or a test
-								branch. The next game update switches to it.
-							</Card.Description>
-						</Card.Header>
-						<Card.Content class="grid gap-3">
-							{#if options}
-								{#key adoptions}
-									<GameBranchPicker
-										branches={options.branches}
-										bind:branch={form.branch}
-										bind:password={form.branchPassword}
-									/>
-								{/key}
-								{#if problem('game_branch')}
-									<p class="text-sm text-destructive">{problem('game_branch')}</p>
-								{/if}
-							{/if}
-							<p class="text-sm text-muted-foreground">
-								An older build may not load a world a newer one saved. The update archives the world
-								first, so it can be restored.
-							</p>
-							{#if savedBranch !== null && savedBranch === form.branch.trim() && form.branchPassword === ''}
-								<a class="text-sm underline" href={resolve('/instances/[id]#update', { id })}
-									>Run the game update to switch</a
-								>
-							{/if}
-						</Card.Content>
-					</Card.Root>
-				{/if}
-
-				<Card.Root id="gameplay" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>Gameplay</Card.Title>
-						<Card.Description>
-							World preset and individual modifiers for combat, raids, and other game rules. Changes
-							apply on the next start.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-4">
-						<!-- What a changed preset does to an existing world is unmeasured, so this claims nothing. -->
-						<p
-							class="flex items-start gap-2 rounded-lg border border-dashed border-muted-foreground/30 p-3 text-sm text-muted-foreground"
-						>
-							<TriangleAlert class="mt-0.5 size-4 shrink-0" />
-							<span>
-								The effects on existing worlds have not been verified. Back up your world before
-								changing these settings.
-							</span>
-						</p>
-
-						<div class="grid gap-2">
-							<Label for="preset">World preset</Label>
-							<Select.Root type="single" disabled={!canEdit} bind:value={form.preset}>
-								<Select.Trigger id="preset">
-									{form.preset || 'Server default'}
-								</Select.Trigger>
-								<Select.Content>
-									<Select.Item value="">Server default</Select.Item>
-									{#each options?.presets ?? [] as value (value)}
-										<Select.Item {value}>{value}</Select.Item>
-									{/each}
-								</Select.Content>
-							</Select.Root>
-							{#if options && !options.presets_complete}
-								<!-- The list holds the names the game's parser was seen to accept, not all of them. -->
-								<p class="text-sm text-muted-foreground">The game may accept other presets too.</p>
-							{/if}
-							{#if problem('preset')}<p class="text-sm text-destructive">
-									{problem('preset')}
-								</p>{/if}
-						</div>
-
+					<SettingsSection
+						id="game-version"
+						title="Game version"
+						description="The Steam branch this server installs: the current release, an older one, or a test branch. The next game update switches to it."
+						class="grid gap-3"
+					>
 						{#if options}
-							{@const count = modifierCount}
-							<details class="rounded-lg bg-muted">
-								<summary
-									class="cursor-pointer rounded-lg p-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring"
-									>World modifiers <span class="ml-2 font-normal text-muted-foreground"
-										>{count ? `${count} set` : 'Optional'}</span
-									></summary
-								>
-								<div class="border-t p-3">
-									<WorldModifiers {options} bind:modifiers={form.modifiers} disabled={!canEdit} />
-								</div>
-							</details>
-							{#if problem('modifiers')}
-								<p class="text-sm text-destructive">{problem('modifiers')}</p>
+							{#key adoptions}
+								<GameBranchPicker
+									branches={options.branches}
+									bind:branch={form.branch}
+									bind:password={form.branchPassword}
+								/>
+							{/key}
+							{#if problem('game_branch')}
+								<p class="text-sm text-destructive">{problem('game_branch')}</p>
 							{/if}
 						{/if}
-					</Card.Content>
-				</Card.Root>
+						<p class="text-sm text-muted-foreground">
+							An older build may not load a world a newer one saved. The update archives the world
+							first, so it can be restored.
+						</p>
+						{#if savedBranch !== null && savedBranch === form.branch.trim() && form.branchPassword === ''}
+							<a class="text-sm underline" href={resolve('/instances/[id]#update', { id })}
+								>Run the game update to switch</a
+							>
+						{/if}
+					</SettingsSection>
+				{/if}
 
-				<Card.Root id="status-page" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>Public status page</Card.Title>
-						<Card.Description>
-							A page anyone with the link can open without signing in. It shows this server's name,
-							whether it is up or under maintenance, how many players are on it, and the text below.
-							Changes apply at once.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-4">
+				<SettingsSection
+					id="gameplay"
+					title="Gameplay"
+					description="World preset and individual modifiers for combat, raids, and other game rules. Changes apply on the next start."
+					class="grid gap-4"
+				>
+					<!-- What a changed preset does to an existing world is unmeasured, so this claims nothing. -->
+					<p
+						class="flex items-start gap-2 rounded-lg border border-dashed border-muted-foreground/30 p-3 text-sm text-muted-foreground"
+					>
+						<TriangleAlert class="mt-0.5 size-4 shrink-0" />
+						<span>
+							The effects on existing worlds have not been verified. Back up your world before
+							changing these settings.
+						</span>
+					</p>
+
+					<div class="grid gap-2">
+						<Label for="preset">World preset</Label>
+						<Select.Root type="single" disabled={!canEdit} bind:value={form.preset}>
+							<Select.Trigger id="preset">
+								{form.preset || 'Server default'}
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Item value="">Server default</Select.Item>
+								{#each options?.presets ?? [] as value (value)}
+									<Select.Item {value}>{value}</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
+						{#if options && !options.presets_complete}
+							<!-- The list holds the names the game's parser was seen to accept, not all of them. -->
+							<p class="text-sm text-muted-foreground">The game may accept other presets too.</p>
+						{/if}
+						{#if problem('preset')}<p class="text-sm text-destructive">
+								{problem('preset')}
+							</p>{/if}
+					</div>
+
+					{#if options}
+						{@const count = modifierCount}
+						<details class="rounded-lg bg-muted">
+							<summary
+								class="cursor-pointer rounded-lg p-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring"
+								>World modifiers <span class="ml-2 font-normal text-muted-foreground"
+									>{count ? `${count} set` : 'Optional'}</span
+								></summary
+							>
+							<div class="border-t p-3">
+								<WorldModifiers {options} bind:modifiers={form.modifiers} disabled={!canEdit} />
+							</div>
+						</details>
+						{#if problem('modifiers')}
+							<p class="text-sm text-destructive">{problem('modifiers')}</p>
+						{/if}
+					{/if}
+				</SettingsSection>
+
+				<SettingsSection
+					id="status-page"
+					title="Public status page"
+					description="A page anyone with the link can open without signing in. It shows this server's name, whether it is up or under maintenance, how many players are on it, and the text below. Changes apply at once."
+					class="grid gap-4"
+				>
+					<div class="flex items-center justify-between gap-4">
+						<div class="grid gap-1">
+							<Label for="status_published">Publish the status page</Label>
+							{#if instance.status_published}
+								<a
+									class="text-xs break-all underline underline-offset-4"
+									href={resolve('/status/[id]', { id })}
+									target="_blank"
+									rel="noopener noreferrer">{statusURL}</a
+								>
+							{:else}
+								<p class="text-sm text-muted-foreground">Off unless you turn it on.</p>
+							{/if}
+						</div>
+						<Switch id="status_published" disabled={!canEdit} bind:checked={form.statusPublished} />
+					</div>
+
+					{#if form.statusPublished}
+						<Field
+							id="status_notice"
+							label="Status page notice"
+							hint={`Shown on the status page, for example "Down for the update until 20:00". Plain text, up to ${STATUS_TEXT_MAX} characters.`}
+							error={problem('status_notice')}
+						>
+							{#snippet children(field)}
+								<Textarea
+									id="status_notice"
+									rows={2}
+									maxlength={STATUS_TEXT_MAX}
+									disabled={!canEdit}
+									bind:value={form.statusNotice}
+									{...field}
+								></Textarea>
+							{/snippet}
+						</Field>
+
 						<div class="flex items-center justify-between gap-4">
 							<div class="grid gap-1">
-								<Label for="status_published">Publish the status page</Label>
-								{#if instance.status_published}
-									<a
-										class="text-xs break-all underline underline-offset-4"
-										href={resolve('/status/[id]', { id })}
-										target="_blank"
-										rel="noopener noreferrer">{statusURL}</a
-									>
-								{:else}
-									<p class="text-sm text-muted-foreground">Off unless you turn it on.</p>
+								<Label for="status_show_join">Show how to join</Label>
+								<p class="text-sm text-muted-foreground">
+									Adds the join address and the Steam link, or the join code on a crossplay server.
+									Anyone with the link sees them.
+								</p>
+								{#if form.statusShowJoin && !form.crossplay && form.joinHost.trim() === ''}
+									<p class="text-sm text-muted-foreground">
+										Set a join address under Connections, or the page has none to show.
+									</p>
 								{/if}
 							</div>
 							<Switch
-								id="status_published"
+								id="status_show_join"
 								disabled={!canEdit}
-								bind:checked={form.statusPublished}
+								bind:checked={form.statusShowJoin}
 							/>
 						</div>
 
-						{#if form.statusPublished}
-							<Field
-								id="status_notice"
-								label="Status page notice"
-								hint={`Shown on the status page, for example "Down for the update until 20:00". Plain text, up to ${STATUS_TEXT_MAX} characters.`}
-								error={problem('status_notice')}
-							>
-								{#snippet children(field)}
-									<Textarea
-										id="status_notice"
-										rows={2}
-										maxlength={STATUS_TEXT_MAX}
-										disabled={!canEdit}
-										bind:value={form.statusNotice}
-										{...field}
-									></Textarea>
-								{/snippet}
-							</Field>
+						{@render toggle(
+							'status_show_modpack',
+							'Show the profile code',
+							'Adds the last profile code created for this server, while its mods still match it. Anyone with the link sees it.',
+							form.statusShowModpack,
+							(on) => (form.statusShowModpack = on)
+						)}
 
-							<div class="flex items-center justify-between gap-4">
-								<div class="grid gap-1">
-									<Label for="status_show_join">Show how to join</Label>
-									<p class="text-sm text-muted-foreground">
-										Adds the join address and the Steam link, or the join code on a crossplay
-										server. Anyone with the link sees them.
-									</p>
-									{#if form.statusShowJoin && !form.crossplay && form.joinHost.trim() === ''}
-										<p class="text-sm text-muted-foreground">
-											Set a join address under Connections, or the page has none to show.
-										</p>
-									{/if}
-								</div>
-								<Switch
-									id="status_show_join"
+						<Field
+							id="status_connect_info"
+							label="How to join"
+							hint={`Shown on the status page, for example where to get the password. Plain text, up to ${STATUS_TEXT_MAX} characters.`}
+							error={problem('status_connect_info')}
+						>
+							{#snippet children(field)}
+								<Textarea
+									id="status_connect_info"
+									rows={3}
+									maxlength={STATUS_TEXT_MAX}
 									disabled={!canEdit}
-									bind:checked={form.statusShowJoin}
-								/>
-							</div>
-
-							{@render toggle(
-								'status_show_modpack',
-								'Show the profile code',
-								'Adds the last profile code created for this server, while its mods still match it. Anyone with the link sees it.',
-								form.statusShowModpack,
-								(on) => (form.statusShowModpack = on)
-							)}
-
-							<Field
-								id="status_connect_info"
-								label="How to join"
-								hint={`Shown on the status page, for example where to get the password. Plain text, up to ${STATUS_TEXT_MAX} characters.`}
-								error={problem('status_connect_info')}
-							>
-								{#snippet children(field)}
-									<Textarea
-										id="status_connect_info"
-										rows={3}
-										maxlength={STATUS_TEXT_MAX}
-										disabled={!canEdit}
-										bind:value={form.statusConnectInfo}
-										{...field}
-									></Textarea>
-								{/snippet}
-							</Field>
-						{/if}
-					</Card.Content>
-				</Card.Root>
-
-				<Card.Root id="limits" class="scroll-mt-16 lg:scroll-mt-6">
-					<Card.Header>
-						<Card.Title>Resource limits</Card.Title>
-						<Card.Description>
-							The panel uses these limits when it builds the container on the next start. Saving
-							does not change the running container.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content class="grid gap-4" data-testid="limit-controls">
-						<Field
-							id="mem_limit_mb"
-							inline
-							label="Memory limit (MB)"
-							hint={minMemory !== undefined
-								? `At least ${minMemory} MB. Use generous headroom: exhausting the limit can interrupt a save.`
-								: 'Use generous headroom: exhausting the limit can interrupt a save.'}
-							error={problem('mem_limit_mb')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="mem_limit_mb"
-									class="w-32"
-									type="number"
-									min={minMemory}
-									step="256"
-									disabled={!may('mem_limit_mb')}
-									bind:value={form.memLimitMB}
+									bind:value={form.statusConnectInfo}
 									{...field}
-								/>
+								></Textarea>
 							{/snippet}
 						</Field>
+					{/if}
+				</SettingsSection>
 
-						<Field
-							id="cpu_limit"
-							inline
-							label="CPU limit (cores)"
-							hint="Leave blank for no CPU quota. A tight quota can hurt a simulation that depends heavily on one core."
-							error={problem('cpu_limit')}
-						>
-							{#snippet children(field)}
-								<Input
-									id="cpu_limit"
-									class="w-32"
-									type="number"
-									min="0.01"
-									step="0.25"
-									placeholder="No quota"
-									disabled={!may('cpu_limit')}
-									bind:value={form.cpuLimit}
-									{...field}
-								/>
-							{/snippet}
-						</Field>
+				<SettingsSection
+					id="limits"
+					title="Resource limits"
+					description="The panel uses these limits when it builds the container on the next start. Saving does not change the running container."
+					class="grid gap-4"
+					testid="limit-controls"
+				>
+					<Field
+						id="mem_limit_mb"
+						inline
+						label="Memory limit (MB)"
+						hint={minMemory !== undefined
+							? `At least ${minMemory} MB. Use generous headroom: exhausting the limit can interrupt a save.`
+							: 'Use generous headroom: exhausting the limit can interrupt a save.'}
+						error={problem('mem_limit_mb')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="mem_limit_mb"
+								class="w-32"
+								type="number"
+								min={minMemory}
+								step="256"
+								disabled={!may('mem_limit_mb')}
+								bind:value={form.memLimitMB}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
 
-						{#if !may('mem_limit_mb')}
-							<p class="text-xs text-muted-foreground sm:col-span-2">
-								You can see these limits but not change them.
-							</p>
-						{/if}
-					</Card.Content>
-				</Card.Root>
+					<Field
+						id="cpu_limit"
+						inline
+						label="CPU limit (cores)"
+						hint="Leave blank for no CPU quota. A tight quota can hurt a simulation that depends heavily on one core."
+						error={problem('cpu_limit')}
+					>
+						{#snippet children(field)}
+							<Input
+								id="cpu_limit"
+								class="w-32"
+								type="number"
+								min="0.01"
+								step="0.25"
+								placeholder="No quota"
+								disabled={!may('cpu_limit')}
+								bind:value={form.cpuLimit}
+								{...field}
+							/>
+						{/snippet}
+					</Field>
+
+					{#if !may('mem_limit_mb')}
+						<p class="text-xs text-muted-foreground sm:col-span-2">
+							You can see these limits but not change them.
+						</p>
+					{/if}
+				</SettingsSection>
 
 				{#if mayChangeAnything && (changed.length > 0 || saving)}
 					<SaveBar
