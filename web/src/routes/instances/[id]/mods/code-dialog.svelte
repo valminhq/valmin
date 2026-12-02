@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { latestCall } from '#lib/latest.js';
+	import { conflictText } from '#lib/mod-catalogue.js';
 	import {
 		mods,
 		sourceBadge,
 		sourceLabel,
 		type CodePreview,
 		type CodeSkip,
-		type ModConflict,
 		type UpdateTarget
 	} from '#lib/api/mods.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -98,12 +98,6 @@
 			.filter((r) => r.selected && r.full_name !== fullName)
 			.map((r) => r.full_name);
 		void check(on ? [...chosen, fullName] : chosen);
-	}
-
-	function conflictText(conflict: ModConflict): string {
-		const left = conflict.have ? `leaves it at ${conflict.have}` : 'removes it';
-		const lock = conflict.locked ? ` ${conflict.dependency} is locked.` : '';
-		return `${conflict.full_name} ${conflict.version} needs ${conflict.dependency} ${conflict.requires} or newer, and this change ${left}.${lock}`;
 	}
 
 	const changeLabel = { install: 'new', upgrade: 'update', downgrade: 'downgrade' } as const;

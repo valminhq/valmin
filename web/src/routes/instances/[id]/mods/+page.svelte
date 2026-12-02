@@ -7,9 +7,11 @@
 	import { Tabs } from 'bits-ui';
 	import {
 		catalogueStatus,
+		conflictText,
 		explainModError,
 		hasProblem,
 		installedUpdateTarget,
+		keptText,
 		listedMod,
 		mainSource as mainSourceOf,
 		modOffer,
@@ -62,6 +64,9 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import CodeDialog from './code-dialog.svelte';
+	import RemoveDialog from './remove-dialog.svelte';
+	import UnownedDialog from './unowned-dialog.svelte';
+	import UpdateAllDialog from './update-all-dialog.svelte';
 	import ChangelogToggle from '#lib/components/changelog-toggle.svelte';
 	import CopyButton from '#lib/components/copy-button.svelte';
 	import Problem from '#lib/components/problem.svelte';
@@ -681,28 +686,6 @@
 		} finally {
 			taggingName = null;
 		}
-	}
-
-	const keptReasons: Record<KeptMember['reason'], string> = {
-		locked: 'it is locked',
-		manual: 'you installed this version yourself',
-		newer: 'it is already newer',
-		changed: 'it changed since the modpack installed it',
-		disabled: 'it is disabled',
-		required: 'another mod still needs it'
-	};
-
-	function keptText(kept: KeptMember): string {
-		const where = kept.pack_version
-			? `stays at ${kept.version}, not the modpack's ${kept.pack_version}`
-			: `${kept.version} stays although the modpack no longer includes it`;
-		return `${where}: ${keptReasons[kept.reason] ?? kept.reason}.`;
-	}
-
-	function conflictText(conflict: ModConflict): string {
-		const left = conflict.have ? `leaves it at ${conflict.have}` : 'removes it';
-		const lock = conflict.locked ? ` ${conflict.dependency} is locked.` : '';
-		return `${conflict.full_name} ${conflict.version} needs ${conflict.dependency} ${conflict.requires} or newer, and this change ${left}.${lock}`;
 	}
 
 	function packName(fullName: string): string {
@@ -1768,175 +1751,28 @@
 	above: it includes the dependencies the updates pull in, and those are part of what the
 	operator agrees to.
 -->
-<Dialog.Root bind:open={updateAllOpen}>
-	<Dialog.Content>
-		{#if updatePreview}
-			{@const pending = updatePreview}
-			<Dialog.Header>
-				<Dialog.Title>Update all mods?</Dialog.Title>
-				<Dialog.Description>
-					{pending.nodes.length === 0
-						? 'Every mod is already at its newest version.'
-						: pending.nodes.length === 1
-							? 'One package will change.'
-							: `${pending.nodes.length} packages will change.`}
-				</Dialog.Description>
-			</Dialog.Header>
-			<ul class="grid max-h-64 gap-2 overflow-y-auto text-sm" data-testid="update-all-diff">
-				{#each pending.nodes as node (`${node.full_name}:${node.source}`)}
-					<li class="flex flex-wrap items-center gap-2">
-						<span class="font-medium">{node.full_name}</span>
-						<span class={['tabular-nums', sourceText[node.source] ?? 'text-muted-foreground']}>
-							{node.from_version ? `${node.from_version} → ` : ''}{node.version}
-						</span>
-						<Badge variant="outline" class={sourceBadge[node.source]}>
-							{sourceLabel[node.source] ?? node.source}
-						</Badge>
-						{#if !node.from_version}
-							<Badge variant="outline">new dependency</Badge>
-						{:else}
-							<div class="basis-full">
-								<ChangelogToggle
-									instanceId={id}
-									fullName={node.full_name}
-									version={node.version}
-									source={node.source}
-								/>
-							</div>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-			{#if pending.conflicts.length > 0}
-				<Alert.Root variant="destructive">
-					<TriangleAlert />
-					<Alert.Title>These updates would break other mods</Alert.Title>
-					<Alert.Description class="grid gap-1">
-						{#each pending.conflicts as conflict (`${conflict.full_name}:${conflict.dependency}`)}
-							<span>{conflictText(conflict)}</span>
-						{/each}
-						<span>Unlock those mods, or update the mods one at a time.</span>
-					</Alert.Description>
-				</Alert.Root>
-			{/if}
-			<p class="text-sm text-muted-foreground">
-				Locked mods and the mods a modpack manages are left out. Change a modpack from its own row.
-			</p>
-			{#if !canAct && canQueue}
-				<p class="text-sm text-muted-foreground" data-testid="update-all-queue-notice">
-					This server is running, so the updates wait until it stops and then run together as one
-					update. Restart the server to apply them now.
-				</p>
-			{/if}
-			<p class="text-sm text-muted-foreground">
-				{preUpdateNotice(pending, 'update') ??
-					'This server has no world yet, so there is nothing to back up.'}
-			</p>
-			<Dialog.Footer>
-				<Button variant="outline" onclick={() => (updateAllOpen = false)}>Cancel</Button>
-				<Button
-					disabled={pending.targets.length === 0 || pending.conflicts.length > 0 || !canInstall}
-					onclick={updateAllConfirmed}
-					>{!canAct && canQueue ? 'Update when stopped' : 'Back up and update'}</Button
-				>
-			</Dialog.Footer>
-		{/if}
-	</Dialog.Content>
-</Dialog.Root>
+<UpdateAllDialog
+	bind:open={updateAllOpen}
+	preview={updatePreview}
+	instanceId={id}
+	queued={!canAct && canQueue}
+	{canInstall}
+	onconfirm={updateAllConfirmed}
+/>
 
-<!--
-	The confirmation names the mod being removed and says what removal is bounded by.
-	It does not make the operator type the name back the way deleting a server does — that
-	dialog guards a world, this one guards files the panel can fetch again.
--->
-<Dialog.Root
-	open={unownedMessage !== null}
-	onOpenChange={(open) => {
-		if (!open) unownedMessage = null;
-	}}
->
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>Replace files no mod owns?</Dialog.Title>
-			<Dialog.Description>
-				Nothing was installed. The mod would overwrite files already on the server that no installed
-				mod owns, such as ones placed by hand. Keep them and install the mod without them, or let
-				the mod replace them; replaced files are deleted when the mod is removed.
-			</Dialog.Description>
-		</Dialog.Header>
-		<p class="text-sm break-words text-muted-foreground" data-testid="unowned-files">
-			{unownedMessage}
-		</p>
-		<Dialog.Footer>
-			<Button variant="outline" onclick={() => (unownedMessage = null)}>Cancel</Button>
-			<Button variant="outline" onclick={() => answerUnowned('keep')}>Keep existing files</Button>
-			<Button variant="destructive" onclick={() => answerUnowned('replace')}>Replace them</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<UnownedDialog
+	message={unownedMessage}
+	oncancel={() => (unownedMessage = null)}
+	onanswer={answerUnowned}
+/>
 
-<Dialog.Root bind:open={removeOpen}>
-	<Dialog.Content>
-		{#if removing}
-			{@const pending = removing}
-			{@const deleted = pending.file_count - pending.config_file_count}
-			{@const leftovers = canEditConfig ? (pending.leftover_configs ?? []) : []}
-			<Dialog.Header>
-				<Dialog.Title>Remove {pending.full_name}?</Dialog.Title>
-				<Dialog.Description>
-					The {deleted}
-					{deleted === 1 ? 'file it placed is' : 'files it placed are'} deleted.
-					{removeConfigs
-						? 'Its config files are deleted too.'
-						: 'Its config files stay, with any settings you edited.'} The world is not touched.
-				</Dialog.Description>
-			</Dialog.Header>
-			{#if leftovers.length > 0}
-				<div class="flex items-start gap-2 rounded-md border p-3">
-					<input
-						id="remove-configs"
-						type="checkbox"
-						class="mt-0.5 size-4 accent-primary"
-						bind:checked={removeConfigs}
-					/>
-					<Label for="remove-configs" class="grid gap-1 text-sm font-normal">
-						Remove its config files too
-						<span class="font-mono text-xs break-all text-muted-foreground">
-							{leftovers.join(', ')}
-						</span>
-						{#if removeOrphans}
-							<span class="text-xs text-muted-foreground">
-								And those of the dependencies removed with it.
-							</span>
-						{/if}
-					</Label>
-				</div>
-			{/if}
-			<div class="flex items-start gap-2 rounded-md border p-3">
-				<input
-					id="remove-orphans"
-					type="checkbox"
-					class="mt-0.5 size-4 accent-primary"
-					bind:checked={removeOrphans}
-				/>
-				<Label for="remove-orphans" class="grid gap-1 text-sm font-normal">
-					Remove unused dependencies too
-					<span class="text-xs text-muted-foreground">
-						Only the dependencies no other mod still needs.
-					</span>
-				</Label>
-			</div>
-			{#if instance && instance.setup_before_update !== 'off'}
-				<p class="text-sm text-muted-foreground">
-					{preUpdateNotice({ backup: false, setup: true }, 'removal')}
-				</p>
-			{/if}
-			<Dialog.Footer>
-				<Button variant="outline" onclick={() => (removeOpen = false)}>Cancel</Button>
-				<Button variant="destructive" onclick={removeConfirmed}
-					>{!canAct && canQueue ? 'Remove when stopped' : 'Remove mod'}</Button
-				>
-			</Dialog.Footer>
-		{/if}
-	</Dialog.Content>
-</Dialog.Root>
+<RemoveDialog
+	bind:open={removeOpen}
+	{removing}
+	bind:configs={removeConfigs}
+	bind:orphans={removeOrphans}
+	{canEditConfig}
+	savesSetup={!!instance && instance.setup_before_update !== 'off'}
+	queued={!canAct && canQueue}
+	onconfirm={removeConfirmed}
+/>
