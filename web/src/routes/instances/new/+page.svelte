@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { pageNarrow } from '#lib/layout.js';
 	import { goto } from '$app/navigation';
@@ -437,27 +438,17 @@
 					></Card.Header
 				>
 				<Card.Content class="grid gap-4">
-					<div class="flex items-center justify-between gap-4">
-						<div class="grid gap-1">
-							<Label for="public">List publicly</Label>
-							<p class="text-sm text-muted-foreground">
-								Show this server in the community browser.
-							</p>
-						</div>
-						<Switch id="public" bind:checked={isPublic} />
-					</div>
+					<SwitchRow id="public" label="List publicly" bind:checked={isPublic}>
+						<p class="text-sm text-muted-foreground">Show this server in the community browser.</p>
+					</SwitchRow>
 
 					<Separator />
 
-					<div class="flex items-center justify-between gap-4">
-						<div class="grid gap-1">
-							<Label for="crossplay">Crossplay</Label>
-							<p class="text-sm text-muted-foreground">
-								Lets players on other platforms find and join this server.
-							</p>
-						</div>
-						<Switch id="crossplay" bind:checked={crossplay} />
-					</div>
+					<SwitchRow id="crossplay" label="Crossplay" bind:checked={crossplay}>
+						<p class="text-sm text-muted-foreground">
+							Lets players on other platforms find and join this server.
+						</p>
+					</SwitchRow>
 
 					<!--
 						`03 §1.4` rule 5, with the list from the daemon so the panel cannot quietly stop
@@ -535,23 +526,20 @@
 
 					{#if options && seedMod}
 						<div class="grid gap-3 rounded-lg border p-3">
-							<div class="flex items-center justify-between gap-4">
-								<div class="grid gap-1">
-									<Label for="custom-seed">Custom seed</Label>
-									<p class="text-sm text-muted-foreground">
-										{#if seedPack && !seedDirect}
-											Included in {seedPack.name}.
-										{:else}
-											Installs {seedMod} and generates the new world from your seed.
-										{/if}
-									</p>
-								</div>
-								<Switch
-									id="custom-seed"
-									disabled={worldFiles.length > 0 || (seedPack !== undefined && !seedDirect)}
-									bind:checked={() => seedOn, (on) => void setSeed(on)}
-								/>
-							</div>
+							<SwitchRow
+								id="custom-seed"
+								label="Custom seed"
+								disabled={worldFiles.length > 0 || (seedPack !== undefined && !seedDirect)}
+								bind:checked={() => seedOn, (on) => void setSeed(on)}
+							>
+								<p class="text-sm text-muted-foreground">
+									{#if seedPack && !seedDirect}
+										Included in {seedPack.name}.
+									{:else}
+										Installs {seedMod} and generates the new world from your seed.
+									{/if}
+								</p>
+							</SwitchRow>
 							{#if seedFailure}
 								<p class="text-sm text-destructive">{seedFailure}</p>
 							{/if}

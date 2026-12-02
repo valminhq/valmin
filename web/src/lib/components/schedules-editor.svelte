@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { type Instance } from '#lib/api/instances.js';
@@ -910,43 +911,38 @@
 					</p>
 
 					{#if editBase && !sameZone(editBase.timezone, viewer)}
-						<div class="flex items-center justify-between gap-4">
-							<div class="grid gap-1">
-								<Label for="schedule-move-zone">Run it in {viewer} instead</Label>
-								<p id="schedule-move-zone-help" class="text-sm text-muted-foreground">
-									The times above stay as they are and are read in {viewer}.
-								</p>
-							</div>
-							<Switch
-								id="schedule-move-zone"
-								aria-describedby="schedule-move-zone-help"
-								bind:checked={moveZone}
-							/>
-						</div>
+						<SwitchRow
+							id="schedule-move-zone"
+							label={`Run it in ${viewer} instead`}
+							describedby="schedule-move-zone-help"
+							bind:checked={moveZone}
+						>
+							<p id="schedule-move-zone-help" class="text-sm text-muted-foreground">
+								The times above stay as they are and are read in {viewer}.
+							</p>
+						</SwitchRow>
 					{/if}
 
 					{#if isUpdateTest}
-						<div class="flex items-center justify-between gap-4">
-							<div class="grid gap-1">
-								<Label for="schedule-apply">Apply when every mod loads and nobody is on</Label>
-								<p id="schedule-apply-help" class="text-sm text-muted-foreground">
-									Otherwise the copy is kept for you to apply or discard. Either way, an Update test
-									finished rule tells you the result.
-								</p>
-							</div>
-							<Switch
-								id="schedule-apply"
-								aria-describedby="schedule-apply-help"
-								bind:checked={applyTested}
-							/>
-						</div>
+						<SwitchRow
+							id="schedule-apply"
+							label="Apply when every mod loads and nobody is on"
+							describedby="schedule-apply-help"
+							bind:checked={applyTested}
+						>
+							<p id="schedule-apply-help" class="text-sm text-muted-foreground">
+								Otherwise the copy is kept for you to apply or discard. Either way, an Update test
+								finished rule tells you the result.
+							</p>
+						</SwitchRow>
 					{/if}
 
 					{#if playerAware}
-						<div class="flex items-center justify-between gap-4">
-							<Label for="schedule-wait">Wait until no players are connected</Label>
-							<Switch id="schedule-wait" bind:checked={waitForEmpty} />
-						</div>
+						<SwitchRow
+							id="schedule-wait"
+							label="Wait until no players are connected"
+							bind:checked={waitForEmpty}
+						/>
 						{#if waitForEmpty}
 							<div class="grid gap-4 sm:grid-cols-2">
 								<div class="grid gap-2">

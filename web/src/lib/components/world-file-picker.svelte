@@ -1,7 +1,7 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import FileInput from '#lib/components/file-input.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 
 	let {
 		picked = $bindable(),
@@ -47,13 +47,14 @@
 	`03 §4.1` rule 5. The game keeps rolling backups beside the live world and the daemon
 	refuses them by default, so restoring one is asked rather than inferred.
 -->
-<div class="flex items-center justify-between gap-4">
-	<div class="grid gap-1">
-		<Label for="allow-backup-variant">Import an older game backup</Label>
-		<p class="text-sm text-muted-foreground">
-			Enable this if you selected an older backup saved by the game, such as .old files. Importing
-			it restores the world to that earlier save.
-		</p>
-	</div>
-	<Switch id="allow-backup-variant" {disabled} bind:checked={allowBackupVariant} />
-</div>
+<SwitchRow
+	id="allow-backup-variant"
+	label="Import an older game backup"
+	{disabled}
+	bind:checked={allowBackupVariant}
+>
+	<p class="text-sm text-muted-foreground">
+		Enable this if you selected an older backup saved by the game, such as .old files. Importing it
+		restores the world to that earlier save.
+	</p>
+</SwitchRow>

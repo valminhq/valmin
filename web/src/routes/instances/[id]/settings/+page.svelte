@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import { MIN_PASSWORD_FALLBACK } from '#lib/launch-rules.js';
 	import { canScheduleAny, canCompare } from '#lib/nav.js';
 	import { socket } from '#lib/socket/index.svelte.js';
@@ -31,7 +32,6 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { tick, untrack } from 'svelte';
 	import Field, { focusFirstInvalid } from '#lib/components/field.svelte';
 	import GameBranchPicker from '#lib/components/game-branch-picker.svelte';
@@ -249,17 +249,13 @@
 	set: (on: boolean) => void,
 	rest?: string
 )}
-	<div class="flex items-center justify-between gap-4">
-		<div class="grid gap-1">
-			<Label for={field}>{label}</Label>
-			{#if rest}
-				{@render more(hint, rest)}
-			{:else}
-				<p class="text-sm text-muted-foreground">{hint}</p>
-			{/if}
-		</div>
-		<Switch id={field} disabled={!may(field)} {checked} onCheckedChange={set} />
-	</div>
+	<SwitchRow id={field} {label} disabled={!may(field)} {checked} onCheckedChange={set}>
+		{#if rest}
+			{@render more(hint, rest)}
+		{:else}
+			<p class="text-sm text-muted-foreground">{hint}</p>
+		{/if}
+	</SwitchRow>
 {/snippet}
 
 <!-- A help paragraph's first sentence, with the rest folded behind it. -->
@@ -862,22 +858,23 @@
 					description="A page anyone with the link can open without signing in. It shows this server's name, whether it is up or under maintenance, how many players are on it, and the text below. Changes apply at once."
 					class="grid gap-4"
 				>
-					<div class="flex items-center justify-between gap-4">
-						<div class="grid gap-1">
-							<Label for="status_published">Publish the status page</Label>
-							{#if instance.status_published}
-								<a
-									class="text-xs break-all underline underline-offset-4"
-									href={resolve('/status/[id]', { id })}
-									target="_blank"
-									rel="noopener noreferrer">{statusURL}</a
-								>
-							{:else}
-								<p class="text-sm text-muted-foreground">Off unless you turn it on.</p>
-							{/if}
-						</div>
-						<Switch id="status_published" disabled={!canEdit} bind:checked={form.statusPublished} />
-					</div>
+					<SwitchRow
+						id="status_published"
+						label="Publish the status page"
+						disabled={!canEdit}
+						bind:checked={form.statusPublished}
+					>
+						{#if instance.status_published}
+							<a
+								class="text-xs break-all underline underline-offset-4"
+								href={resolve('/status/[id]', { id })}
+								target="_blank"
+								rel="noopener noreferrer">{statusURL}</a
+							>
+						{:else}
+							<p class="text-sm text-muted-foreground">Off unless you turn it on.</p>
+						{/if}
+					</SwitchRow>
 
 					{#if form.statusPublished}
 						<Field
@@ -898,25 +895,22 @@
 							{/snippet}
 						</Field>
 
-						<div class="flex items-center justify-between gap-4">
-							<div class="grid gap-1">
-								<Label for="status_show_join">Show how to join</Label>
+						<SwitchRow
+							id="status_show_join"
+							label="Show how to join"
+							disabled={!canEdit}
+							bind:checked={form.statusShowJoin}
+						>
+							<p class="text-sm text-muted-foreground">
+								Adds the join address and the Steam link, or the join code on a crossplay server.
+								Anyone with the link sees them.
+							</p>
+							{#if form.statusShowJoin && !form.crossplay && form.joinHost.trim() === ''}
 								<p class="text-sm text-muted-foreground">
-									Adds the join address and the Steam link, or the join code on a crossplay server.
-									Anyone with the link sees them.
+									Set a join address under Connections, or the page has none to show.
 								</p>
-								{#if form.statusShowJoin && !form.crossplay && form.joinHost.trim() === ''}
-									<p class="text-sm text-muted-foreground">
-										Set a join address under Connections, or the page has none to show.
-									</p>
-								{/if}
-							</div>
-							<Switch
-								id="status_show_join"
-								disabled={!canEdit}
-								bind:checked={form.statusShowJoin}
-							/>
-						</div>
+							{/if}
+						</SwitchRow>
 
 						{@render toggle(
 							'status_show_modpack',

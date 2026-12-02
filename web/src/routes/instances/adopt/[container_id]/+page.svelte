@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import { MIN_PASSWORD_FALLBACK } from '#lib/launch-rules.js';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import PageHeader from '#lib/components/page-header.svelte';
@@ -23,7 +24,6 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import Field from '#lib/components/field.svelte';
 	import { cpuProblem, memoryProblem } from '#lib/limits.js';
@@ -231,17 +231,10 @@
 							<p class="text-sm text-destructive">{problem('password')}</p>
 						{/if}
 					</div>
-					<div class="flex items-center justify-between gap-4">
-						<div class="grid gap-1">
-							<Label for="public">List publicly</Label>
-							<p class="text-sm text-muted-foreground">Show the server in the community browser.</p>
-						</div>
-						<Switch id="public" bind:checked={isPublic} />
-					</div>
-					<div class="flex items-center justify-between gap-4">
-						<Label for="crossplay">Crossplay</Label>
-						<Switch id="crossplay" bind:checked={crossplay} />
-					</div>
+					<SwitchRow id="public" label="List publicly" bind:checked={isPublic}>
+						<p class="text-sm text-muted-foreground">Show the server in the community browser.</p>
+					</SwitchRow>
+					<SwitchRow id="crossplay" label="Crossplay" bind:checked={crossplay} />
 					<div class="grid gap-2">
 						<Label for="preset">World preset</Label>
 						<Input id="preset" list="adoption-presets" bind:value={preset} autocomplete="off" />

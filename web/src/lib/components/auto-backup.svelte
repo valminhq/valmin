@@ -1,12 +1,11 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import { keepCountError, validKeepCount } from '#lib/api/instances.js';
 	import { validClockTime } from '#lib/api/schedules.js';
 	import { viewerZone } from '#lib/format.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import Field from '#lib/components/field.svelte';
 
 	/**
@@ -40,16 +39,12 @@
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="grid gap-4">
-		<div class="flex items-center justify-between gap-4">
-			<div class="grid gap-1">
-				<Label for="auto-backup">Back up automatically</Label>
-				<p class="text-sm text-muted-foreground">
-					Every day, once nobody is playing. Change the schedule later under Maintenance, and the
-					rest under Settings.
-				</p>
-			</div>
-			<Switch id="auto-backup" bind:checked={on} />
-		</div>
+		<SwitchRow id="auto-backup" label="Back up automatically" bind:checked={on}>
+			<p class="text-sm text-muted-foreground">
+				Every day, once nobody is playing. Change the schedule later under Maintenance, and the rest
+				under Settings.
+			</p>
+		</SwitchRow>
 		{#if on}
 			<div class="grid gap-4 sm:grid-cols-[minmax(8rem,max-content)_14rem]">
 				<Field id="auto-backup-time" label="Time" hint={`In ${viewerZone()}.`} error={timeError}>
@@ -78,16 +73,16 @@
 
 			<Separator />
 
-			<div class="flex items-center justify-between gap-4">
-				<div class="grid gap-1">
-					<Label for="auto-backup-on-restart">Back up on restarts and automatic stops</Label>
-					<p class="text-sm text-muted-foreground">
-						Restarts, scheduled stops and auto-stops wait for the backup to finish. Large worlds can
-						add several minutes. A stop you make by hand does not back up.
-					</p>
-				</div>
-				<Switch id="auto-backup-on-restart" bind:checked={onRestart} />
-			</div>
+			<SwitchRow
+				id="auto-backup-on-restart"
+				label="Back up on restarts and automatic stops"
+				bind:checked={onRestart}
+			>
+				<p class="text-sm text-muted-foreground">
+					Restarts, scheduled stops and auto-stops wait for the backup to finish. Large worlds can
+					add several minutes. A stop you make by hand does not back up.
+				</p>
+			</SwitchRow>
 		{/if}
 	</Card.Content>
 </Card.Root>
