@@ -7,11 +7,9 @@
 	import { Tabs } from 'bits-ui';
 	import {
 		catalogueStatus,
-		conflictText,
 		explainModError,
 		hasProblem,
 		installedUpdateTarget,
-		keptText,
 		listedMod,
 		mainSource as mainSourceOf,
 		modOffer,
@@ -53,21 +51,18 @@
 	import { session } from '#lib/state/session.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { latestCall } from '#lib/latest.js';
-	import { preUpdateNotice } from '#lib/pre-update.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import CodeDialog from './code-dialog.svelte';
+	import InstallDialog from './install-dialog.svelte';
 	import RemoveDialog from './remove-dialog.svelte';
 	import UnownedDialog from './unowned-dialog.svelte';
 	import UpdateAllDialog from './update-all-dialog.svelte';
-	import ChangelogToggle from '#lib/components/changelog-toggle.svelte';
 	import CopyButton from '#lib/components/copy-button.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
@@ -279,7 +274,6 @@
 	);
 	const notLoading = $derived(installed.filter((m) => m.load_status === 'not_seen'));
 	const failedToLoad = $derived(installed.filter((m) => m.load_status === 'failed'));
-	const installedNames = $derived(new Set(installed.map((m) => m.full_name)));
 	const installedByName = $derived(new Map(installed.map((m) => [m.full_name, m])));
 	/** Mods Update all would move: a newer version known, enabled, unlocked, and neither a
 	 * modpack nor a mod following one. The dialog's own list comes from the daemon's resolve,
@@ -1566,176 +1560,21 @@
 	exactly this: installing one mod can place four packages, and the operator agrees to the
 	list rather than discovering it afterwards in a file manifest.
 -->
-<Dialog.Root bind:open={confirmOpen}>
-	<Dialog.Content>
-		{#if confirming}
-			{@const pending = confirming}
-			{@const updating = installedNames.has(pending.target.full_name)}
-			{@const changes = pending.nodes.filter((node) => !node.no_op).length}
-			{@const removed = pending.removals.length}
-			{@const downgrading = pending.nodes.some((node) => node.change === 'downgrade')}
-			{@const requested = pending.nodes.find((n) => n.full_name === pending.target.full_name)}
-			{@const verb = !updating
-				? 'Install'
-				: requested?.change === 'downgrade'
-					? 'Downgrade'
-					: requested?.no_op
-						? 'Apply'
-						: 'Update'}
-			<Dialog.Header>
-				<Dialog.Title>{verb === 'Apply' ? 'Change' : verb} {pending.target.name}?</Dialog.Title>
-				<Dialog.Description>
-					{confirmFailure
-						? ''
-						: changes + removed === 0
-							? 'Everything required is already installed. No changes are needed.'
-							: changes === 0
-								? ''
-								: changes === 1
-									? 'One package will be installed or changed.'
-									: `${changes} packages will be installed or changed.`}
-					{removed === 0
-						? ''
-						: removed === 1
-							? 'One package will be removed.'
-							: `${removed} packages will be removed.`}
-				</Dialog.Description>
-			</Dialog.Header>
-			{#if versions.length > 1}
-				<div class="grid gap-1">
-					<Label for="install-version">Version</Label>
-					<Select.Root
-						type="single"
-						value={pending.version}
-						disabled={resolvingName !== null}
-						onValueChange={(version) => void chooseVersion(version)}
-					>
-						<Select.Trigger id="install-version" class="w-48">
-							{resolvingName !== null ? 'Checking…' : pending.version}
-						</Select.Trigger>
-						<Select.Content>
-							{#each versions as version (version)}
-								<Select.Item value={version}>
-									{version}{installedByName.get(pending.target.full_name)?.version === version
-										? ' (installed)'
-										: ''}
-								</Select.Item>
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</div>
-			{/if}
-			<Problem error={confirmFailure} />
-			{#if explainModError(confirmFailure)}
-				<p class="text-sm text-muted-foreground">{explainModError(confirmFailure)}</p>
-			{/if}
-			<ul class="grid max-h-64 gap-2 overflow-y-auto text-sm">
-				{#each pending.nodes as node (`${node.full_name}:${node.source}`)}
-					{@const replaces =
-						!node.no_op && node.from_version !== '' && node.from_version !== node.version}
-					<li class="flex flex-wrap items-center gap-x-2 gap-y-1">
-						<span class="font-medium wrap-anywhere">{node.full_name}</span>
-						<span class="inline-flex flex-wrap items-center gap-2">
-							<span class={['tabular-nums', sourceText[node.source] ?? 'text-muted-foreground']}>
-								{replaces ? `${node.from_version} → ` : ''}{node.version}
-							</span>
-							<Badge variant="outline" class={sourceBadge[node.source]}>
-								{sourceLabel[node.source] ?? node.source}
-							</Badge>
-							{#if node.no_op}
-								<Badge variant="secondary">already installed</Badge>
-							{:else if node.change === 'downgrade'}
-								<Badge variant="destructive">downgrade</Badge>
-							{:else if replaces}
-								<Badge variant="outline">update</Badge>
-							{:else if node.transitive}
-								<Badge variant="outline">dependency</Badge>
-							{/if}
-						</span>
-						{#if replaces && node.change !== 'downgrade'}
-							<div class="basis-full">
-								<ChangelogToggle
-									instanceId={id}
-									fullName={node.full_name}
-									version={node.version}
-									source={node.source}
-								/>
-							</div>
-						{/if}
-					</li>
-				{/each}
-				{#each pending.removals as removal (removal.full_name)}
-					<li class="flex flex-wrap items-center gap-2">
-						<span class="font-medium">{removal.full_name}</span>
-						<span class="text-muted-foreground tabular-nums">{removal.version}</span>
-						<Badge variant="destructive">removed</Badge>
-					</li>
-				{/each}
-			</ul>
-			{#if pending.kept.length > 0}
-				<div class="grid gap-1 text-sm" data-testid="kept-members">
-					<p class="font-medium">Your changes to the modpack stay</p>
-					{#each pending.kept as kept (kept.full_name)}
-						<p class="text-muted-foreground">
-							<span class="font-medium text-foreground">{kept.full_name}</span>
-							{keptText(kept)}
-						</p>
-					{/each}
-				</div>
-			{/if}
-			{#if pending.conflicts.length > 0}
-				<Alert.Root variant="destructive">
-					<TriangleAlert />
-					<Alert.Title>This change would break other mods</Alert.Title>
-					<Alert.Description class="grid gap-1">
-						{#each pending.conflicts as conflict (`${conflict.full_name}:${conflict.dependency}`)}
-							<span>{conflictText(conflict)}</span>
-						{/each}
-						<span>Pick another version, or change or unlock those mods first.</span>
-					</Alert.Description>
-				</Alert.Root>
-			{/if}
-			{#if pending.target.is_deprecated}
-				<p class="text-sm text-destructive">
-					The author has marked this mod deprecated. It may not work on the current game build.
-				</p>
-			{/if}
-			{#if downgrading}
-				<p class="text-sm text-muted-foreground">
-					A downgrade changes mod files only. It does not restore the world or config files, and a
-					world or setting a newer version changed may not load in the older one.
-				</p>
-			{/if}
-			{#if !canAct && canQueue}
-				<p class="text-sm text-muted-foreground" data-testid="queue-notice">
-					This server is running, so the change waits until it stops. Restart the server to apply it
-					now.
-				</p>
-			{/if}
-			{@const saves = preUpdateNotice(pending, updating ? 'update' : 'install')}
-			{#if saves}
-				<p class="text-sm text-muted-foreground">{saves}</p>
-			{/if}
-			<Dialog.Footer>
-				<Button variant="outline" onclick={() => (confirmOpen = false)}>Cancel</Button>
-				<Button
-					disabled={changes + removed === 0 ||
-						pending.conflicts.length > 0 ||
-						resolvingName !== null ||
-						!canInstall}
-					onclick={installConfirmed}
-					>{!canAct && canQueue
-						? 'Install when stopped'
-						: pending.backup
-							? `Back up and ${verb.toLowerCase()}`
-							: verb === 'Apply'
-								? 'Apply changes'
-								: `${verb} mod`}</Button
-				>
-			</Dialog.Footer>
-		{/if}
-	</Dialog.Content>
-</Dialog.Root>
+<InstallDialog
+	bind:open={confirmOpen}
+	pending={confirming}
+	installedVersion={confirming
+		? installedByName.get(confirming.target.full_name)?.version
+		: undefined}
+	{versions}
+	resolving={resolvingName !== null}
+	failure={confirmFailure}
+	instanceId={id}
+	queued={!canAct && canQueue}
+	{canInstall}
+	onversion={(version) => void chooseVersion(version)}
+	onconfirm={installConfirmed}
+/>
 
 <CodeDialog
 	{id}
