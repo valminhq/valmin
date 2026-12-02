@@ -6,7 +6,7 @@
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import CopyButton from '#lib/components/copy-button.svelte';
+	import CopyableCode from '#lib/components/copyable-code.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import Eye from '@lucide/svelte/icons/eye';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
@@ -158,15 +158,7 @@
 					</p>
 				{:else if profileCode}
 					<div class="flex flex-wrap items-center gap-2">
-						<code class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm break-all select-all"
-							>{profileCode.code}</code
-						>
-						<CopyButton
-							value={profileCode.code}
-							ariaLabel="Copy profile code"
-							variant="ghost"
-							size="sm"
-						/>
+						<CopyableCode value={profileCode.code} look="wrap" ariaLabel="Copy profile code" />
 						{#if profileCode.registry === 'hexium'}
 							<span class="text-xs text-muted-foreground">Works in Gale only.</span>
 						{/if}
@@ -197,16 +189,7 @@
 				<div class="flex flex-wrap items-center gap-2">
 					<span class="text-muted-foreground">Join code</span>
 					{#if instance.crossplay_join_code}
-						<code
-							class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm font-semibold tracking-wider select-all"
-							>{instance.crossplay_join_code}</code
-						>
-						<CopyButton
-							value={instance.crossplay_join_code}
-							label="Copy"
-							variant="ghost"
-							size="sm"
-						/>
+						<CopyableCode value={instance.crossplay_join_code} look="code" />
 					{:else}
 						<!-- The code is logged seconds after the server reaches running, and a restart
 						     replaces it, so its absence has two causes. -->
@@ -220,15 +203,7 @@
 			{:else if instance.join_address}
 				<div class="flex flex-wrap items-center gap-2">
 					<span class="text-muted-foreground">Address</span>
-					<code class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm break-all select-all"
-						>{instance.join_address}</code
-					>
-					<CopyButton
-						value={instance.join_address}
-						ariaLabel="Copy join address"
-						variant="ghost"
-						size="sm"
-					/>
+					<CopyableCode value={instance.join_address} look="wrap" ariaLabel="Copy join address" />
 					{#if instance.steam_join_url}
 						<Button variant="outline" size="sm" href={instance.steam_join_url}>
 							<Gamepad2 />
@@ -260,10 +235,7 @@
 				<span class="font-medium">Enter the password</span>
 				<div class="flex flex-wrap items-center gap-2">
 					{#if password !== null}
-						<code class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm select-all"
-							>{password}</code
-						>
-						<CopyButton value={password} ariaLabel="Copy password" variant="ghost" size="sm" />
+						<CopyableCode value={password} look="plain" ariaLabel="Copy password" />
 						<Button variant="ghost" size="sm" onclick={() => (password = null)}>
 							<EyeOff />
 							Hide
@@ -320,14 +292,10 @@
 					{#if report.public_address}
 						<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 							<span class="text-muted-foreground">Public address</span>
-							<code class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm select-all"
-								>{report.public_address}</code
-							>
-							<CopyButton
+							<CopyableCode
 								value={report.public_address}
+								look="plain"
 								ariaLabel="Copy public address"
-								variant="ghost"
-								size="sm"
 							/>
 						</div>
 					{/if}

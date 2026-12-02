@@ -3,7 +3,7 @@
 	import { formatInstant } from '#lib/format.js';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import CopyButton from '#lib/components/copy-button.svelte';
+	import CopyableCode from '#lib/components/copyable-code.svelte';
 
 	/** One server's published status, as the unauthenticated route serves it. Fetched with a
 	 * plain request rather than through the API client: this route is not under `/api/v1`, it
@@ -192,14 +192,10 @@
 									>{/if}, create a Valheim profile, and import this profile code:
 							</p>
 							<div class="flex flex-wrap items-center gap-2">
-								<code class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm break-all select-all"
-									>{status.modpack_code}</code
-								>
-								<CopyButton
+								<CopyableCode
 									value={status.modpack_code}
+									look="wrap"
 									ariaLabel="Copy profile code"
-									variant="ghost"
-									size="sm"
 								/>
 							</div>
 						</div>
@@ -207,30 +203,17 @@
 					{#if status.join_code}
 						<div class="flex flex-wrap items-center gap-2 text-sm">
 							<span class="text-muted-foreground">Join code</span>
-							<code
-								class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm font-semibold tracking-wider select-all"
-								>{status.join_code}</code
-							>
-							<CopyButton
-								value={status.join_code}
-								ariaLabel="Copy join code"
-								variant="ghost"
-								size="sm"
-							/>
+							<CopyableCode value={status.join_code} look="code" ariaLabel="Copy join code" />
 						</div>
 					{/if}
 					{#if status.join_address}
 						<div class="grid gap-1 text-sm">
 							<div class="flex flex-wrap items-center gap-2">
 								<span class="text-muted-foreground">Address</span>
-								<code class="rounded-md bg-muted px-2 py-0.5 font-mono text-sm break-all select-all"
-									>{status.join_address}</code
-								>
-								<CopyButton
+								<CopyableCode
 									value={status.join_address}
+									look="wrap"
 									ariaLabel="Copy join address"
-									variant="ghost"
-									size="sm"
 								/>
 							</div>
 							{#if status.steam_join_url}
