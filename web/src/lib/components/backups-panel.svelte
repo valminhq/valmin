@@ -4,19 +4,16 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { deferral } from '#lib/api/schedules.js';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { followWait } from '#lib/state/player-waits.svelte.js';
-	import PlayerWaitFields from '#lib/components/player-wait-fields.svelte';
 	import { backups, type Backup, type BackupMode, type BackupRemoval } from '#lib/api/backups.js';
-	import { backupAge, recoveryPoints } from '#lib/backup-points.js';
-	import { actions, stateSentence, type Instance } from '#lib/api/instances.js';
+	import { missingRestore, pickTwo, recoveryPoints, removalNote } from '#lib/backup-points.js';
+	import { backupBusy, restoreBlocked as whyNoRestore } from '#lib/blocked.js';
+	import { actions, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import WorldsOnDisk from '#lib/components/worlds-on-disk.svelte';
 	import BackupCompare from '#lib/components/backup-compare.svelte';
@@ -27,13 +24,16 @@
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
+	import BackupAttention from '#lib/components/backup-attention.svelte';
+	import RecoveryPointsSummary from '#lib/components/recovery-points.svelte';
+	import RestoreBackupDialog from '#lib/components/restore-backup-dialog.svelte';
+	import StopBackupDialog from '#lib/components/stop-backup-dialog.svelte';
 	import Upload from '@lucide/svelte/icons/upload';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
-	import { warningBox } from '#lib/tone.js';
 	import { latestCall } from '#lib/latest.js';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
@@ -84,10 +84,10 @@
 	$effect(() => {
 		if (picked.length < 2) compareOpen = false;
 	});
-	/** Keeps at most the two newest picks, so a third tick replaces the oldest. */
+	/** Ticks or unticks an archive to compare, keeping at most the two newest picks. */
 	function pick(archive: Backup, on: boolean) {
-		const rest = pickedIds.filter((id) => picked.some((b) => b.id === id) && id !== archive.id);
-		pickedIds = on ? [...rest, archive.id].slice(-2) : rest;
+		const still = pickedIds.filter((id) => picked.some((b) => b.id === id));
+		pickedIds = pickTwo(still, { id: archive.id, on });
 	}
 
 	const allowed = $derived(session.allowed(instance.id));
@@ -131,11 +131,7 @@
 			void goto(url, { shallow: true, replace: true });
 			if (loadFailure) return;
 			const archive = list.find((b) => b.id === wanted);
-			restoreMissing = archive
-				? null
-				: cursor
-					? 'That backup is older than the ones shown. Load more to find it.'
-					: 'That backup is no longer kept, so it cannot be restored.';
+			restoreMissing = archive ? null : missingRestore(cursor !== null);
 			if (archive && !restoreBlocked) askRestore(archive);
 		});
 	});
@@ -241,14 +237,6 @@
 			return job;
 		});
 	}
-	/** What retention deletes when the next backup is taken, said in one sentence, or ''. */
-	function removalNote(removals: BackupRemoval[]): string {
-		if (removals.length === 0) return '';
-		const newest = when(removals[0].created_at);
-		return removals.length === 1
-			? `Retention then removes the backup from ${newest}.`
-			: `Retention then removes ${removals.length} backups, the newest from ${newest}.`;
-	}
 	const consistentRemoval = $derived(removalNote(removedByConsistent));
 	// A copy of a server that is not running is stored as a consistent one.
 	const bestEffortRemoval = $derived(
@@ -316,44 +304,13 @@
 
 	/** Why a quiesced backup or a restore cannot start right now, or null. A quiesced backup
 	 * stops a running server itself; a restore does only for a member who may stop it. */
-	const busy = $derived.by(() => {
-		if (jobRunning || sending) return 'A job is running on this server. Wait for it to finish.';
-		if (instance.state !== 'running' && instance.state !== 'stopped') {
-			return stateSentence(instance.state);
-		}
-		return null;
-	});
-	const restoreBlocked = $derived.by(() => {
-		if (busy) return busy;
-		if (instance.state !== 'stopped' && !stopsFirst)
-			return 'Stop this server to restore a world into it.';
-		return null;
-	});
+	const busy = $derived(backupBusy({ running: jobRunning || sending, state: instance.state }));
+	const restoreBlocked = $derived(whyNoRestore({ busy, state: instance.state, stopsFirst }));
 
 	function when(iso: string): string {
 		return formatInstant(iso);
 	}
 </script>
-
-{#snippet point(label: string, archive: Backup, note: string)}
-	<div class="grid gap-0.5 rounded-lg border bg-muted/40 p-4">
-		<span class="text-xs text-muted-foreground">{label}</span>
-		<span class="font-medium">
-			{when(archive.created_at)}
-			<span class="font-normal text-muted-foreground">
-				· {backupAge(archive.created_at, now)}
-			</span>
-		</span>
-		<span class="text-xs text-muted-foreground">
-			{note} · {formatBytes(archive.size_bytes)} · {archive.trigger.replaceAll('_', ' ')}
-		</span>
-		{#if archive.confirmed_at}
-			<span class="text-xs text-muted-foreground" data-testid="recovery-point-unchanged">
-				World unchanged as of {when(archive.confirmed_at)} · {backupAge(archive.confirmed_at, now)}
-			</span>
-		{/if}
-	</div>
-{/snippet}
 
 <div class="grid min-w-0 gap-6">
 	<Card.Root class="min-w-0">
@@ -370,45 +327,13 @@
 				{#if !loading && !loadFailure}
 					<!-- When the freshest backup is consistent and is the first row, the row says it all;
 					     otherwise the summary names the freshest and the freshest that can be relied on. -->
-					{#if points.newest && !(points.newestConsistent?.id === points.newest.id && list[0]?.id === points.newest.id)}
-						<div class="grid gap-3 sm:grid-cols-2" data-testid="recovery-points">
-							{@render point(
-								'Newest backup',
-								points.newest,
-								points.newest.consistent ? 'Consistent' : 'Best-effort, copied while running'
-							)}
-							{#if points.newestConsistent?.id === points.newest.id}
-								<!-- The freshest is the consistent one; nothing more to name. -->
-							{:else if points.newestConsistent}
-								{@render point('Newest consistent backup', points.newestConsistent, 'Consistent')}
-							{:else}
-								<div
-									class={['grid gap-0.5 rounded-lg border p-4', warningBox]}
-									data-testid="no-consistent-backup"
-								>
-									<span class="text-xs">Newest consistent backup</span>
-									<span class="font-medium">None</span>
-									<span class="text-xs">
-										{#if cursor}
-											None among the backups loaded so far. Load older backups to look further.
-										{:else}
-											Every backup here was copied while the server was running and may not restore.{canCreate
-												? ' Use Stop and back up to make one.'
-												: ''}
-										{/if}
-									</span>
-								</div>
-							{/if}
-						</div>
-					{:else if !points.newest}
-						<div class="grid gap-0.5 rounded-lg border bg-muted/40 p-4">
-							<span class="text-xs text-muted-foreground">Newest backup</span>
-							<span class="font-medium">Nothing has been backed up yet</span>
-							<span class="text-xs text-muted-foreground">
-								No panel backup archives yet. Check Worlds on disk below for other saved worlds.
-							</span>
-						</div>
-					{/if}
+					<RecoveryPointsSummary
+						{points}
+						firstId={list[0]?.id}
+						more={cursor !== null}
+						{canCreate}
+						{now}
+					/>
 				{/if}
 				{#if canCreate}
 					<!-- The two are not two speeds of the same thing: stopping is what makes an archive
@@ -612,37 +537,13 @@
 										{/if}
 									</div>
 									{#if archive.world_attention.length > 0}
-										<div
-											class={[
-												'grid justify-items-start gap-1 rounded-md border p-3 text-sm md:col-span-full',
-												warningBox
-											]}
-										>
-											<span class="font-medium">Attention required</span>
-											<ul class="list-disc pl-5">
-												{#each archive.world_attention as finding (finding.code)}
-													<li>{finding.message}</li>
-												{/each}
-											</ul>
-											<span>
-												Check the server log around this time before relying on this backup.
-												<a
-													class="underline"
-													href={resolve('/instances/[id]#console', { id: instance.id })}
-													>Open the console</a
-												>
-											</span>
-											{#if canRestore}
-												<Button
-													variant="outline"
-													size="sm"
-													disabled={acknowledging !== null}
-													onclick={() => acknowledge(archive)}
-												>
-													{acknowledging === archive.id ? 'Acknowledging…' : 'Acknowledge'}
-												</Button>
-											{/if}
-										</div>
+										<BackupAttention
+											{archive}
+											instanceId={instance.id}
+											{canRestore}
+											{acknowledging}
+											onacknowledge={acknowledge}
+										/>
 									{/if}
 									<!-- On a wide screen, placed in the fifth column of the row's first line
 									     whatever follows it in the markup; narrower, on a line of its own.
@@ -818,66 +719,25 @@
 	/>
 {/if}
 
-<DestructiveConfirm
+<StopBackupDialog
 	bind:open={confirmStop}
-	title={`Stop ${instance.name} and back up?`}
-	description={`${waitOn ? `The server stops once every player has left, or after ${deferral(Number(waitSeconds))} at the latest.` : 'Connected players are disconnected while the server saves the world and stops.'} It starts again once the backup is written.${consistentRemoval ? ` ${consistentRemoval}` : ''}`}
-	confirmLabel="Stop and back up"
+	{instance}
+	bind:wait={waitOn}
+	bind:seconds={waitSeconds}
+	removal={consistentRemoval}
+	canReadStats={allowed.includes(actions.statsRead)}
 	onconfirm={takeRunning}
->
-	<PlayerWaitFields
-		instanceId={instance.id}
-		open={confirmStop}
-		canReadStats={allowed.includes(actions.statsRead)}
-		bind:enabled={waitOn}
-		bind:seconds={waitSeconds}
-	/>
-</DestructiveConfirm>
-<!--
-	A restore replaces the entire world-save directory, but what is there is archived first and
-	the result offers Undo, so a click confirms it. A running server is stopped first for a member who may
-	stop it, and started again when they leave the switch on.
--->
-<DestructiveConfirm
+/>
+<RestoreBackupDialog
 	bind:open={restoreOpen}
-	title="Restore the backup from {restoring ? when(restoring.created_at) : ''}?"
-	description="{restoreStops
-		? 'Players are disconnected while the server stops. '
-		: ''}Every world on this server is replaced by this backup; mods and player lists are not. What is there now is backed up first.{restoreStops &&
-	canStart
-		? ''
-		: ' The server stays stopped.'}"
-	confirmLabel={restoreStops ? 'Stop and restore' : 'Restore backup'}
+	{restoring}
+	stops={restoreStops}
+	{canStart}
+	bind:startAfter
+	{rolling}
 	onconfirm={restore}
->
-	{#if restoreStops && canStart}
-		<div class="flex items-center gap-2">
-			<Switch id="restore-start" bind:checked={startAfter} />
-			<Label for="restore-start" class="font-normal">Start the server again when done</Label>
-		</div>
-	{/if}
-	{#if restoring?.mods_match_current === false}
-		{@const setup = restoring.matching_setups?.[0]}
-		<div
-			class={['grid justify-items-start gap-2 rounded-md border p-3 text-sm', warningBox]}
-			data-testid="restore-mods-warning"
-		>
-			<span>This world was played with other mods than are installed now.</span>
-			{#if setup}
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={rolling}
-					onclick={() => {
-						if (!restoring) return;
-						restoreOpen = false;
-						rollingBack = { archiveId: restoring.id, setup };
-					}}>Roll back to {setup.name} with this world instead</Button
-				>
-			{/if}
-		</div>
-	{/if}
-</DestructiveConfirm>
+	onrollback={(archiveId, setup) => (rollingBack = { archiveId, setup })}
+/>
 
 <!--
 	F5 again: deleting an archive is not recoverable, so it is named in full and something is

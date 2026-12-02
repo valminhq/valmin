@@ -1,4 +1,5 @@
-import type { Backup } from '#lib/api/backups.js';
+import type { Backup, BackupRemoval } from '#lib/api/backups.js';
+import { formatInstant } from '#lib/format.js';
 
 /** The archives an operator would recover from. Either is null when the list holds none. */
 export interface RecoveryPoints {
@@ -43,4 +44,27 @@ export function backupAge(createdAt: string, now: number): string {
 		if (seconds >= size) return relative.format(-Math.floor(seconds / size), unit);
 	}
 	return 'just now';
+}
+
+/** What retention deletes when the next backup is taken, said in one sentence, or ''. */
+export function removalNote(removals: BackupRemoval[]): string {
+	if (removals.length === 0) return '';
+	const newest = formatInstant(removals[0].created_at);
+	return removals.length === 1
+		? `Retention then removes the backup from ${newest}.`
+		: `Retention then removes ${removals.length} backups, the newest from ${newest}.`;
+}
+
+/** The backups picked to compare once id is ticked or unticked: at most the two most recently
+ * ticked, so a third tick replaces the oldest. picks are the earlier picks still listed. */
+export function pickTwo(picks: string[], change: { id: string; on: boolean }): string[] {
+	const rest = picks.filter((id) => id !== change.id);
+	return change.on ? [...rest, change.id].slice(-2) : rest;
+}
+
+/** Why a backup a restore link named is not shown: older than the pages loaded, or gone. */
+export function missingRestore(more: boolean): string {
+	return more
+		? 'That backup is older than the ones shown. Load more to find it.'
+		: 'That backup is no longer kept, so it cannot be restored.';
 }

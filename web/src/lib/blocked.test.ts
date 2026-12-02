@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { CommandCapabilities } from '#lib/api/instances.js';
 import type { SetupPreview } from '#lib/api/setups.js';
-import { importBlocked, rollbackBlocked, rollbackDescription, worldToolBlocked } from './blocked';
+import {
+	backupBusy,
+	importBlocked,
+	restoreBlocked,
+	rollbackBlocked,
+	rollbackDescription,
+	worldToolBlocked
+} from './blocked';
 
 describe('importBlocked', () => {
 	it.each([
@@ -154,5 +161,33 @@ describe('worldToolBlocked', () => {
 		const got = worldToolBlocked('upgrade_world', { ...base, ...o });
 		if (want === null) expect(got).toBeNull();
 		else expect(got?.text).toMatch(new RegExp(`^${want}`));
+	});
+});
+
+describe('backupBusy', () => {
+	it.each([
+		[
+			{ running: true, state: 'stopped' },
+			'A job is running on this server. Wait for it to finish.'
+		],
+		[{ running: false, state: 'running' }, null],
+		[{ running: false, state: 'stopped' }, null],
+		[{ running: false, state: 'starting' }, 'This server is starting.']
+	] as const)('%j', (o, want) => {
+		expect(backupBusy(o)).toBe(want);
+	});
+});
+
+describe('restoreBlocked', () => {
+	it.each([
+		[{ busy: 'Busy.', state: 'stopped', stopsFirst: true }, 'Busy.'],
+		[{ busy: null, state: 'stopped', stopsFirst: false }, null],
+		[{ busy: null, state: 'running', stopsFirst: true }, null],
+		[
+			{ busy: null, state: 'running', stopsFirst: false },
+			'Stop this server to restore a world into it.'
+		]
+	] as const)('%j', (o, want) => {
+		expect(restoreBlocked(o)).toBe(want);
 	});
 });
