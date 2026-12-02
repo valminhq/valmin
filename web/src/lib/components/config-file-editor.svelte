@@ -29,12 +29,13 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import RestartNotice from '#lib/components/restart-notice.svelte';
 	import SaveBar from '#lib/components/save-bar.svelte';
 	import ConfigSetting from '#lib/components/config-setting.svelte';
 	import ConfigRaw from '#lib/components/config-raw.svelte';
+	import ConfigReviewDialog from '#lib/components/config-review-dialog.svelte';
+	import ValueChanges from '#lib/components/value-changes.svelte';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Search from '@lucide/svelte/icons/search';
@@ -258,9 +259,10 @@
 		tab = 'form';
 	}
 
-	function show(value: ConfigValue): string {
-		if (typeof value === 'boolean') return value ? 'on' : 'off';
-		return String(value) || 'empty';
+	/** Shows the raw editor, mounting it the first time. */
+	function openRaw() {
+		rawOpened = true;
+		tab = 'raw';
 	}
 </script>
 
@@ -327,17 +329,12 @@
 							{differences.length}
 							{differences.length === 1 ? 'setting differs' : 'settings differ'} from {chosenLabel}
 						</summary>
-						<ul class="mt-3 grid max-h-64 gap-3 overflow-y-auto">
-							{#each differences as field (field)}
-								<li class="grid gap-0.5">
-									<span class="font-mono text-xs text-muted-foreground">{field}</span>
-									<span class="flex flex-wrap items-baseline gap-2">
-										<span class="text-muted-foreground line-through">{show(refValues[field])}</span>
-										<span class="font-medium">{show(original[field])}</span>
-									</span>
-								</li>
-							{/each}
-						</ul>
+						<ValueChanges
+							fields={differences}
+							before={refValues}
+							after={original}
+							class="mt-3 grid max-h-64 gap-3 overflow-y-auto"
+						/>
 					</details>
 
 					<div class="flex flex-wrap gap-2">
@@ -352,15 +349,7 @@
 						{#if canRaw && chosen}
 							<!-- This list is by setting; a changed comment or a reshaped file is visible
 							     only line by line, in the raw view. -->
-							<Button
-								variant="ghost"
-								size="sm"
-								disabled={changed.length > 0}
-								onclick={() => {
-									rawOpened = true;
-									tab = 'raw';
-								}}
-							>
+							<Button variant="ghost" size="sm" disabled={changed.length > 0} onclick={openRaw}>
 								Compare as text
 							</Button>
 						{/if}
@@ -420,10 +409,7 @@
 					: 'border-b-transparent text-muted-foreground hover:text-foreground enabled:hover:text-foreground'}"
 				aria-pressed={tab === 'raw'}
 				disabled={changed.length > 0}
-				onclick={() => {
-					rawOpened = true;
-					tab = 'raw';
-				}}
+				onclick={openRaw}
 			>
 				Raw text
 			</button>
@@ -527,33 +513,4 @@
 	</SaveBar>
 {/if}
 
-<!--
-	The diff, before anything is written. Nothing sends a patch except this dialog's confirm.
--->
-<Dialog.Root bind:open={reviewing}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title
-				>Save {changed.length} {changed.length === 1 ? 'change' : 'changes'}?</Dialog.Title
-			>
-			<Dialog.Description>
-				The rest of the file is untouched, and the version before this save is kept in its history.
-			</Dialog.Description>
-		</Dialog.Header>
-		<ul class="grid max-h-64 gap-3 overflow-y-auto text-sm">
-			{#each changed as field (field)}
-				<li class="grid gap-0.5">
-					<span class="font-mono text-xs text-muted-foreground">{field}</span>
-					<span class="flex flex-wrap items-baseline gap-2">
-						<span class="text-muted-foreground line-through">{show(original[field])}</span>
-						<span class="font-medium">{show(edits[field])}</span>
-					</span>
-				</li>
-			{/each}
-		</ul>
-		<Dialog.Footer>
-			<Button variant="outline" onclick={() => (reviewing = false)}>Cancel</Button>
-			<Button onclick={saveConfirmed}>Save changes</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<ConfigReviewDialog bind:open={reviewing} {changed} {original} {edits} onsave={saveConfirmed} />
