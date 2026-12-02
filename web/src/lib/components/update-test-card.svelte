@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { plural } from '#lib/format.js';
 	import { applyDescription } from '#lib/pre-update.js';
 	import { resolve } from '$app/paths';
 	import {
@@ -59,7 +60,7 @@
 	// leaves the server running.
 	const applyParts = $derived([
 		...(test?.game_newer ? ['the game build'] : []),
-		...(test && test.mod_changes.length > 0 ? [`${test.mod_changes.length} mod updates`] : [])
+		...(test && test.mod_changes.length > 0 ? [plural(test.mod_changes.length, 'mod update')] : [])
 	]);
 	const description = $derived(
 		applyDescription({ parts: applyParts, running: instance.state === 'running' })
@@ -188,7 +189,9 @@
 
 			{#if test.mod_changes.length > 0}
 				<div class="grid gap-2">
-					<p class="text-sm font-medium">{test.mod_changes.length} mod updates on the copy</p>
+					<p class="text-sm font-medium">
+						{plural(test.mod_changes.length, 'mod update')} on the copy
+					</p>
 					<ul class="grid gap-2">
 						{#each test.mod_changes as change (change.full_name)}
 							<li class="rounded-md border px-3 py-2 text-sm">

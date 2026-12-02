@@ -147,7 +147,7 @@ describe('the update test card', () => {
 		expect(await screen.findByText('inst-a update test')).toBeTruthy();
 		const card = document.getElementById('update-test')!;
 		expect(text(card)).toContain('21981590 becomes 22110001');
-		expect(text(card)).toContain('1 mod updates on the copy');
+		expect(text(card)).toContain('1 mod update on the copy');
 		expect(text(card)).toContain('1.0.0 to 1.1.0');
 		expect(text(screen.getByTestId('boot-result'))).toContain('1 mod failed to load on the copy');
 		expect(text(screen.getByTestId('boot-result'))).toContain('Could not load [Mod 1.1.0]');
@@ -215,6 +215,7 @@ describe('the update test card', () => {
 		const dialog = await screen.findByRole('dialog');
 		expect(text(dialog)).toContain('The server is stopped, with its world saved.');
 		expect(text(dialog)).toContain('The server is started again.');
+		expect(text(dialog)).toContain('the game build and 1 mod update.');
 		expect(text(dialog)).toContain('The copy is deleted.');
 		expect(daemon.requests('POST', '/instances/inst-a/update-test/apply')).toHaveLength(0);
 
