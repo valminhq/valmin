@@ -1,11 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import type { ManifestPreview, TemplateCatalogue } from '#lib/api/manifest.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instanceList } from '#lib/state/instances.svelte.js';
-import { FakeDaemon, gameOptions, instance, job, permissions } from '#lib/testing/daemon.js';
-import { socket } from '#lib/testing/socket.js';
+import { gameOptions, instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import Page from './+page.svelte';
 import { flush } from '#lib/testing/interact.js';
 
@@ -63,24 +62,15 @@ const catalogue: TemplateCatalogue = {
 	problems: [{ source, path: 'templates/broken/template.yaml', detail: 'name is missing' }]
 };
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	session.permissions = permissions('inst-a', [], [actions.create]);
 	daemon.on('GET', '/game/options', () => Response.json(gameOptions()));
 	daemon.on('GET', '/templates', () => Response.json(catalogue));
 	daemon.on('POST', '/instances/manifest/preview', () => Response.json(preview));
 	daemon.on('POST', '/instances/import', () => Response.json(job()));
 	daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
-});
-
-afterEach(() => {
-	session.permissions = null;
-	instanceList.release();
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 describe('Import from a template code', () => {

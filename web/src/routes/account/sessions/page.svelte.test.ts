@@ -1,13 +1,14 @@
 import { render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DeviceSession } from '#lib/api/sessions.js';
-import { FakeDaemon, envelope } from '#lib/testing/daemon.js';
+import { envelope } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function device(overrides: Partial<DeviceSession> = {}): DeviceSession {
 	return {
@@ -20,15 +21,6 @@ function device(overrides: Partial<DeviceSession> = {}): DeviceSession {
 		...overrides
 	};
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	vi.unstubAllGlobals();
-});
 
 describe('the signed-in devices screen', () => {
 	it('lists every session and marks this browser, which cannot be signed out here', async () => {

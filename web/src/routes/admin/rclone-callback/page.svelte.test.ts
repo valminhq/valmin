@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { envelope, FakeDaemon, permissions } from '#lib/testing/daemon.js';
+import { envelope, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import Page from './+page.svelte';
 
 const app = vi.hoisted(() => ({
@@ -16,7 +17,7 @@ vi.mock('$app/paths', () => ({
 }));
 
 const advancePath = '/admin/rclone-setups/setup-1/advance';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function arrive(query: string) {
 	app.page.url = new URL('http://localhost/admin/rclone-callback?' + query);
@@ -25,14 +26,7 @@ function arrive(query: string) {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	vi.mocked(goto).mockClear();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the rclone authorization callback', () => {

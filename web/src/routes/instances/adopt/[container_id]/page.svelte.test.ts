@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions, type AdoptionPreview } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, gameOptions, job, permissions } from '#lib/testing/daemon.js';
+import { gameOptions, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -17,7 +18,7 @@ vi.mock('$app/state', () => ({
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const found: AdoptionPreview = {
 	container_id: 'c0ffee',
@@ -47,14 +48,7 @@ async function type(label: string, value: string) {
 const adopts = () => daemon.requests('POST', '/orphans/c0ffee');
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	vi.mocked(goto).mockClear();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the orphan adoption screen', () => {

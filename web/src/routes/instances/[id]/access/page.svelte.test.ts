@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Grant, GrantPage, GrantRole, ReplaceGrant } from '#lib/api/grants.js';
 import { actions } from '#lib/api/instances.js';
 import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, permissions } from '#lib/testing/daemon.js';
+import { instance, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -87,7 +88,7 @@ const catalogue = (items: Grant[]): GrantPage => ({
 const held = permissions('inst-a', [], [actions.grantsManage]);
 const path = '/instances/inst-a/grants';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 /** Serves the page: alice and bob hold grants, carol and dave do not, root is an administrator. */
 function serve(users: User[] = []) {
@@ -164,14 +165,7 @@ async function options(trigger: HTMLElement): Promise<string[]> {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	serve();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('unsaved edits while another person changes', () => {

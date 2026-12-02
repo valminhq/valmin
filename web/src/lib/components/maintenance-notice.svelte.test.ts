@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Schedule } from '#lib/api/schedules.js';
-import { FakeDaemon, schedule as scheduleRow } from '#lib/testing/daemon.js';
+import { schedule as scheduleRow } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import MaintenanceNotice from './maintenance-notice.svelte';
@@ -12,7 +13,7 @@ vi.mock('#lib/format.js', async (importOriginal) => ({
 	viewerZone: () => 'Europe/Kyiv'
 }));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 let rows: Schedule[] = [];
 
 const schedule = (overrides: Partial<Schedule> = {}) =>
@@ -32,16 +33,9 @@ const held = (overrides: Partial<Schedule> = {}) =>
 
 beforeEach(() => {
 	rows = [];
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/schedules', () =>
 		Response.json({ items: rows, next_cursor: null, timezone: 'UTC' })
 	);
-});
-
-afterEach(() => {
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 describe('the maintenance notice', () => {

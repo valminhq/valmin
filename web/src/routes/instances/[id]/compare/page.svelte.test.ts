@@ -1,15 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions, type Instance } from '#lib/api/instances.js';
 import type { InstanceManifest, ManifestConfig, ManifestLaunch } from '#lib/api/manifest.js';
 import type { InstalledMod } from '#lib/api/mods.js';
 import type { MyPermissions } from '#lib/api/types.js';
-import { instanceList } from '#lib/state/instances.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, launch, grants } from '#lib/testing/daemon.js';
+import { instance, launch, grants } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { text } from '#lib/testing/interact.js';
-import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
 const app = vi.hoisted(() => ({
@@ -62,7 +61,7 @@ interface Server {
 	configs?: ManifestConfig[];
 }
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function serve(server: Server) {
 	daemon.on('GET', `/instances/${server.id}`, () =>
@@ -125,16 +124,7 @@ const row = (header: string) => {
 const squash = (cells: string[]) => cells.map((cell) => cell.replace(/\s+/g, ''));
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	vi.mocked(goto).mockClear();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	instanceList.release();
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 describe('the compare screen', () => {

@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Grant, GrantPage, GrantRole } from '#lib/api/grants.js';
 import type { Role, User } from '#lib/api/types.js';
-import { FakeDaemon, envelope, instance } from '#lib/testing/daemon.js';
+import { envelope, instance } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { choose, click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 let users: User[];
 
 function user(id: string, username: string, overrides: Partial<User> = {}): User {
@@ -113,13 +114,7 @@ async function create(username: string, role: 'Member' | 'Administrator') {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	serve();
-});
-
-afterEach(() => {
-	vi.unstubAllGlobals();
 });
 
 describe('server access on each user', () => {

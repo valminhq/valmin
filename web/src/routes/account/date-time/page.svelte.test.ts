@@ -1,16 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { viewerZone } from '#lib/format.js';
 import type { User } from '#lib/api/types.js';
 import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon } from '#lib/testing/daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const ada: User = {
 	id: 'u-1',
@@ -27,15 +27,8 @@ const ada: User = {
 };
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	session.user = ada;
 	daemon.on('PATCH', '/me', (req) => Response.json({ ...ada, ...(req.body as Partial<User>) }));
-});
-
-afterEach(() => {
-	session.user = null;
-	vi.unstubAllGlobals();
 });
 
 const zoneInput = () => screen.getByLabelText('Time zone') as HTMLInputElement;

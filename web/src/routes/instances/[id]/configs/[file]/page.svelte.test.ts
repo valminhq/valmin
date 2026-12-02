@@ -4,7 +4,8 @@ import { page } from '$app/state';
 import type { ConfigCopy, ConfigRevision, ConfigSchema, ConfigSetting } from '#lib/api/configs.js';
 import { actions, type Instance } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance, permissions, textResource } from '#lib/testing/daemon.js';
+import { envelope, instance, permissions, textResource } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
@@ -18,7 +19,7 @@ vi.mock('$app/state', () => ({
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const path = '/instances/inst-a/configs/Author.Sailing.cfg';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function setting(overrides: Partial<ConfigSetting> = {}): ConfigSetting {
 	return {
@@ -104,17 +105,6 @@ async function typeNumber(label: string, value: string) {
 	input.value = value;
 	await fireEvent.input(input);
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	socket.reset();
-	vi.unstubAllGlobals();
-});
 
 describe('the config editor', () => {
 	it('keeps unsaved edits across a reconnect and re-reads only the server row', async () => {

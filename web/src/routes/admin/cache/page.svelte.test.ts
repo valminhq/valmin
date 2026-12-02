@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CacheInventory, Leftover } from '#lib/api/admin.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, job, permissions } from '#lib/testing/daemon.js';
+import { envelope, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -60,11 +61,9 @@ const leftover: Leftover = {
 	size_bytes: 8 * 1024 ** 2
 };
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/admin/cache', () => Response.json(inventory));
 	daemon.on('GET', '/admin/leftovers', () => Response.json({ items: [] }));
 	daemon.on('POST', '/admin/cache/prune', () =>
@@ -73,11 +72,6 @@ beforeEach(() => {
 	daemon.on('GET', '/jobs/job-1', () =>
 		Response.json(job({ kind: 'cache_prune', status: 'succeeded', message: 'freed 2.0 MiB' }))
 	);
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the cache screen', () => {

@@ -1,15 +1,16 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DiagnosticsReport } from '#lib/api/admin.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, job, permissions } from '#lib/testing/daemon.js';
+import { job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const report: DiagnosticsReport = {
 	generated_at: '2026-09-24T12:00:00Z',
@@ -45,14 +46,7 @@ async function open(global: string[]) {
 	render(Page);
 }
 
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
 afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 	vi.unstubAllEnvs();
 });
 

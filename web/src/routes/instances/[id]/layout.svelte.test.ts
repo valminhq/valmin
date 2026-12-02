@@ -1,12 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { actions, type Instance } from '#lib/api/instances.js';
-import { instanceList } from '#lib/state/instances.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import type { Job } from '#lib/api/types.js';
-import { FakeDaemon, instance, job, grants } from '#lib/testing/daemon.js';
+import { instance, job, grants } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Layout from './+layout.svelte';
@@ -29,7 +29,7 @@ const servers = [
 	instance({ id: 'inst-c', name: 'Scratch' })
 ];
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 let jobs: Job[] = [];
 
 async function open(
@@ -54,8 +54,6 @@ async function open(
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	session.user = {
 		id: 'u-test',
 		username: 'ada',
@@ -70,14 +68,6 @@ beforeEach(() => {
 		date_order: ''
 	};
 	vi.mocked(goto).mockClear();
-});
-
-afterEach(() => {
-	session.user = null;
-	session.permissions = null;
-	instanceList.release();
-	socket.reset();
-	vi.unstubAllGlobals();
 });
 
 describe('the server switcher', () => {

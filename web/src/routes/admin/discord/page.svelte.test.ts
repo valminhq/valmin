@@ -1,14 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DiscordSettings } from '#lib/api/admin.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { discardUnsaved, hasUnsaved } from '#lib/state/dirty.svelte.js';
-import { FakeDaemon, instance, permissions } from '#lib/testing/daemon.js';
+import { instance, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function settings(overrides: Partial<DiscordSettings> = {}): DiscordSettings {
 	return {
@@ -48,16 +49,6 @@ async function open(global: string[], row = settings()) {
 function save() {
 	return click(screen.getByRole('button', { name: 'Save Discord settings' }));
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the Discord bot screen', () => {
 	it('registers no unsaved work on opening a bot never set up, in a zone other than UTC', async () => {

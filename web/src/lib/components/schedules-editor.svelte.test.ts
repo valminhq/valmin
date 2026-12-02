@@ -1,16 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { kindLabel, type Schedule } from '#lib/api/schedules.js';
 import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import {
-	FakeDaemon,
-	envelope,
-	instance,
-	permissions,
-	schedule as scheduleRow
-} from '#lib/testing/daemon.js';
+import { envelope, instance, permissions, schedule as scheduleRow } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { choose, click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import SchedulesEditor from './schedules-editor.svelte';
@@ -25,7 +20,7 @@ vi.mock('#lib/format.js', async (importOriginal) => ({
 	viewerZone: () => zones.viewer
 }));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const schedule = (overrides: Partial<Schedule> = {}) =>
 	scheduleRow({
@@ -60,14 +55,6 @@ const upcoming = () =>
 
 beforeEach(() => {
 	zones.viewer = 'Asia/Kolkata';
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	socket.reset();
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the schedules editor', () => {

@@ -1,14 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RemoteDestination, RemoteSummary } from '#lib/api/remote-backups.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, permissions } from '#lib/testing/daemon.js';
+import { permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const summary: RemoteSummary = {
 	destination_id: 'dest-1',
@@ -45,16 +46,6 @@ async function open(global: string[], row: RemoteDestination | null = destinatio
 	if (global.includes(actions.panelSettings))
 		await screen.findByRole('button', { name: 'Save destination' });
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the remote backup destination screen', () => {
 	// Any socket topic error re-reads the permissions; one that fails must not cost the admin
