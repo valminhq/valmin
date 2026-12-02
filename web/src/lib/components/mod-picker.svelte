@@ -8,11 +8,12 @@
 	 * host's vocabulary and reach this file as catalogue fields; nothing about placement,
 	 * loaders or the game is decided on this side (`02 §2.1`).
 	 */
-	import { mods, sourceBadge, sourceLabel, sourceText, type ModSummary } from '#lib/api/mods.js';
+	import { mods, sourceText, type ModSummary } from '#lib/api/mods.js';
 	import { latestCall } from '#lib/latest.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import SourceBadge from '#lib/components/source-badge.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import Search from '@lucide/svelte/icons/search';
@@ -103,9 +104,7 @@
 							>
 								{mod.latest_version}
 							</span>
-							<Badge variant="outline" class={sourceBadge[mod.source]}>
-								{sourceLabel[mod.source] ?? mod.source}
-							</Badge>
+							<SourceBadge source={mod.source} />
 						</div>
 						{#if mod.is_deprecated}
 							<span class="text-xs text-destructive"> The author marked this deprecated. </span>
@@ -156,9 +155,7 @@
 						<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
 							<span class="font-medium">{mod.name}</span>
 							<span class="text-sm text-muted-foreground">by {mod.namespace}</span>
-							<Badge variant="outline" class={sourceBadge[mod.source]}>
-								{sourceLabel[mod.source] ?? mod.source}
-							</Badge>
+							<SourceBadge source={mod.source} />
 							{#if mod.is_deprecated}
 								<Badge variant="destructive">deprecated</Badge>
 							{/if}
