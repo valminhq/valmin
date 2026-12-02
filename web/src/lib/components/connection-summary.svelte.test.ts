@@ -1,24 +1,18 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, instance, permissions } from '#lib/testing/daemon.js';
+import { envelope, instance, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, flush } from '#lib/testing/interact.js';
 import ConnectionSummary from './connection-summary.svelte';
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const reads = (id = 'inst-a') => daemon.requests('GET', `/instances/${id}/password`);
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/instances/inst-a/password', () => Response.json({ password: 'hunter22' }));
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the password row', () => {

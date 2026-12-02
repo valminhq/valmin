@@ -1,15 +1,10 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import type { Finding } from '#lib/api/instances.js';
-import { FakeDaemon } from '#lib/testing/daemon.js';
 import StartupDiagnosis from './startup-diagnosis.svelte';
 
-let daemon: FakeDaemon;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
+const daemon = useDaemon();
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { goto } from '$app/navigation';
 import { leave } from '#lib/nav.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon } from '#lib/testing/daemon.js';
 import { click } from '#lib/testing/interact.js';
 import AppHeader from './app-header.svelte';
 
@@ -14,11 +14,9 @@ vi.mock('#lib/nav.js', async (original) => ({
 	leave: vi.fn()
 }));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	vi.mocked(goto).mockReset();
 	vi.mocked(leave).mockReset();
 	session.ended = false;

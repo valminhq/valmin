@@ -7,7 +7,14 @@ import type { ModSummary } from '#lib/api/mods.js';
 import type { Job } from '#lib/api/types.js';
 import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, envelope, gameOptions, job, permissions } from '#lib/testing/daemon.js';
+import {
+	FakeDaemon,
+	envelope,
+	gameOptions,
+	job,
+	permissions,
+	modSummary
+} from '#lib/testing/daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
 
@@ -16,23 +23,6 @@ vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 let daemon: FakeDaemon;
 
-function summary(overrides: Partial<ModSummary> = {}): ModSummary {
-	return {
-		full_name: 'Author-Farming',
-		source: 'thunderstore',
-		namespace: 'Author',
-		name: 'Farming',
-		description: 'Crops.',
-		latest_version: '2.1.0',
-		downloads: 1200,
-		rating: 5,
-		is_deprecated: false,
-		categories: [],
-		icon_url: '',
-		...overrides
-	};
-}
-
 /** Answers GET /jobs/{id} with whatever `jobs` holds for that id when it is asked. */
 function jobs(state: Record<string, Partial<Job>>) {
 	for (const id of Object.keys(state)) {
@@ -40,7 +30,7 @@ function jobs(state: Record<string, Partial<Job>>) {
 	}
 }
 
-async function open(global: string[] = [actions.create], catalogue: ModSummary[] = [summary()]) {
+async function open(global: string[] = [actions.create], catalogue: ModSummary[] = [modSummary()]) {
 	daemon.on('GET', '/game/options', () => Response.json(gameOptions()));
 	daemon.on('GET', '/mods/search', () =>
 		Response.json({ items: catalogue, next_cursor: null, synced_at: null, registries: [] })
@@ -209,7 +199,7 @@ describe('the create wizard’s mods', () => {
 	// One package on both registries is two rows; keyed on the name alone, Svelte throws.
 	// The wizard searches every registry and offers no switch.
 	it('lists a package carried by both registries as two rows, with no registry switch', async () => {
-		await open([actions.create], [summary(), summary({ source: 'hexium' })]);
+		await open([actions.create], [modSummary(), modSummary({ source: 'hexium' })]);
 
 		expect(await screen.findAllByRole('button', { name: /Add/ })).toHaveLength(2);
 		expect(screen.queryByRole('group', { name: 'Mod registry' })).toBeNull();
@@ -217,13 +207,13 @@ describe('the create wizard’s mods', () => {
 });
 
 describe('the create wizard’s custom seed', () => {
-	const seedMod = summary({
+	const seedMod = modSummary({
 		full_name: 'DeeJay-CustomSeed',
 		namespace: 'DeeJay',
 		name: 'CustomSeed',
 		latest_version: '1.0.0'
 	});
-	const pack = summary({
+	const pack = modSummary({
 		full_name: 'Author-Pack',
 		namespace: 'Author',
 		name: 'Pack',

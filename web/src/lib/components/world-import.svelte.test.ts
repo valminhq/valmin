@@ -1,15 +1,16 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click } from '#lib/testing/interact.js';
-import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import WorldImport from './world-import.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const upload = '/instances/inst-a/worlds/import';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function open(held: string[], row: Instance = instance()) {
 	session.permissions = permissions('inst-a', held);
@@ -39,15 +40,8 @@ async function confirmImport(world = 'MyWorld') {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('POST', upload, () => Response.json(job(), { status: 202 }));
 	daemon.on('GET', '/jobs/job-1', () => Response.json(job({ message: 'Archiving the old world' })));
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the world import panel', () => {

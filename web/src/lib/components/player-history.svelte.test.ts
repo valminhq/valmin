@@ -1,17 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { FakeDaemon, envelope } from '#lib/testing/daemon.js';
+import { envelope } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { socket } from '#lib/testing/socket.js';
 import PlayerHistory from './player-history.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const path = '/instances/inst-a/players/history';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/instances/inst-a/stats', () => Response.json({ available: false }));
 });
 

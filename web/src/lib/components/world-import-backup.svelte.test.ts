@@ -1,15 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click, flush } from '#lib/testing/interact.js';
-import { FakeDaemon, backup, instance, job } from '#lib/testing/daemon.js';
+import { backup, instance, job } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import WorldImportBackup from './world-import-backup.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const target = '/instances/inst-a/worlds/import-backup';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 /** What the signed-in user holds: import on the target, download on the other server, and
  * the administrator's adopt action when admin is set. */
@@ -42,8 +43,6 @@ async function confirmImport(world = 'MyWorld') {
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
 	daemon.on('GET', '/instances', () =>
 		Response.json({
 			items: [instance(), instance({ id: 'inst-b', name: 'Valheim B' })],
@@ -71,11 +70,6 @@ beforeEach(() => {
 	);
 	daemon.on('POST', target, () => Response.json(job(), { status: 202 }));
 	daemon.on('GET', '/jobs/job-1', () => Response.json(job({ message: 'Archiving the old world' })));
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the import from a backup panel', () => {

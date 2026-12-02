@@ -1,29 +1,18 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { actions, type Instance, type UpdateStatus, type UpdateTest } from '#lib/api/instances.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { actions, type Instance, type UpdateTest } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions, updateStatus } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import UpdateTestCard from './update-test-card.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 const admin = [actions.view, actions.clone, actions.gameUpdate, actions.modsManage];
-
-function status(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
-	return {
-		installed_build_id: '21981590',
-		public_build_id: '22110001',
-		branch: 'public',
-		branch_build_id: '22110001',
-		observed_at: '2026-09-24T08:00:00Z',
-		update_available: true,
-		...overrides
-	};
-}
 
 function report(overrides: Partial<UpdateTest> = {}): UpdateTest {
 	return {
@@ -68,15 +57,8 @@ async function open(
 }
 
 beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-	daemon.on('GET', '/instances/inst-a/update-status', () => Response.json(status()));
+	daemon.on('GET', '/instances/inst-a/update-status', () => Response.json(updateStatus()));
 	daemon.on('GET', '/instances/inst-a/jobs', () => Response.json({ items: [], next_cursor: null }));
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
 });
 
 describe('the update test card', () => {
@@ -100,7 +82,7 @@ describe('the update test card', () => {
 
 	it('does not offer the game build when the server already has the newest one', async () => {
 		daemon.on('GET', '/instances/inst-a/update-status', () =>
-			Response.json(status({ update_available: false }))
+			Response.json(updateStatus({ update_available: false }))
 		);
 		await open(admin, null);
 

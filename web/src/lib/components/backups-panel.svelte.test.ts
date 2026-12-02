@@ -4,7 +4,8 @@ import type { Backup, BackupRemoval } from '#lib/api/backups.js';
 import { actions, type Instance, type WorldOnDisk } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click, flush, text } from '#lib/testing/interact.js';
-import { FakeDaemon, backup, instance, job, permissions } from '#lib/testing/daemon.js';
+import { backup, instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import BackupsPanel from './backups-panel.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
@@ -23,7 +24,7 @@ vi.mock('$app/state', () => ({
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 
 const list = '/instances/inst-a/backups';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function world(overrides: Partial<WorldOnDisk> = {}): WorldOnDisk {
 	return {
@@ -143,16 +144,6 @@ async function confirmTyping(name: string, confirmLabel: string) {
 	});
 	await click(confirm);
 }
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the backups panel', () => {
 	// Four capabilities, each gating its own control, and retention is instance.settings

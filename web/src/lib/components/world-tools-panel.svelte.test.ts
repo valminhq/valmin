@@ -1,16 +1,17 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { FakeDaemon, instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
-import { socket } from '#lib/testing/socket.js';
+
 import WorldToolsPanel from './world-tools-panel.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const capsPath = '/instances/inst-a/capabilities';
-let daemon: FakeDaemon;
+const daemon = useDaemon();
 
 function capabilities(tools: { upgrade_world: boolean; fresh_world: boolean }, rcon = true) {
 	daemon.on('GET', capsPath, () =>
@@ -41,17 +42,6 @@ async function open(
 }
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	socket.reset();
-	session.permissions = null;
-	vi.unstubAllGlobals();
-});
 
 describe('the world tools panel', () => {
 	it('is not shown to someone who may not run world tools', async () => {

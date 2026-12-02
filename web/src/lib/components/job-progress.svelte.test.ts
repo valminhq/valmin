@@ -1,22 +1,13 @@
 import { render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeDaemon, job } from '#lib/testing/daemon.js';
+import { describe, expect, it, vi } from 'vitest';
+import { job } from '#lib/testing/daemon.js';
+import { useDaemon } from '#lib/testing/use-daemon.js';
 import { socket } from '#lib/testing/socket.js';
 import JobProgress from './job-progress.svelte';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
-let daemon: FakeDaemon;
-
-beforeEach(() => {
-	daemon = new FakeDaemon();
-	daemon.install();
-});
-
-afterEach(() => {
-	socket.reset();
-	vi.unstubAllGlobals();
-});
+const daemon = useDaemon();
 
 const done = {
 	type: 'job' as const,
