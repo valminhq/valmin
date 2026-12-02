@@ -1,10 +1,10 @@
 <script lang="ts">
+	import SwitchRow from '#lib/components/switch-row.svelte';
 	import { untrack } from 'svelte';
 	import { instances } from '#lib/api/instances.js';
 	import { deferral, deferralChoices, maxWaitSeconds } from '#lib/api/schedules.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 
 	let {
 		instanceId,
@@ -63,10 +63,12 @@
 	count as players being connected, so it says so when the count is unknown.
 -->
 <div class="grid gap-3">
-	<div class="flex items-center justify-between gap-4">
-		<Label for="{uid}-wait">Wait until no players are connected</Label>
-		<Switch id="{uid}-wait" bind:checked={enabled} onCheckedChange={() => (touched = true)} />
-	</div>
+	<SwitchRow
+		id="{uid}-wait"
+		label="Wait until no players are connected"
+		bind:checked={enabled}
+		onCheckedChange={() => (touched = true)}
+	/>
 	{#if enabled}
 		<div class="grid gap-2">
 			<Label for="{uid}-wait-max">Wait at most</Label>
