@@ -17,6 +17,25 @@ export function importBlocked(o: { state: InstanceState; busy: boolean }): strin
 	return null;
 }
 
+/** Why a backup that stops the server, or a restore, cannot start, or null. running is a job
+ * the backups panel started still running or being sent. */
+export function backupBusy(o: { running: boolean; state: InstanceState }): string | null {
+	if (o.running) return 'A job is running on this server. Wait for it to finish.';
+	if (o.state !== 'running' && o.state !== 'stopped') return stateSentence(o.state);
+	return null;
+}
+
+/** Why a restore cannot start, or null. A running server is stopped first only when stopsFirst. */
+export function restoreBlocked(o: {
+	busy: string | null;
+	state: InstanceState;
+	stopsFirst: boolean;
+}): string | null {
+	if (o.busy) return o.busy;
+	if (o.state !== 'stopped' && !o.stopsFirst) return 'Stop this server to restore a world into it.';
+	return null;
+}
+
 /** Why a rollback to a saved version cannot start, or null when it can. */
 export function rollbackBlocked(o: {
 	busy: boolean;

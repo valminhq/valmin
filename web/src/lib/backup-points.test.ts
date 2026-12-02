@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Backup } from '#lib/api/backups.js';
-import { backupAge, recoveryPoints } from '#lib/backup-points.js';
+import {
+	backupAge,
+	missingRestore,
+	pickTwo,
+	recoveryPoints,
+	removalNote
+} from '#lib/backup-points.js';
+import { formatInstant } from '#lib/format.js';
 
 function archive(id: string, createdAt: string, consistent: boolean): Backup {
 	return {
@@ -114,4 +121,44 @@ describe('backupAge', () => {
 	for (const [name, createdAt, want] of cases) {
 		it(name, () => expect(backupAge(createdAt, now)).toBe(want));
 	}
+});
+
+describe('removalNote', () => {
+	const at = '2026-09-01T10:00:00Z';
+	it('says nothing when nothing is removed', () => {
+		expect(removalNote([])).toBe('');
+	});
+	it('names the one backup removed', () => {
+		expect(removalNote([{ id: 'a', created_at: at }])).toBe(
+			`Retention then removes the backup from ${formatInstant(at)}.`
+		);
+	});
+	it('counts several and names the newest, which comes first', () => {
+		expect(
+			removalNote([
+				{ id: 'a', created_at: at },
+				{ id: 'b', created_at: '2026-08-01T10:00:00Z' }
+			])
+		).toBe(`Retention then removes 2 backups, the newest from ${formatInstant(at)}.`);
+	});
+});
+
+describe('pickTwo', () => {
+	it.each([
+		[[], { id: 'a', on: true }, ['a']],
+		[['a'], { id: 'b', on: true }, ['a', 'b']],
+		[['a', 'b'], { id: 'c', on: true }, ['b', 'c']],
+		[['b', 'a'], { id: 'c', on: true }, ['a', 'c']],
+		[['a', 'b'], { id: 'a', on: false }, ['b']],
+		[['a'], { id: 'a', on: true }, ['a']]
+	])('%j then %j gives %j', (picks, change, want) => {
+		expect(pickTwo(picks, change)).toEqual(want);
+	});
+});
+
+describe('missingRestore', () => {
+	it('points to older pages while there are more', () => {
+		expect(missingRestore(true)).toMatch(/Load more/);
+		expect(missingRestore(false)).toMatch(/no longer kept/);
+	});
 });
