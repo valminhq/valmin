@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { applyDescription } from '#lib/pre-update.js';
 	import { resolve } from '$app/paths';
 	import {
 		actions,
@@ -60,20 +61,9 @@
 		...(test?.game_newer ? ['the game build'] : []),
 		...(test && test.mod_changes.length > 0 ? [`${test.mod_changes.length} mod updates`] : [])
 	]);
-	const applyDescription = $derived.by(() => {
-		const running = instance.state === 'running' && applyParts.length > 0;
-		return [
-			running ? 'The server is stopped, with its world saved.' : '',
-			applyParts.length > 0
-				? `The world is backed up, then the copy's changes are installed: ${applyParts.join(' and ')}.`
-				: 'The copy runs nothing that differs from this server.',
-			running ? 'The server is started again.' : '',
-			'The copy is deleted.',
-			running ? 'If a step fails, the server stays stopped and the copy is kept.' : ''
-		]
-			.filter(Boolean)
-			.join(' ');
-	});
+	const description = $derived(
+		applyDescription({ parts: applyParts, running: instance.state === 'running' })
+	);
 
 	// Only a modded server can be tested and only someone who can test sees the card, so no one
 	// else asks the daemon about it.
@@ -346,7 +336,7 @@
 			bind:open={confirmingApply}
 			name={instance.name}
 			title="Apply the update to {instance.name}?"
-			description={applyDescription}
+			{description}
 			confirmLabel="Apply"
 			onconfirm={apply}
 		/>

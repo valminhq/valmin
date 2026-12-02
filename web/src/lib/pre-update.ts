@@ -22,3 +22,20 @@ export function preUpdateNotice(saves: PreUpdateSaves, change: string): string |
 	}
 	return null;
 }
+
+/** What applying a tested update does, as its confirmation says it. parts names what the copy
+ * installs; a server running when there is something to install is stopped and started again. */
+export function applyDescription(o: { parts: string[]; running: boolean }): string {
+	const running = o.running && o.parts.length > 0;
+	return [
+		running ? 'The server is stopped, with its world saved.' : '',
+		o.parts.length > 0
+			? `The world is backed up, then the copy's changes are installed: ${o.parts.join(' and ')}.`
+			: 'The copy runs nothing that differs from this server.',
+		running ? 'The server is started again.' : '',
+		'The copy is deleted.',
+		running ? 'If a step fails, the server stays stopped and the copy is kept.' : ''
+	]
+		.filter(Boolean)
+		.join(' ');
+}

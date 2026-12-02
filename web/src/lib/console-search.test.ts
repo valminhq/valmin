@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findMatches, splitMatches, type SearchPart } from './console-search';
+import { commandReason, findMatches, splitMatches, type SearchPart } from './console-search';
 
 const lines = [
 	'[Info] Server started',
@@ -80,4 +80,28 @@ describe('splitMatches', () => {
 			expect(parts.map((part) => part.text).join('')).toBe(text);
 		});
 	}
+});
+
+describe('commandReason', () => {
+	const base = { channel: 'rcon', modPackage: undefined, canSend: true, running: true } as const;
+	it.each([
+		{ o: { ...base }, want: 'Commands are sent through the server’s private RCON channel.' },
+		{ o: { ...base, channel: 'none' }, want: 'Install the RCON mod to send commands.' },
+		{
+			o: { ...base, channel: 'none', modPackage: 'Org-Rcon' },
+			want: 'Install Org-Rcon to send commands.'
+		},
+		{ o: { ...base, canSend: false }, want: 'You do not have permission to send commands.' },
+		{ o: { ...base, running: false }, want: 'Start the server before sending a command.' },
+		{
+			o: { ...base, canSend: false, running: false },
+			want: 'You do not have permission to send commands.'
+		},
+		{
+			o: { ...base, channel: 'none', canSend: false, running: false },
+			want: 'Install the RCON mod to send commands.'
+		}
+	] as const)('$want', ({ o, want }) => {
+		expect(commandReason(o)).toBe(want);
+	});
 });

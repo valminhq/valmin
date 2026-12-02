@@ -7,7 +7,7 @@
 		type PlayerHistoryRange,
 		type PlayerObservation
 	} from '#lib/api/players.js';
-	import { playerActivity, type PlayerInterval } from '#lib/player-activity.js';
+	import { formatSpan, intervalText, playerActivity } from '#lib/player-activity.js';
 	import { socket, socketStatus } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { poll } from '#lib/poll.js';
@@ -194,21 +194,6 @@
 	function formatTime(ms: number): string {
 		return formatInstant(ms);
 	}
-	function formatDuration(ms: number): string {
-		if (ms > 0 && ms < 60_000) return '<1 min';
-		const minutes = Math.round(ms / 60_000);
-		if (minutes >= 24 * 60)
-			return `${Math.floor(minutes / (24 * 60))} d ${Math.floor((minutes % (24 * 60)) / 60)} h`;
-		if (minutes < 60) return `${minutes} min`;
-		return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-	}
-	function intervalText(interval: PlayerInterval): string {
-		const count =
-			interval.players === null
-				? 'not observed'
-				: `${interval.players} ${interval.players === 1 ? 'player' : 'players'}`;
-		return `${formatTime(interval.from)} to ${formatTime(interval.to)}: ${count} for ${formatDuration(interval.to - interval.from)}`;
-	}
 	function selectAt(event: PointerEvent) {
 		if (!history || intervals.length === 0) return;
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -293,7 +278,7 @@
 		{:else if history && activity && activity.peak === 0}
 			<!-- Every observed count was zero: one line rather than zero tiles and a flat chart. -->
 			<p class="text-sm text-muted-foreground">
-				Nobody was online in this period. Observation coverage: {formatDuration(activity.knownMs)} ({(
+				Nobody was online in this period. Observation coverage: {formatSpan(activity.knownMs)} ({(
 					activity.coverage * 100
 				).toFixed(1)}%){activity.coverage < 1
 					? ', so someone may have been online unobserved'
@@ -322,7 +307,7 @@
 				<div class="rounded-md border p-3">
 					<p class="text-xs text-muted-foreground">Time with players online</p>
 					<p class="text-xl font-semibold tabular-nums">
-						{activity.knownMs ? formatDuration(activity.activeMs) : '—'}
+						{activity.knownMs ? formatSpan(activity.activeMs) : '—'}
 					</p>
 				</div>
 				<div class="rounded-md border p-3">
@@ -333,10 +318,9 @@
 				</div>
 			</div>
 			<p class="text-sm text-muted-foreground">
-				Observation coverage: {formatDuration(activity.knownMs)} ({(
-					activity.coverage * 100
-				).toFixed(1)}%){activity.coverage < 1 ? ' · summaries are partial' : ''}. Updated {updatedAt ===
-				null
+				Observation coverage: {formatSpan(activity.knownMs)} ({(activity.coverage * 100).toFixed(
+					1
+				)}%){activity.coverage < 1 ? ' · summaries are partial' : ''}. Updated {updatedAt === null
 					? 'unknown'
 					: formatTime(updatedAt)}.
 			</p>
@@ -427,7 +411,7 @@
 			</div>
 			<p class="min-h-12 rounded-md border bg-muted/30 px-3 py-2 text-sm" aria-live="polite">
 				{chosen
-					? intervalText(chosen)
+					? intervalText(chosen, formatTime)
 					: 'Hover, tap, or focus the chart and use arrow keys to inspect an interval.'}
 			</p>
 			<details class="rounded-md border p-3">
@@ -446,9 +430,8 @@
 							{#each tableRows as interval (interval.from)}<tr class="border-t"
 									><td class="py-1 tabular-nums">{formatTime(interval.from)}</td><td
 										class="py-1 tabular-nums">{formatTime(interval.to)}</td
-									><td class="py-1 tabular-nums">{formatDuration(interval.to - interval.from)}</td
-									><td class="py-1"
-										>{interval.players === null ? 'not observed' : interval.players}</td
+									><td class="py-1 tabular-nums">{formatSpan(interval.to - interval.from)}</td><td
+										class="py-1">{interval.players === null ? 'not observed' : interval.players}</td
 									></tr
 								>{/each}
 						</tbody>

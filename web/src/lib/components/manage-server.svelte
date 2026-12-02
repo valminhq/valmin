@@ -1,15 +1,10 @@
 <script lang="ts">
-	import { plural } from '#lib/format.js';
+	import { carried, codeSummary } from '#lib/config-files.js';
 	import { canCompare } from '#lib/nav.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { actions, instances, isTransient, type Instance } from '#lib/api/instances.js';
-	import {
-		manifest,
-		type TemplateCode,
-		type TemplateConfig,
-		type TemplateSetting
-	} from '#lib/api/manifest.js';
+	import { manifest, type TemplateCode } from '#lib/api/manifest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -98,27 +93,6 @@
 	async function includeSecrets(file: string, include: boolean) {
 		withSecrets = include ? [...withSecrets, file] : withSecrets.filter((f) => f !== file);
 		await createCode();
-	}
-
-	/** Whether the code carries a setting: secret-named ones only when their file opts in. */
-	function carried(config: TemplateConfig, setting: TemplateSetting): boolean {
-		return !config.excluded && (!setting.secret || config.secrets_included);
-	}
-
-	/** One line on what the code holds and leaves out. */
-	function codeSummary(t: TemplateCode): string {
-		const parts = [
-			`${t.code.length} characters`,
-			plural(t.mods, 'mod'),
-			plural(t.settings, 'changed setting')
-		];
-		const left = t.configs.filter((c) => c.excluded).length;
-		if (left > 0) parts.push(`${plural(left, 'config file')} left out`);
-		if (t.secrets_left_out > 0)
-			parts.push(`${plural(t.secrets_left_out, 'secret-looking setting')} left out`);
-		if (t.disabled_left_out > 0)
-			parts.push(`${plural(t.disabled_left_out, 'disabled mod')} left out`);
-		return parts.join(' · ');
 	}
 
 	/** Deletes the server, keeping its worlds and backups on disk unless asked not to, and returns

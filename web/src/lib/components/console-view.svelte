@@ -3,7 +3,7 @@
 	import { untrack } from 'svelte';
 	import type { ConsoleBuffer } from '#lib/state/console.svelte.js';
 	import { VirtualList } from '#lib/virtual.svelte.js';
-	import { findMatches, splitMatches } from '#lib/console-search.js';
+	import { findMatches, splitMatches, commandReason } from '#lib/console-search.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import CopyButton from '#lib/components/copy-button.svelte';
@@ -49,16 +49,9 @@
 		}
 	}
 
-	const commandReason = $derived.by(() => {
-		if (commandChannel === 'none') {
-			return commandPackage
-				? `Install ${commandPackage} to send commands.`
-				: 'Install the RCON mod to send commands.';
-		}
-		if (!canSend) return 'You do not have permission to send commands.';
-		if (!running) return 'Start the server before sending a command.';
-		return 'Commands are sent through the server’s private RCON channel.';
-	});
+	const reason = $derived(
+		commandReason({ channel: commandChannel, modPackage: commandPackage, canSend, running })
+	);
 
 	/** Every row is exactly one line: `white-space: pre` with a horizontal scroller, which is
 	 * what a console does anyway. Fixed heights mean the virtualizer never has to measure a
@@ -360,7 +353,7 @@
 			</Button>
 		</form>
 		<p id="console-input-reason" class="text-sm text-muted-foreground">
-			{commandReason}
+			{reason}
 		</p>
 	</div>
 </div>

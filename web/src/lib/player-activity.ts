@@ -67,3 +67,22 @@ export function playerActivity(
 		coverage: to > from ? knownMs / (to - from) : 0
 	};
 }
+
+/** A span of time in minutes, hours and days: "<1 min", "45 min", "2 h 5 min", "3 d 4 h". */
+export function formatSpan(ms: number): string {
+	if (ms > 0 && ms < 60_000) return '<1 min';
+	const minutes = Math.round(ms / 60_000);
+	if (minutes >= 24 * 60)
+		return `${Math.floor(minutes / (24 * 60))} d ${Math.floor((minutes % (24 * 60)) / 60)} h`;
+	if (minutes < 60) return `${minutes} min`;
+	return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** One interval as a sentence, its ends written by time: "<from> to <to>: 2 players for 5 min". */
+export function intervalText(interval: PlayerInterval, time: (ms: number) => string): string {
+	const count =
+		interval.players === null
+			? 'not observed'
+			: `${interval.players} ${interval.players === 1 ? 'player' : 'players'}`;
+	return `${time(interval.from)} to ${time(interval.to)}: ${count} for ${formatSpan(interval.to - interval.from)}`;
+}

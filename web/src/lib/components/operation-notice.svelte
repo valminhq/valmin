@@ -1,11 +1,7 @@
 <script lang="ts">
+	import { stepLabel } from '#lib/job-history.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
-	import {
-		installOutstanding,
-		operations,
-		type Operation,
-		type OperationStep
-	} from '#lib/api/operations.js';
+	import { installOutstanding, operations, type Operation } from '#lib/api/operations.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -41,23 +37,6 @@
 	 * instance's own operator (`09 §3.3`). */
 	const canResume = $derived(session.allowed(instance.id).includes(actions.create));
 	const noInstall = $derived(installOutstanding(operation));
-
-	/** What the step does, in the words the operator chose it in. `mod_install` is the only kind
-	 * that appears more than once, which is what `ref` distinguishes. */
-	function label(step: OperationStep): string {
-		switch (step.kind) {
-			case 'provision':
-				return 'Install the server files';
-			case 'mod_install':
-				return `Install ${step.ref ?? 'a mod'}`;
-			case 'config_apply':
-				return 'Apply the imported configuration';
-			case 'start':
-				return 'Start the server';
-			default:
-				return step.kind;
-		}
-	}
 
 	async function resume() {
 		failure = null;
@@ -130,7 +109,9 @@
 							{:else}
 								<Circle class="size-4 shrink-0 opacity-40" aria-hidden="true" />
 							{/if}
-							<span class={done ? '' : current ? 'font-medium' : 'opacity-60'}>{label(step)}</span>
+							<span class={done ? '' : current ? 'font-medium' : 'opacity-60'}
+								>{stepLabel(step)}</span
+							>
 							<span class="sr-only">
 								{done ? 'done' : current ? 'next' : 'not started'}
 							</span>

@@ -6,7 +6,10 @@ import type {
 	ConfigSetting,
 	ConfigValue
 } from '#lib/api/configs.js';
+import type { TemplateCode } from '#lib/api/manifest.js';
 import {
+	carried,
+	codeSummary,
 	defaultsOf,
 	differingFields,
 	filterConfigs,
@@ -243,5 +246,55 @@ describe('a settings file as form values', () => {
 			(s) => `${s.name}: ${s.settings.map((x) => x.key).join(', ')}`
 		);
 		expect(shown).toEqual(want);
+	});
+});
+
+describe('carried', () => {
+	const setting = { key: 'k', value: 'v', secret: false, suspicious: false };
+	const file = { file: 'a.cfg', excluded: false, secrets_included: false, settings: [] };
+	it.each([
+		{ name: 'a plain setting', excluded: false, secret: false, included: false, want: true },
+		{
+			name: 'a setting of a left-out file',
+			excluded: true,
+			secret: false,
+			included: false,
+			want: false
+		},
+		{ name: 'a secret by default', excluded: false, secret: true, included: false, want: false },
+		{ name: 'a secret its file opts in', excluded: false, secret: true, included: true, want: true }
+	])('$name', ({ excluded, secret, included, want }) => {
+		expect(carried({ ...file, excluded, secrets_included: included }, { ...setting, secret })).toBe(
+			want
+		);
+	});
+});
+
+describe('codeSummary', () => {
+	const code: TemplateCode = {
+		code: 'valmin1:abc',
+		mods: 1,
+		settings: 2,
+		secrets_left_out: 0,
+		disabled_left_out: 0,
+		configs: []
+	};
+	it('counts what the code holds', () => {
+		expect(codeSummary(code)).toBe('11 characters · 1 mod · 2 changed settings');
+	});
+	it('adds only what is left out', () => {
+		expect(
+			codeSummary({
+				...code,
+				secrets_left_out: 1,
+				disabled_left_out: 2,
+				configs: [
+					{ file: 'a.cfg', excluded: true, secrets_included: false, settings: [] },
+					{ file: 'b.cfg', excluded: false, secrets_included: false, settings: [] }
+				]
+			})
+		).toBe(
+			'11 characters · 1 mod · 2 changed settings · 1 config file left out · 1 secret-looking setting left out · 2 disabled mods left out'
+		);
 	});
 });

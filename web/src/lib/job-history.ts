@@ -1,3 +1,4 @@
+import type { OperationStep } from '#lib/api/operations.js';
 import type { AuditOutcome } from '#lib/api/admin.js';
 import { actions, type Action } from '#lib/api/instances.js';
 import type { Job, JobChange, JobChangeAction, JobStatus } from '#lib/api/types.js';
@@ -153,4 +154,48 @@ const nextActions: Record<string, NextAction> = {
 export function nextAction(job: Pick<Job, 'kind' | 'status'>): NextAction | null {
 	if (job.status !== 'failed') return null;
 	return Object.hasOwn(nextActions, job.kind) ? nextActions[job.kind] : null;
+}
+
+/** How a scheduled run that did not complete ended. A cancelled run carrying an error code was
+ * skipped by the clock; without one, a person or a daemon shutdown cancelled it. */
+export function missedOutcome(job: Pick<Job, 'status' | 'error_code'>): {
+	text: string;
+	variant: 'destructive' | 'secondary' | 'outline';
+} {
+	if (job.status === 'failed') return { text: 'Failed', variant: 'destructive' };
+	if (job.error_code) return { text: 'Skipped', variant: 'secondary' };
+	return { text: 'Cancelled', variant: 'outline' };
+}
+
+/** Runs of one kind that ended the same way for the same reason, as one group: the first run
+ * listed, how many there were, and the earliest time among them, in the order first seen. */
+export function groupMissedRuns(runs: Job[]): { run: Job; count: number; since: string }[] {
+	const byReason = new Map<string, { run: Job; count: number; since: string }>();
+	for (const run of runs) {
+		const key = [run.kind, missedOutcome(run).text, run.error ?? ''].join('\u0000');
+		const at = run.finished_at ?? run.created_at;
+		const group = byReason.get(key);
+		if (group) {
+			group.count++;
+			if (at < group.since) group.since = at;
+		} else byReason.set(key, { run, count: 1, since: at });
+	}
+	return [...byReason.values()];
+}
+
+/** What an operation step does, in the words the operator chose it in. `mod_install` is the
+ * only kind that appears more than once, which is what `ref` tells apart. */
+export function stepLabel(step: Pick<OperationStep, 'kind' | 'ref'>): string {
+	switch (step.kind) {
+		case 'provision':
+			return 'Install the server files';
+		case 'mod_install':
+			return `Install ${step.ref ?? 'a mod'}`;
+		case 'config_apply':
+			return 'Apply the imported configuration';
+		case 'start':
+			return 'Start the server';
+		default:
+			return step.kind;
+	}
 }
