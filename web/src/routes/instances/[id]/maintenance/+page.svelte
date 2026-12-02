@@ -2,10 +2,7 @@
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { instances, type Instance } from '#lib/api/instances.js';
-	import { socket } from '#lib/socket/index.svelte.js';
-	import { topics, type ServerMessage } from '#lib/socket/messages.js';
-	import { withLive } from '#lib/state/instances.svelte.js';
+	import { LiveInstance } from '#lib/state/live-instance.svelte.js';
 	import ScheduledRuns from '#lib/components/scheduled-runs.svelte';
 	import SchedulesEditor from '#lib/components/schedules-editor.svelte';
 	import Problem from '#lib/components/problem.svelte';
@@ -13,33 +10,8 @@
 
 	const id = $derived(page.params.id ?? '');
 
-	let instance = $state<Instance | null>(null);
-	let failure = $state<unknown>(null);
-	let loading = $state(true);
-
-	$effect(() => {
-		const off = socket.subscribe(topics.state(id), (m: ServerMessage) => {
-			if (instance) instance = withLive(instance, m);
-		});
-		void load(id);
-		return off;
-	});
-	// A first read that failed while the panel was unreachable is tried again when it comes back.
-	$effect(() => socket.onConnected(() => void (!instance && load(id))));
-
-	/** Reads the instance, dropping a reply for one no longer shown. */
-	async function load(instanceId: string) {
-		try {
-			const row = await instances.get(instanceId);
-			if (instanceId !== id) return;
-			instance = row;
-			failure = null;
-		} catch (err) {
-			if (instanceId === id) failure = err;
-		} finally {
-			if (instanceId === id) loading = false;
-		}
-	}
+	const live = new LiveInstance();
+	$effect(() => live.open(id));
 </script>
 
 <div class="grid gap-6">
@@ -49,21 +21,21 @@
 		<a class="underline" href={resolve('/instances/[id]/settings#power', { id })}>Settings</a>.
 	</PageHeader>
 
-	<Problem error={failure} />
+	<Problem error={live.failure} />
 
-	{#if loading}
+	{#if live.loading}
 		<p class="text-sm text-muted-foreground">Loading…</p>
-	{:else if !instance}
+	{:else if !live.instance}
 		<!-- A failed read is explained by the problem above. -->
-		{#if !failure}
+		{#if !live.failure}
 			<p class="text-sm text-muted-foreground">This server is not here.</p>
 		{/if}
 	{:else}
 		<div class="grid items-start gap-6 lg:grid-cols-2">
-			<SchedulesEditor {instance} />
+			<SchedulesEditor instance={live.instance} />
 			<div class="grid gap-6">
-				<ScheduledRuns instanceId={instance.id} />
-				<WorldToolsPanel {instance} onchange={() => void load(id)} />
+				<ScheduledRuns instanceId={live.instance.id} />
+				<WorldToolsPanel instance={live.instance} onchange={() => void live.load(id)} />
 			</div>
 		</div>
 	{/if}

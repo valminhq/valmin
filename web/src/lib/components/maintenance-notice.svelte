@@ -1,8 +1,7 @@
 <script lang="ts">
+	import { watchMaintenance } from '#lib/poll.js';
 	import { schedules, type Schedule } from '#lib/api/schedules.js';
 	import { inZone, viewerZone } from '#lib/format.js';
-	import { socket } from '#lib/socket/index.svelte.js';
-	import { topics } from '#lib/socket/messages.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import Clock from '@lucide/svelte/icons/clock';
 
@@ -24,17 +23,7 @@
 		}
 	}
 
-	$effect(() => {
-		const off = socket.subscribe(topics.state(id), (m) => {
-			if (m.type === 'maintenance') void load(id);
-		});
-		const unhook = socket.onConnected(() => void load(id));
-		void load(id);
-		return () => {
-			off();
-			unhook();
-		};
-	});
+	$effect(() => watchMaintenance(id, () => void load(id)));
 
 	const titles: Partial<Record<Schedule['kind'], string>> = {
 		backup: 'Scheduled backup is waiting for players to leave',
