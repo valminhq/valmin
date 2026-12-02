@@ -1,3 +1,5 @@
+import type { TemplateCode, TemplateConfig, TemplateSetting } from '#lib/api/manifest.js';
+import { plural } from '#lib/format.js';
 import {
 	fieldOf,
 	type ConfigFile,
@@ -153,4 +155,25 @@ export function filterSections(sections: ConfigSection[], query: string): Config
 			)
 		}))
 		.filter((section) => section.settings.length > 0);
+}
+
+/** Whether a share code carries a setting: secret-named ones only when their file opts in. */
+export function carried(config: TemplateConfig, setting: TemplateSetting): boolean {
+	return !config.excluded && (!setting.secret || config.secrets_included);
+}
+
+/** One line on what a share code holds and leaves out. */
+export function codeSummary(t: TemplateCode): string {
+	const parts = [
+		`${t.code.length} characters`,
+		plural(t.mods, 'mod'),
+		plural(t.settings, 'changed setting')
+	];
+	const left = t.configs.filter((c) => c.excluded).length;
+	if (left > 0) parts.push(`${plural(left, 'config file')} left out`);
+	if (t.secrets_left_out > 0)
+		parts.push(`${plural(t.secrets_left_out, 'secret-looking setting')} left out`);
+	if (t.disabled_left_out > 0)
+		parts.push(`${plural(t.disabled_left_out, 'disabled mod')} left out`);
+	return parts.join(' · ');
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { groupMissedRuns, missedOutcome } from '#lib/job-history.js';
 	import { instances } from '#lib/api/instances.js';
 	import { kindLabel } from '#lib/api/schedules.js';
 	import { inZone, viewerZone } from '#lib/format.js';
@@ -18,21 +19,8 @@
 	let failure = $state<unknown>(null);
 
 	const missed = $derived(runs.filter((j) => j.status === 'failed' || j.status === 'cancelled'));
-	// Runs of one kind that ended the same way for the same reason, as one row: the newest run,
-	// how many there were, and the earliest time among them. Newest group first.
-	const groups = $derived.by(() => {
-		const byReason: Record<string, { run: Job; count: number; since: string }> = {};
-		for (const run of missed) {
-			const key = [run.kind, outcome(run).text, run.error ?? ''].join('\u0000');
-			const at = run.finished_at ?? run.created_at;
-			const group = byReason[key];
-			if (group) {
-				group.count++;
-				if (at < group.since) group.since = at;
-			} else byReason[key] = { run, count: 1, since: at };
-		}
-		return Object.values(byReason);
-	});
+	// Runs come newest first, so each group leads with its newest run.
+	const groups = $derived(groupMissedRuns(missed));
 
 	$effect(() => {
 		const id = instanceId;
@@ -54,14 +42,6 @@
 			if (id === instanceId) loading = false;
 		}
 	}
-
-	/** A cancelled run carrying an error code was skipped by the clock; without one, a person
-	 * or a daemon shutdown cancelled it. */
-	function outcome(j: Job): { text: string; variant: 'destructive' | 'secondary' | 'outline' } {
-		if (j.status === 'failed') return { text: 'Failed', variant: 'destructive' };
-		if (j.error_code) return { text: 'Skipped', variant: 'secondary' };
-		return { text: 'Cancelled', variant: 'outline' };
-	}
 </script>
 
 <Card.Root>
@@ -82,7 +62,7 @@
 		{:else}
 			<ul class="max-h-72 divide-y overflow-y-auto rounded-lg border">
 				{#each groups as { run, count, since } (run.job_id)}
-					{@const result = outcome(run)}
+					{@const result = missedOutcome(run)}
 					{@const at = run.finished_at ?? run.created_at}
 					<li class="grid gap-0.5 px-3 py-1.5 text-sm">
 						<div class="flex flex-wrap items-center gap-x-2">

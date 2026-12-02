@@ -39,3 +39,20 @@ export function splitMatches(text: string, query: string): SearchPart[] {
 	if (end < text.length) parts.push({ text: text.slice(end), match: false });
 	return parts;
 }
+
+/** Why the console's command box is off, or what it does when it is on. */
+export function commandReason(o: {
+	channel: 'rcon' | 'none';
+	modPackage: string | undefined;
+	canSend: boolean;
+	running: boolean;
+}): string {
+	if (o.channel === 'none') {
+		return o.modPackage
+			? `Install ${o.modPackage} to send commands.`
+			: 'Install the RCON mod to send commands.';
+	}
+	if (!o.canSend) return 'You do not have permission to send commands.';
+	if (!o.running) return 'Start the server before sending a command.';
+	return 'Commands are sent through the server’s private RCON channel.';
+}

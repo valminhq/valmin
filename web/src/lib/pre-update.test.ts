@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { preUpdateNotice } from './pre-update.js';
+import { applyDescription, preUpdateNotice } from './pre-update.js';
 
 describe('preUpdateNotice', () => {
 	it('names what the change saves first', () => {
@@ -13,5 +13,20 @@ describe('preUpdateNotice', () => {
 			'The current setup is saved first, so the install can be undone from Mod history.'
 		);
 		expect(preUpdateNotice({ backup: false, setup: false }, 'update')).toBeNull();
+	});
+});
+
+describe('applyDescription', () => {
+	it('stops and restarts a running server only when something is installed', () => {
+		const full = applyDescription({ parts: ['the game build', '2 mod updates'], running: true });
+		expect(full).toBe(
+			"The server is stopped, with its world saved. The world is backed up, then the copy's changes are installed: the game build and 2 mod updates. The server is started again. The copy is deleted. If a step fails, the server stays stopped and the copy is kept."
+		);
+		expect(applyDescription({ parts: [], running: true })).toBe(
+			'The copy runs nothing that differs from this server. The copy is deleted.'
+		);
+		expect(applyDescription({ parts: ['the game build'], running: false })).toBe(
+			"The world is backed up, then the copy's changes are installed: the game build. The copy is deleted."
+		);
 	});
 });

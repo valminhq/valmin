@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { playerActivity } from './player-activity';
+import { formatSpan, intervalText, playerActivity } from './player-activity';
 import type { PlayerHistoryRange, PlayerObservation } from './api/players';
 
 const base = Date.parse('2026-09-01T00:00:00Z');
@@ -59,5 +59,29 @@ describe('player activity', () => {
 		]);
 		expect(result.intervals.map((interval) => interval.players)).toEqual([0, 3, 1, 5]);
 		expect(result.peakAt).toBe(base + 5 * 3_600_000);
+	});
+});
+
+describe('formatSpan', () => {
+	const min = 60_000;
+	it.each([
+		{ ms: 0, want: '0 min' },
+		{ ms: 30_000, want: '<1 min' },
+		{ ms: 45 * min, want: '45 min' },
+		{ ms: 125 * min, want: '2 h 5 min' },
+		{ ms: (3 * 24 * 60 + 4 * 60 + 10) * min, want: '3 d 4 h' }
+	])('$ms ms', ({ ms, want }) => {
+		expect(formatSpan(ms)).toBe(want);
+	});
+});
+
+describe('intervalText', () => {
+	const time = (ms: number) => `t${ms / 60_000}`;
+	it.each([
+		{ players: 1, want: 't0 to t5: 1 player for 5 min' },
+		{ players: 2, want: 't0 to t5: 2 players for 5 min' },
+		{ players: null, want: 't0 to t5: not observed for 5 min' }
+	])('$players', ({ players, want }) => {
+		expect(intervalText({ from: 0, to: 5 * 60_000, players }, time)).toBe(want);
 	});
 });

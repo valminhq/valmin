@@ -9,8 +9,12 @@ import {
 	jobDuration,
 	jobLabel,
 	jobOutcome,
-	nextAction
+	missedOutcome,
+	groupMissedRuns,
+	nextAction,
+	stepLabel
 } from './job-history';
+import { job } from '#lib/testing/daemon.js';
 
 const update: JobChange = {
 	action: 'update',
@@ -183,5 +187,54 @@ describe('what to do after a failure', () => {
 		expect(nextAction({ kind: 'start', status: 'cancelled' })).toBeNull();
 		expect(nextAction({ kind: 'world_import', status: 'failed' })).toBeNull();
 		expect(nextAction({ kind: 'constructor', status: 'failed' })).toBeNull();
+	});
+});
+
+describe('missedOutcome', () => {
+	it.each([
+		{ status: 'failed', error_code: undefined, want: 'Failed' },
+		{ status: 'cancelled', error_code: 'conflict', want: 'Skipped' },
+		{ status: 'cancelled', error_code: undefined, want: 'Cancelled' }
+	] as const)('$status with code $error_code', ({ status, error_code, want }) => {
+		expect(missedOutcome({ status, error_code }).text).toBe(want);
+	});
+});
+
+describe('groupMissedRuns', () => {
+	it('groups runs of one kind and reason, keeping the first run and the earliest time', () => {
+		const runs = [
+			job({ job_id: 'a', status: 'failed', error: 'disk', finished_at: '2026-10-09T00:00:00Z' }),
+			job({ job_id: 'b', status: 'failed', error: 'disk', finished_at: '2026-10-05T00:00:00Z' }),
+			job({ job_id: 'c', status: 'failed', error: 'other', finished_at: '2026-10-01T00:00:00Z' }),
+			job({ job_id: 'd', status: 'cancelled', error: 'disk', finished_at: '2026-10-02T00:00:00Z' }),
+			job({
+				job_id: 'e',
+				kind: 'restart',
+				status: 'failed',
+				error: 'disk',
+				finished_at: '2026-10-03T00:00:00Z'
+			})
+		];
+		expect(groupMissedRuns(runs).map((g) => [g.run.job_id, g.count, g.since.slice(0, 10)])).toEqual(
+			[
+				['a', 2, '2026-10-05'],
+				['c', 1, '2026-10-01'],
+				['d', 1, '2026-10-02'],
+				['e', 1, '2026-10-03']
+			]
+		);
+	});
+});
+
+describe('stepLabel', () => {
+	it.each([
+		{ kind: 'provision', ref: undefined, want: 'Install the server files' },
+		{ kind: 'mod_install', ref: 'Org-Mod', want: 'Install Org-Mod' },
+		{ kind: 'mod_install', ref: undefined, want: 'Install a mod' },
+		{ kind: 'config_apply', ref: undefined, want: 'Apply the imported configuration' },
+		{ kind: 'start', ref: undefined, want: 'Start the server' },
+		{ kind: 'future_step', ref: undefined, want: 'future_step' }
+	])('$kind', ({ kind, ref, want }) => {
+		expect(stepLabel({ kind, ref })).toBe(want);
 	});
 });
