@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
@@ -57,53 +56,22 @@ func observeUpdateStatus(ctx context.Context, db *store.DB, inst *store.Instance
 	if err != nil {
 		return updateStatusView{}, fmt.Errorf("read the observed public build: %w", err)
 	}
-	v := updateStatusView{Branch: inst.GameBranch}
-	// The manifest under server/ is what the instance actually runs; the column is a cache of
-	// it, and a game update whose recovery completed the swap without reaching its Finish
-	// transaction leaves the two disagreeing. Legacy rows carry a cache alias rather than a
-	// version, which the column could not answer either way.
-	// A row with no build never finished provisioning, so whatever server/ holds is a partial
-	// clone, not an install.
-	var installed string
-	sameBranch := false
-	if inst.GameBuildID != nil {
-		installed, err = instance.InstalledBuildID(inst.DataDir)
-		if err != nil {
-			installed = *inst.GameBuildID
-		} else if branch, err := instance.ServerBranch(instance.ServerDir(inst.DataDir)); err == nil {
-			sameBranch = branch == inst.GameBranch
-		}
+	var last *instance.PublicBuild
+	if found {
+		last = &observed
 	}
-	if knownBuildID(installed) {
-		v.InstalledBuildID = &installed
+	status := instance.ObserveBuild(inst, last)
+	v := updateStatusView{Branch: inst.GameBranch, UpdateAvailable: status.Available}
+	if status.Installed != "" {
+		v.InstalledBuildID = &status.Installed
 	}
-	if found && knownBuildID(observed.BuildID) && !observed.ObservedAt.IsZero() {
-		v.PublicBuildID, v.ObservedAt = &observed.BuildID, &observed.ObservedAt
-		if head := observed.BranchBuilds()[inst.GameBranch]; knownBuildID(head) {
-			v.BranchBuildID = &head
-			if v.InstalledBuildID != nil {
-				available := updateAvailable(installed, head, sameBranch)
-				v.UpdateAvailable = &available
-			}
-		}
+	if status.Observed != nil {
+		v.PublicBuildID, v.ObservedAt = &status.Observed.BuildID, &status.Observed.ObservedAt
+	}
+	if status.Head != "" {
+		v.BranchBuildID = &status.Head
 	}
 	return v, nil
-}
-
-// updateAvailable reports whether head would replace installed. On the instance's own branch
-// only a newer head counts; from another or an unknown branch, any difference does.
-func updateAvailable(installed, head string, sameBranch bool) bool {
-	if !sameBranch {
-		return installed != head
-	}
-	i, _ := strconv.ParseUint(installed, 10, 64)
-	h, _ := strconv.ParseUint(head, 10, 64)
-	return i < h
-}
-
-func knownBuildID(id string) bool {
-	n, err := strconv.ParseUint(id, 10, 64)
-	return err == nil && n > 0
 }
 
 // newBuildNotification owes an update-available notification when the build just observed is
