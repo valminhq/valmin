@@ -49,7 +49,7 @@ func (s *Schedules) Occupied(ctx context.Context, sc *store.Schedule) bool {
 	if reader := s.Instances.Streams.Reader(inst.ID); reader != nil {
 		players = reader.Players()
 	}
-	return occupied(instance.State(inst.State), players, sc.UnknownPlayers)
+	return control.Occupied(instance.State(inst.State), players, sc.UnknownPlayers)
 }
 
 func (s *Schedules) Warn(ctx context.Context, sc *store.Schedule, left time.Duration) bool {
@@ -94,16 +94,6 @@ func (h *Instances) say(ctx context.Context, inst *store.Instance, line string) 
 }
 
 const warnTimeout = 15 * time.Second
-
-func occupied(state instance.State, players *int, unknown string) bool {
-	if state != instance.StateRunning {
-		return false
-	}
-	if players == nil {
-		return unknown != store.UnknownPlayersRun
-	}
-	return *players > 0
-}
 
 func (s *Schedules) Enqueue(ctx context.Context, sc *store.Schedule) error {
 	spec, ok := scheduleKinds[sc.Kind]
