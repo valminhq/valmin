@@ -107,8 +107,21 @@ To use published images instead, set both to the same release, pinned by digest:
 
 ## Choose the panel address
 
-Edit `deploy/.env` for one of the following setups. Keep shell values containing
-spaces in quotes because `prepare-host.sh` also reads this file.
+The panel answers only at the address you set here, so pick it by who should reach the
+panel:
+
+| Setup                                      | Who can open the panel                          | Router                                       |
+| ------------------------------------------ | ----------------------------------------------- | -------------------------------------------- |
+| [LAN only](#local-wifi-or-lan)             | Your network, once each device trusts Caddy's local CA | Nothing to change                     |
+| [LAN only, trusted certificate](#lan-only-with-a-trusted-certificate) | Your network, with no certificate step; needs a DNS name | Nothing to forward; perhaps a DNS rebind exception |
+| [Public name](#public-domain)              | Anyone on the internet                          | Forward ports 80 and 443                     |
+| [Public name on another port](#public-domain-on-another-router-port) | Anyone on the internet | Forward another port, such as 15732 |
+
+Not sure? Start with LAN only; you can [change the address later](#change-the-address-later).
+
+Edit `deploy/.env` for the setup you chose; after the [quick install](#quick-install) the file
+is `/opt/valmin/.env`. Keep shell values containing spaces in quotes because
+`prepare-host.sh` also reads this file.
 
 ### Local WiFi or LAN
 
@@ -149,6 +162,10 @@ VALMIN_TLS=
 Point the name's DNS record at your router's public address. A home connection's
 address changes from time to time, so keep the record current with a dynamic DNS
 client, such as the one in your router. Free dynamic DNS names, such as DuckDNS, work.
+A DuckDNS update needs the token from your DuckDNS account page and your name, such as
+`example`; `duckdns.org` alone fails. In OpenWrt, put the name in the Domain field, the
+full `example.duckdns.org` in Lookup Hostname, and the token in Password. The client's log
+shows whether updates succeed.
 
 The panel answers only at `VALMIN_DOMAIN`. Any other address, the server's LAN IP
 included, gets a certificate error or a blank page, so devices on your LAN use the name
@@ -156,46 +173,98 @@ too. If the name does not work from inside the LAN, the router lacks NAT loopbac
 the name at the server's LAN IP in local DNS or the hosts file.
 
 Caddy proves the name to the certificate authority on public port 80 or 443. Forward
-both from the router to the same ports on the server. This also makes the panel
-reachable from the internet. A router that maps a different public port to 443 cannot
-pass this check; see the next section.
+both from the router to the same ports on the server's LAN IP, and reserve that IP in
+the router's DHCP settings so the forward keeps working. A router that maps a different
+public port to 443 cannot pass this check; use
+[public domain on another router port](#public-domain-on-another-router-port) instead.
+
+Forwarding a port puts the panel's sign-in page on the internet. Give every account a
+strong password; to limit who can connect, see
+[restrict the panel's ports](advanced-network-setup.md#restrict-the-panels-ports). If
+your group already uses a single sign-on gateway such as Authelia or Authentik, Caddy can
+sign members in through it; see
+[sign in through a reverse proxy](configuration.md#sign-in-through-a-reverse-proxy).
 
 ### Public domain on another router port
 
-When the router forwards a different public port to the server's port 443, such as
-15732, Caddy proves the name through your DNS provider instead, and needs no open ports.
-The same setup gives a LAN-only panel a publicly trusted certificate. Caddy needs an image
-built with the provider's module. For DuckDNS, build it on the server:
+When the panel is reached on another public port, such as 15732, Caddy proves the name
+through your DNS provider's API instead of ports 80 and 443. With DuckDNS:
 
-```sh
-docker build -t valmin/caddy-dns:local - <<'EOF'
-FROM caddy:2-builder-alpine AS build
-RUN xcaddy build --with github.com/caddy-dns/duckdns
-FROM caddy:2-alpine
-COPY --from=build /usr/bin/caddy /usr/bin/caddy
-EOF
-```
+1. Create a name on [duckdns.org](https://www.duckdns.org) and copy the token shown on
+   your account page.
+2. Keep the name pointing at your public address with a dynamic DNS client, as described
+   under [public domain](#public-domain).
+3. On the router, forward the public TCP port, here 15732, to the same port on the
+   server's LAN IP.
+4. Build a Caddy image with the DuckDNS module on the server:
 
-Then set these in `deploy/.env`, with the token from your DuckDNS account page:
+   ```sh
+   docker build -t valmin/caddy-dns:local - <<'EOF'
+   FROM caddy:2-builder-alpine AS build
+   RUN xcaddy build --with github.com/caddy-dns/duckdns
+   FROM caddy:2-alpine
+   COPY --from=build /usr/bin/caddy /usr/bin/caddy
+   EOF
+   ```
 
-```dotenv
-VALMIN_DOMAIN=example.duckdns.org
-VALMIN_TLS=
-VALMIN_EXTERNAL_URL=https://example.duckdns.org:15732
-VALMIN_ACME_DNS='acme_dns duckdns YOUR-DUCKDNS-TOKEN'
-VALMIN_CADDY_IMAGE=valmin/caddy-dns:local
-```
+5. Set these in `.env`, with your name, port and token, changing any of them already
+   there:
 
-`VALMIN_EXTERNAL_URL` is the address browsers use, public port included; leave it out
-when that port is 443. The file now holds the token, so run `chmod 600 deploy/.env`.
-Apply the change with `docker compose up -d`. Once
-`docker compose logs caddy` shows `certificate obtained successfully`, open the address.
-Other providers, and how to update this image, are in
+   ```dotenv
+   VALMIN_DOMAIN=example.duckdns.org
+   VALMIN_TLS=
+   VALMIN_HTTPS_PORT=15732
+   VALMIN_EXTERNAL_URL=https://example.duckdns.org:15732
+   VALMIN_ACME_DNS='acme_dns duckdns YOUR-DUCKDNS-TOKEN'
+   VALMIN_CADDY_IMAGE=valmin/caddy-dns:local
+   ```
+
+   `VALMIN_EXTERNAL_URL` is the address browsers use, port included. With the same port
+   on the router and the server, devices on your LAN reach that address too, through
+   NAT loopback or a local DNS entry for the server's LAN IP. The file now holds the
+   token, so make it private with `chmod 600 .env`; after the quick install, where root
+   owns it, run the Compose commands with `sudo`.
+
+6. Apply the change. On a running panel, run `docker compose up -d` beside `.env`; on a
+   new install, carry on with [prepare the data directory](#prepare-the-data-directory)
+   and start the panel there. `docker compose logs -f caddy` shows
+   `certificate obtained successfully` once Caddy has the certificate.
+7. Open `https://example.duckdns.org:15732` from a device outside your network, such as
+   a phone on mobile data, and from one inside it. From a computer,
+   `curl https://example.duckdns.org:15732/healthz` answers `ok`.
+
+The forwarded port puts the sign-in page on the internet, as above. Other providers, and
+how to update this image, are in
 [certificates through your DNS provider](configuration.md#certificates-through-your-dns-provider).
+If a step fails, see [HTTPS troubleshooting](troubleshooting.md#https-and-certificate-errors).
 
-If your group already uses a single sign-on gateway such as Authelia or Authentik, Caddy
-can sign members in through it. See
-[sign in through a reverse proxy](configuration.md#sign-in-through-a-reverse-proxy).
+### LAN only with a trusted certificate
+
+The DNS challenge also gives a panel that stays inside your network a certificate every
+browser already trusts, so no device needs Caddy's local CA. Follow steps 1, 4, 5 and 6
+of the previous section, with these differences:
+
+- On your DNS provider's page, point the name at the server's LAN IP, such as
+  `192.168.1.100`, and run no dynamic DNS client for it, since that would replace the
+  address with your public one.
+- Leave out `VALMIN_HTTPS_PORT` and `VALMIN_EXTERNAL_URL`; browsers use port 443.
+- Forward no ports on the router.
+
+Some routers, OpenWrt by default, drop a DNS answer that gives a public name a private
+address. If the name does not resolve on your network, add it to the router's DNS
+rebind protection exceptions.
+
+### Change the address later
+
+To move a running panel to another setup, such as from its LAN IP to a public name, set
+the new setup's values in `.env`, and delete `VALMIN_EXTERNAL_URL`, `VALMIN_HTTP_PORT` and
+`VALMIN_HTTPS_PORT` when it does not use them: a leftover address makes the panel reject
+every sign-in. Then run `docker compose up -d` in the same directory.
+
+The panel answers only at the new address, and the old one shows a certificate error or a
+blank page, so tell your group where to find it. Invite links issued before the change
+name the old address; give out new ones, or replace the address in the link. An rclone
+connection you set up again later shows a new callback URL; register it with the provider.
 
 ## Prepare the data directory
 

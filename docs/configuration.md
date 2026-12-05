@@ -186,7 +186,10 @@ expecting port 443 and causes origin checks to fail. Do not append `:8443` to
 
 The same applies when the router, not the host, changes the port: with public port
 15732 forwarded to the host's 443, set `VALMIN_EXTERNAL_URL=https://valmin.example.com:15732`
-and keep the host ports as they are.
+and keep the host ports as they are. Devices on your LAN then reach that address only
+through the router's NAT loopback; publishing 15732 on the host too, as in
+[public domain on another router port](installation.md#public-domain-on-another-router-port),
+also works with a local DNS entry.
 
 Use the HTTPS URL directly. Caddy's default HTTP redirect does not know about the
 port remapping. A public certificate then needs the
