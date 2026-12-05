@@ -241,8 +241,9 @@ else
 		-e "s|^VALMIN_GAME_IMAGE=.*|VALMIN_GAME_IMAGE=$game_image|" \
 		-e "s|^VALMIN_TLS=.*|VALMIN_TLS=$tls|" \
 		"$DIR/.env.example" >"$DIR/.env"
+	# A LAN address is browsed on HTTPS_PORT; a public one keeps 443, which the router forwards.
 	url=https://$DOMAIN
-	[ "$HTTPS_PORT" = 443 ] || url=$url:$HTTPS_PORT
+	[ "$HTTPS_PORT" = 443 ] || [ -z "$LOCAL" ] || url=$url:$HTTPS_PORT
 	{
 		echo
 		echo "# Written by install.sh"
@@ -252,7 +253,7 @@ else
 		case "$DOMAIN" in
 		*[!0-9.]*) [ -z "$LOCAL" ] || echo "VALMIN_HSTS=max-age=0" ;;
 		esac
-		[ "$HTTPS_PORT" = 443 ] || echo "VALMIN_EXTERNAL_URL=$url"
+		[ "$url" = "https://$DOMAIN" ] || echo "VALMIN_EXTERNAL_URL=$url"
 	} >>"$DIR/.env"
 fi
 
