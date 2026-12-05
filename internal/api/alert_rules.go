@@ -370,9 +370,9 @@ func checkMessageOptions(v *apierr.Validation, conditionKind string, p *alerts.P
 			v.Add("params.timezone", apierr.FieldNotAnOption, "Not a timezone this host knows.")
 		}
 	}
-	if utf8.RuneCountInString(p.Template) > maxTemplate {
+	if utf8.RuneCountInString(p.Template) > alerts.MaxTemplate {
 		v.Add("params.template", apierr.FieldOutOfRange,
-			fmt.Sprintf("At most %d characters.", maxTemplate))
+			fmt.Sprintf("At most %d characters.", alerts.MaxTemplate))
 	}
 	if !slices.Contains(notify.Layouts, p.Layout) {
 		v.Add("params.layout", apierr.FieldNotAnOption, "Not a message layout.")
@@ -381,9 +381,6 @@ func checkMessageOptions(v *apierr.Validation, conditionKind string, p *alerts.P
 		v.Add("params.color", apierr.FieldInvalid, "A colour as #RRGGBB.")
 	}
 }
-
-// maxTemplate bounds a rule's template, in characters.
-const maxTemplate = 1000
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 

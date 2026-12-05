@@ -1,18 +1,15 @@
 <script lang="ts">
 	import type { AlertRule, NotificationsApi, RuleKind, Webhook } from '#lib/api/notifications.js';
 	import { expand } from '#lib/message.js';
+	import { GROUPS, NOTIFY_EVENTS, TIMED, eventOf } from '#lib/notification-events.js';
 	import {
 		DEFAULT_CRASH_COUNT,
 		DEFAULT_CRASH_WINDOW_MINUTES,
 		DEFAULT_STALE_FACTOR,
 		DEFAULT_STUCK_MINUTES,
-		GROUPS,
-		HOST_WIDE,
-		NOTIFY_EVENTS,
-		TIMED,
-		eventOf,
-		isCondition
-	} from '#lib/notification-events.js';
+		isCondition,
+		isHostWide
+	} from '#lib/notification-defaults.js';
 	import {
 		badCount,
 		badFactor,
@@ -75,12 +72,10 @@
 	let tests = $state<{ id: string; name: string; job: string }[]>([]);
 
 	const event = $derived(draft.kind ? eventOf(draft.kind) : null);
-	const offered = $derived(NOTIFY_EVENTS.filter((e) => hostWide || !HOST_WIDE.includes(e.kind)));
+	const offered = $derived(NOTIFY_EVENTS.filter((e) => hostWide || !isHostWide(e.kind)));
 	const dirty = $derived(open && JSON.stringify(draft) !== baseline);
 	const problem = $derived(event ? ruleProblem(draft, event) : '');
-	const previewServer = $derived(
-		event && HOST_WIDE.includes(event.kind) ? '' : server || 'Your server'
-	);
+	const previewServer = $derived(event && isHostWide(event.kind) ? '' : server || 'Your server');
 
 	unsaved(() => dirty);
 

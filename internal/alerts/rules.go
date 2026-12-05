@@ -32,6 +32,9 @@ type ParamsWire struct {
 	Color    string `json:"color,omitempty"`
 }
 
+// MaxTemplate bounds a rule's template, in characters.
+const MaxTemplate = 1000
+
 // Message fields an event rule can hide.
 const (
 	FieldServerName = "server_name"

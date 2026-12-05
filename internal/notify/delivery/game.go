@@ -18,23 +18,16 @@ import (
 	"github.com/valminhq/valmin/internal/notify"
 )
 
-// gameEvent is how one ValminEye event is announced: the rule kind that routes it and the
-// notification kind it is sent as.
-type gameEvent struct {
-	rule alerts.Kind
-	kind notify.Kind
-}
-
-// gameEvents maps each ValminEye event name the panel announces to its announcement. An event
-// missing here, such as world_start, is not announced.
-var gameEvents = map[string]gameEvent{
-	"join":             {alerts.KindPlayerJoined, notify.KindPlayerJoined},
-	"leave":            {alerts.KindPlayerLeft, notify.KindPlayerLeft},
-	"boss_first_kill":  {alerts.KindBossDefeated, notify.KindBossDefeated},
-	"boss_fight_start": {alerts.KindBossFightStarted, notify.KindBossFightStarted},
-	"boss_fight_end":   {alerts.KindBossFightEnded, notify.KindBossFightEnded},
-	"raid_start":       {alerts.KindRaidStarted, notify.KindRaidStarted},
-	"raid_end":         {alerts.KindRaidEnded, notify.KindRaidEnded},
+// gameEvents maps each ValminEye event name the panel announces to the rule kind that routes
+// it. An event missing here, such as world_start, is not announced.
+var gameEvents = map[string]alerts.Kind{
+	"join":             alerts.KindPlayerJoined,
+	"leave":            alerts.KindPlayerLeft,
+	"boss_first_kill":  alerts.KindBossDefeated,
+	"boss_fight_start": alerts.KindBossFightStarted,
+	"boss_fight_end":   alerts.KindBossFightEnded,
+	"raid_start":       alerts.KindRaidStarted,
+	"raid_end":         alerts.KindRaidEnded,
 }
 
 // playerCooldown is how long after announcing a player's join or leave another one for the
@@ -44,11 +37,11 @@ const playerCooldown = time.Minute
 // NotifyGameEvent announces a ValminEye event from instanceID's log to the rules for its kind.
 // It does not block: the log reader calls it on its read loop.
 func (n *Notifier) NotifyGameEvent(instanceID string, ev instance.EyeEvent) {
-	game, ok := gameEvents[ev.Name]
+	rule, ok := gameEvents[ev.Name]
 	if !ok {
 		return
 	}
-	if game.rule == alerts.KindPlayerJoined || game.rule == alerts.KindPlayerLeft {
+	if rule == alerts.KindPlayerJoined || rule == alerts.KindPlayerLeft {
 		player, _ := ev.Fields["id"].(string)
 		if player == "" {
 			player, _ = ev.Fields["player"].(string)
@@ -57,11 +50,11 @@ func (n *Notifier) NotifyGameEvent(instanceID string, ev instance.EyeEvent) {
 			return
 		}
 	}
-	n.background(context.Background(), func(ctx context.Context) { n.announceGame(ctx, instanceID, game, ev) })
+	n.background(context.Background(), func(ctx context.Context) { n.announceGame(ctx, instanceID, rule, ev) })
 }
 
 // announceGame sends ev to the destinations of the rules covering it.
-func (n *Notifier) announceGame(ctx context.Context, instanceID string, game gameEvent, ev instance.EyeEvent) {
+func (n *Notifier) announceGame(ctx context.Context, instanceID string, rule alerts.Kind, ev instance.EyeEvent) {
 	inst, err := n.DB.InstanceByID(ctx, instanceID)
 	if err != nil || inst == nil {
 		slog.WarnContext(ctx, "read instance for a game event notification",
@@ -73,8 +66,8 @@ func (n *Notifier) announceGame(ctx context.Context, instanceID string, game gam
 	for _, name := range slices.Sorted(maps.Keys(vars)) {
 		detail = append(detail, notify.Field{Key: name, Name: name, Value: vars[name]})
 	}
-	n.emitByRules(ctx, game.rule, instanceID, func(*alerts.ParamsWire) *notify.Event {
-		return &notify.Event{Kind: game.kind, InstanceID: inst.ID, InstanceName: inst.Name, Detail: detail}
+	n.emitByRules(ctx, rule, instanceID, func(*alerts.ParamsWire) *notify.Event {
+		return &notify.Event{InstanceID: inst.ID, InstanceName: inst.Name, Detail: detail}
 	})
 }
 

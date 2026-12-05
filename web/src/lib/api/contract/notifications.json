@@ -1,0 +1,212 @@
+{
+  "defaults": {
+    "crash_count": 3,
+    "crash_window_seconds": 1800,
+    "stale_factor": 2,
+    "stuck_after_seconds": 3600
+  },
+  "layouts": [
+    "",
+    "message",
+    "plain"
+  ],
+  "max_template": 1000,
+  "rule_kinds": {
+    "backup_attention": {
+      "template": "**Backup:** {backup}\n**Found:** {findings}\n**What to do:** {what_to_do}",
+      "headline": "The newest backup's world needs a look",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "backup_failed": {
+      "template": "**Reason:** {reason}\n**What to do:** {what_to_do}\n**Job ID:** {job_id}",
+      "headline": "Backup failed",
+      "accent": "#D83C3E",
+      "condition": false,
+      "host_wide": false
+    },
+    "boss_defeated": {
+      "template": "{boss} was defeated for the first time on day {day}. Fighters: {players}",
+      "headline": "Boss defeated",
+      "accent": "#F1C40F",
+      "condition": false,
+      "host_wide": false
+    },
+    "boss_fight_ended": {
+      "template": "The fight with {boss} is over ({outcome}) after {duration} s. Fighters: {players}",
+      "headline": "Boss fight ended",
+      "accent": "#5865F2",
+      "condition": false,
+      "host_wide": false
+    },
+    "boss_fight_started": {
+      "template": "{players} started a fight with {boss}",
+      "headline": "Boss fight started",
+      "accent": "#E67E22",
+      "condition": false,
+      "host_wide": false
+    },
+    "crash_loop": {
+      "template": "**Unexpected stops:** {stops}\n**What to do:** {what_to_do}",
+      "headline": "The server keeps crashing",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "game_updated": {
+      "template": "**Game build:** {build}\n**Mods updated:** {mods}\n**Updated:** {time}",
+      "headline": "Server updated",
+      "accent": "#5865F2",
+      "condition": false,
+      "host_wide": false
+    },
+    "instance_down": {
+      "template": "**Status:** {status}\n**Cause:** {reason}\n**What to do:** {what_to_do}",
+      "headline": "Server stopped unexpectedly",
+      "accent": "#D83C3E",
+      "condition": false,
+      "host_wide": false
+    },
+    "instance_error": {
+      "template": "**Cause:** {reason}\n**What to do:** {what_to_do}",
+      "headline": "The server needs a check after a failure",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "job_failed": {
+      "template": "**Reason:** {reason}\n**What to do:** {what_to_do}",
+      "headline": "Backup failed",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "job_stuck": {
+      "template": "**Running for:** {running}\n**What to do:** {what_to_do}",
+      "headline": "Backup is taking unusually long",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "low_disk": {
+      "template": "**Free space:** {free}\n**Alert below:** {alarm}\n**What to do:** {what_to_do}",
+      "headline": "The host is running low on disk space",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": true
+    },
+    "mod_updates": {
+      "template": "**Updates:** {count}\n**Mods:** {mods}\n**What to do:** {what_to_do}",
+      "headline": "Mod updates are available",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "mods_failed": {
+      "template": "**Mods:** {mods}\n**Reason:** {reason}\n**What to do:** {what_to_do}",
+      "headline": "Mods failed to load",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "new_game_build": {
+      "template": "**Available build:** {build}\n**What to do:** {what_to_do}",
+      "headline": "Server update available",
+      "accent": "#5865F2",
+      "condition": false,
+      "host_wide": true
+    },
+    "player_joined": {
+      "template": "{player} joined",
+      "headline": "Player joined",
+      "accent": "#2ECC71",
+      "condition": false,
+      "host_wide": false
+    },
+    "player_left": {
+      "template": "{player} left",
+      "headline": "Player left",
+      "accent": "#95A5A6",
+      "condition": false,
+      "host_wide": false
+    },
+    "power_cut": {
+      "template": "**Power goes off:** {power_off}\n**Servers stop:** {stop_at}\n**Running servers:** {servers}",
+      "headline": "Power cut soon: servers are stopping",
+      "accent": "#F1C40F",
+      "condition": false,
+      "host_wide": true
+    },
+    "raid_ended": {
+      "template": "The raid is over: {name}",
+      "headline": "Raid ended",
+      "accent": "#2ECC71",
+      "condition": false,
+      "host_wide": false
+    },
+    "raid_started": {
+      "template": "{name}. Players in the raid: {players}",
+      "headline": "Raid started",
+      "accent": "#D83C3E",
+      "condition": false,
+      "host_wide": false
+    },
+    "restart_required": {
+      "template": "**What to do:** {what_to_do}",
+      "headline": "The server needs a restart to apply a change",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "server_started": {
+      "template": "**Server name:** {server_name}\n**World:** {world}\n**Join code:** {join_code}\n**Port:** {port}\n**Started:** {time}",
+      "headline": "Server started",
+      "accent": "#2ECC71",
+      "condition": false,
+      "host_wide": false
+    },
+    "server_stopped": {
+      "template": "**Reason:** {reason}\n**Server name:** {server_name}\n**World:** {world}\n**Stopped:** {time}",
+      "headline": "Server stopped",
+      "accent": "#95A5A6",
+      "condition": false,
+      "host_wide": false
+    },
+    "sign_ins_blocked": {
+      "template": "**Account:** {username}\n**Blocked attempt from:** {address}\nSign-ins to this account are refused for a short while.",
+      "headline": "Sign-ins blocked after repeated failures",
+      "accent": "#D83C3E",
+      "condition": false,
+      "host_wide": true
+    },
+    "stale_backup": {
+      "template": "**Schedule:** {schedule}\n**Last backup:** {last_backup}\n**What to do:** {what_to_do}",
+      "headline": "Scheduled backups have stopped",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "unclean_stop": {
+      "template": "**Job:** {job}\n**What to do:** {what_to_do}",
+      "headline": "The server stopped before its world finished saving",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "update_available": {
+      "template": "**Installed build:** {installed}\n**Available build:** {available}\n**What to do:** {what_to_do}",
+      "headline": "A game update is available",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
+    "update_test_finished": {
+      "template": "**Result:** {status}\n**Game build:** {build}\n**Mods updated:** {mods}\n**Failed to load:** {failed_mods}\n**Finished:** {time}",
+      "headline": "Update test finished",
+      "accent": "#5865F2",
+      "condition": false,
+      "host_wide": false
+    }
+  }
+}

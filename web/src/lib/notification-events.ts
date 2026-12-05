@@ -3,6 +3,7 @@ import type { InboxKind } from '#lib/api/inbox.js';
 import { CONDITION_SENTENCE } from '#lib/conditions.js';
 import { GAME_EVENTS } from '#lib/game-events.js';
 import type { NotifyEvent } from '#lib/message.js';
+import { withDaemon, type DescribedEvent } from '#lib/notification-defaults.js';
 
 /** An event the Notifications page sets up: a condition the panel watches, or a server's start,
  * stop or a power cut. Samples are made up for the preview. */
@@ -11,49 +12,33 @@ export type PanelEvent = NotifyEvent<
 	'Server status' | 'Problems' | 'Maintenance'
 >;
 
-const ALERT = '#D83C3E';
 const SERVER_TIME = '17 Oct 2026, 15:12 UTC';
 
-/** A condition's event, with the daemon's headline and default message (delivery.summarize,
- * delivery.defaultTemplates). */
+/** A condition's event: its message fields, each with a sample value, and a sample of what to
+ * do. */
 function condition(
 	kind: InboxKind,
 	group: PanelEvent['group'],
 	label: string,
-	headline: string,
-	fields: [string, string, string][],
+	fields: [key: string, sample: string][],
 	whatToDo: string
-): PanelEvent {
-	const lines = [
-		...fields.map(([key, name]) => `**${name}:** {${key}}`),
-		'**What to do:** {what_to_do}'
-	];
+): DescribedEvent<PanelEvent['kind'], PanelEvent['group']> {
 	return {
 		kind,
 		group,
 		label,
 		when: `${CONDITION_SENTENCE[kind]}.`,
-		headline,
-		accent: ALERT,
-		template: lines.join('\n'),
 		placeholders: [...fields.map(([key]) => key), 'what_to_do', 'server', 'event'],
-		sample: {
-			...Object.fromEntries(fields.map(([key, , value]) => [key, value])),
-			what_to_do: whatToDo
-		}
+		sample: { ...Object.fromEntries(fields), what_to_do: whatToDo }
 	};
 }
 
-export const PANEL_EVENTS: PanelEvent[] = [
+const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 	{
 		kind: 'server_started',
 		group: 'Server status',
 		label: 'Server started',
 		when: 'Valmin started or restarted a server and its world has loaded. On crossplay, once it has a join code.',
-		headline: 'Server started',
-		accent: '#2ECC71',
-		template:
-			'**Server name:** {server_name}\n**World:** {world}\n**Join code:** {join_code}\n**Port:** {port}\n**Started:** {time}',
 		placeholders: ['server_name', 'world', 'join_code', 'port', 'time', 'server', 'event'],
 		sample: {
 			server_name: 'Midgard PvE',
@@ -68,10 +53,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'Server stopped',
 		when: 'Valmin stopped a server: by hand, by auto-stop or for a power cut.',
-		headline: 'Server stopped',
-		accent: '#95A5A6',
-		template:
-			'**Reason:** {reason}\n**Server name:** {server_name}\n**World:** {world}\n**Stopped:** {time}',
 		placeholders: ['reason', 'server_name', 'world', 'time', 'server', 'event'],
 		sample: {
 			reason: 'Stopped by alex',
@@ -85,9 +66,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'Stopped unexpectedly',
 		when: 'A server stopped or restarted on its own: a crash, an out-of-memory kill or a host reboot.',
-		headline: 'Server stopped unexpectedly',
-		accent: ALERT,
-		template: '**Status:** {status}\n**Cause:** {reason}\n**What to do:** {what_to_do}',
 		placeholders: ['status', 'reason', 'what_to_do', 'time', 'server', 'event'],
 		sample: {
 			status: 'Running again',
@@ -102,9 +80,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'Backup failed',
 		when: 'A backup failed. Sent for every failure; Job failed covers every kind of job and posts once until the job next succeeds.',
-		headline: 'Backup failed',
-		accent: ALERT,
-		template: '**Reason:** {reason}\n**What to do:** {what_to_do}\n**Job ID:** {job_id}',
 		placeholders: ['reason', 'what_to_do', 'job_id', 'server', 'event'],
 		sample: {
 			reason: 'The archive could not be written.',
@@ -118,9 +93,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'Server updated',
 		when: 'A new game build or tested mod updates were installed on a server.',
-		headline: 'Server updated',
-		accent: '#5865F2',
-		template: '**Game build:** {build}\n**Mods updated:** {mods}\n**Updated:** {time}',
 		placeholders: ['build', 'mods', 'time', 'server', 'event'],
 		sample: {
 			build: '20012345',
@@ -133,9 +105,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'New game build',
 		when: 'Steam published a game build Valmin has not seen before. Sent once for each build; Update available posts for each server that is behind.',
-		headline: 'Server update available',
-		accent: '#5865F2',
-		template: '**Available build:** {build}\n**What to do:** {what_to_do}',
 		placeholders: ['build', 'what_to_do', 'event'],
 		sample: {
 			build: '20012345',
@@ -147,10 +116,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Maintenance',
 		label: 'Update test finished',
 		when: 'An update test on a copy of a server ended, whether every mod loaded or not.',
-		headline: 'Update test finished',
-		accent: '#5865F2',
-		template:
-			'**Result:** {status}\n**Game build:** {build}\n**Mods updated:** {mods}\n**Failed to load:** {failed_mods}\n**Finished:** {time}',
 		placeholders: ['status', 'build', 'mods', 'failed_mods', 'time', 'server', 'event'],
 		sample: {
 			status: 'Not every mod loaded: 1 failed: EpicLoot. Not applied.',
@@ -165,10 +130,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'Power cut soon',
 		when: 'A planned power cut is seven minutes away and running servers are about to stop.',
-		headline: 'Power cut soon: servers are stopping',
-		accent: '#F1C40F',
-		template:
-			'**Power goes off:** {power_off}\n**Servers stop:** {stop_at}\n**Running servers:** {servers}',
 		placeholders: ['power_off', 'stop_at', 'servers', 'event'],
 		sample: {
 			power_off: '17 Oct 2026, 23:00 UTC',
@@ -181,10 +142,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		group: 'Server status',
 		label: 'Sign-ins blocked',
 		when: 'Too many failed sign-ins for one account, from anywhere, and the panel starts refusing it. Sent at most once an hour for each account.',
-		headline: 'Sign-ins blocked after repeated failures',
-		accent: '#D83C3E',
-		template:
-			'**Account:** {username}\n**Blocked attempt from:** {address}\nSign-ins to this account are refused for a short while.',
 		placeholders: ['username', 'address', 'event'],
 		sample: { username: 'bea', address: '203.0.113.7' }
 	},
@@ -192,50 +149,38 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'crash_loop',
 		'Problems',
 		'Crash loop',
-		'The server keeps crashing',
-		[['stops', 'Unexpected stops', '3 in the last 30 minutes']],
+		[['stops', '3 in the last 30 minutes']],
 		'Check the server’s console log for the error that stops it.'
 	),
 	condition(
 		'instance_error',
 		'Problems',
 		'Server error',
-		'The server needs a check after a failure',
-		[
-			[
-				'reason',
-				'Cause',
-				'The server used all 4096 MB its memory limit allows, so the kernel stopped it.'
-			]
-		],
+		[['reason', 'The server used all 4096 MB its memory limit allows, so the kernel stopped it.']],
 		'Open the server in Valmin and choose Check this server. Its last failed job has the cause.'
 	),
 	condition(
 		'unclean_stop',
 		'Problems',
 		'Unclean stop',
-		'The server stopped before its world finished saving',
-		[['job', 'Job', 'Stop']],
+		[['job', 'Stop']],
 		'Recent progress may be lost. Check the world before players rejoin, and restore a backup if it is damaged.'
 	),
 	condition(
 		'job_failed',
 		'Problems',
 		'Job failed',
-		'Backup failed',
-		[['reason', 'Reason', 'The archive could not be written.']],
+		[['reason', 'The archive could not be written.']],
 		'Open Operations on the server’s overview for the full log, then try the job again.'
 	),
 	condition(
 		'backup_attention',
 		'Problems',
 		'Backup needs a look',
-		'The newest backup’s world needs a look',
 		[
-			['backup', 'Backup', '1 Nov 2026, 18:44 UTC'],
+			['backup', '1 Nov 2026, 18:44 UTC'],
 			[
 				'findings',
-				'Found',
 				'the world is 4.0 MiB, under half of the 17.2 MiB in the archive of 2026-10-21 19:24 UTC'
 			]
 		],
@@ -245,10 +190,9 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'mods_failed',
 		'Problems',
 		'Mods failed to load',
-		'Mods failed to load',
 		[
-			['mods', 'Mods', 'Jotunn, EpicLoot (skipped)'],
-			['reason', 'Reason', 'Error loading [Jotunn 2.20.1]: missing dependency']
+			['mods', 'Jotunn, EpicLoot (skipped)'],
+			['reason', 'Error loading [Jotunn 2.20.1]: missing dependency']
 		],
 		'Open the server’s Mods page, update or disable the named mods, then restart the server.'
 	),
@@ -256,18 +200,16 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'job_stuck',
 		'Problems',
 		'Job stuck',
-		'Backup is taking unusually long',
-		[['running', 'Running for', '1 hour 12 minutes']],
+		[['running', '1 hour 12 minutes']],
 		'Check the job’s progress in Valmin, and cancel it if it is not moving.'
 	),
 	condition(
 		'update_available',
 		'Maintenance',
 		'Update available',
-		'A game update is available',
 		[
-			['installed', 'Installed build', '19841237'],
-			['available', 'Available build', '20012345']
+			['installed', '19841237'],
+			['available', '20012345']
 		],
 		'Stop the server, then update it from its page in Valmin.'
 	),
@@ -275,10 +217,9 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'mod_updates',
 		'Maintenance',
 		'Mod updates',
-		'Mod updates are available',
 		[
-			['count', 'Updates', '2'],
-			['mods', 'Mods', 'RandyKnapp-EpicLoot 0.10.3 → 0.10.4, ValheimModding-Jotunn 2.20.1 → 2.20.2']
+			['count', '2'],
+			['mods', 'RandyKnapp-EpicLoot 0.10.3 → 0.10.4, ValheimModding-Jotunn 2.20.1 → 2.20.2']
 		],
 		'Review the updates on the server’s Mods page. Test them on a copy first if friends are playing.'
 	),
@@ -286,7 +227,6 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'restart_required',
 		'Maintenance',
 		'Restart required',
-		'The server needs a restart to apply a change',
 		[],
 		'Restart the server when no one is playing.'
 	),
@@ -294,10 +234,9 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'stale_backup',
 		'Maintenance',
 		'Backups stale',
-		'Scheduled backups have stopped',
 		[
-			['schedule', 'Schedule', 'Every 6 hours'],
-			['last_backup', 'Last backup', '17 Oct 2026, 03:00 UTC']
+			['schedule', 'Every 6 hours'],
+			['last_backup', '17 Oct 2026, 03:00 UTC']
 		],
 		'Check the server’s recent backup jobs for failures.'
 	),
@@ -305,14 +244,16 @@ export const PANEL_EVENTS: PanelEvent[] = [
 		'low_disk',
 		'Maintenance',
 		'Low disk',
-		'The host is running low on disk space',
 		[
-			['free', 'Free space', '4.5 GB'],
-			['alarm', 'Alert below', '10 GB']
+			['free', '4.5 GB'],
+			['alarm', '10 GB']
 		],
-		'Delete old backups, worlds or mod history versions, or free space on the host. Backups and updates fail once the disk is full.'
+		'Delete old backups, worlds or saved setups, or free space on the host. Backups and updates fail once the disk is full.'
 	)
 ];
+
+/** Every panel event a rule can send, with what the daemon sends for it. */
+export const PANEL_EVENTS: PanelEvent[] = DESCRIBED.map((e) => withDaemon(e));
 
 /** Every event a rule can send, in the order the rule editor offers them. */
 export const NOTIFY_EVENTS: NotifyEvent[] = [...PANEL_EVENTS, ...GAME_EVENTS];
@@ -349,13 +290,6 @@ export const GROUPS: { name: string; note: string; game?: boolean }[] = [
 	}
 ];
 
-/** Kinds that never concern one server, so their rules cover every server. */
-export const HOST_WIDE: RuleKind[] = [
-	'low_disk',
-	'power_cut',
-	'sign_ins_blocked',
-	'new_game_build'
-];
 /** The rules Add starter rules creates: unexpected stops and failed backups, and new game builds
  * where rules may be host-wide. */
 export const starterKinds = (hostWide: boolean): RuleKind[] =>
@@ -373,27 +307,6 @@ export const TIMED: RuleKind[] = [
 	'game_updated',
 	'update_test_finished'
 ];
-/** Whether a kind is a condition, sent when it opens and edited when it clears, rather than a
- * one-off event. */
-export const isCondition = (kind: RuleKind) =>
-	PANEL_EVENTS.some((e) => e.kind === kind) &&
-	![
-		'server_started',
-		'server_stopped',
-		'power_cut',
-		'sign_ins_blocked',
-		'instance_down',
-		'game_updated',
-		'update_test_finished',
-		'backup_failed',
-		'new_game_build'
-	].includes(kind);
-
-/** alerts.Params.Defaults: what an empty threshold means. */
-export const DEFAULT_CRASH_COUNT = 3;
-export const DEFAULT_CRASH_WINDOW_MINUTES = 30;
-export const DEFAULT_STUCK_MINUTES = 60;
-export const DEFAULT_STALE_FACTOR = 2;
 
 /** A template without the lines that show any of hidden, for a rule that hid fields before
  * templates could. */

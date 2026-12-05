@@ -2,7 +2,6 @@ import type { AlertRule, CreateAlertRule, RuleKind, Webhook } from '#lib/api/not
 import { sameZone, viewerZone } from '#lib/format.js';
 import {
 	DEFAULT_STYLE,
-	MAX_TEMPLATE,
 	styleOf,
 	styleParams,
 	type MessageStyle,
@@ -13,12 +12,9 @@ import {
 	DEFAULT_CRASH_WINDOW_MINUTES,
 	DEFAULT_STALE_FACTOR,
 	DEFAULT_STUCK_MINUTES,
-	TIMED,
-	clock,
-	eventOf,
-	minutesOf,
-	withoutFields
-} from '#lib/notification-events.js';
+	MAX_TEMPLATE
+} from '#lib/notification-defaults.js';
+import { TIMED, clock, eventOf, minutesOf, withoutFields } from '#lib/notification-events.js';
 
 /** A rule's quiet hours as the form holds them: HH:MM clock times in a zone. */
 export interface Quiet {
