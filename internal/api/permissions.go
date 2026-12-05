@@ -122,6 +122,7 @@ type capabilityPackages struct {
 	RCON         string `json:"rcon"`
 	UpgradeWorld string `json:"upgrade_world"`
 	FreshWorld   string `json:"fresh_world"`
+	ValminEye    string `json:"valmin_eye"`
 }
 
 type worldTools struct {
@@ -220,7 +221,7 @@ func (p *Permissions) capabilities(w http.ResponseWriter, r *http.Request) {
 		ValminEye:       eye,
 		Packages: capabilityPackages{
 			RCON: command.ValheimRCONPackage, UpgradeWorld: control.UpgradeWorldPackage,
-			FreshWorld: control.FreshWorldPackage,
+			FreshWorld: control.FreshWorldPackage, ValminEye: instance.EyePackage,
 		},
 	})
 }

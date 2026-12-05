@@ -1129,6 +1129,9 @@ while any setup links to it. Deleting the setup releases the link. Besides a rol
 the `Tristan-ValheimRcon` mod installed and enabled, otherwise `none`. `allowed_commands` lists
 the commands the caller may send, and is empty for a caller with `commands.unrestricted`, which
 may send any command. `commands.unrestricted` is held by administrators and cannot be granted.
+The same response says which world-maintenance mods are enabled (`world_tools`), the installed
+ValminEye version or null (`valmin_eye`), and in `packages` the full name of the mod behind each
+capability (`rcon`, `upgrade_world`, `fresh_world`, `valmin_eye`), so a client can offer it.
 
 `POST /instances/{id}/commands` with `{"command": "save"}` needs `commands.send` and a
 running server, and returns `{"accepted": true, "output": "..."}` with the mod's reply.

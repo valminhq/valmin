@@ -58,7 +58,7 @@ export interface CommandCapabilities {
 	/** The installed ValminEye version, or null without the plugin. */
 	valmin_eye: string | null;
 	/** The full name of the mod that provides each capability. */
-	packages: { rcon: string; upgrade_world: string; fresh_world: string };
+	packages: { rcon: string; upgrade_world: string; fresh_world: string; valmin_eye: string };
 }
 
 /** One world-maintenance action a mod runs inside the server. */

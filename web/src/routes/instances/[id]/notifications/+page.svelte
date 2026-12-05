@@ -16,6 +16,7 @@
 	import RuleEditor from '#lib/components/rule-editor.svelte';
 	import RuleList from '#lib/components/rule-list.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
+	import { catalogueQuery } from '#lib/mod-catalogue.js';
 
 	const PLUGIN_CONFIG = 'io.valmin.eye.cfg';
 
@@ -28,6 +29,7 @@
 	let instance = $state<Instance | null>(null);
 	// The installed ValminEye version: null without it, undefined while unknown.
 	let plugin = $state<string | null | undefined>(undefined);
+	let pluginPackage = $state('');
 	let channels = $state<Webhook[]>([]);
 	let rules = $state<AlertRule[]>([]);
 	let loading = $state(true);
@@ -59,7 +61,10 @@
 			]);
 			failure = null;
 			void instances.capabilities(instanceId).then(
-				(c) => (plugin = c.valmin_eye),
+				(c) => {
+					plugin = c.valmin_eye;
+					pluginPackage = c.packages.valmin_eye;
+				},
 				() => (plugin = undefined)
 			);
 		} catch (err) {
@@ -149,8 +154,11 @@
 							Players don’t need to install anything.
 						</p>
 					</div>
-					<Button href={resolve(`/instances/[id]/mods?q=ValminEye`, { id })}
-						>Install ValminEye</Button
+					<Button
+						href={resolve(
+							`/instances/[id]/mods?q=${encodeURIComponent(catalogueQuery(pluginPackage))}`,
+							{ id }
+						)}>Install ValminEye</Button
 					>
 				{:else}
 					<p class="flex-1 text-sm">ValminEye {plugin} is installed.</p>

@@ -7,7 +7,7 @@ import type { SavedSetup } from '#lib/api/setups.js';
 import type { Schedule } from '#lib/api/schedules.js';
 import type { ManifestLaunch } from '#lib/api/manifest.js';
 import type { InstalledMod, ModSummary } from '#lib/api/mods.js';
-import type { UpdateStatus } from '#lib/api/instances.js';
+import type { CommandCapabilities, UpdateStatus } from '#lib/api/instances.js';
 
 /** One request the screen under test sent, as the daemon received it. */
 export interface Sent {
@@ -325,6 +325,25 @@ export function savedSetup(overrides: Partial<SavedSetup> = {}): SavedSetup {
 		world_pending: false,
 		mods: [],
 		configs_digest: '',
+		...overrides
+	};
+}
+
+/** A server's command capabilities: RCON detected and usable, no world tools or ValminEye. */
+export function capabilities(overrides: Partial<CommandCapabilities> = {}): CommandCapabilities {
+	return {
+		command_channel: 'rcon',
+		detected: true,
+		allowed_commands: [],
+		allowed_actions: [],
+		world_tools: { upgrade_world: false, fresh_world: false },
+		valmin_eye: null,
+		packages: {
+			rcon: 'Tristan-ValheimRcon',
+			upgrade_world: 'JereKuusela-Upgrade_World',
+			fresh_world: 'sighsorry-FreshWorld',
+			valmin_eye: 'valminhq-ValminEye'
+		},
 		...overrides
 	};
 }

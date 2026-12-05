@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { CommandCapabilities } from '#lib/api/instances.js';
 import type { SetupPreview } from '#lib/api/setups.js';
 import {
 	backupBusy,
@@ -11,6 +10,7 @@ import {
 	rollbackDescription,
 	worldToolBlocked
 } from './blocked';
+import { capabilities } from '#lib/testing/daemon.js';
 
 describe('importBlocked', () => {
 	it.each([
@@ -125,11 +125,15 @@ describe('rollbackDescription', () => {
 });
 
 describe('worldToolBlocked', () => {
-	const caps = {
-		command_channel: 'rcon',
+	const caps = capabilities({
 		world_tools: { upgrade_world: true, fresh_world: false },
-		packages: { rcon: 'Org-Rcon', upgrade_world: 'Org-Upgrade', fresh_world: 'Org-Fresh' }
-	} as CommandCapabilities;
+		packages: {
+			rcon: 'Org-Rcon',
+			upgrade_world: 'Org-Upgrade',
+			fresh_world: 'Org-Fresh',
+			valmin_eye: 'Org-Eye'
+		}
+	});
 	const base = { caps, busy: false, state: 'stopped', stopsFirst: false } as const;
 
 	it('says what a server between states is doing before asking for a stop', () => {
