@@ -152,7 +152,7 @@ func validateStep(i int, s *ChainStep) []StepProblem {
 		return secondsProblem(field("seconds"), s.Seconds)
 	case StepWaitFor:
 		var problems []StepProblem
-		if s.Condition != ConditionReady && s.Condition != ConditionEmpty {
+		if conditions[s.Condition].wait == nil {
 			problems = append(problems, StepProblem{
 				field("condition"), ProblemInvalid, "Wait for ready or empty.",
 			})

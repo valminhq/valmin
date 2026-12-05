@@ -317,23 +317,20 @@ func (c *Chainer) waitFor(ctx context.Context, jh *jobs.Handle, id string, step 
 	limit := time.Duration(step.Seconds) * time.Second
 	waitCtx, release := cancelOnRequest(ctx, jh)
 	defer release()
-	switch step.Condition {
-	case ConditionReady:
-		err = c.waitReady(waitCtx, jh, *inst.ContainerID, limit)
-	case ConditionEmpty:
-		err = c.waitEmpty(waitCtx, jh, inst, limit)
-	default:
+	wait := conditions[step.Condition].wait
+	if wait == nil {
 		return fmt.Errorf("no condition %q to wait for", step.Condition)
 	}
+	err = wait(c, waitCtx, jh, inst, limit)
 	if err != nil && ctx.Err() == nil && waitCtx.Err() != nil {
 		return jobs.ErrCancelRequested
 	}
 	return err
 }
 
-// waitReady waits for the container's current boot to log that it is ready.
-func (c *Chainer) waitReady(ctx context.Context, jh *jobs.Handle, containerID string, limit time.Duration) error {
-	ready, err := c.Streams.AwaitReady(ctx, containerID, limit)
+// waitReady waits for the running server's current boot to log that it is ready.
+func (c *Chainer) waitReady(ctx context.Context, jh *jobs.Handle, inst *store.Instance, limit time.Duration) error {
+	ready, err := c.Streams.AwaitReady(ctx, *inst.ContainerID, limit)
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("wait for the server to be ready: %w", ctx.Err())
