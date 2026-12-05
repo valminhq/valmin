@@ -2,11 +2,10 @@ import { render } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import type { User } from '#lib/api/types.js';
 import { instanceList } from '#lib/state/instances.svelte.js';
 import { followWait, playerWaits } from '#lib/state/player-waits.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, job } from '#lib/testing/daemon.js';
+import { instance, job, user } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import Layout from './+layout.svelte';
 
@@ -26,7 +25,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const children = createRawSnippet(() => ({ render: () => '<p>Page</p>' }));
-const someone = { id: 'u-a', username: 'alice', role: 'member' } as User;
+const someone = user({ id: 'u-a', username: 'alice' });
 const daemon = useDaemon();
 
 beforeEach(() => {

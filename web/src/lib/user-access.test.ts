@@ -1,20 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Grant, GrantRole } from '#lib/api/grants.js';
 import { accessChoice, grantChanges, serversReached, type ServerGrants } from './user-access';
+import { grant as grantRow } from '#lib/testing/daemon.js';
 
 const now = Date.parse('2026-09-29T12:00:00Z');
 
 function grant(userId: string, role: GrantRole, expiresAt: string | null = null): Grant {
-	return {
+	return grantRow({
 		user_id: userId,
 		instance_id: 'inst',
 		role,
-		perms: [],
 		granted_by: null,
-		granted_at: '2026-09-01T00:00:00Z',
-		expires_at: expiresAt,
-		etag: '"v1"'
-	};
+		expires_at: expiresAt
+	});
 }
 
 const server = (id: string, name: string, grants: Grant[]): ServerGrants => ({ id, name, grants });

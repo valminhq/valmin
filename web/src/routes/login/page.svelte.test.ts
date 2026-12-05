@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { goto } from '$app/navigation';
 import { leave } from '#lib/nav.js';
-import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
+import { user } from '#lib/testing/daemon.js';
 
 const app = vi.hoisted(() => ({ page: { url: new URL('http://localhost/login') } }));
 vi.mock('$app/state', () => app);
@@ -16,19 +16,12 @@ vi.mock('#lib/nav.js', async (original) => ({
 	leave: vi.fn()
 }));
 
-const ada: User = {
+const ada = user({
 	id: 'user-ada',
-	username: 'ada',
 	role: 'admin',
-	disabled: false,
 	owner: true,
-	created_at: '2026-01-01T00:00:00Z',
-	last_login_at: null,
-	password_change_required: false,
-	timezone: '',
-	hour_cycle: '',
-	date_order: ''
-};
+	created_at: '2026-01-01T00:00:00Z'
+});
 
 const daemon = useDaemon();
 

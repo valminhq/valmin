@@ -1,10 +1,12 @@
 import { vi } from 'vitest';
 import type { GameOptions, Instance } from '#lib/api/instances.js';
 import type { Backup } from '#lib/api/backups.js';
-import type { Job, MyPermissions } from '#lib/api/types.js';
+import type { Job, MyPermissions, User } from '#lib/api/types.js';
+import type { Grant } from '#lib/api/grants.js';
+import type { SavedSetup } from '#lib/api/setups.js';
 import type { Schedule } from '#lib/api/schedules.js';
 import type { ManifestLaunch } from '#lib/api/manifest.js';
-import type { ModSummary } from '#lib/api/mods.js';
+import type { InstalledMod, ModSummary } from '#lib/api/mods.js';
 import type { UpdateStatus } from '#lib/api/instances.js';
 
 /** One request the screen under test sent, as the daemon received it. */
@@ -239,6 +241,90 @@ export function job(overrides: Partial<Job> = {}): Job {
 		progress: 0,
 		scheduled: false,
 		created_at: '2026-09-20T12:00:00Z',
+		...overrides
+	};
+}
+
+/** A signed-in account, a member with no preferences set. */
+export function user(overrides: Partial<User> = {}): User {
+	return {
+		id: 'u-test',
+		username: 'ada',
+		role: 'member',
+		disabled: false,
+		owner: false,
+		created_at: '2026-09-01T00:00:00Z',
+		last_login_at: null,
+		password_change_required: false,
+		timezone: '',
+		hour_cycle: '',
+		date_order: '',
+		...overrides
+	};
+}
+
+/** The default user's viewer grant on inst-a, given by u-root and never expiring. */
+export function grant(overrides: Partial<Grant> = {}): Grant {
+	return {
+		user_id: 'u-test',
+		instance_id: 'inst-a',
+		role: 'viewer',
+		perms: [],
+		granted_by: 'u-root',
+		granted_at: '2026-09-01T00:00:00Z',
+		expires_at: null,
+		etag: '"v1"',
+		...overrides
+	};
+}
+
+/** An installed mod, chosen by the operator, enabled and loaded, with no update known. */
+export function installedMod(overrides: Partial<InstalledMod> = {}): InstalledMod {
+	return {
+		full_name: 'Author-Farming',
+		source: 'thunderstore',
+		namespace: 'Author',
+		name: 'Farming',
+		version: '1.0.0',
+		installed_as: 'explicit',
+		update_version: '',
+		is_deprecated: false,
+		not_indexed: false,
+		side: 'unknown',
+		enabled: true,
+		locked: false,
+		is_pack: false,
+		pack: '',
+		pack_version: '',
+		pack_override: false,
+		installed_at: '2026-09-01T00:00:00Z',
+		file_count: 1,
+		config_file_count: 0,
+		config_files: [],
+		load_status: 'loaded',
+		load_error: null,
+		...overrides
+	};
+}
+
+/** A setup an operator saved by hand, holding no mods and no world backup. */
+export function savedSetup(overrides: Partial<SavedSetup> = {}): SavedSetup {
+	return {
+		id: 'setup-1',
+		name: 'Before the update',
+		created_at: '2026-09-20T12:00:00Z',
+		created_by: 'ada',
+		game_build_id: '21981590',
+		world_name: 'MyWorld',
+		world_backups_count: 0,
+		world_backups_newest_at: null,
+		config_tree: true,
+		configs_truncated: false,
+		automatic: false,
+		light: false,
+		world_pending: false,
+		mods: [],
+		configs_digest: '',
 		...overrides
 	};
 }

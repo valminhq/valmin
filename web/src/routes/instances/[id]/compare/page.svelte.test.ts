@@ -6,7 +6,7 @@ import type { InstanceManifest, ManifestConfig, ManifestLaunch } from '#lib/api/
 import type { InstalledMod } from '#lib/api/mods.js';
 import type { MyPermissions } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, launch, grants } from '#lib/testing/daemon.js';
+import { instance, launch, grants, installedMod } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
@@ -27,30 +27,15 @@ function mod(
 	enabled = true,
 	source: InstalledMod['source'] = 'thunderstore'
 ): InstalledMod {
-	return {
+	return installedMod({
 		full_name,
 		source,
 		namespace: '',
 		name: '',
 		version,
-		installed_as: 'explicit',
-		update_version: '',
-		is_deprecated: false,
-		not_indexed: false,
-		side: 'unknown',
 		enabled,
-		locked: false,
-		is_pack: false,
-		pack: '',
-		pack_version: '',
-		pack_override: false,
-		installed_at: '2026-09-01T00:00:00Z',
-		file_count: 1,
-		config_file_count: 0,
-		config_files: [],
-		load_status: null,
-		load_error: null
-	};
+		load_status: null
+	});
 }
 
 interface Server {

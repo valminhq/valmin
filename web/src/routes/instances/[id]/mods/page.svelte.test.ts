@@ -13,7 +13,14 @@ import type {
 	UpdatePreview
 } from '#lib/api/mods.js';
 import { session } from '#lib/state/session.svelte.js';
-import { envelope, instance, job, permissions, modSummary } from '#lib/testing/daemon.js';
+import {
+	envelope,
+	instance,
+	job,
+	permissions,
+	modSummary,
+	installedMod
+} from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { choose, click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
@@ -29,31 +36,12 @@ const base = '/instances/inst-a/mods';
 const daemon = useDaemon();
 
 function installed(overrides: Partial<InstalledMod> = {}): InstalledMod {
-	return {
+	return installedMod({
 		full_name: 'Author-Sailing',
-		source: 'thunderstore',
-		namespace: 'Author',
 		name: 'Sailing',
-		version: '1.0.0',
-		installed_as: 'explicit',
-		update_version: '',
-		is_deprecated: false,
-		not_indexed: false,
-		side: 'unknown',
-		enabled: true,
-		locked: false,
-		is_pack: false,
-		pack: '',
-		pack_version: '',
-		pack_override: false,
-		installed_at: '2026-09-01T00:00:00Z',
 		file_count: 2,
-		config_file_count: 0,
-		config_files: [],
-		load_status: 'loaded',
-		load_error: null,
 		...overrides
-	};
+	});
 }
 
 function node(overrides: Partial<ResolvedNode> = {}): ResolvedNode {

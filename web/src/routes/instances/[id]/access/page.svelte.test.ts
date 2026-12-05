@@ -4,7 +4,7 @@ import type { Grant, GrantPage, GrantRole, ReplaceGrant } from '#lib/api/grants.
 import { actions } from '#lib/api/instances.js';
 import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, permissions } from '#lib/testing/daemon.js';
+import { instance, permissions, user as userRow, grant as grantRow } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
@@ -35,33 +35,11 @@ const operator = [
 ];
 
 function user(id: string, username: string, overrides: Partial<User> = {}): User {
-	return {
-		id,
-		username,
-		role: 'member',
-		disabled: false,
-		owner: false,
-		created_at: '2026-09-01T00:00:00Z',
-		last_login_at: null,
-		password_change_required: false,
-		timezone: '',
-		hour_cycle: '',
-		date_order: '',
-		...overrides
-	};
+	return userRow({ id, username, ...overrides });
 }
 
 function grant(userId: string, role: GrantRole, perms: string[] = [], etag = '"v1"'): Grant {
-	return {
-		user_id: userId,
-		instance_id: 'inst-a',
-		role,
-		perms,
-		granted_by: 'u-root',
-		granted_at: '2026-09-01T00:00:00Z',
-		expires_at: null,
-		etag
-	};
+	return grantRow({ user_id: userId, role, perms, etag });
 }
 
 const catalogue = (items: Grant[]): GrantPage => ({
