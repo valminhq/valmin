@@ -34,6 +34,24 @@ const json = JSON.stringify;
 describe('summaries of recorded actions', () => {
 	const cases: [name: string, action: string, detail: unknown, expected: string][] = [
 		['start', 'instances.start', {}, 'Alex started Viking World'],
+		[
+			'a ban list edit',
+			'instances.players.bannedlist.txt.write',
+			{ entries: 3 },
+			'Alex edited the banned list on Viking World (3 entries)'
+		],
+		[
+			'an admin list edit',
+			'instances.players.adminlist.txt.write',
+			{ entries: 1 },
+			'Alex edited the admins list on Viking World (1 entry)'
+		],
+		[
+			'an allowlist edit with no count',
+			'instances.players.permittedlist.txt.write',
+			{},
+			'Alex edited the allowlist on Viking World'
+		],
 		['stop', 'instances.stop', {}, 'Alex stopped Viking World'],
 		['restart', 'instances.restart', {}, 'Alex restarted Viking World'],
 		[
@@ -637,7 +655,7 @@ describe('entries the summary cannot read', () => {
 			'Alex: Panel settings: {"operation":"frobnicate"}'
 		],
 		[
-			'a player list saved',
+			'a player list saved before its detail was JSON',
 			{ action: 'instances.players.bannedlist.txt.write', detail: '3 entries' },
 			'Alex: Banned list edited: 3 entries'
 		]

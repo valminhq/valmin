@@ -266,8 +266,14 @@ const WORLD_TOOLS: Record<string, (d: Detail) => string> = {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The sentence for each action that has one. */
-export const PHRASES: Partial<Record<AuditActionName, Phrase>> = {
+/** A player list saved, with how many entries it now holds when the entry records it. */
+const playerList =
+	(list: string): Phrase =>
+	(d, _, on) =>
+		`edited the ${list}${on}${typeof d.entries === 'number' ? ` (${count(d.entries, 'entry', 'entries')})` : ''}`;
+
+/** The sentence for each action the daemon writes. */
+const PHRASES: Record<AuditActionName, Phrase> = {
 	'orphans.remove': (d) =>
 		`removed the unrecoverable container ${text(d.container_name) || ''}`.trim(),
 	'leftovers.delete': (d) =>
@@ -349,6 +355,9 @@ export const PHRASES: Partial<Record<AuditActionName, Phrase>> = {
 			: `edited ${file}${on}`;
 	},
 	'instances.configs.delete': (d, _, on) => `deleted ${text(d.file) || 'a config file'}${on}`,
+	'instances.players.adminlist.txt.write': playerList('admins list'),
+	'instances.players.bannedlist.txt.write': playerList('banned list'),
+	'instances.players.permittedlist.txt.write': playerList('allowlist'),
 	'instances.commands.send': (d, _, on) => {
 		const command = text(d.command);
 		return command ? `sent command '${command}'${on}` : `sent a command${on}`;

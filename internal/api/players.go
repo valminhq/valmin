@@ -290,7 +290,7 @@ func (h *Instances) writePlayerList(list instance.PlayerList, action store.Audit
 		}
 		if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 			UserID: u.ID, InstanceID: inst.ID, Action: action,
-			Detail: fmt.Sprintf("%d entries", len(clean)), IP: clientIP(r.Context()),
+			Detail: store.AuditDetail(map[string]int{"entries": len(clean)}), IP: clientIP(r.Context()),
 		}); err != nil {
 			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 			return
