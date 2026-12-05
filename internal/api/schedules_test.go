@@ -799,7 +799,8 @@ func TestPostScheduleRefusesAnInvalidPlayerPolicy(t *testing.T) {
 	tests := []struct {
 		name, kind, policy, field string
 	}{
-		{"wait on game_update", "game_update", `"wait_for_empty":true`, "wait_for_empty"},
+		{"wait on update_test", "update_test", `"wait_for_empty":true`, "wait_for_empty"},
+		{"game update waiting over an hour", "game_update", `"max_deferral_seconds":3601`, "max_deferral_seconds"},
 		{"deferral too short", "restart", `"max_deferral_seconds":59`, "max_deferral_seconds"},
 		{"deferral too long", "backup", `"max_deferral_seconds":86401`, "max_deferral_seconds"},
 		{"unknown players", "restart", `"unknown_players":"maybe"`, "unknown_players"},

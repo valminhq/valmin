@@ -105,7 +105,6 @@ func TestRunNowRefusals(t *testing.T) {
 	lock := func(t *testing.T, w backupWorld, _ string) {
 		seedStaleJob(t, w.db, "world_import", "", `{"staging_dir":""}`)
 	}
-	modded := func(t *testing.T, w backupWorld, _ string) { makeModded(t, w.db) }
 	noWorld := func(t *testing.T, w backupWorld, _ string) { removeWorldFromDisk(t, w.db) }
 
 	cases := []struct {
@@ -126,15 +125,6 @@ func TestRunNowRefusals(t *testing.T) {
 			"stopped",
 			"backup",
 			noWorld,
-			false,
-			http.StatusConflict,
-			"invalid_state",
-		},
-		{
-			"a game update of a modded server",
-			"stopped",
-			"game_update",
-			modded,
 			false,
 			http.StatusConflict,
 			"invalid_state",

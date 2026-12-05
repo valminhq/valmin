@@ -133,7 +133,10 @@ func nothingToTest(game, mods bool) string {
 func writeUpdateTestError(w http.ResponseWriter, r *http.Request, err error) {
 	var exists *control.UpdateTestExistsError
 	var lowMemory *control.LowMemoryError
+	var notDue *updateNotDueError
 	switch {
+	case errors.As(err, &notDue):
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg("Nothing to update now: "+notDue.reason+"."))
 	case errors.Is(err, errNothingToTest):
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).
 			Msg("No game or mod updates are pending, so there is nothing to test."))
@@ -196,6 +199,8 @@ type updateTestView struct {
 	// Modded is whether the server runs the mod framework. A copy of a server without it has no
 	// mod load to check, and its test is judged by its world loading.
 	Modded bool `json:"modded"`
+	// MadeBySchedule is whether a schedule made the copy, so a later scheduled run may replace it.
+	MadeBySchedule bool `json:"made_by_schedule"`
 	// Failed and NotSeen are the copy's load verification, empty until it has booted.
 	Failed     []failedModView `json:"failed"`
 	NotSeen    []string        `json:"not_seen"`
@@ -240,6 +245,7 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 		CopyID: testCopy.ID, CopyName: testCopy.Name, CopyState: testCopy.State, CopyPort: testCopy.BasePort,
 		CopyMemLimit: testCopy.MemLimitMB, CopyCPULimit: testCopy.CPULimit, Branch: inst.GameBranch,
 		ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+		MadeBySchedule: testCopy.TestScheduled,
 	}
 	if modded, err := instance.HasDoorstop(inst.DataDir); err == nil {
 		view.Modded = modded

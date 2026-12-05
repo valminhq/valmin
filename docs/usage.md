@@ -589,11 +589,9 @@ path.
 On a modded server, the update puts every installed mod and your configs back onto the new
 build. Files a mod wrote under `BepInEx` while it ran, outside its own package files and
 configs, are not carried over; the update's log lists them. A new game build can still break
-a mod, and this update does not check that in advance. For
-that reason a [scheduled game update](operations.md#schedule-maintenance) skips a modded
-server and records the skip. To update one on a schedule,
-[test the updates on a copy](operations.md#test-updates-on-a-schedule), which checks the mods
-first.
+a mod, and this update does not check that in advance. A
+[scheduled game update](operations.md#update-the-game-on-a-schedule) does: it tests the update
+on a copy first and applies it only when every mod loads.
 
 Rebuilding the game runtime image does not download a new game build; only this action
 does.

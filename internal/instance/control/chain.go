@@ -88,6 +88,8 @@ func PlayerWarning(steps []ChainStep, left time.Duration) string {
 			action = "restarts for a backup"
 		case StepStop:
 			action = "stops"
+		case StepGameUpdate:
+			action = "restarts for a game update"
 		}
 	}
 	return fmt.Sprintf("The server %s when all players have left, or in %s at the latest.",
@@ -105,6 +107,36 @@ func SpokenDuration(d time.Duration) string {
 		unit += "s"
 	}
 	return fmt.Sprintf("%d %s", n, unit)
+}
+
+// finalWarning is how long before a tested update's wait for players ends that they are warned
+// again.
+const finalWarning = 5 * time.Minute
+
+// TestedUpdateSteps is the run of an Update the game schedule: test the update on a copy, with
+// the pending mod updates when updateMods, and apply it only if the test passed. A wait above
+// zero, at most MaxWaitSeconds, warns a running server's players after a clean test and gives
+// them that long to leave, warning them again finalWarning before the end; on a stopped server
+// those steps are skipped.
+func TestedUpdateSteps(updateMods bool, wait time.Duration) []ChainStep {
+	passed := []string{ConditionUpdateTestPassed}
+	steps := []ChainStep{{Type: StepTestUpdate, UpdateMods: updateMods}}
+	warn := func(left time.Duration) ChainStep {
+		line := PlayerWarning([]ChainStep{{Type: StepGameUpdate}}, left)
+		return ChainStep{Type: StepCommand, Command: "say " + line, OnlyIf: passed}
+	}
+	waitFor := func(d time.Duration) ChainStep {
+		return ChainStep{Type: StepWaitFor, Condition: ConditionEmpty, Seconds: int(d / time.Second), OnlyIf: passed}
+	}
+	if wait = min(wait, MaxWaitSeconds*time.Second); wait >= time.Second {
+		steps = append(steps, warn(wait))
+		if wait > finalWarning {
+			steps = append(steps, waitFor(wait-finalWarning), warn(finalWarning))
+			wait = finalWarning
+		}
+		steps = append(steps, waitFor(wait))
+	}
+	return append(steps, ChainStep{Type: StepGameUpdate, OnlyIf: passed})
 }
 
 // ParseChainPayload reads the steps out of a chain schedule's stored payload.

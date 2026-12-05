@@ -675,7 +675,9 @@
             "update_mods": true
           }
         ],
-        "apply": true
+        "apply": true,
+        "update_mods": true,
+        "wait_for_mod_release": true
       },
       "zero": {
         "id": "",
@@ -695,7 +697,9 @@
         "deferred_until": null,
         "upcoming_runs": [],
         "steps": null,
-        "apply": null
+        "apply": null,
+        "update_mods": null,
+        "wait_for_mod_release": null
       }
     },
     "seen_player": {
@@ -867,6 +871,7 @@
           }
         ],
         "modded": true,
+        "made_by_schedule": true,
         "failed": [
           {
             "full_name": "x",
@@ -900,6 +905,7 @@
         "apply_blocker": null,
         "mod_changes": [],
         "modded": false,
+        "made_by_schedule": false,
         "failed": [],
         "not_seen": [],
         "plugin_load": null

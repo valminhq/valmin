@@ -144,16 +144,46 @@ permission its kind needs:
 An unknown kind is `422` on `kind`, and a server kind without `instance_id` is `422`
 too. An `instance_id` that names no server you can see, or no server at all, is `404`. The list shows panel schedules to accounts with `schedules.global`, and a server's
 schedules to anyone who can see that server. Each schedule also returns `last_run_at`,
-`next_run_at` and `created_by_username`. A scheduled `game_update` on a modded server is
-always skipped, because the update needs a person to confirm it; `update_test` is the way to
-update one unattended.
+`next_run_at` and `created_by_username`.
+
+### Update the game on a schedule
+
+A `game_update` schedule updates the game the same way on servers with and without mods, from
+a stopped or a running server, and runs as one `update_test` job. A run is skipped, with
+nothing copied and nobody warned, when the server's branch has no newer build than it runs, or
+when the last update check has not seen its branch yet. Otherwise the run is a chain of steps
+(see [Run a chain of steps](#run-a-chain-of-steps)): a `test_update`, then, when
+`wait_for_empty` is on, a `say` warning, a `wait_for` `empty` of up to `max_deferral_seconds`
+(at most `3600`), a second warning 5 minutes before the wait ends and the rest of the wait,
+and last a `game_update`. Every step after the test runs only if the test passed, so players
+are warned only when a clean update is about to be applied. The warn and wait steps are
+skipped on a stopped server, and a server that stops during the wait fails the run; the next
+run tests again. **Run now** leaves out the warn and wait steps. After the wait the update goes ahead with players connected,
+stopping a running server, installing what the copy runs and starting it again; a stopped
+server is updated and stays stopped. The scheduler never holds a `game_update` run for
+players: the wait happens after the test, inside the run.
+
+| Field                  | Default | Meaning                                                                                  |
+| ---------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `update_mods`          | `false` | Also put the pending mod updates on the copy, and apply them with the game.             |
+| `wait_for_mod_release` | `false` | Skip the run until one of the server's mods has a release newer than its game build.    |
+| `wait_for_empty`       | `true`  | Warn players after a clean test and wait for them to leave before the update.            |
+| `max_deferral_seconds` | `3600`  | Longest that wait, from `60` to `3600`.                                                  |
+
+`wait_for_mod_release` compares the publication dates in the mod catalogue with the time the
+server's game build went live on Steam; a server without mods always passes it, and one whose
+build time or mod release dates are unknown does not. Each schedule returns `update_mods`,
+`null` unless its kind is `game_update`, and `wait_for_mod_release`, `null` unless its kind is
+`game_update` or `update_test`. Either on another kind is `422` on that field. Schedules made
+before this behaviour had `wait_for_empty` turned on, with their wait capped at an hour.
 
 ### Test updates on a schedule
 
 An `update_test` schedule runs the [update test](#test-updates-on-a-copy) on its server. Each
 run tries the game when the last update check did not find the server current, and the mods
 when any update is pending; with neither, the run is skipped. A run on a server that still
-has a copy is skipped too. `apply` (boolean, default `false`) applies the tested updates once
+has a copy is skipped too, and so is one held by `wait_for_mod_release` (as for a
+`game_update`). `apply` (boolean, default `false`) applies the tested updates once
 the test ends, as `POST /instances/{id}/update-test/apply` would, but only when the copy's
 mod loader finished, named every enabled plugin package without a failure and kept its count,
 and the server is stopped or running with a player count of zero, read again when the test
@@ -209,7 +239,7 @@ while the server's RCON listener is coming up. A `wait_for` ends as soon as its 
 When `seconds` pass first, the job log records a warning and the chain goes on. `ready` waits
 for the server's ready line, so it covers a `start` whose own wait ended before the world
 loaded. `empty` waits for the server's own player count to read zero and keeps waiting while
-the count is unknown. A `wait_for` is skipped when the server is not running, and fails the
+the count is unknown, unless the schedule's `unknown_players` is `run`. A `wait_for` is skipped when the server is not running, and fails the
 chain if the server stops while it waits.
 
 On a scheduled run, including **Run now**, a `game_update` step is tested on a copy first,
@@ -246,13 +276,14 @@ are. It needs what editing the schedule needs, and is entered in the audit log a
 `schedules.run`.
 
 A schedule holding a run for players, a panel schedule (`update_check`, `prune`,
-`alert_scan`), a server in a state the kind cannot run from, and a `game_update` schedule on a
-modded server are `409 invalid_state`. So is a `backup` of a stopped server whose
+`alert_scan`), a server in a state the kind cannot run from, and a `game_update` schedule with
+no newer build to test or held by `wait_for_mod_release` are `409 invalid_state`, naming the
+reason. So is a `backup` of a stopped server whose
 save directory holds nothing but its player lists, as before its first start. So is an `update_test` with nothing
 pending, or on a server that already has a copy, answered as `POST /instances/{id}/update-test`
-answers it. A `backup`, `restart` or `game_update`
-schedule on a server busy with another job, and a chain while another chain runs on the
-server, are `409 job_in_progress`. Otherwise a chain is accepted and runs as on its time: a
+answers it. A `backup` or `restart` schedule on a server busy with another job, and a chain,
+`game_update` or `update_test` while another of those runs on the server, are
+`409 job_in_progress`. Otherwise a chain is accepted and runs as on its time: a
 `command` or `wait_for` step on a stopped server, a `backup` of a stopped server with no world on
 disk, a `restart` of a server that was stopped when the chain began, and a step whose `only_if`
 does not hold are skipped, and the chain fails at the first step that fails.
@@ -276,8 +307,10 @@ disabled schedule returns an empty list.
 
 ### Hold scheduled runs for players
 
-`restart` and `backup` schedules stop a running server, so they can wait for players to
-leave. Set the policy on `POST /api/v1/schedules` or `PATCH /api/v1/schedules/{id}`:
+`restart` and `backup` schedules, and chains with a step that stops the server, stop a
+running server, so they can wait for players to leave. A `game_update` schedule takes the same
+fields but waits inside its run instead (see
+[Update the game on a schedule](#update-the-game-on-a-schedule)). Set the policy on `POST /api/v1/schedules` or `PATCH /api/v1/schedules/{id}`:
 
 | Field                  | Default | Meaning                                                            |
 | ---------------------- | ------- | ------------------------------------------------------------------ |
@@ -665,7 +698,8 @@ stopped or running and its test ran to the end), `apply_blocker` (why it is not 
 a sentence, or null), the
 `mod_changes` (`full_name`, `from`, `to`, `source`) where the copy runs a newer version,
 `modded` (whether the server runs the mod framework; a copy of a server without it has no
-load to verify, and its test passes only when its world loads), `failed` (`full_name`, `load_error`) and
+load to verify, and its test passes only when its world loads), `made_by_schedule` (a schedule
+made the copy, so its next run may replace it), `failed` (`full_name`, `load_error`) and
 `not_seen` for the copy's load verification, and `plugin_load`, which is null until the
 copy's loader has written a log. Its `complete` is
 false while the loader has not logged that it finished, and the counts are then partial.

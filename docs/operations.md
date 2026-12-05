@@ -421,7 +421,9 @@ for each one, in order. A step is one of:
 - **Wait**, from 1 second to 1 hour.
 - **Wait for the server**, until it is ready or has no players, for at most the time you
   set, from 1 second to 1 hour. If the time passes first, the sequence goes on and the job
-  log records a warning. A wait for no players needs the server to be running.
+  log records a warning. A wait for no players needs the server to be running, and treats a
+  player count that is not known yet as the schedule's **If the player count is unknown**
+  setting says.
 - **Back up the world**, **Stop the server**, **Start the server**, **Restart the server**
   or **Update the game**.
 - **Test the update on a copy**, with **Also update mods** to try the pending mod updates
@@ -498,16 +500,40 @@ administrator can add an update step or a command outside that list. **Wait unti
 players are connected** works for a sequence with a step that stops the server, and holds
 the whole sequence until the server is empty.
 
+### Update the game on a schedule
+
+**Update the game** works the same on servers with and without mods, stopped or running.
+Each run first checks whether the server's branch has a newer build than the server runs; if
+not, or if the panel's update check has not seen the branch yet, the run is skipped and
+nothing is copied, warned or stopped. Otherwise it tests the update on a copy, as described
+in [Test an update before it is applied](#test-an-update-before-it-is-applied), and applies
+it only if the copy came out clean: a running server is stopped, updated and started again,
+and a stopped server is updated and stays stopped.
+
+**Wait until no players are connected** is on for a new game update schedule. Players are then
+warned only after a clean test, given up to **Wait at most** (at most an hour) to leave, and
+warned again 5 minutes before the wait ends; after it, the update goes ahead with players
+connected. Stopping the server during the wait fails that run without updating; the next
+run tests again. **If the player count is unknown** applies to this wait too. **Run now** does
+not wait. The wait happens after the test, so the schedule list never shows a game update
+waiting for players. Game update schedules made before this had waiting turned on, with
+their wait capped at an hour.
+
+Turn on **Also update mods** to put the pending mod updates on the copy and apply them with
+the game; locked mods keep their version. Turn on **Wait for a mod release** to skip runs
+until one of the server's mods has a release newer than the game build, so a new game
+version is tried once mod authors have caught up. A server without mods never waits for it.
+
 ### Test updates on a schedule
 
-A modded server cannot take a scheduled game update, because the update needs a person to
-confirm it. Choose **Test updates on a copy** instead, which administrators can schedule. Each
-run does what [Test an update on a copy](usage.md#test-an-update-on-a-copy) does by hand: it
+Choose **Test updates on a copy**, which administrators can schedule, to try pending game and
+mod updates without applying them unless you choose to. Each run does what [Test an update on a copy](usage.md#test-an-update-on-a-copy) does by hand: it
 copies the server, installs the new game build and the pending mod updates on the copy,
 starts it and reads what the mod loader said. The game is tried unless the panel's hourly
 update check found the server current, and the mods when any update is pending. A run with
 no game or mod update to try is skipped, and so is one while the server still has a copy
-from an earlier test: apply or discard that copy first.
+from an earlier test: apply or discard that copy first. **Wait for a mod release** works as
+for a game update schedule.
 
 Turn on **Apply when every mod loads and nobody is on** to finish the job unattended. When the
 test ends, the updates are applied as **Apply to the server** applies them, but only if the
@@ -523,8 +549,9 @@ that updates the server also sends **Server updated**.
 
 **Skipped and failed runs** lists the scheduled runs, among the last 50, that did not
 complete. A run is **Skipped** when the server is busy with another task or is in a state
-the task cannot run from. A scheduled game update on a modded server is always skipped,
-because the update needs a person to confirm it. A scheduled backup of a stopped server whose
+the task cannot run from. A scheduled game update is skipped when the game is current, when
+the update check has not seen its branch yet, or while it waits for a mod release. A
+scheduled backup of a stopped server whose
 save folder holds nothing but its player lists, as before its first start, is skipped with **the
 server has no world on disk**. **Run now** and **Back up now** refuse it with the same
 reason, so no failed backup is recorded. A stopped server that has never

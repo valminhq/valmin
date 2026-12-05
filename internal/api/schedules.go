@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -37,6 +36,24 @@ type scheduleKind struct {
 	chain bool
 	// applies is a kind that can apply what it tested, which its schedule's apply turns on.
 	applies bool
+	// runKind is the job kind a run takes, kind when empty.
+	runKind jobs.Kind
+	// playerSteps is a kind whose run waits for players itself, after its test, so it takes the
+	// player policy, with at most MaxWaitSeconds of wait, while the scheduler never holds it.
+	playerSteps bool
+	// updatesMods is a kind whose update_mods puts the pending mod updates on its test copy.
+	updatesMods bool
+	// gated is a kind whose wait_for_mod_release holds its test until a mod has a release newer
+	// than the game build.
+	gated bool
+}
+
+// runs is the job kind a run of k takes.
+func (k scheduleKind) runs() jobs.Kind {
+	if k.runKind != (jobs.Kind{}) {
+		return k.runKind
+	}
+	return k.kind
 }
 
 // forSteps returns k as it applies to a chain with these steps.
@@ -89,40 +106,78 @@ var scheduleKinds = map[string]scheduleKind{
 	jobs.KindUpdateCheck.String(): {kind: jobs.KindUpdateCheck, action: authz.SchedulesGlobal, global: true},
 	jobs.KindBackup.String():      {kind: jobs.KindBackup, action: authz.BackupsCreate, playerAware: true},
 	jobs.KindRestart.String():     {kind: jobs.KindRestart, action: authz.InstanceRestart, playerAware: true},
-	jobs.KindGameUpdate.String():  {kind: jobs.KindGameUpdate, action: authz.InstanceUpdate},
-	jobs.KindPrune.String():       {kind: jobs.KindPrune, action: authz.SchedulesGlobal, global: true},
-	jobs.KindAlertScan.String():   {kind: jobs.KindAlertScan, action: authz.SchedulesGlobal, global: true},
-	jobs.KindChain.String():       {kind: jobs.KindChain, action: authz.InstanceStop, chain: true},
-	jobs.KindUpdateTest.String():  {kind: jobs.KindUpdateTest, action: authz.InstanceUpdate, applies: true},
+	jobs.KindGameUpdate.String(): {
+		kind: jobs.KindGameUpdate, runKind: jobs.KindUpdateTest, action: authz.InstanceUpdate,
+		playerSteps: true, updatesMods: true, gated: true,
+	},
+	jobs.KindPrune.String():     {kind: jobs.KindPrune, action: authz.SchedulesGlobal, global: true},
+	jobs.KindAlertScan.String(): {kind: jobs.KindAlertScan, action: authz.SchedulesGlobal, global: true},
+	jobs.KindChain.String():     {kind: jobs.KindChain, action: authz.InstanceStop, chain: true},
+	jobs.KindUpdateTest.String(): {
+		kind: jobs.KindUpdateTest, action: authz.InstanceUpdate, applies: true, gated: true,
+	},
 }
 
-// updateTestSchedule is the payload of an update_test schedule.
-type updateTestSchedule struct {
-	// Apply applies the tested updates when every mod loaded and nobody is on.
-	Apply bool `json:"apply"`
+// updateSchedule is the payload of a game_update or update_test schedule.
+type updateSchedule struct {
+	// Apply applies an update_test schedule's tested updates when every mod loaded and nobody is
+	// on.
+	Apply bool `json:"apply,omitempty"`
+	// UpdateMods puts a game_update schedule's pending mod updates on its test copy, to be applied
+	// with the game.
+	UpdateMods bool `json:"update_mods,omitempty"`
+	// WaitForModRelease runs the test only once a mod of the server has a release newer than its
+	// game build.
+	WaitForModRelease bool `json:"wait_for_mod_release,omitempty"`
 }
 
-// scheduledApply reads whether an update_test schedule applies what it tested. An unreadable
-// payload does not.
-func scheduledApply(row *store.Schedule) bool {
-	var p updateTestSchedule
+// readUpdateSchedule reads the options of a game_update or update_test schedule. An unreadable
+// payload has none set.
+func readUpdateSchedule(row *store.Schedule) updateSchedule {
+	var p updateSchedule
 	_ = json.Unmarshal([]byte(row.Payload), &p)
-	return p.Apply
+	return p
 }
 
-// applyApplyOption copies a body's apply onto row, which only a kind that applies takes. It
-// reports false after writing the 422.
-func applyApplyOption(
+// applyUpdateOptions copies a body's apply, update_mods and wait_for_mod_release onto row, each
+// only for a kind that takes it. It reports false after writing the 422.
+func applyUpdateOptions(
 	w http.ResponseWriter, r *http.Request, body *scheduleRequest, spec scheduleKind, row *store.Schedule,
 ) bool {
-	if body.Apply == nil {
+	p := readUpdateSchedule(row)
+	options := []struct {
+		field   string
+		value   *bool
+		allowed bool
+		message string
+		dst     *bool
+	}{
+		{"apply", body.Apply, spec.applies, "Only a schedule that tests updates can apply them.", &p.Apply},
+		{
+			"update_mods", body.UpdateMods, spec.updatesMods,
+			"Only a game update schedule can update mods with the game.", &p.UpdateMods,
+		},
+		{
+			"wait_for_mod_release", body.WaitForModRelease, spec.gated,
+			"Only a schedule that tests updates can wait for a mod release.", &p.WaitForModRelease,
+		},
+	}
+	changed := false
+	for i := range options {
+		o := &options[i]
+		if o.value == nil {
+			continue
+		}
+		if !o.allowed {
+			writeFieldError(w, r, o.field, apierr.FieldInvalid, o.message)
+			return false
+		}
+		*o.dst, changed = *o.value, true
+	}
+	if !changed {
 		return true
 	}
-	if !spec.applies {
-		writeFieldError(w, r, "apply", apierr.FieldInvalid, "Only a schedule that tests updates can apply them.")
-		return false
-	}
-	raw, err := json.Marshal(updateTestSchedule{Apply: *body.Apply})
+	raw, err := json.Marshal(p)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return false
@@ -131,16 +186,14 @@ func applyApplyOption(
 	return true
 }
 
-// scheduledSteps is what an instance schedule runs: the one step of a backup, restart or game
-// update, or a chain's own steps.
+// scheduledSteps is what an instance schedule runs: the one step of a backup or restart, or a
+// chain's own steps.
 func scheduledSteps(sc *store.Schedule) ([]control.ChainStep, error) {
 	switch sc.Kind {
 	case jobs.KindBackup.String():
 		return []control.ChainStep{{Type: control.StepBackup}}, nil
 	case jobs.KindRestart.String():
 		return []control.ChainStep{{Type: control.StepRestart}}, nil
-	case jobs.KindGameUpdate.String():
-		return []control.ChainStep{{Type: control.StepGameUpdate}}, nil
 	case jobs.KindChain.String():
 		steps, err := control.ParseChainPayload(sc.Payload)
 		if err != nil {
@@ -185,8 +238,8 @@ type scheduleView struct {
 	CreatedByUsername *string `json:"created_by_username"`
 	// Timezone is the location the expression is evaluated in.
 	Timezone string `json:"timezone"`
-	// WaitForEmpty, MaxDeferralSeconds and UnknownPlayers are the player policy of a restart
-	// or backup schedule.
+	// WaitForEmpty, MaxDeferralSeconds and UnknownPlayers are the player policy of a restart,
+	// backup, game update or chain schedule.
 	WaitForEmpty       bool   `json:"wait_for_empty"`
 	MaxDeferralSeconds int64  `json:"max_deferral_seconds"`
 	UnknownPlayers     string `json:"unknown_players"`
@@ -201,6 +254,12 @@ type scheduleView struct {
 	// Apply is whether an update_test schedule applies what it tested when every mod loaded and
 	// nobody is on, null for every other kind.
 	Apply *bool `json:"apply"`
+	// UpdateMods is whether a game_update schedule tests and applies the pending mod updates with
+	// the game, null for every other kind.
+	UpdateMods *bool `json:"update_mods"`
+	// WaitForModRelease is whether a game_update or update_test schedule tests only once a mod
+	// has a release newer than the game build, null for every other kind.
+	WaitForModRelease *bool `json:"wait_for_mod_release"`
 }
 
 // upcomingRunCount is how many fire times a schedule view lists.
@@ -248,9 +307,15 @@ func toScheduleView(s *store.Schedule, usernames map[string]string) scheduleView
 			v.Steps = steps
 		}
 	}
-	if scheduleKinds[s.Kind].applies {
-		apply := scheduledApply(s)
-		v.Apply = &apply
+	spec, opts := scheduleKinds[s.Kind], readUpdateSchedule(s)
+	if spec.applies {
+		v.Apply = &opts.Apply
+	}
+	if spec.updatesMods {
+		v.UpdateMods = &opts.UpdateMods
+	}
+	if spec.gated {
+		v.WaitForModRelease = &opts.WaitForModRelease
 	}
 	if s.CreatedBy != nil {
 		if name, ok := usernames[*s.CreatedBy]; ok {
@@ -335,6 +400,10 @@ type scheduleRequest struct {
 	Steps *[]control.ChainStep `json:"steps"`
 	// Apply is an update_test schedule's apply option.
 	Apply *bool `json:"apply"`
+	// UpdateMods and WaitForModRelease are a game_update schedule's options; an update_test
+	// schedule takes WaitForModRelease too.
+	UpdateMods        *bool `json:"update_mods"`
+	WaitForModRelease *bool `json:"wait_for_mod_release"`
 }
 
 // Bounds of max_deferral_seconds.
@@ -367,12 +436,17 @@ func applyPlayerPolicy(
 		writeFieldError(w, r, "unknown_players", apierr.FieldInvalid, `Either "wait" or "run".`)
 		return false
 	}
-	if row.WaitForEmpty && !spec.playerAware {
-		message := "Only restart and backup schedules stop a running server, so only they can wait for players."
+	if row.WaitForEmpty && !spec.playerAware && !spec.playerSteps {
+		message := "Only restart, backup and game update schedules stop a running server, so only they can wait for players."
 		if spec.chain {
 			message = "Only a chain with a step that stops the server can wait for players."
 		}
 		writeFieldError(w, r, "wait_for_empty", apierr.FieldInvalid, message)
+		return false
+	}
+	if spec.playerSteps && row.MaxDeferral > control.MaxWaitSeconds*time.Second {
+		writeFieldError(w, r, "max_deferral_seconds", apierr.FieldOutOfRange,
+			"A game update waits at most 1 hour for players.")
 		return false
 	}
 	return true
@@ -515,7 +589,10 @@ func newScheduleRow(
 		NextRunAt: &next, CreatedBy: &u.ID,
 		MaxDeferral: store.DefaultMaxDeferral, UnknownPlayers: store.UnknownPlayersWait,
 	}
-	if !applyPlayerPolicy(w, r, body, spec, row) || !applyApplyOption(w, r, body, spec, row) {
+	if spec.playerSteps {
+		row.WaitForEmpty, row.MaxDeferral = true, control.MaxWaitSeconds*time.Second
+	}
+	if !applyPlayerPolicy(w, r, body, spec, row) || !applyUpdateOptions(w, r, body, spec, row) {
 		return nil, false
 	}
 	if !spec.global {
@@ -568,8 +645,15 @@ func (s *Schedules) insert(ctx context.Context, u *store.User, row *store.Schedu
 	if row.Kind == jobs.KindChain.String() {
 		detail["steps"] = json.RawMessage(row.Payload)
 	}
-	if scheduleKinds[row.Kind].applies {
-		detail["apply"] = scheduledApply(row)
+	spec, opts := scheduleKinds[row.Kind], readUpdateSchedule(row)
+	if spec.applies {
+		detail["apply"] = opts.Apply
+	}
+	if spec.updatesMods {
+		detail["update_mods"] = opts.UpdateMods
+	}
+	if spec.gated {
+		detail["wait_for_mod_release"] = opts.WaitForModRelease
 	}
 	if err := s.DB.CreateSchedule(
 		ctx,
@@ -606,10 +690,21 @@ func scheduleChanges(before, after *store.Schedule) []change {
 	out = fieldChange(out, "max_deferral_seconds",
 		int64(before.MaxDeferral/time.Second), int64(after.MaxDeferral/time.Second))
 	out = fieldChange(out, "unknown_players", before.UnknownPlayers, after.UnknownPlayers)
-	if scheduleKinds[after.Kind].applies {
-		return fieldChange(out, "apply", scheduledApply(before), scheduledApply(after))
+	spec := scheduleKinds[after.Kind]
+	if spec.chain {
+		return fieldChange(out, "steps", before.Payload, after.Payload)
 	}
-	return fieldChange(out, "steps", before.Payload, after.Payload)
+	was, now := readUpdateSchedule(before), readUpdateSchedule(after)
+	if spec.applies {
+		out = fieldChange(out, "apply", was.Apply, now.Apply)
+	}
+	if spec.updatesMods {
+		out = fieldChange(out, "update_mods", was.UpdateMods, now.UpdateMods)
+	}
+	if spec.gated {
+		out = fieldChange(out, "wait_for_mod_release", was.WaitForModRelease, now.WaitForModRelease)
+	}
+	return out
 }
 
 func (s *Schedules) patch(w http.ResponseWriter, r *http.Request) {
@@ -651,7 +746,7 @@ func (s *Schedules) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	spec = spec.forSteps(steps)
 	released, ok := applyEdit(w, r, &body, spec, row)
-	if !ok || !applyApplyOption(w, r, &body, spec, row) {
+	if !ok || !applyUpdateOptions(w, r, &body, spec, row) {
 		return
 	}
 	var audit *store.AuditEntry
@@ -830,7 +925,7 @@ func (s *Schedules) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inst, ok := s.Instances.mustLoadInstance(w, r, deref(row.InstanceID))
-	if !ok || !checkInstanceState(w, r, inst, spec.kind) {
+	if !ok || !checkInstanceState(w, r, inst, spec.runs()) {
 		return
 	}
 	detail := struct {
@@ -840,11 +935,6 @@ func (s *Schedules) run(w http.ResponseWriter, r *http.Request) {
 		ScheduleID: row.ID, RequestedBy: u.ID,
 		Audit: scheduleAudit(r.Context(), u, row, store.AuditSchedulesRun, detail),
 	})
-	if errors.Is(err, control.ErrModdedNotConfirmed) {
-		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
-			"A schedule never updates a server with mods installed. Update it by hand, where you can confirm it."))
-		return
-	}
 	if err != nil {
 		writeUpdateTestError(w, r, err)
 		return
