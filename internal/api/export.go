@@ -99,7 +99,7 @@ func (h *Exports) create(w http.ResponseWriter, r *http.Request) {
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: u.ID, Action: authz.PanelSettings.String(),
+				UserID: u.ID, Action: store.AuditPanelSettings,
 				Detail: fmt.Sprintf(`{"operation":"export","mode":%q}`, mode), IP: ip,
 			}); err != nil {
 				return fmt.Errorf("audit export: %w", err)
@@ -171,7 +171,7 @@ func (h *Exports) download(w http.ResponseWriter, r *http.Request) {
 	name := filepath.Base(path)
 	// The archive carries the master key, so who took a copy is on record.
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, Action: authz.PanelSettings.String(),
+		UserID: u.ID, Action: store.AuditPanelSettings,
 		Detail: fmt.Sprintf(`{"operation":"export_download","filename":%q}`, name),
 		IP:     middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {

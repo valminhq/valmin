@@ -19,6 +19,7 @@ import {
 	type WorldOnDisk
 } from '#lib/api/instances.js';
 import { errorCodes } from '#lib/api/errors.js';
+import { LABELS, PHRASES } from '#lib/audit.js';
 import { KIND_NAMES, nextActions } from '#lib/job-history.js';
 import { LAYOUTS } from '#lib/message.js';
 import { NOTIFY_EVENTS } from '#lib/notification-events.js';
@@ -48,6 +49,7 @@ import {
 	user
 } from '#lib/testing/daemon.js';
 import api from './contract/api.json';
+import audit from './contract/audit.json';
 import authz from './contract/authz.json';
 import errcode from './contract/errcode.json';
 import states from './contract/instance.json';
@@ -217,6 +219,14 @@ describe('closed sets the daemon owns', () => {
 
 	it('branches only on error codes the daemon has', () => {
 		expect(notInDaemon(errorCodes, errcode)).toEqual([]);
+	});
+
+	it('labels every audit action the daemon writes and no other', () => {
+		expect(Object.keys(LABELS).sort()).toEqual(audit.actions);
+	});
+
+	it('phrases only audit actions the daemon writes', () => {
+		expect(notInDaemon(Object.keys(PHRASES), audit.actions)).toEqual([]);
 	});
 
 	it('knows every instance state and no other', () => {

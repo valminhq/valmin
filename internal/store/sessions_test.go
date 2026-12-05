@@ -265,14 +265,14 @@ func TestDeleteUserSessionOnlyReachesTheUsersOwn(t *testing.T) {
 		t.Fatal("another user's session was ended")
 	}
 
-	audit := &AuditEntry{UserID: "u1", Action: "users.session.revoke", Detail: "{}"}
+	audit := &AuditEntry{UserID: "u1", Action: AuditUsersSessionRevoke, Detail: "{}"}
 	if err := db.DeleteUserSession(t.Context(), "u1", "s-mine", audit); err != nil {
 		t.Fatal(err)
 	}
 	if s, _, _ := db.SessionAndUser(t.Context(), mine); s != nil {
 		t.Error("the user's own session survived")
 	}
-	rows, err := db.ListAuditLog(t.Context(), &AuditFilter{Action: "users.session.revoke"}, "", "", 10)
+	rows, err := db.ListAuditLog(t.Context(), &AuditFilter{Action: AuditUsersSessionRevoke.String()}, "", "", 10)
 	if err != nil || len(rows) != 1 {
 		t.Errorf("audit rows = %d, err %v, want 1", len(rows), err)
 	}

@@ -197,7 +197,7 @@ func (h *Instances) removeLeftover(w http.ResponseWriter, r *http.Request) {
 	auditID := store.NewID()
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		ID: auditID, UserID: u.ID, InstanceID: item.InstanceID, InstanceName: item.Name,
-		Action: "leftovers.delete",
+		Action: store.AuditLeftoversDelete,
 		Detail: detailJSON(struct {
 			InstanceID string `json:"instance_id"`
 			Name       string `json:"name"`

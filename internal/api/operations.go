@@ -122,7 +122,7 @@ func (h *Instances) resumeOperation(w http.ResponseWriter, r *http.Request) {
 	}
 	// The step's job carries no audit entry of its own, so the resume is recorded once.
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, InstanceID: id, Action: "instances.operation.resume",
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesOperationResume,
 		Detail: detailJSON(struct{}{}), IP: clientIP(r.Context()),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
@@ -162,7 +162,7 @@ func (h *Instances) abandonOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, InstanceID: id, Action: "instances.operation.abandon",
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesOperationAbandon,
 		Detail: detailJSON(struct{}{}), IP: clientIP(r.Context()),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

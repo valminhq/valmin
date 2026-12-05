@@ -10,6 +10,7 @@ import (
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/store"
 )
 
 // worldToolRequest is the body of POST /instances/{id}/world-tools: the tool, and Stop to stop a
@@ -68,7 +69,7 @@ func (h *Instances) runWorldTool(w http.ResponseWriter, r *http.Request) {
 
 	job, err := h.ctl.WorldTooler.Submit(r.Context(), &control.WorldToolSubmission{
 		Instance: inst, Tool: tool, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, id, "instances.world_tools.run", tool),
+		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesWorldToolsRun, tool),
 	})
 	if errors.Is(err, control.ErrInvalidWorldTool) {
 		apierr.Write(w, r, apierr.New(errcode.ValidationFailed).Msg(err.Error()))

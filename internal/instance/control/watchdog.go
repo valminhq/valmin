@@ -256,7 +256,7 @@ func (s *Supervisor) restartHung(ctx context.Context, inst *store.Instance) bool
 	_, err := s.Restarter.Submit(ctx, &RestartSubmission{
 		Instance: inst, ContainerID: *inst.ContainerID, ForceStart: true,
 		Audit: &store.AuditEntry{
-			InstanceID: inst.ID, Action: "instances.restart", ActorName: "Watchdog",
+			InstanceID: inst.ID, Action: store.AuditInstancesRestart, ActorName: "Watchdog",
 			Detail: `{"reason":"unresponsive"}`,
 		},
 	})

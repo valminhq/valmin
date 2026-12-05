@@ -43,9 +43,9 @@ func (m *Mods) submitToggle(
 		return
 	}
 
-	action := "instances.mods.disable"
+	action := store.AuditInstancesModsDisable
 	if enable {
-		action = "instances.mods.enable"
+		action = store.AuditInstancesModsEnable
 	}
 	job, err := m.install.SubmitToggle(r.Context(), inst, fullName, enable, u.ID,
 		jobAudit(r.Context(), u.ID, id, action, map[string]string{"full_name": fullName}))

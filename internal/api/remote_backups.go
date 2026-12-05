@@ -176,7 +176,7 @@ func (h *RemoteBackups) putDestination(w http.ResponseWriter, r *http.Request) {
 	}
 	audit := &store.AuditEntry{
 		UserID: u.ID,
-		Action: "remote_backups.destination.update",
+		Action: store.AuditRemoteBackupsDestinationUpdate,
 		Detail: detailJSON(
 			map[string]any{"destination_id": d.ID, remoteKindField: d.Kind, "enabled": d.Enabled},
 		),
@@ -259,7 +259,7 @@ func (h *RemoteBackups) testDestination(w http.ResponseWriter, r *http.Request) 
 			r.Context(),
 			u.ID,
 			"",
-			"remote_backups.destination.test",
+			store.AuditRemoteBackupsDestinationTest,
 			map[string]string{"destination_id": d.ID},
 		),
 	}, h.worker.Probe(d))

@@ -352,7 +352,7 @@ func TestOwnerCannotBeDemotedDisabledOrDeleted(t *testing.T) {
 	if err := db.CreateFirstAdmin(t.Context(), "u1", "ada", "hash", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	audit := &AuditEntry{UserID: "u1", Action: "users.update"}
+	audit := &AuditEntry{UserID: "u1", Action: AuditUsersUpdate}
 
 	for _, tc := range []struct {
 		name string
@@ -385,7 +385,7 @@ func TestOwnerStaysWritableOtherwise(t *testing.T) {
 	if err := db.CreateFirstAdmin(t.Context(), "u1", "ada", "hash", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	audit := &AuditEntry{UserID: "u1", Action: "users.password.reset"}
+	audit := &AuditEntry{UserID: "u1", Action: AuditUsersPasswordReset}
 	if err := db.SetUserPasswordAudited(t.Context(), "u1", "new-hash", audit); err != nil {
 		t.Fatalf("resetting the owner's password: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestPasswordChangeRequiredFollowsWhoChoseThePassword(t *testing.T) {
 	if required("own") {
 		t.Error("an account created without an administrator is flagged")
 	}
-	audit := &AuditEntry{UserID: "own", Action: "users.create", Detail: "{}"}
+	audit := &AuditEntry{UserID: "own", Action: AuditUsersCreate, Detail: "{}"}
 	if err := db.CreateUserAudited(t.Context(), "given", "given", "h", RoleMember, time.Now(), audit); err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestPasswordChangeRequiredFollowsWhoChoseThePassword(t *testing.T) {
 	}
 
 	if _, err := db.SetUserPasswordKeepingSession(t.Context(), "given", "mine", "", false, &AuditEntry{
-		UserID: "given", Action: "users.password.change", Detail: "{}",
+		UserID: "given", Action: AuditUsersPasswordChange, Detail: "{}",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestPasswordChangeRequiredFollowsWhoChoseThePassword(t *testing.T) {
 		t.Error("choosing a password did not clear the flag")
 	}
 	if err := db.SetUserPasswordAudited(t.Context(), "given", "issued", &AuditEntry{
-		UserID: "own", Action: "users.password.reset", Detail: "{}",
+		UserID: "own", Action: AuditUsersPasswordReset, Detail: "{}",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestPasswordChangeRequiredFollowsWhoChoseThePassword(t *testing.T) {
 
 	// Re-hashing a password an account already uses is not choosing one.
 	if err := db.SetUserPasswordAudited(t.Context(), "given", "issued-again", &AuditEntry{
-		UserID: "own", Action: "users.password.reset", Detail: "{}",
+		UserID: "own", Action: AuditUsersPasswordReset, Detail: "{}",
 	}); err != nil {
 		t.Fatal(err)
 	}

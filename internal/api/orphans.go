@@ -84,7 +84,7 @@ func (h *Instances) removeOrphan(w http.ResponseWriter, r *http.Request) {
 
 	auditID := store.NewID()
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		ID: auditID, UserID: u.ID, Action: "orphans.remove",
+		ID: auditID, UserID: u.ID, Action: store.AuditOrphansRemove,
 		Detail:  detailJSON(map[string]string{"container_name": orphan.Name, "instance_id": orphan.InstanceID}),
 		Outcome: store.AuditRequested, IP: clientIP(r.Context()),
 	}); err != nil {

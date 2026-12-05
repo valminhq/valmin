@@ -128,7 +128,7 @@ func (a *Auth) revokeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.Sessions.Revoke(r.Context(), caller.ID, id, &store.AuditEntry{
-		UserID: caller.ID, Action: "users.session.revoke", Detail: detail,
+		UserID: caller.ID, Action: store.AuditUsersSessionRevoke, Detail: detail,
 		IP: middleware.ClientIPFrom(r.Context()).String(),
 	})
 	switch {
@@ -394,7 +394,7 @@ func (a *Auth) changePassword(w http.ResponseWriter, r *http.Request) {
 	err = a.Sessions.ChangePassword(
 		r.Context(), caller.Username, middleware.SessionIDFrom(r.Context()),
 		body.CurrentPassword, body.NewPassword, &store.AuditEntry{
-			UserID: caller.ID, Action: "users.password.change", Detail: detail,
+			UserID: caller.ID, Action: store.AuditUsersPasswordChange, Detail: detail,
 			IP: middleware.ClientIPFrom(r.Context()).String(),
 		})
 	switch {

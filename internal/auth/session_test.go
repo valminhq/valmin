@@ -235,7 +235,7 @@ func TestSetPasswordRevokesEverySession(t *testing.T) {
 	}
 
 	if err := sessions.SetPassword(t.Context(), "u1", "new-password", &store.AuditEntry{
-		UserID: "u1", Action: "users.password.reset",
+		UserID: "u1", Action: store.AuditUsersPasswordReset,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestChangePasswordKeepsOneSessionAndAnnouncesTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	audit := &store.AuditEntry{UserID: "u1", Action: "users.password.change"}
+	audit := &store.AuditEntry{UserID: "u1", Action: store.AuditUsersPasswordChange}
 
 	err = sessions.ChangePassword(t.Context(), "ada", kept.SessionID, "wrong", "new-password", audit)
 	if !errors.Is(err, ErrInvalidCredentials) {

@@ -177,7 +177,13 @@ func (m *Mods) submitUpdates(
 	for i, t := range targets {
 		packages[i] = modVersionChange{FullName: t.FullName, From: t.FromVersion, To: t.Version}
 	}
-	audit := jobAudit(r.Context(), userID, inst.ID, "instances.mods.update", map[string]any{"packages": packages})
+	audit := jobAudit(
+		r.Context(),
+		userID,
+		inst.ID,
+		store.AuditInstancesModsUpdate,
+		map[string]any{"packages": packages},
+	)
 	job, err := m.install.Submit(r.Context(), &manager.InstallSubmission{
 		Instance: inst, RequestedBy: userID, Audit: audit,
 		Payload: &manager.InstallPayload{Updates: targets, Source: prefer, Backup: true, Unowned: unowned},

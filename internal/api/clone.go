@@ -138,7 +138,7 @@ func (h *Instances) submitStopAndClone(
 	job, err := h.submitAroundStop(r.Context(), source, &aroundStopJob{
 		Kind: jobs.KindStopAndClone, Start: start, RequestedBy: u.ID,
 		Payload: stopAndClonePayload{Name: run.Destination.Name, InstanceID: run.Destination.ID, Start: start},
-		Audit:   jobAudit(r.Context(), u.ID, source.ID, "instances.stop", struct{}{}),
+		Audit:   jobAudit(r.Context(), u.ID, source.ID, store.AuditInstancesStop, struct{}{}),
 		Work: control.ChainStep{
 			Type: control.StepJob, Label: "clone the server",
 			Job: func(ctx context.Context, stopped *store.Instance) (*store.Job, error) {

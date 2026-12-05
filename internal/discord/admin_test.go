@@ -100,7 +100,7 @@ func TestRestartAndStopWarnPlayersThenWait(t *testing.T) {
 	if !slices.Equal(w.chainer.waited, []string{"inst-b:restart:5"}) {
 		t.Fatalf("waited = %v", w.chainer.waited)
 	}
-	if audit := w.chainer.origins[0].Audit; audit == nil || audit.Action != "instances.restart" ||
+	if audit := w.chainer.origins[0].Audit; audit == nil || audit.Action != store.AuditInstancesRestart ||
 		audit.ActorName != "Discord: Den (u-1)" {
 		t.Errorf("audit = %+v", audit)
 	}
@@ -120,7 +120,7 @@ func TestRestartAndStopWarnPlayersThenWait(t *testing.T) {
 	w.bot.handle(t.Context(), slash("backup", opt("server", "Bravo")))
 	w.api.answer(t)
 	if !slices.Equal(w.chainer.waited, []string{"inst-b:backup:5"}) ||
-		w.chainer.origins[0].Audit.Action != "instances.backups.create" {
+		w.chainer.origins[0].Audit.Action != store.AuditInstancesBackupsCreate {
 		t.Errorf("waited = %v, audit %+v", w.chainer.waited, w.chainer.origins[0].Audit)
 	}
 

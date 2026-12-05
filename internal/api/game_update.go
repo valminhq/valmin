@@ -67,7 +67,7 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
 			Kind: jobs.KindStopAndUpdate, Start: body.Start, RequestedBy: u.ID,
 			Payload: stopAndUpdatePayload{ConfirmModded: body.ConfirmModded, Start: body.Start},
-			Audit:   jobAudit(r.Context(), u.ID, id, "instances.game.update", struct{}{}),
+			Audit:   jobAudit(r.Context(), u.ID, id, store.AuditInstancesGameUpdate, struct{}{}),
 			Work:    control.ChainStep{Type: control.StepGameUpdate, Confirmed: body.ConfirmModded},
 		})
 	} else {
@@ -98,7 +98,7 @@ func (h *Instances) submitGameUpdate(
 ) (*store.Job, error) {
 	return h.ctl.GameUpdater.Submit(ctx, &control.GameUpdateSubmission{
 		Instance: inst, Confirmed: confirmed, RequestedBy: requestedBy, ScheduleID: scheduleID,
-		Audit: jobAudit(ctx, requestedBy, inst.ID, "instances.game.update", struct{}{}),
+		Audit: jobAudit(ctx, requestedBy, inst.ID, store.AuditInstancesGameUpdate, struct{}{}),
 	})
 }
 

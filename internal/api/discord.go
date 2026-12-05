@@ -115,7 +115,7 @@ func (h *Discord) put(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	audit := &store.AuditEntry{
-		UserID: u.ID, Action: authz.PanelSettings.String(), IP: middleware.ClientIPFrom(r.Context()).String(),
+		UserID: u.ID, Action: store.AuditPanelSettings, IP: middleware.ClientIPFrom(r.Context()).String(),
 		Detail: fmt.Sprintf(`{"operation":"discord_update","enabled":%t,"links":%d,"token_changed":%t}`,
 			body.Enabled, len(links), newToken),
 	}
@@ -208,7 +208,7 @@ func (h *Discord) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit := &store.AuditEntry{
-		UserID: u.ID, Action: authz.PanelSettings.String(), IP: middleware.ClientIPFrom(r.Context()).String(),
+		UserID: u.ID, Action: store.AuditPanelSettings, IP: middleware.ClientIPFrom(r.Context()).String(),
 		Detail: `{"operation":"discord_delete"}`,
 	}
 	if err := h.DB.DeleteDiscordBot(r.Context(), audit); err != nil {

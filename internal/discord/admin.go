@@ -92,18 +92,19 @@ func waitMinutes(opts []option) int {
 // stepWords are how replies speak of a step that stops a running server. Each text takes the
 // server's name.
 type stepWords struct {
-	doing, done, failed, cancelled, past, action string
+	doing, done, failed, cancelled, past string
+	action                               store.AuditAction
 }
 
 // cycleSteps are the steps cycle and backup run, by step type.
 var cycleSteps = map[string]stepWords{
 	control.StepRestart: {
 		"Restarting **%s**", "**%s** has restarted.", "**%s** failed to restart.", "Restarting **%s** was cancelled.",
-		"restarted", "instances.restart",
+		"restarted", store.AuditInstancesRestart,
 	},
 	control.StepStop: {
 		"Stopping **%s**", "**%s** is stopped.", "**%s** failed to stop.", "Stopping **%s** was cancelled.",
-		"stopped", "instances.stop",
+		"stopped", store.AuditInstancesStop,
 	},
 	control.StepBackup: {
 		"Backing up **%s**",
@@ -111,7 +112,7 @@ var cycleSteps = map[string]stepWords{
 		"The backup of **%s** failed.",
 		"The backup of **%s** was cancelled.",
 		"backed up",
-		"instances.backups.create",
+		store.AuditInstancesBackupsCreate,
 	},
 }
 
@@ -166,7 +167,7 @@ func (b *Bot) backup(ctx context.Context, in *interaction, s *server, minutes in
 		return r, nil
 	}
 	job, err := b.Chainer.SubmitStep(ctx, s.inst, &control.ChainStep{Type: control.StepBackup}, control.StepOrigin{
-		Audit: discordAudit(in, "instances.backups.create", s.inst.ID, nil),
+		Audit: discordAudit(in, store.AuditInstancesBackupsCreate, s.inst.ID, nil),
 	})
 	if err != nil {
 		return submitRefusal(ctx, err, s.inst.ID, "**"+s.name+"**", "backed up"), nil
@@ -191,7 +192,7 @@ func (b *Bot) testUpdates(ctx context.Context, in *interaction, s *server, opts 
 	apply := boolOption(opts, "apply")
 	job, err := b.Updates.Submit(ctx, &control.UpdateTestSubmission{
 		Instance: s.inst, Game: game, Mods: mods, Apply: apply,
-		Audit: discordAudit(in, "instances.update_test.start", s.inst.ID, map[string]string{
+		Audit: discordAudit(in, store.AuditInstancesUpdateTestStart, s.inst.ID, map[string]string{
 			"game": strconv.FormatBool(game), "mods": strconv.FormatBool(mods), "apply": strconv.FormatBool(apply),
 		}),
 	})
@@ -297,7 +298,7 @@ func (b *Bot) applyUpdates(ctx context.Context, in *interaction, s *server) (rep
 		return r, nil
 	}
 	job, err := b.Updates.SubmitApply(ctx, &control.UpdateApplySubmission{
-		Instance: s.inst, Audit: discordAudit(in, "instances.update_test.apply", s.inst.ID, nil),
+		Instance: s.inst, Audit: discordAudit(in, store.AuditInstancesUpdateTestApply, s.inst.ID, nil),
 	})
 	if err != nil {
 		return updateRefusal(ctx, err, s, "updated"), nil
@@ -336,7 +337,7 @@ func (b *Bot) discardTest(ctx context.Context, in *interaction, s *server) (repl
 		return reply{fmt.Sprintf("Discarding the update test copy of **%s**…", s.name), false}, discard
 	case instance.StateRunning:
 		job, err := b.Chainer.SubmitStep(ctx, testCopy, &control.ChainStep{Type: control.StepStop}, control.StepOrigin{
-			Audit: discordAudit(in, "instances.stop", testCopy.ID, nil),
+			Audit: discordAudit(in, store.AuditInstancesStop, testCopy.ID, nil),
 		})
 		if err != nil {
 			return submitRefusal(ctx, err, testCopy.ID, subject, "stopped"), nil
@@ -379,7 +380,7 @@ func (b *Bot) discardStopped(ctx context.Context, in *interaction, id, subject s
 func (b *Bot) deleteCopy(ctx context.Context, in *interaction, testCopy *store.Instance) (*store.Job, error) {
 	job, err := b.Deleter.Submit(ctx, &control.DeleteSubmission{
 		Instance: testCopy,
-		Audit:    discordAudit(in, "instances.delete", testCopy.ID, map[string]string{"keep_worlds": "false"}),
+		Audit:    discordAudit(in, store.AuditInstancesDelete, testCopy.ID, map[string]string{"keep_worlds": "false"}),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("delete update test copy %s: %w", testCopy.ID, err)

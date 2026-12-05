@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/crypto"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
@@ -352,7 +351,7 @@ func (c *Cloner) Submit(ctx context.Context, run *CloneRun) (*store.Job, error) 
 				return fmt.Errorf("create clone destination: %w", err)
 			}
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: run.RequestedBy, InstanceID: sourceID, Action: authz.InstanceClone.String(),
+				UserID: run.RequestedBy, InstanceID: sourceID, Action: store.AuditInstanceClone,
 				Detail: string(detail), IP: run.AuditIP,
 			}); err != nil {
 				return fmt.Errorf("audit clone submission: %w", err)

@@ -104,8 +104,8 @@ func TestAServerChangesOnlyItsOwnWebhooks(t *testing.T) {
 	}
 }
 
-// TestAWebhookAddedOnAServerBelongsToIt asserts ownership, and that a name is unique per server
-// rather than across the panel.
+// TestAWebhookAddedOnAServerBelongsToIt asserts ownership, that the change is audited against the
+// server, and that a name is unique per server rather than across the panel.
 func TestAWebhookAddedOnAServerBelongsToIt(t *testing.T) {
 	t.Parallel()
 	f := scopeWorld(t)
@@ -125,6 +125,10 @@ func TestAWebhookAddedOnAServerBelongsToIt(t *testing.T) {
 	decodeInto(t, rec, &view)
 	if view.InstanceID == nil || *view.InstanceID != "inst-a" {
 		t.Errorf("created = %+v, want inst-a's own", view)
+	}
+	rows := auditRecordsFor(t, f.db, "notifications.manage")
+	if len(rows) != 1 || rows[0].InstanceID == nil || *rows[0].InstanceID != "inst-a" {
+		t.Errorf("notifications.manage entries = %+v, want one against inst-a", rows)
 	}
 	if rec := add("a-own"); rec.Code != http.StatusConflict {
 		t.Errorf("add a name inst-a already uses = %d %s, want 409", rec.Code, rec.Body)

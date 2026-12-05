@@ -87,7 +87,7 @@ func (m *Mods) installAudit(
 	if src == "" && installed {
 		src = installedFrom.String()
 	}
-	return jobAudit(ctx, userID, instanceID, "instances.mods.install", modInstallDetail{
+	return jobAudit(ctx, userID, instanceID, store.AuditInstancesModsInstall, modInstallDetail{
 		modVersionChange: modVersionChange{FullName: req.FullName, From: from, To: req.Version},
 		Source:           src,
 	}), nil

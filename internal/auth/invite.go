@@ -68,7 +68,7 @@ func (inv *Invites) Issue(
 		return nil, fmt.Errorf("encode invite audit detail: %w", err)
 	}
 	if err := inv.db.CreateInviteAudited(ctx, &rec, hash, permsJSON, &store.AuditEntry{
-		UserID: createdBy, Action: "invites.issue", Detail: string(detail), IP: ip,
+		UserID: createdBy, Action: store.AuditInvitesIssue, Detail: string(detail), IP: ip,
 	}); err != nil {
 		return nil, fmt.Errorf("create invite: %w", err)
 	}
@@ -115,7 +115,7 @@ func (inv *Invites) Redeem(
 		return nil, nil, fmt.Errorf("encode invite redemption audit detail: %w", err)
 	}
 	audit := &store.AuditEntry{
-		UserID: userID, Action: "invites.redeem", Detail: string(detail), IP: ip,
+		UserID: userID, Action: store.AuditInvitesRedeem, Detail: string(detail), IP: ip,
 	}
 	if err := inv.db.RedeemInviteToUser(ctx, &matched.Invite, userID, username, hash, now, audit); err != nil {
 		if errors.Is(err, store.ErrInviteNotLive) {
@@ -136,7 +136,7 @@ func (inv *Invites) Revoke(ctx context.Context, id, actorID, ip string) error {
 		return fmt.Errorf("encode invite revocation audit detail: %w", err)
 	}
 	if err := inv.db.RevokeInviteAudited(ctx, id, time.Now(), &store.AuditEntry{
-		UserID: actorID, Action: "invites.revoke", Detail: string(detail), IP: ip,
+		UserID: actorID, Action: store.AuditInvitesRevoke, Detail: string(detail), IP: ip,
 	}); err != nil {
 		return fmt.Errorf("revoke invite %s: %w", id, err)
 	}

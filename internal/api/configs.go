@@ -674,7 +674,7 @@ func (h *Instances) recordConfigDelete(ctx context.Context, u *store.User, id, n
 		}
 	}
 	err := h.DB.WriteAuditLog(ctx, &store.AuditEntry{
-		UserID: u.ID, InstanceID: id, Action: "instances.configs.delete",
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesConfigsDelete,
 		Detail: detailJSON(map[string]any{"file": name, "installed_mods": by}), IP: clientIP(ctx),
 	})
 	if err != nil {
@@ -912,7 +912,7 @@ func (h *Instances) saveConfig(
 		return false
 	}
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, InstanceID: inst.ID, Action: "instances.configs.write",
+		UserID: u.ID, InstanceID: inst.ID, Action: store.AuditInstancesConfigsWrite,
 		Detail: configAuditDetail(name, current, next, raw), IP: clientIP(r.Context()),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

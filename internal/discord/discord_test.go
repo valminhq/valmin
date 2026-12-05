@@ -366,7 +366,8 @@ func TestAStartIsAuditedAsTheDiscordUser(t *testing.T) {
 	if sub.RequestedBy != "" || sub.Instance.ID != "inst-a" || sub.ContainerID != "c-inst-a" {
 		t.Errorf("submission = %+v", sub)
 	}
-	if sub.Audit == nil || sub.Audit.ActorName != "Discord: Den (u-1)" || sub.Audit.Action != "instances.start" ||
+	if sub.Audit == nil || sub.Audit.ActorName != "Discord: Den (u-1)" ||
+		sub.Audit.Action != store.AuditInstancesStart ||
 		!strings.Contains(sub.Audit.Detail, `"discord_user_id":"u-1"`) {
 		t.Errorf("audit = %+v", sub.Audit)
 	}

@@ -24,13 +24,16 @@ type playerListView struct {
 // ban list nobody can write not being a ban list, even though the API sketch draws only
 // `PUT .../admins`.
 func (h *Instances) listRoutes(rt *routeTable) {
-	for path, list := range map[string]instance.PlayerList{
-		"admins":    instance.AdminList,
-		"bans":      instance.BannedList,
-		"permitted": instance.PermittedList,
+	for path, l := range map[string]struct {
+		list   instance.PlayerList
+		action store.AuditAction
+	}{
+		"admins":    {instance.AdminList, store.AuditInstancesPlayersAdminlistWrite},
+		"bans":      {instance.BannedList, store.AuditInstancesPlayersBannedlistWrite},
+		"permitted": {instance.PermittedList, store.AuditInstancesPlayersPermittedlistWrite},
 	} {
-		rt.Handle("GET /api/v1/instances/{id}/"+path, h.readPlayerList(list))
-		rt.Handle("PUT /api/v1/instances/{id}/"+path, h.writePlayerList(list))
+		rt.Handle("GET /api/v1/instances/{id}/"+path, h.readPlayerList(l.list))
+		rt.Handle("PUT /api/v1/instances/{id}/"+path, h.writePlayerList(l.list, l.action))
 	}
 	rt.Handle("GET /api/v1/instances/{id}/players/history", http.HandlerFunc(h.playerHistory))
 	rt.Handle("GET /api/v1/instances/{id}/players/seen", http.HandlerFunc(h.seenPlayers))
@@ -232,9 +235,9 @@ func (h *Instances) readPlayerList(list instance.PlayerList) http.HandlerFunc {
 }
 
 // writePlayerList is PUT /instances/{id}/{admins,bans,permitted}, a full replacement since the
-// caller holds the whole document (11 §1.1). If-Match is required: two co-admins editing this
+// caller holds the whole document, audited as action. If-Match is required: two co-admins editing this
 // file from two browsers is 01 §2's primary user, not a hypothetical.
-func (h *Instances) writePlayerList(list instance.PlayerList) http.HandlerFunc {
+func (h *Instances) writePlayerList(list instance.PlayerList, action store.AuditAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, ok := caller(w, r)
 		if !ok {
@@ -286,7 +289,7 @@ func (h *Instances) writePlayerList(list instance.PlayerList) http.HandlerFunc {
 			return
 		}
 		if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-			UserID: u.ID, InstanceID: inst.ID, Action: "instances.players." + string(list) + ".write",
+			UserID: u.ID, InstanceID: inst.ID, Action: action,
 			Detail: fmt.Sprintf("%d entries", len(clean)), IP: clientIP(r.Context()),
 		}); err != nil {
 			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

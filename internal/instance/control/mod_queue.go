@@ -268,7 +268,7 @@ func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget)
 	}
 	return &store.AuditEntry{
 		UserID: requestedBy, InstanceID: instanceID,
-		Action: "instances.mods.update", Detail: string(detail),
+		Action: store.AuditInstancesModsUpdate, Detail: string(detail),
 	}, nil
 }
 
@@ -300,7 +300,7 @@ func (q *ModQueue) uninstall(ctx context.Context, inst *store.Instance, next *st
 	if len(configs) > 0 {
 		detail["configs"] = configs
 	}
-	audit, err := queuedAudit(next, "instances.mods.uninstall", detail)
+	audit, err := queuedAudit(next, store.AuditInstancesModsUninstall, detail)
 	if err != nil {
 		return false, err
 	}
@@ -323,11 +323,11 @@ func (q *ModQueue) toggle(ctx context.Context, inst *store.Instance, next *store
 	if row.Enabled == enable {
 		return false, q.drop(ctx, inst.ID, next, "the mod is already in that state")
 	}
-	audit, err := queuedAudit(
-		next,
-		"instances.mods."+string(next.Action),
-		map[string]string{"full_name": next.FullName},
-	)
+	action := store.AuditInstancesModsDisable
+	if enable {
+		action = store.AuditInstancesModsEnable
+	}
+	audit, err := queuedAudit(next, action, map[string]string{"full_name": next.FullName})
 	if err != nil {
 		return false, err
 	}
@@ -344,7 +344,7 @@ func refused(err error) bool {
 }
 
 // queuedAudit is a queued change's trail entry, credited to whoever queued it.
-func queuedAudit(next *store.QueuedModInstall, action string, detail any) (*store.AuditEntry, error) {
+func queuedAudit(next *store.QueuedModInstall, action store.AuditAction, detail any) (*store.AuditEntry, error) {
 	raw, err := json.Marshal(detail)
 	if err != nil {
 		return nil, fmt.Errorf("encode audit detail: %w", err)
@@ -413,7 +413,7 @@ func (q *ModQueue) audit(ctx context.Context, next *store.QueuedModInstall) (*st
 	if src == "" && installed {
 		src = installedFrom.String()
 	}
-	return queuedAudit(next, "instances.mods.install", struct {
+	return queuedAudit(next, store.AuditInstancesModsInstall, struct {
 		FullName string `json:"full_name"`
 		From     string `json:"from,omitempty"`
 		To       string `json:"to"`

@@ -382,7 +382,7 @@ type AuditEntry struct {
 	ID           string
 	UserID       string
 	InstanceID   string
-	Action       string
+	Action       AuditAction
 	Detail       string
 	IP           string
 	ActorName    string
@@ -405,7 +405,11 @@ func (db *DB) SetAuditOutcome(ctx context.Context, id, outcome string) error {
 	return nil
 }
 
+// writeAuditLog inserts e, refusing an entry that names no action.
 func writeAuditLog(ctx context.Context, execer execer, e *AuditEntry, now time.Time) error {
+	if e.Action == (AuditAction{}) {
+		return errors.New("write audit log entry: no action")
+	}
 	id := e.ID
 	if id == "" {
 		id = NewID()
@@ -426,7 +430,7 @@ func writeAuditLog(ctx context.Context, execer execer, e *AuditEntry, now time.T
 			COALESCE(NULLIF(?, ''), (SELECT username FROM users WHERE id = ?)),
 			COALESCE(NULLIF(?, ''), (SELECT name FROM instances WHERE id = ?)),
 			NULLIF(?, ''), ?)`,
-		id, e.UserID, e.InstanceID, e.Action, e.Detail, e.IP, FormatTime(now),
+		id, e.UserID, e.InstanceID, e.Action.String(), e.Detail, e.IP, FormatTime(now),
 		e.ActorName, e.UserID, e.InstanceName, e.InstanceID, e.JobID, outcome); err != nil {
 		return fmt.Errorf("write audit log entry %s: %w", e.Action, err)
 	}

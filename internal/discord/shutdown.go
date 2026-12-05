@@ -63,7 +63,7 @@ func (b *Bot) planShutdown(ctx context.Context, in *interaction, zone, text stri
 		return reply{fmt.Sprintf("Type the time the power goes off as 14:00 or 2026-10-09 14:00 (%s).", zone), true}
 	}
 	row := &store.PlannedShutdown{ID: store.NewID(), PowerOffAt: at, CreatedByName: actorName(in)}
-	audit := discordAudit(in, "shutdowns.create", "", map[string]string{"power_off_at": store.FormatTime(at)})
+	audit := discordAudit(in, store.AuditShutdownsCreate, "", map[string]string{"power_off_at": store.FormatTime(at)})
 	if err := b.DB.CreatePlannedShutdown(ctx, row, audit); err != nil {
 		slog.WarnContext(ctx, "discord power cut not planned", slog.Any("error", err))
 		return reply{tryLater, true}
@@ -111,7 +111,7 @@ func (b *Bot) cancelShutdown(ctx context.Context, in *interaction, zone, chosen 
 		return reply{"No planned power cut matches that. `/shutdown list` shows them.", true}
 	}
 	p := planned[i]
-	audit := discordAudit(in, "shutdowns.delete", "", map[string]string{"id": p.ID})
+	audit := discordAudit(in, store.AuditShutdownsDelete, "", map[string]string{"id": p.ID})
 	if _, err := b.DB.DeletePlannedShutdown(ctx, p.ID, audit); err != nil {
 		slog.WarnContext(ctx, "discord power cut not cancelled", slog.Any("error", err))
 		return reply{tryLater, true}

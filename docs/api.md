@@ -1816,17 +1816,10 @@ current version, for example the old and new value of each changed setting or th
 mod moved between; secret values, such as the game password, are recorded as changed but never
 stored. Older entries may hold plain text.
 
-Actions written from a request include `instances.start`, `instances.stop`, `instances.restart`,
-`instances.delete`, `instances.create`, `instances.game.update`,
-`instances.update_test.start`, `instances.update_test.apply`, `instances.backups.create`,
-`instances.backups.restore`, `instances.backups.delete`, `instances.setups.save`,
-`instances.setups.restore`, `instances.setups.delete`, `instances.worlds.import`,
-`instances.worlds.restore`, `instances.worlds.delete`, `instances.mods.install`,
-`instances.mods.update`, `instances.mods.uninstall`, `instances.mods.enable`,
-`instances.mods.disable`, `instances.mods.lock`, `instances.mods.unlock`,
-`instances.settings.update`, `instances.configs.write`, `instances.configs.delete`,
-`instances.commands.send`, `instances.world_tools.run`,
-`schedules.create`, `schedules.update`, `schedules.delete`, `schedules.run` and `jobs.cancel`.
+`action` names what was done, such as `instances.start` or `instances.mods.install`. The full set
+is defined in [`internal/store/audit_action.go`](../internal/store/audit_action.go) and listed in
+[`web/src/lib/api/contract/audit.json`](../web/src/lib/api/contract/audit.json). Names are stable:
+one that is written today is never renamed, so a filter on it keeps matching old entries.
 Runs the schedule clock starts and jobs the panel resumes after a restart are not entered,
 because nobody requested them.
 

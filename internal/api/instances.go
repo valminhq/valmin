@@ -900,7 +900,7 @@ func (h *Instances) patch(w http.ResponseWriter, r *http.Request) {
 		settings = fieldChange(settings, "name", current.Name, name)
 	}
 	if len(settings) > 0 {
-		audits = append(audits, audit("instances.settings.update", settings))
+		audits = append(audits, audit(store.AuditInstancesSettingsUpdate, settings))
 	}
 	audits = append(audits, statusUpdate(current, &body, &update, audit)...)
 	if err := h.DB.UpdateInstance(r.Context(), id, &update, audits); err != nil {
@@ -920,8 +920,8 @@ func (h *Instances) patch(w http.ResponseWriter, r *http.Request) {
 }
 
 // auditor builds the audit entries of one caller's change to one instance.
-func auditor(userID, instanceID, ip string) func(action string, changes []change) *store.AuditEntry {
-	return func(action string, changes []change) *store.AuditEntry {
+func auditor(userID, instanceID, ip string) func(action store.AuditAction, changes []change) *store.AuditEntry {
+	return func(action store.AuditAction, changes []change) *store.AuditEntry {
 		e := &store.AuditEntry{UserID: userID, InstanceID: instanceID, Action: action, IP: ip}
 		if changes != nil {
 			e.Detail = changesDetail(changes)
@@ -934,7 +934,7 @@ func auditor(userID, instanceID, ip string) func(action string, changes []change
 // audit entries.
 func statusUpdate(
 	current *store.Instance, body *patchInstanceRequest, update *store.InstanceUpdate,
-	audit func(string, []change) *store.AuditEntry,
+	audit func(store.AuditAction, []change) *store.AuditEntry,
 ) []*store.AuditEntry {
 	var audits []*store.AuditEntry
 	notice, connectInfo := mergeStatusText(current, body)
@@ -956,13 +956,13 @@ func statusUpdate(
 		update.StatusShow = &show
 	}
 	if text = append(text, shown...); len(text) > 0 {
-		audits = append(audits, audit("instances.status.update", text))
+		audits = append(audits, audit(store.AuditInstancesStatusUpdate, text))
 	}
 	if want := body.StatusPublished; want != nil && *want != current.StatusPublished {
 		update.StatusPublished = want
-		action := "instances.status.unpublished"
+		action := store.AuditInstancesStatusUnpublished
 		if *want {
-			action = "instances.status.published"
+			action = store.AuditInstancesStatusPublished
 		}
 		audits = append(audits, audit(action, nil))
 	}
@@ -1030,7 +1030,7 @@ func (h *Instances) password(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, InstanceID: id, Action: "instances.password.read",
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesPasswordRead,
 		IP: middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
@@ -1097,7 +1097,7 @@ func (h *Instances) acknowledge(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := instance.SetStateAudited(r.Context(), h.DB, id,
 		instance.StateError, next, &store.AuditEntry{
-			UserID: u.ID, InstanceID: id, Action: "instances.acknowledge", Detail: string(detail),
+			UserID: u.ID, InstanceID: id, Action: store.AuditInstancesAcknowledge, Detail: string(detail),
 			IP: middleware.ClientIPFrom(r.Context()).String(),
 		}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

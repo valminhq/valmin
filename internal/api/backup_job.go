@@ -76,7 +76,14 @@ func (h *Instances) createBackup(w http.ResponseWriter, r *http.Request) {
 
 	var job *store.Job
 	if running && mode == control.BackupQuiesced && wait.WaitMinutes > 0 {
-		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepBackup, "instances.backups.create", u.ID, wait)
+		job, err = h.submitAfterPlayers(
+			r.Context(),
+			inst,
+			control.StepBackup,
+			store.AuditInstancesBackupsCreate,
+			u.ID,
+			wait,
+		)
 	} else {
 		job, err = h.submitBackup(r.Context(), inst, containerID, mode, u.ID, "")
 	}
@@ -95,6 +102,6 @@ func (h *Instances) submitBackup(
 	return h.ctl.Backupper.Submit(ctx, &control.BackupSubmission{
 		Instance: inst, ContainerID: containerID, Mode: mode,
 		RequestedBy: requestedBy, ScheduleID: scheduleID,
-		Audit: jobAudit(ctx, requestedBy, inst.ID, "instances.backups.create", struct{}{}),
+		Audit: jobAudit(ctx, requestedBy, inst.ID, store.AuditInstancesBackupsCreate, struct{}{}),
 	})
 }

@@ -147,7 +147,7 @@ func (h *Caches) prune(w http.ResponseWriter, r *http.Request) {
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: u.ID, Action: authz.PanelSettings.String(),
+				UserID: u.ID, Action: store.AuditPanelSettings,
 				Detail: `{"operation":"cache_prune"}`, IP: ip,
 			}); err != nil {
 				return fmt.Errorf("audit cache prune: %w", err)
