@@ -31,6 +31,8 @@ mounts, ports, and the browser address.
 | --------------------------- | -------------------------------------------------------------------------------------------------- |
 | `VALMIN_DOMAIN`             | Browser hostname or LAN IP, without a scheme, port, or path.                                       |
 | `VALMIN_TLS`                | `'tls internal'` for local certificates; empty for public certificate issuance.                    |
+| `VALMIN_EXTERNAL_URL`       | The address browsers use, when its port is not 443, such as `https://valmin.example.com:15732`; defaults to `https://` and `VALMIN_DOMAIN`. |
+| `VALMIN_ACME_DNS`           | A Caddy `acme_dns` directive with credentials, to [prove the domain through its DNS provider](#certificates-through-your-dns-provider); unset. |
 | `VALMIN_HSTS`               | `Strict-Transport-Security` value; `max-age=31536000`. `max-age=0` turns it off.                   |
 | `VALMIN_HOST_DATA_ROOT`     | Absolute data directory on the host; `/srv/valmin` in the example.                                 |
 | `VALMIN_IMAGE`              | Panel image; `ghcr.io/valminhq/valmind@sha256:…` from the installer, `valmin/valmind:dev` after a local build. |
@@ -39,9 +41,9 @@ mounts, ports, and the browser address.
 | `VALMIN_SOCKET_PROXY_IMAGE` | Defaults to `tecnativa/docker-socket-proxy:v0.5.0`, pinned by digest.                              |
 | `VALMIN_PROXY_AUTH_HEADER`  | Turns on [reverse proxy sign-in](#sign-in-through-a-reverse-proxy) with this header; unset (off).  |
 | `VALMIN_PROXY_LOGOUT_URL`   | The SSO gateway's logout page, opened on sign-out; unset.                                          |
-| `VALMIN_CADDY_IMAGE`        | Defaults to `caddy:2-alpine`, pinned by digest.                                                    |
+| `VALMIN_CADDY_IMAGE`        | Defaults to `caddy:2-alpine`, pinned by digest. A Caddy built with a DNS provider for `VALMIN_ACME_DNS`. |
 | `VALMIN_HTTP_PORT`          | Host TCP port for HTTP redirects; defaults to `80`.                                                |
-| `VALMIN_HTTPS_PORT`         | Host TCP and UDP port for HTTPS; defaults to `443`. Also requires an origin override when changed. |
+| `VALMIN_HTTPS_PORT`         | Host TCP and UDP port for HTTPS; defaults to `443`. When changed, also set `VALMIN_EXTERNAL_URL`.  |
 | `VALMIN_SUBNET_PREFIX`      | First two octets of the three Docker subnets; defaults to `10.89`. Set before the first start.     |
 | `VALMIN_GAME_RUNTIME`       | Docker runtime for game servers, such as `runsc`; unset. See [sandboxed game servers](sandboxed-game-servers.md). |
 | `VALMIN_GAME_DNS`           | Resolvers for game servers, such as `1.1.1.1,9.9.9.9`; unset. Required with `VALMIN_GAME_RUNTIME`. |
@@ -49,7 +51,7 @@ mounts, ports, and the browser address.
 Keep `.env` valid shell syntax: quote values containing spaces, and put no spaces
 around `=`. `prepare-host.sh` reads the same file to select images. The default images
 are pinned by digest in `compose.yaml` and move only when a release updates them; an
-override should name a digest too.
+override from a registry should name a digest too; an image built on the host has none.
 
 ## Daemon settings
 
@@ -174,16 +176,7 @@ VALMIN_DOMAIN=192.168.1.100
 VALMIN_TLS='tls internal'
 VALMIN_HTTP_PORT=8081
 VALMIN_HTTPS_PORT=8443
-```
-
-Add the matching browser origin in `deploy/compose.override.yaml`, merging it with
-any overrides already there:
-
-```yaml
-services:
-  valmind:
-    environment:
-      VALMIN_SERVER_EXTERNAL_URL: https://192.168.1.100:8443
+VALMIN_EXTERNAL_URL=https://192.168.1.100:8443
 ```
 
 Apply the changes with `docker compose up -d`, then open
@@ -191,9 +184,40 @@ Apply the changes with `docker compose up -d`, then open
 expecting port 443 and causes origin checks to fail. Do not append `:8443` to
 `VALMIN_DOMAIN`: that would also change Caddy's listener inside the container.
 
+The same applies when the router, not the host, changes the port: with public port
+15732 forwarded to the host's 443, set `VALMIN_EXTERNAL_URL=https://valmin.example.com:15732`
+and keep the host ports as they are.
+
 Use the HTTPS URL directly. Caddy's default HTTP redirect does not know about the
-host port remapping. Public certificate validation still requires the CA's standard
-challenge ports to reach Caddy, or a separate DNS-validation setup.
+port remapping. A public certificate then needs the
+[DNS challenge](#certificates-through-your-dns-provider), since the certificate authority
+checks only the standard ports 80 and 443.
+
+An install made before `VALMIN_EXTERNAL_URL` existed may set the origin in
+`deploy/compose.override.yaml` instead. That file takes precedence over `.env`, so
+change the address there, or move it to `.env` and delete the override entry.
+
+## Certificates through your DNS provider
+
+With `VALMIN_ACME_DNS` set, Caddy proves the domain by creating a DNS record through the
+provider's API instead of answering on public ports 80 and 443. The value is one
+[`acme_dns`](https://caddyserver.com/docs/caddyfile/options#acme-dns) line for the
+Caddyfile's global options: the provider's name and its credentials, such as
+`acme_dns duckdns YOUR-TOKEN` or `acme_dns cloudflare YOUR-API-TOKEN`. Each provider's
+arguments are in its module's README. Leave `VALMIN_TLS` empty: `tls internal` never asks
+a certificate authority.
+
+The stock Caddy image has no DNS providers. Build one with the provider's module from
+[caddy-dns](https://github.com/caddy-dns), as in the
+[DuckDNS example](installation.md#public-domain-on-another-router-port) with
+`github.com/caddy-dns/duckdns` replaced, and name it in `VALMIN_CADDY_IMAGE`. Caddy does not
+start with a provider its image lacks; its log says `module not registered`.
+
+The credentials sit in `deploy/.env`, so make it readable only by its owner
+(`chmod 600`) and run Compose as that user, or with `sudo` for an installer's root-owned file. The upgrade
+script leaves a custom image as it is: to update Caddy, rebuild the image with the same
+command and run `docker compose up -d`. For a challenge that times out, see
+[HTTPS troubleshooting](troubleshooting.md#https-and-certificate-errors).
 
 ## Sign in through a reverse proxy
 

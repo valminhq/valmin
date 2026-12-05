@@ -9,7 +9,7 @@ build containers, so you do not need to install them on the host.
 
 ## Requirements
 
-- Linux x86-64 with Docker Engine and Docker Compose v2. Git and Make only to
+- Linux x86-64 with Docker Engine and Docker Compose v2.18 or later. Git and Make only to
   install from source.
 - Permission to run Docker commands and `sudo` for the initial host setup.
 - Storage for installations, saves, and backups. Below 2 GiB free, the panel refuses
@@ -138,24 +138,60 @@ on the devices you use to access the panel.
 
 ### Public domain
 
-If you control a domain and want Caddy to obtain a publicly trusted certificate:
+To reach the panel from outside your LAN, or to get a certificate every browser trusts,
+give it a public name:
 
 ```dotenv
 VALMIN_DOMAIN=valmin.example.com
 VALMIN_TLS=
 ```
 
-Point the domain's DNS records to your server's public address. With the default
-Caddy configuration, certificate validation needs inbound access on port 80 or 443. Behind a router, forward the required ports to the server. This can also make
-the panel reachable from the internet.
+Point the name's DNS record at your router's public address. A home connection's
+address changes from time to time, so keep the record current with a dynamic DNS
+client, such as the one in your router. Free dynamic DNS names, such as DuckDNS, work.
 
-A public domain may not be reachable from inside your LAN if the router lacks NAT
-loopback. Point the name at the server's LAN IP in local DNS or the hosts file.
+The panel answers only at `VALMIN_DOMAIN`. Any other address, the server's LAN IP
+included, gets a certificate error or a blank page, so devices on your LAN use the name
+too. If the name does not work from inside the LAN, the router lacks NAT loopback; point
+the name at the server's LAN IP in local DNS or the hosts file.
 
-A domain can use a publicly trusted certificate while the panel stays LAN-only,
-using DNS validation. That requires a DNS-provider plugin and credentials in
-Caddy; it is not configured by this Compose file. See
-[Caddy's certificate challenge documentation](https://caddyserver.com/docs/automatic-https#dns-challenge).
+Caddy proves the name to the certificate authority on public port 80 or 443. Forward
+both from the router to the same ports on the server. This also makes the panel
+reachable from the internet. A router that maps a different public port to 443 cannot
+pass this check; see the next section.
+
+### Public domain on another router port
+
+When the router forwards a different public port to the server's port 443, such as
+15732, Caddy proves the name through your DNS provider instead, and needs no open ports.
+The same setup gives a LAN-only panel a publicly trusted certificate. Caddy needs an image
+built with the provider's module. For DuckDNS, build it on the server:
+
+```sh
+docker build -t valmin/caddy-dns:local - <<'EOF'
+FROM caddy:2-builder-alpine AS build
+RUN xcaddy build --with github.com/caddy-dns/duckdns
+FROM caddy:2-alpine
+COPY --from=build /usr/bin/caddy /usr/bin/caddy
+EOF
+```
+
+Then set these in `deploy/.env`, with the token from your DuckDNS account page:
+
+```dotenv
+VALMIN_DOMAIN=example.duckdns.org
+VALMIN_TLS=
+VALMIN_EXTERNAL_URL=https://example.duckdns.org:15732
+VALMIN_ACME_DNS='acme_dns duckdns YOUR-DUCKDNS-TOKEN'
+VALMIN_CADDY_IMAGE=valmin/caddy-dns:local
+```
+
+`VALMIN_EXTERNAL_URL` is the address browsers use, public port included; leave it out
+when that port is 443. The file now holds the token, so run `chmod 600 deploy/.env`.
+Apply the change with `docker compose up -d`. Once
+`docker compose logs caddy` shows `certificate obtained successfully`, open the address.
+Other providers, and how to update this image, are in
+[certificates through your DNS provider](configuration.md#certificates-through-your-dns-provider).
 
 If your group already uses a single sign-on gateway such as Authelia or Authentik, Caddy
 can sign members in through it. See

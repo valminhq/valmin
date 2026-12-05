@@ -13,8 +13,9 @@ services:
     environment:
       # Plain HTTP on the Caddy-facing address only.
       VALMIN_SERVER_LISTEN: ${VALMIN_SUBNET_PREFIX:-10.89}.13.3:8080
-      # The browser origin, used for invite links and origin checks.
-      VALMIN_SERVER_EXTERNAL_URL: https://${VALMIN_DOMAIN:?}
+      # The browser origin, used for invite links and origin checks. VALMIN_EXTERNAL_URL
+      # replaces it when browsers reach the panel on a port other than 443.
+      VALMIN_SERVER_EXTERNAL_URL: ${VALMIN_EXTERNAL_URL:-https://${VALMIN_DOMAIN:?}}
       # Caddy's address alone, so no other container can set forwarded headers.
       VALMIN_SERVER_TRUSTED_PROXIES: ${VALMIN_SUBNET_PREFIX:-10.89}.13.2/32
       # Sign-in through an SSO gateway in the Caddyfile. Empty turns it off.
@@ -79,6 +80,8 @@ services:
       VALMIN_DOMAIN: ${VALMIN_DOMAIN:?}
       VALMIN_TLS: ${VALMIN_TLS:-}
       VALMIN_HSTS: ${VALMIN_HSTS:-max-age=31536000}
+      # The DNS challenge directive for the Caddyfile's global options. Empty turns it off.
+      VALMIN_ACME_DNS: ${VALMIN_ACME_DNS:-}
       # The sign-in header Caddy removes from every client request.
       VALMIN_PROXY_AUTH_HEADER: ${VALMIN_PROXY_AUTH_HEADER:-Remote-User}
     volumes:

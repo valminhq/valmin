@@ -34,6 +34,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Delete a server                                  | [Delete a server](usage.md#delete-a-server)                                                         |
 | Read the console or send commands                | [Send server commands](usage.md#send-server-commands)                                               |
 | Install, update, lock or downgrade mods          | [Manage mods](usage.md#manage-mods)                                                                 |
+| Reach the panel from the internet by name        | [Public domain](installation.md#public-domain), [on another router port](installation.md#public-domain-on-another-router-port) |
 | Stop mods reaching my LAN or the host            | [Keep game servers off your LAN](advanced-network-setup.md#keep-game-servers-off-your-lan)          |
 | Sandbox game servers with gVisor or Kata         | [Sandboxed game servers](sandboxed-game-servers.md)                                                 |
 | Read what a mod update changes                   | [Read what changed in a mod](usage.md#read-what-changed-in-a-mod)                                   |

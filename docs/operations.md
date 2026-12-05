@@ -786,6 +786,8 @@ digest in `/opt/valmin/.env`. It keeps the rest of `.env` and `compose.override.
 replaces the other deployment files with the release's, and keeps the previous
 `compose.yaml` and `Caddyfile` as `*.old`. Running game servers keep running. The
 script does not go back to an older release; for that, see the rollback steps below.
+A Caddy image you built for the [DNS challenge](configuration.md#certificates-through-your-dns-provider)
+stays as it is; rebuild it to update Caddy.
 
 To upgrade by hand instead, pull both images of the new release and note their
 digests:

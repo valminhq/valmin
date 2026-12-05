@@ -9,6 +9,10 @@
 # Clients send no SNI to an IP address, so Caddy needs a certificate to fall back to.
 {
 	default_sni {$VALMIN_DOMAIN}
+
+	# Empty, or `acme_dns <provider> <credentials>` to prove the domain through its DNS
+	# provider. Needs a Caddy built with that provider; see docs/configuration.md.
+	{$VALMIN_ACME_DNS}
 }
 
 {$VALMIN_DOMAIN} {
