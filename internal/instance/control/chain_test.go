@@ -79,6 +79,67 @@ func TestValidateSteps(t *testing.T) {
 			[]ChainStep{{Type: StepWait}, {Type: StepStop}, {Type: "reboot"}},
 			[]string{"steps[0].seconds", "steps[2].type"},
 		},
+		{
+			"tested update",
+			[]ChainStep{
+				{Type: StepTestUpdate, UpdateMods: true},
+				{Type: StepCommand, Command: "say updating", OnlyIf: []string{ConditionUpdateTestPassed}},
+				{
+					Type: StepWaitFor, Condition: ConditionEmpty, Seconds: 600,
+					OnlyIf: []string{ConditionUpdateTestPassed},
+				},
+				{Type: StepGameUpdate, OnlyIf: []string{ConditionUpdateTestPassed, ConditionEmpty}},
+			},
+			nil,
+		},
+		{
+			"only if a mod was released",
+			[]ChainStep{{Type: StepGameUpdate, OnlyIf: []string{ConditionModReleased}}},
+			nil,
+		},
+		{
+			"only if an unknown condition",
+			[]ChainStep{{Type: StepStop, OnlyIf: []string{"sunrise"}}},
+			[]string{"steps[0].only_if"},
+		},
+		{
+			"only if a condition that can only be waited on",
+			[]ChainStep{{Type: StepStop, OnlyIf: []string{ConditionReady}}},
+			[]string{"steps[0].only_if"},
+		},
+		{
+			"test passed without a test before",
+			[]ChainStep{
+				{Type: StepStop, OnlyIf: []string{ConditionUpdateTestPassed}},
+				{Type: StepTestUpdate},
+			},
+			[]string{"steps[0].only_if"},
+		},
+		{
+			"update after a test without requiring it passed",
+			[]ChainStep{{Type: StepTestUpdate}, {Type: StepGameUpdate}},
+			[]string{"steps[1].only_if"},
+		},
+		{
+			"two tests",
+			[]ChainStep{{Type: StepTestUpdate}, {Type: StepTestUpdate}},
+			[]string{"steps[1].type"},
+		},
+		{
+			"a test after the update",
+			[]ChainStep{{Type: StepGameUpdate}, {Type: StepTestUpdate}},
+			[]string{"steps[1].type"},
+		},
+		{
+			"two updates",
+			[]ChainStep{{Type: StepGameUpdate}, {Type: StepGameUpdate}},
+			[]string{"steps[1].type"},
+		},
+		{
+			"mod updates on a step other than a test",
+			[]ChainStep{{Type: StepGameUpdate, UpdateMods: true}},
+			[]string{"steps[0].update_mods"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,6 +162,27 @@ func TestValidateStepsTrimsCommands(t *testing.T) {
 	}
 	if steps[0].Command != "save" {
 		t.Errorf("command = %q, want %q", steps[0].Command, "save")
+	}
+}
+
+// TestChainStepString asserts a step's description names its conditions and a test's mod updates.
+func TestChainStepString(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		step ChainStep
+		want string
+	}{
+		{ChainStep{Type: StepTestUpdate}, "test the update on a copy"},
+		{ChainStep{Type: StepTestUpdate, UpdateMods: true}, "test the update on a copy, with mod updates"},
+		{
+			ChainStep{Type: StepCommand, Command: "say x", OnlyIf: []string{ConditionUpdateTestPassed, ConditionEmpty}},
+			"send say x, only if update_test_passed and empty",
+		},
+	}
+	for _, tt := range tests {
+		if got := tt.step.String(); got != tt.want {
+			t.Errorf("String(%+v) = %q, want %q", tt.step, got, tt.want)
+		}
 	}
 }
 

@@ -27,6 +27,8 @@ type CloneRun struct {
 	// running source, in which case its world is a live copy and its seed archive is not
 	// marked consistent.
 	UpdateTest bool
+	// ScheduleID is the schedule whose run makes an update-test copy, "" when a person made it.
+	ScheduleID string
 }
 
 // liveSource reports whether the world is copied from a server that is running.

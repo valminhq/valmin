@@ -59,7 +59,8 @@ func (k scheduleKind) actions(steps []control.ChainStep) []authz.Action {
 			out = append(out, a)
 		}
 	}
-	for _, st := range steps {
+	for i := range steps {
+		st := &steps[i]
 		switch st.Type {
 		case control.StepBackup:
 			add(authz.BackupsCreate)
@@ -69,7 +70,7 @@ func (k scheduleKind) actions(steps []control.ChainStep) []authz.Action {
 			add(authz.InstanceStart)
 		case control.StepRestart:
 			add(authz.InstanceRestart)
-		case control.StepGameUpdate:
+		case control.StepGameUpdate, control.StepTestUpdate:
 			add(authz.InstanceUpdate)
 		case control.StepCommand:
 			add(authz.CommandsSend)

@@ -668,7 +668,11 @@
             "type": "x",
             "command": "x",
             "seconds": 1,
-            "condition": "x"
+            "condition": "x",
+            "only_if": [
+              "x"
+            ],
+            "update_mods": true
           }
         ],
         "apply": true

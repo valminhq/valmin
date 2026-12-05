@@ -149,6 +149,7 @@ func TestChainScheduleNeedsTheActionOfEveryStep(t *testing.T) {
 		},
 		{"a command outside the allowlist", `[{"type":"command","command":"say hello"}]`, http.StatusForbidden},
 		{"a game update", `[{"type":"stop"},{"type":"game_update"}]`, http.StatusForbidden},
+		{"a test of the update", `[{"type":"test_update"}]`, http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		if rec := postSchedule(t, rt, member, chainBody(tt.steps)); rec.Code != tt.want {
@@ -214,4 +215,36 @@ func TestATickRunsAChain(t *testing.T) {
 	if got := stateOf(t, db); got != "running" {
 		t.Errorf("state = %q, want running after the chain", got)
 	}
+}
+
+// TestAScheduledChainsEmptyConditionFollowsTheSchedulesUnknownPlayers asserts a step that requires
+// an empty server counts an unknown player count as empty when its schedule says to run then.
+func TestAScheduledChainsEmptyConditionFollowsTheSchedulesUnknownPlayers(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "running")
+	rt, db, admin := w.rt, w.db, w.admin
+
+	body := strings.TrimSuffix(chainBody(`[{"type":"stop","only_if":["empty"]}]`), "}") +
+		`,"unknown_players":"run"}`
+	rec := postSchedule(t, rt, admin, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST chain = %d (%s)", rec.Code, rec.Body)
+	}
+	var created scheduleView
+	decodeInto(t, rec, &created)
+	seed(t, db, `UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?`,
+		store.FormatTime(time.Now().UTC().Add(-time.Minute)), created.ID)
+
+	(&scheduler.Scheduler{DB: db, Enqueue: schedulesOf(rt).Enqueue}).Tick(t.Context(), time.Now().UTC())
+
+	for _, row := range jobRowsForSchedule(t, db, created.ID) {
+		if row.Kind == "chain" {
+			final := waitJob(t, rt, admin, row.ID)
+			if got := stateOf(t, db); got != "stopped" {
+				t.Errorf("state = %q after %+v, want stopped: the schedule runs on an unknown count", got, final)
+			}
+			return
+		}
+	}
+	t.Fatal("the tick produced no chain job")
 }

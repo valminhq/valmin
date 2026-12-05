@@ -342,7 +342,8 @@ func (c *Cloner) Submit(ctx context.Context, run *CloneRun) (*store.Job, error) 
 				ID: destinationID, Name: run.Destination.Name, DataDir: run.Destination.DataDir,
 				BasePort: run.Destination.BasePort, Password: envelope,
 				CrossplayInstanceID: destinationID, GameBranchPassword: branchEnvelope,
-				UpdateTest: run.UpdateTest, CPULimit: run.Destination.CPULimit,
+				UpdateTest: run.UpdateTest, TestScheduled: run.UpdateTest && run.ScheduleID != "",
+				CPULimit: run.Destination.CPULimit,
 			}); err != nil {
 				return fmt.Errorf("create clone destination: %w", err)
 			}

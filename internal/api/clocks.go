@@ -163,6 +163,7 @@ func (s *Schedules) submitSchedule(
 		return chainer.Submit(ctx, &control.ChainSubmission{
 			Instance: inst, Steps: steps, ScheduleID: origin.ScheduleID, RequestedBy: origin.RequestedBy,
 			Audit: origin.Audit, Kind: jobs.KindChain, Payload: control.ChainPayload{Steps: steps},
+			UnknownPlayers: sc.UnknownPlayers,
 		})
 	}
 	return chainer.SubmitStep(ctx, inst, &steps[0], origin)
