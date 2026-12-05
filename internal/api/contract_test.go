@@ -9,10 +9,21 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// TestContract checks the response views the SPA's types are checked against, and rewrites
-// them under make contract.
+// TestContract checks the response views and schedule kinds the SPA is checked against, and
+// rewrites them under make contract.
 func TestContract(t *testing.T) {
+	type scheduleKindView struct {
+		Action      authz.Action `json:"action"`
+		Global      bool         `json:"global"`
+		PlayerAware bool         `json:"player_aware"`
+	}
+	kinds := map[string]scheduleKindView{}
+	for name, k := range scheduleKinds {
+		kinds[name] = scheduleKindView{Action: k.action, Global: k.global, PlayerAware: k.playerAware}
+	}
+
 	contracttest.Check(t, "api", map[string]any{
+		"schedule_kinds": kinds,
 		"views": map[string]contracttest.View{
 			"instance": {
 				Full: contracttest.Full[instanceView](),

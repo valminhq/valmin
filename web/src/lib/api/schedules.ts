@@ -276,8 +276,9 @@ export const scheduleKinds = [
 /** A kind a member can schedule on one server. */
 export type ScheduleKind = (typeof scheduleKinds)[number]['kind'];
 
-/** A kind that belongs to no server; the daemon lists these to a holder of `schedules.global`. */
-export type GlobalScheduleKind = 'update_check' | 'prune' | 'alert_scan';
+/** The kinds that belong to no server; the daemon lists these to a holder of `schedules.global`. */
+export const globalScheduleKinds = ['update_check', 'prune', 'alert_scan'] as const;
+export type GlobalScheduleKind = (typeof globalScheduleKinds)[number];
 
 /**
  * The steps a chain offers, each with the capability that gates it. The daemon holds the

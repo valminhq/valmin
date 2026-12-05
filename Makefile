@@ -48,8 +48,8 @@ test-go:
 test-web: web-install
 	cd $(WEB) && $(NPM) test
 
-# Rewrites web/src/lib/api/contract from the daemon's response types, after a response struct
-# changes. The web check then reports where the SPA's types no longer match.
+# Rewrites web/src/lib/api/contract from the daemon's response types and closed sets, after one
+# changes. The web check then reports where the SPA no longer matches.
 contract:
 	UPDATE_CONTRACT=1 $(GO) test -run '^TestContract$$' -count=1 $(PKGS)
 

@@ -1,0 +1,13 @@
+[
+  "backing_up",
+  "created",
+  "deleting",
+  "error",
+  "provisioning",
+  "restoring",
+  "running",
+  "starting",
+  "stopped",
+  "stopping",
+  "updating"
+]

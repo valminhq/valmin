@@ -69,6 +69,9 @@ tests list are checked against JSON those tests write from the Go structs
 (`internal/contracttest`, `web/src/lib/api/contract.test.ts`). `make test-go` fails when
 that JSON is out of date, and svelte-check names the frontend field that no longer
 matches. Nested objects are checked for their shape, not for keys an empty row leaves out.
+The same tests write the daemon's closed sets (actions, error codes, server states, job
+kinds, mod registries, schedule kinds), and vitest fails on a value the frontend names that
+the daemon does not have.
 Deployment files are in `deploy`, and container definitions are in `docker`.
 See [Architecture](architecture.md) for how the components fit together and
 [the API guide](api.md) for the browser/backend contract.

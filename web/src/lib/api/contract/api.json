@@ -1,4 +1,46 @@
 {
+  "schedule_kinds": {
+    "alert_scan": {
+      "action": "schedules.global",
+      "global": true,
+      "player_aware": false
+    },
+    "backup": {
+      "action": "backups.create",
+      "global": false,
+      "player_aware": true
+    },
+    "chain": {
+      "action": "instance.stop",
+      "global": false,
+      "player_aware": false
+    },
+    "game_update": {
+      "action": "instance.update",
+      "global": false,
+      "player_aware": false
+    },
+    "prune": {
+      "action": "schedules.global",
+      "global": true,
+      "player_aware": false
+    },
+    "restart": {
+      "action": "instance.restart",
+      "global": false,
+      "player_aware": true
+    },
+    "update_check": {
+      "action": "schedules.global",
+      "global": true,
+      "player_aware": false
+    },
+    "update_test": {
+      "action": "instance.update",
+      "global": false,
+      "player_aware": false
+    }
+  },
   "views": {
     "alert_rule": {
       "full": {

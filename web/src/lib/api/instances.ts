@@ -95,18 +95,20 @@ export interface Reachability {
 }
 
 /** Every state a server can be in, as the daemon reports it. */
-export type InstanceState =
-	| 'created'
-	| 'provisioning'
-	| 'stopped'
-	| 'starting'
-	| 'running'
-	| 'stopping'
-	| 'backing_up'
-	| 'restoring'
-	| 'updating'
-	| 'deleting'
-	| 'error';
+export const instanceStates = [
+	'created',
+	'provisioning',
+	'stopped',
+	'starting',
+	'running',
+	'stopping',
+	'backing_up',
+	'restoring',
+	'updating',
+	'deleting',
+	'error'
+] as const;
+export type InstanceState = (typeof instanceStates)[number];
 
 /** An instances row as `GET /instances` serves it (`04 §2`). `password` is deliberately absent:
  * it has its own audited endpoint (`11 §9`), and a missing field cannot be rendered by

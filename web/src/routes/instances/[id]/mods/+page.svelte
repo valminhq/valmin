@@ -21,7 +21,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { hasCode } from '#lib/api/errors.js';
+	import { hasCode, type ErrorCode } from '#lib/api/errors.js';
 	import { getJob, isTerminal, watchJob } from '#lib/api/jobs.js';
 	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import {
@@ -503,7 +503,8 @@
 	 * the files when that is why it stopped. */
 	async function askAboutUnowned(jobID: string) {
 		const row = await getJob(jobID).catch(() => null);
-		if (row?.error_code === 'mod_unowned_files') unownedMessage = row.error ?? '';
+		if (row?.error_code === ('mod_unowned_files' satisfies ErrorCode))
+			unownedMessage = row.error ?? '';
 	}
 
 	function answerUnowned(choice: UnownedChoice) {
