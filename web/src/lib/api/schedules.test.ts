@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildCron,
 	defaultCronForm,
+	deferralLimit,
 	describeCron,
 	describeExpression,
 	describeSteps,
@@ -51,6 +52,33 @@ describe('describeSteps', () => {
 			'start → wait up to 2 minutes for the server to be ready → wait up to 10 minutes for the server to have no players'
 		);
 	});
+
+	it('reads a tested update with the conditions each step runs only if', () => {
+		expect(
+			describeSteps([
+				{ type: 'test_update', update_mods: true },
+				{ type: 'command', command: 'say Update', only_if: ['update_test_passed'] },
+				{ type: 'game_update', only_if: ['update_test_passed', 'empty'] },
+				{ type: 'start', only_if: ['empty', 'mod_released_since_build', 'update_test_passed'] }
+			])
+		).toBe(
+			'test the update on a copy, with mod updates → ' +
+				'send "say Update", only if the update test passed → ' +
+				'update the game, only if the update test passed and no players are connected → ' +
+				'start, only if no players are connected, a mod has a release newer than the game build and the update test passed'
+		);
+		expect(describeSteps([{ type: 'test_update' }])).toBe('test the update on a copy');
+	});
+});
+
+describe('deferralLimit', () => {
+	it.each([
+		{ kind: 'game_update', want: 3600 },
+		{ kind: 'restart', want: 86400 },
+		{ kind: 'backup', want: 86400 }
+	])('lets $kind wait $want seconds', ({ kind, want }) => {
+		expect(deferralLimit(kind)).toBe(want);
+	});
 });
 
 describe('stopsServer', () => {
@@ -64,7 +92,8 @@ describe('stopsServer', () => {
 		},
 		{ steps: [{ type: 'start' }], want: false },
 		{ steps: [{ type: 'command', command: 'save' }, { type: 'restart' }], want: true },
-		{ steps: [{ type: 'backup' }], want: true }
+		{ steps: [{ type: 'backup' }], want: true },
+		{ steps: [{ type: 'test_update' }], want: false }
 	] as const)('is $want for $steps', ({ steps, want }) => {
 		expect(stopsServer([...steps])).toBe(want);
 	});
@@ -84,7 +113,7 @@ describe('kindPlayerAware', () => {
 	it.each([
 		{ kind: 'backup', want: true },
 		{ kind: 'restart', want: true },
-		{ kind: 'game_update', want: false },
+		{ kind: 'game_update', want: true },
 		{ kind: 'update_test', want: false },
 		{ kind: 'chain', want: false },
 		{ kind: 'update_check', want: false }

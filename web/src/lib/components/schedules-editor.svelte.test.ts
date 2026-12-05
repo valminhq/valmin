@@ -48,6 +48,15 @@ async function open(
 const created = () => daemon.requests('POST', '/schedules');
 const add = () => screen.getByRole('button', { name: 'Add schedule' }) as HTMLButtonElement;
 
+/** The Only if checkboxes of step n, and the conditions they name. */
+const onlyIf = (n: number) => within(screen.getByRole('group', { name: `Step ${n} only if` }));
+const onlyIfNames = (n: number) =>
+	onlyIf(n)
+		.queryAllByRole('checkbox')
+		.map((box) => text(box.closest('label')).trim());
+const checkbox = (n: number, name: string) =>
+	onlyIf(n).getByRole('checkbox', { name }) as HTMLInputElement;
+
 const upcoming = () =>
 	within(screen.getByRole('heading', { name: 'Upcoming runs' }).closest('section') as HTMLElement)
 		.queryAllByRole('listitem')
@@ -115,6 +124,155 @@ describe('the schedules editor', () => {
 		expect(created()[0].body).toMatchObject({
 			kind: 'chain',
 			steps: [{ type: 'wait_for', condition: 'empty', seconds: 600 }, { type: 'stop' }]
+		});
+	});
+
+	describe('tested updates in a sequence', () => {
+		/** Adds a step at the end and makes it of type. */
+		async function addStep(type: string) {
+			await click(screen.getByRole('button', { name: 'Add step' }));
+			const n = screen.getAllByLabelText(/^Step \d+ type$/).length;
+			await choose(screen.getByLabelText(`Step ${n} type`), type);
+		}
+
+		it('sends the Only if conditions chosen on each step', async () => {
+			await open([actions.stop, actions.gameUpdate]);
+			await choose(screen.getByLabelText('What to run'), 'Run a sequence of steps');
+			await addStep('Stop the server');
+			expect(onlyIfNames(1), 'no test step before it').toEqual([
+				'no players are connected',
+				'a mod has a release newer than the game build'
+			]);
+			await click(checkbox(1, 'no players are connected'));
+			await addStep('Test the update on a copy');
+			await click(screen.getByLabelText('Also update mods'));
+			await addStep('Wait');
+			expect(onlyIfNames(3)).toEqual([
+				'no players are connected',
+				'the update test passed',
+				'a mod has a release newer than the game build'
+			]);
+			await click(checkbox(3, 'the update test passed'));
+			await click(checkbox(3, 'a mod has a release newer than the game build'));
+
+			await click(add());
+			await vi.waitFor(() => expect(created()).toHaveLength(1));
+			expect(created()[0].body).toMatchObject({
+				kind: 'chain',
+				steps: [
+					{ type: 'stop', only_if: ['empty'] },
+					{ type: 'test_update', update_mods: true },
+					{ type: 'wait', seconds: 60, only_if: ['update_test_passed', 'mod_released_since_build'] }
+				]
+			});
+		});
+
+		it('locks the update test’s result on a game update after a test step', async () => {
+			await open([actions.stop, actions.gameUpdate]);
+			await choose(screen.getByLabelText('What to run'), 'Run a sequence of steps');
+			await addStep('Update the game');
+			await addStep('Test the update on a copy');
+			expect(onlyIfNames(1)).not.toContain('the update test passed');
+
+			await click(screen.getByRole('button', { name: 'Move step 2 up' }));
+			const locked = checkbox(2, 'the update test passed');
+			expect(locked.checked).toBe(true);
+			expect(locked.disabled).toBe(true);
+
+			await click(add());
+			await vi.waitFor(() => expect(created()).toHaveLength(1));
+			expect(created()[0].body).toMatchObject({
+				steps: [{ type: 'test_update' }, { type: 'game_update', only_if: ['update_test_passed'] }]
+			});
+		});
+
+		it('offers a test step and a game update once per sequence', async () => {
+			await open([actions.stop, actions.gameUpdate]);
+			await choose(screen.getByLabelText('What to run'), 'Run a sequence of steps');
+			await addStep('Test the update on a copy');
+			await addStep('Update the game');
+			await click(screen.getByRole('button', { name: 'Add step' }));
+
+			await fireEvent.pointerDown(screen.getByLabelText('Step 3 type'), {
+				button: 0,
+				pointerType: 'mouse'
+			});
+			const options = (await screen.findAllByRole('option')).map((o) => text(o).trim());
+			expect(options).toContain('Stop the server');
+			expect(options).not.toContain('Test the update on a copy');
+			expect(options).not.toContain('Update the game');
+		});
+
+		it('fills a tested update with a warning from its recipe', async () => {
+			await open([actions.stop, actions.gameUpdate, actions.commandsSend]);
+			await click(screen.getByRole('button', { name: 'Tested update with warning' }));
+			expect(created()).toHaveLength(0);
+			expect(text(document.body)).toContain('Every day at 05:00 · 00 05 * * *');
+			expect(checkbox(4, 'the update test passed').disabled).toBe(true);
+			expect(checkbox(4, 'no players are connected').checked).toBe(true);
+
+			await vi.waitFor(() => expect(add().disabled).toBe(false));
+			await click(add());
+			await vi.waitFor(() => expect(created()).toHaveLength(1));
+			expect(created()[0].body).toEqual({
+				instance_id: 'inst-a',
+				kind: 'chain',
+				cron: '00 05 * * *',
+				timezone: 'Asia/Kolkata',
+				steps: [
+					{ type: 'test_update' },
+					{
+						type: 'command',
+						command: 'say A server update is ready. It runs once everyone has left.',
+						only_if: ['update_test_passed']
+					},
+					{ type: 'wait_for', condition: 'empty', seconds: 600, only_if: ['update_test_passed'] },
+					{ type: 'game_update', only_if: ['update_test_passed', 'empty'] }
+				],
+				wait_for_empty: false,
+				max_deferral_seconds: 7200,
+				unknown_players: 'wait'
+			});
+		});
+
+		it('refuses a test of the update placed after the update', async () => {
+			await open([actions.stop, actions.gameUpdate, actions.commandsSend]);
+			await click(screen.getByRole('button', { name: 'Tested update with warning' }));
+			await vi.waitFor(() => expect(add().disabled).toBe(false));
+
+			await click(screen.getByRole('button', { name: 'Move step 1 down' }));
+			await click(screen.getByRole('button', { name: 'Move step 2 down' }));
+			await click(screen.getByRole('button', { name: 'Move step 3 down' }));
+
+			expect(add().disabled).toBe(true);
+			expect(text(document.body)).toContain(
+				'Move Test the update on a copy above Update the game.'
+			);
+		});
+
+		it('offers the tested update recipe only to a member who may run each of its steps', async () => {
+			await open([actions.stop, actions.gameUpdate]);
+			const recipes = within(screen.getByRole('group', { name: 'Start from a common schedule' }))
+				.getAllByRole('button')
+				.map(text);
+			expect(recipes).toEqual(['Test updates nightly and apply if clean']);
+		});
+
+		it('says a step’s conditions in the schedule list', async () => {
+			await open([actions.stop, actions.gameUpdate], {
+				rows: [
+					schedule({
+						kind: 'chain',
+						steps: [
+							{ type: 'test_update' },
+							{ type: 'game_update', only_if: ['update_test_passed', 'empty'] }
+						]
+					})
+				]
+			});
+			expect(text(await screen.findByTestId('chain-steps'))).toBe(
+				'test the update on a copy → update the game, only if the update test passed and no players are connected'
+			);
 		});
 	});
 
@@ -493,6 +651,73 @@ describe('the schedules editor', () => {
 			});
 		});
 
+		it('takes a step’s conditions as loaded for no change, and sends a changed one in the steps', async () => {
+			await editRow(
+				schedule({
+					kind: 'chain',
+					cron: '00 04 * * *',
+					timezone: 'Asia/Kolkata',
+					steps: [{ type: 'test_update' }, { type: 'game_update', only_if: ['update_test_passed'] }]
+				}),
+				[actions.stop, actions.gameUpdate]
+			);
+			expect(save().disabled, 'the conditions as loaded are no change').toBe(true);
+
+			await click(onlyIf(2).getByRole('checkbox', { name: 'no players are connected' }));
+			await click(save());
+
+			await vi.waitFor(() => expect(patched()).toHaveLength(1));
+			expect(patched()[0].body).toEqual({
+				steps: [
+					{ type: 'test_update' },
+					{ type: 'game_update', only_if: ['update_test_passed', 'empty'] }
+				]
+			});
+		});
+
+		it('sends a game update’s changed mod choice alone', async () => {
+			await editRow(
+				schedule({
+					kind: 'game_update',
+					cron: '00 04 * * *',
+					timezone: 'Asia/Kolkata',
+					update_mods: true,
+					wait_for_mod_release: true
+				}),
+				[actions.gameUpdate]
+			);
+			expect(text(document.body)).toContain('also updates mods · waits for a mod release');
+			const mods = screen.getByLabelText('Also update mods');
+			expect(mods.getAttribute('aria-checked'), 'filled from the schedule').toBe('true');
+			expect(save().disabled).toBe(true);
+			await click(mods);
+			await click(save());
+
+			await vi.waitFor(() => expect(patched()).toHaveLength(1));
+			expect(patched()[0].body).toEqual({ update_mods: false });
+		});
+
+		it('caps a game update’s wait for players at an hour once waiting is turned on', async () => {
+			await editRow(
+				schedule({
+					kind: 'game_update',
+					cron: '00 04 * * *',
+					timezone: 'Asia/Kolkata',
+					wait_for_empty: false,
+					max_deferral_seconds: 7200,
+					update_mods: false,
+					wait_for_mod_release: false
+				}),
+				[actions.gameUpdate]
+			);
+			expect(save().disabled, 'opening it is no change').toBe(true);
+			await click(screen.getByLabelText('Wait until no players are connected'));
+			await click(save());
+
+			await vi.waitFor(() => expect(patched()).toHaveLength(1));
+			expect(patched()[0].body).toEqual({ wait_for_empty: true, max_deferral_seconds: 3600 });
+		});
+
 		it('stops waiting for players once no step stops the server', async () => {
 			await editRow(
 				schedule({
@@ -689,7 +914,7 @@ describe('the schedules editor', () => {
 	it('offers the player policy only for kinds that stop the server', async () => {
 		await open([actions.backupsCreate, actions.restart, actions.gameUpdate]);
 
-		await choose(screen.getByLabelText('What to run'), 'Update the game');
+		await choose(screen.getByLabelText('What to run'), 'Test updates on a copy');
 		expect(screen.queryByLabelText('Wait until no players are connected')).toBeNull();
 		await choose(screen.getByLabelText('What to run'), 'Restart this server');
 		expect(screen.getByLabelText('Wait until no players are connected')).toBeTruthy();
@@ -734,8 +959,66 @@ describe('the schedules editor', () => {
 			kind: 'update_test',
 			cron: '00 04 * * *',
 			timezone: 'Asia/Kolkata',
-			apply: true
+			apply: true,
+			wait_for_mod_release: false
 		});
+	});
+
+	it('sends whether an update test waits for a mod release, with no mod update choice', async () => {
+		await open([actions.gameUpdate]);
+		await choose(screen.getByLabelText('What to run'), 'Test updates on a copy');
+		expect(screen.queryByLabelText('Also update mods')).toBeNull();
+		await click(screen.getByLabelText('Wait for a mod release'));
+
+		await click(add());
+		await vi.waitFor(() => expect(created()).toHaveLength(1));
+		expect(created()[0].body).toMatchObject({ kind: 'update_test', wait_for_mod_release: true });
+	});
+
+	it('starts a game update waiting up to an hour for players, and sends its mod choices', async () => {
+		await open([actions.gameUpdate]);
+		await choose(screen.getByLabelText('What to run'), 'Update the game');
+		const wait = screen.getByLabelText('Wait until no players are connected');
+		expect(wait.getAttribute('aria-checked'), 'on for a new game update').toBe('true');
+		expect(text(screen.getByLabelText('Wait at most')).trim()).toBe('1 hour');
+
+		await fireEvent.pointerDown(screen.getByLabelText('Wait at most'), {
+			button: 0,
+			pointerType: 'mouse'
+		});
+		const options = (await screen.findAllByRole('option')).map((o) => text(o).trim());
+		expect(options).toEqual(['15 minutes', '30 minutes', '1 hour']);
+		await fireEvent.pointerUp(screen.getByRole('option', { name: '30 minutes' }), {
+			button: 0,
+			pointerType: 'mouse'
+		});
+		await click(screen.getByLabelText('Also update mods'));
+		await click(screen.getByLabelText('Wait for a mod release'));
+
+		await click(add());
+		await vi.waitFor(() => expect(created()).toHaveLength(1));
+		expect(created()[0].body).toEqual({
+			instance_id: 'inst-a',
+			kind: 'game_update',
+			cron: '00 04 * * *',
+			timezone: 'Asia/Kolkata',
+			update_mods: true,
+			wait_for_mod_release: true,
+			wait_for_empty: true,
+			max_deferral_seconds: 1800,
+			unknown_players: 'wait'
+		});
+	});
+
+	it('starts a restart chosen after a game update without waiting for players', async () => {
+		await open([actions.restart, actions.gameUpdate]);
+		await choose(screen.getByLabelText('What to run'), 'Update the game');
+		await choose(screen.getByLabelText('What to run'), 'Restart this server');
+		expect(
+			screen.getByLabelText('Wait until no players are connected').getAttribute('aria-checked')
+		).toBe('false');
+		expect(screen.queryByLabelText('Also update mods')).toBeNull();
+		expect(screen.queryByLabelText('Wait for a mod release')).toBeNull();
 	});
 
 	it('offers no apply choice for other kinds', async () => {

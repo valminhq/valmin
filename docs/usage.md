@@ -393,7 +393,7 @@ fills and does not report it, so free space before playing further.
 ### Operations
 
 The **Operations** card on a server's overview holds what can run now and what has run.
-At the top are the game update and, on a modded server,
+At the top are the game update and
 [the test on a copy](#test-an-update-on-a-copy). Under them it lists the server's recent
 operations, newest first: the five latest, with **Show older operations** showing the next five and then
 loading ten more each time. Each row
@@ -605,8 +605,9 @@ list, and keeps the answer for an hour.
 
 ### Test an update on a copy
 
-On a modded server, **Test on a copy** in the **Operations** card, under the game build,
-shows what an update would do before anything on the server changes. It needs permission to clone, update and manage
+**Test on a copy** in the **Operations** card, under the game build, shows what an update
+would do before anything on the server changes. On a server without mods only the new game
+build can be tried. It needs permission to clone, update and manage
 mods, which administrators have. Choose whether to try the new game build, the pending mod
 updates, or both, and choose **Test on a copy**. When the chosen parts have nothing to try,
 the test is refused instead of copying the server for nothing.
@@ -630,7 +631,10 @@ host's cores when the original has no limit. The test is refused when the host h
 free memory than the copy may use. The copy stops itself after 10 minutes with nobody on
 it; its **Settings** can change that. A server has one copy at a time.
 
-The section then shows the copy's state, the game build before and after, and each mod
+A copy a schedule made (see
+[Update the game on a schedule](operations.md#update-the-game-on-a-schedule)) says so: the
+schedule's next run replaces it, or, when its test failed, waits for a newer game build or mod
+release first. The section then shows the copy's state, the game build before and after, and each mod
 that moved to another version, with a **Changelog** under it (see
 [Read what changed in a mod](#read-what-changed-in-a-mod)). Mods the loader said it could
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is

@@ -5,12 +5,18 @@
 	import SwitchRow from '#lib/components/switch-row.svelte';
 
 	/** Whether a schedule's run waits for its players to leave, for how long, and what an unknown
-	 * player count counts as. */
+	 * player count counts as. maxSeconds is the longest wait offered. */
 	let {
 		waitForEmpty = $bindable(),
 		maxDeferral = $bindable(),
-		unknownPlayers = $bindable()
-	}: { waitForEmpty: boolean; maxDeferral: string; unknownPlayers: 'wait' | 'run' } = $props();
+		unknownPlayers = $bindable(),
+		maxSeconds
+	}: {
+		waitForEmpty: boolean;
+		maxDeferral: string;
+		unknownPlayers: 'wait' | 'run';
+		maxSeconds: number;
+	} = $props();
 </script>
 
 <SwitchRow
@@ -27,7 +33,7 @@
 					{deferral(Number(maxDeferral))}
 				</Select.Trigger>
 				<Select.Content>
-					{#each deferralChoices as seconds (seconds)}
+					{#each deferralChoices.filter((s) => s <= maxSeconds) as seconds (seconds)}
 						<Select.Item value={String(seconds)}>{deferral(seconds)}</Select.Item>
 					{/each}
 				</Select.Content>

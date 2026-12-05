@@ -56,6 +56,8 @@
 	const sourceSettled = $derived(instance.state === 'stopped' || instance.state === 'running');
 	const gameChanged = $derived(test !== null && test.copy_build_id !== test.source_build_id);
 	const gameOffered = $derived(status?.update_available !== false);
+	// A server without the mod framework can only have its game build tested.
+	const testMods = $derived(modded && tryMods);
 	// What an apply installs, as the confirmation names it. An apply with nothing to install
 	// leaves the server running.
 	const applyParts = $derived([
@@ -66,10 +68,9 @@
 		applyDescription({ parts: applyParts, running: instance.state === 'running' })
 	);
 
-	// Only a modded server can be tested and only someone who can test sees the card, so no one
-	// else asks the daemon about it.
+	// Only someone who can test sees the card, so no one else asks the daemon about it.
 	$effect(() => {
-		if (isCopy || !modded || !canTest) return;
+		if (isCopy || !canTest) return;
 		void load(id);
 	});
 
@@ -123,7 +124,7 @@
 	}
 
 	const startTest = () =>
-		run(() => instances.startUpdateTest(id, { game: tryGame, mods: tryMods }));
+		run(() => instances.startUpdateTest(id, { game: tryGame, mods: testMods }));
 	const apply = () => run(() => instances.applyUpdateTest(id));
 	/** Runs action on the test copy, when there is one. */
 	function onCopy(action: (copy: string) => Promise<{ job_id: string }>) {
@@ -156,7 +157,7 @@
 			>.
 		</Alert.Description>
 	</Alert.Root>
-{:else if modded && canTest}
+{:else if canTest}
 	<section id="update-test" class="grid gap-3" aria-labelledby="update-test-heading">
 		<h3 id="update-test-heading" class="text-sm font-semibold">Test on a copy</h3>
 		{#if busy && jobId}
@@ -185,6 +186,13 @@
 						<span class="font-mono">{test.copy_build_id}</span> is unchanged
 					{/if}
 				</p>
+				{#if test.made_by_schedule}
+					<p class="text-muted-foreground">
+						Made by a schedule. A scheduled game update replaces it on its next run, or, after a
+						failed test, once a newer game build or mod release is out. A scheduled update test
+						waits until you apply or discard it.
+					</p>
+				{/if}
 			</div>
 
 			{#if test.mod_changes.length > 0}
@@ -229,6 +237,10 @@
 							</ul>
 						</Alert.Description>
 					</Alert.Root>
+				{:else if test.plugin_load === null && !test.modded}
+					{#if test.applicable}
+						<p>No mods to check: the copy started and its world loaded.</p>
+					{/if}
 				{:else if test.plugin_load === null}
 					<p class="text-muted-foreground">
 						The copy has not written a mod loader log, so no mod has been checked yet.
@@ -291,8 +303,8 @@
 		{:else if loaded}
 			<div class="grid gap-3 text-sm">
 				<p class="text-muted-foreground">
-					The copy gets the latest world and mods, runs beside {instance.name} on half the CPU, unlisted,
-					and stops itself after 10 minutes with nobody on it.
+					The copy gets the latest world{modded ? ' and mods' : ''}, runs beside {instance.name} on half
+					the CPU, unlisted, and stops itself after 10 minutes with nobody on it.
 				</p>
 				<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
 					<div class="flex items-start gap-2">
@@ -312,19 +324,22 @@
 							{/if}
 						</Label>
 					</div>
-					<div class="flex items-start gap-2">
-						<input
-							id="try-mods"
-							type="checkbox"
-							class="mt-0.5 size-4 accent-primary"
-							bind:checked={tryMods}
-						/>
-						<Label for="try-mods" class="text-sm font-normal">Install the pending mod updates</Label
-						>
-					</div>
+					{#if modded}
+						<div class="flex items-start gap-2">
+							<input
+								id="try-mods"
+								type="checkbox"
+								class="mt-0.5 size-4 accent-primary"
+								bind:checked={tryMods}
+							/>
+							<Label for="try-mods" class="text-sm font-normal"
+								>Install the pending mod updates</Label
+							>
+						</div>
+					{/if}
 				</div>
 				<div>
-					<Button size="sm" variant="outline" disabled={!tryGame && !tryMods} onclick={startTest}>
+					<Button size="sm" variant="outline" disabled={!tryGame && !testMods} onclick={startTest}>
 						Test on a copy
 					</Button>
 				</div>

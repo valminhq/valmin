@@ -438,6 +438,10 @@ export interface UpdateTest {
 		/** Whether the loader logged that it finished; until then the counts are partial. */
 		complete: boolean;
 	} | null;
+	/** Whether the copy runs the mod framework; without it there is no loader log to read. */
+	modded: boolean;
+	/** Whether a schedule made the copy, so that schedule's next run replaces it. */
+	made_by_schedule: boolean;
 }
 
 /** A container carrying this panel's labels that no instance row claims (`08 §6.1`). With no
