@@ -562,7 +562,9 @@ The three backup fields set the server's backup policy as `PATCH` does; one left
 default (2 consistent, 5 best-effort, no backup on restart), and a negative count answers `422`.
 `game_branch` names the Steam branch to install, `public` when omitted. Without
 `game_branch_password` it must be `public` or a branch in the `branches` list of
-`/game/options`, which holds the branches the last update check saw. A password branch, which
+`/game/options`, which holds the branches the last update check saw, each with its `name`,
+`build_id`, Steam's `description` and `build_updated_at`, when Steam received the build (left
+out when Steam does not say). A password branch, which
 Steam never lists, needs `game_branch_password`; `public` refuses one. Either field answers
 `422` when it is not 1 to 64 printable characters, or starts with `+` or `-`.
 `modifiers` maps a world modifier to its value, such as `{"combat": "hard"}`. A world key

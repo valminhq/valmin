@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/valminhq/valmin/internal/runtime"
 )
@@ -56,13 +57,26 @@ func TestSteamBranchesListsEveryAnonymousBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	at := func(secs int64) time.Time { return time.Unix(secs, 0).UTC() }
 	want := []SteamBranch{
-		{Name: "public", BuildID: "21981590"},
-		{Name: "default_old", BuildID: "20460518", Description: "Previous stable"},
-		{Name: "default_preal", BuildID: "20221240", Description: "Last stable build before Ashlands"},
-		{Name: "default_prebw", BuildID: "20221628", Description: "Last stable build before Bog Witch"},
-		{Name: "default_precta", BuildID: "20221863", Description: "Last stable build before Call to Arms"},
-		{Name: "default_preml", BuildID: "20222098", Description: "Last stable build before Mistlands"},
+		{Name: "public", BuildID: "21981590", BuildUpdatedAt: at(1771406785)},
+		{Name: "default_old", BuildID: "20460518", Description: "Previous stable", BuildUpdatedAt: at(1760945164)},
+		{
+			Name: "default_preal", BuildID: "20221240", Description: "Last stable build before Ashlands",
+			BuildUpdatedAt: at(1759402457),
+		},
+		{
+			Name: "default_prebw", BuildID: "20221628", Description: "Last stable build before Bog Witch",
+			BuildUpdatedAt: at(1759404132),
+		},
+		{
+			Name: "default_precta", BuildID: "20221863", Description: "Last stable build before Call to Arms",
+			BuildUpdatedAt: at(1759405224),
+		},
+		{
+			Name: "default_preml", BuildID: "20222098", Description: "Last stable build before Mistlands",
+			BuildUpdatedAt: at(1759406180),
+		},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("branches = %+v\nwant %+v", got, want)
@@ -171,5 +185,42 @@ func TestQueryBuildsRejectsBadOutputAndCleansUp(t *testing.T) {
 				t.Fatalf("throwaway leaked: %d %v", len(all), err)
 			}
 		})
+	}
+}
+
+// TestSteamTimeLeavesBadValuesZero asserts a missing, malformed or non-positive timestamp reads
+// as unknown.
+func TestSteamTimeLeavesBadValuesZero(t *testing.T) {
+	for text, want := range map[string]time.Time{
+		"1796047686": time.Date(2026, 11, 30, 14, 8, 6, 0, time.UTC),
+		"":           {},
+		"0":          {},
+		"-5":         {},
+		"soon":       {},
+		// Milliseconds rather than seconds land after the year 9999.
+		"1771406785000": {},
+	} {
+		if got := steamTime(text); !got.Equal(want) {
+			t.Errorf("steamTime(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// TestPublicBuildBuildUpdatedAtFindsTheBranch asserts the build time is read from the named
+// branch and is zero for one Steam did not list.
+func TestPublicBuildBuildUpdatedAtFindsTheBranch(t *testing.T) {
+	at := time.Date(2026, 11, 30, 14, 8, 6, 0, time.UTC)
+	p := PublicBuild{BuildID: "2", Branches: []SteamBranch{
+		{Name: PublicBranch, BuildID: "2"},
+		{Name: "public-test", BuildID: "3", BuildUpdatedAt: at},
+	}}
+	if got := p.BuildUpdatedAt("public-test"); !got.Equal(at) {
+		t.Errorf("public-test = %v, want %v", got, at)
+	}
+	if got := p.BuildUpdatedAt(PublicBranch); !got.IsZero() {
+		t.Errorf("public without a time = %v, want zero", got)
+	}
+	if got := p.BuildUpdatedAt("missing"); !got.IsZero() {
+		t.Errorf("missing = %v, want zero", got)
 	}
 }

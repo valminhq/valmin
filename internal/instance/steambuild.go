@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"text/scanner"
+	"time"
 )
 
 const steamMetadataLimit = 1 << 20
@@ -26,6 +27,9 @@ type SteamBranch struct {
 	Name        string `json:"name"`
 	BuildID     string `json:"build_id"`
 	Description string `json:"description,omitempty"`
+	// BuildUpdatedAt is when Steam received the branch's build, which is when the build was
+	// uploaded rather than when the branch moved to it. Zero when Steam did not say.
+	BuildUpdatedAt time.Time `json:"build_updated_at,omitzero"`
 }
 
 // SteamBranches reads every branch an anonymous login can install, public first and the rest
@@ -54,7 +58,13 @@ func listedBranches(raw map[string]steamValue) ([]SteamBranch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("public branch: %w", err)
 	}
-	out := []SteamBranch{{Name: PublicBranch, BuildID: public}}
+	out := []SteamBranch{
+		{
+			Name:           PublicBranch,
+			BuildID:        public,
+			BuildUpdatedAt: steamTime(raw[PublicBranch].children["timebuildupdated"].text),
+		},
+	}
 	for name, v := range raw {
 		if name == PublicBranch || ValidBranchName(name) != nil || v.children["pwdrequired"].text == "1" {
 			continue
@@ -65,10 +75,24 @@ func listedBranches(raw map[string]steamValue) ([]SteamBranch, error) {
 		}
 		out = append(out, SteamBranch{
 			Name: name, BuildID: id, Description: strings.TrimSpace(v.children["description"].text),
+			BuildUpdatedAt: steamTime(v.children["timebuildupdated"].text),
 		})
 	}
 	slices.SortFunc(out[1:], func(a, b SteamBranch) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// steamTime reads a Steam Unix timestamp in seconds, zero when it is missing, not positive, or
+// past the year 9999, which JSON cannot hold.
+func steamTime(text string) time.Time {
+	secs, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || secs <= 0 {
+		return time.Time{}
+	}
+	if t := time.Unix(secs, 0).UTC(); t.Year() <= 9999 {
+		return t
+	}
+	return time.Time{}
 }
 
 // maxBranchArg bounds a branch name or password: both travel as SteamCMD arguments.
