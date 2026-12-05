@@ -1,8 +1,6 @@
 package api
 
 import (
-	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -96,12 +94,7 @@ func (h *Exports) create(w http.ResponseWriter, r *http.Request) {
 		LockKeys:    locks,
 		Payload:     exportRequest{Mode: string(mode)},
 		RequestedBy: u.ID,
-		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
-			if err := store.TxWriteAuditLog(ctx, tx, audit); err != nil {
-				return fmt.Errorf("audit export: %w", err)
-			}
-			return nil
-		},
+		Audit:       audit,
 	}, h.Exporter.Job(mode, running))
 	if err != nil {
 		writeJobSubmitError(w, r, err)

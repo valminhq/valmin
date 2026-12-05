@@ -1,9 +1,6 @@
 package api
 
 import (
-	"context"
-	"database/sql"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -144,12 +141,7 @@ func (h *Caches) prune(w http.ResponseWriter, r *http.Request) {
 	audit := panelAudit(r.Context(), u.ID, store.AuditOpCachePrune, nil)
 	job, err := h.Pruner.Submit(r.Context(), &jobs.Spec{
 		RequestedBy: u.ID,
-		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
-			if err := store.TxWriteAuditLog(ctx, tx, audit); err != nil {
-				return fmt.Errorf("audit cache prune: %w", err)
-			}
-			return nil
-		},
+		Audit:       audit,
 	})
 	if err != nil {
 		writeJobSubmitError(w, r, err)
