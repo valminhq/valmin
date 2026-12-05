@@ -29,7 +29,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Rename a server or change its password           | [Change server settings](usage.md#change-server-settings)                                           |
 | Set memory and CPU limits                        | [Resource limits](usage.md#resource-limits)                                                         |
 | Update Valheim                                   | [Update the game](usage.md#update-the-game)                                                         |
-| Try an update before changing a modded server    | [Test an update on a copy](usage.md#test-an-update-on-a-copy)                                       |
+| Try an update before changing a server           | [Test an update on a copy](usage.md#test-an-update-on-a-copy)                                       |
 | Update a server unattended, tested on a copy     | [Update the game on a schedule](operations.md#update-the-game-on-a-schedule)                        |
 | Delete a server                                  | [Delete a server](usage.md#delete-a-server)                                                         |
 | Read the console or send commands                | [Send server commands](usage.md#send-server-commands)                                               |

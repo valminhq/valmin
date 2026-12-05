@@ -78,6 +78,8 @@
 			{#if s.created_by_username}· set up by {s.created_by_username}{/if}
 			{#if s.wait_for_empty}· waits up to {deferral(s.max_deferral_seconds)} for players to leave{/if}
 			{#if s.apply}· applies the updates when every mod loads and nobody is on{/if}
+			{#if s.update_mods}· also updates mods{/if}
+			{#if s.wait_for_mod_release}· waits for a mod release{/if}
 		</p>
 		{#if s.deferred_since}
 			<p class="text-sm">

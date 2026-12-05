@@ -13,13 +13,14 @@ import (
 // rewrites them under make contract.
 func TestContract(t *testing.T) {
 	type scheduleKindView struct {
-		Action      authz.Action `json:"action"`
-		Global      bool         `json:"global"`
-		PlayerAware bool         `json:"player_aware"`
+		Action authz.Action `json:"action"`
+		Global bool         `json:"global"`
+		// PlayerAware is whether the kind takes the player policy.
+		PlayerAware bool `json:"player_aware"`
 	}
 	kinds := map[string]scheduleKindView{}
 	for name, k := range scheduleKinds {
-		kinds[name] = scheduleKindView{Action: k.action, Global: k.global, PlayerAware: k.playerAware}
+		kinds[name] = scheduleKindView{Action: k.action, Global: k.global, PlayerAware: k.playerAware || k.playerSteps}
 	}
 
 	contracttest.Check(t, "api", map[string]any{

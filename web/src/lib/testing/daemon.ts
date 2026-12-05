@@ -229,6 +229,8 @@ export function schedule(overrides: Partial<Schedule> = {}): Schedule {
 		upcoming_runs: [],
 		steps: null,
 		apply: null,
+		update_mods: null,
+		wait_for_mod_release: null,
 		...overrides
 	};
 }

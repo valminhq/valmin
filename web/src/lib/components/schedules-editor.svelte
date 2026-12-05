@@ -13,6 +13,7 @@
 		buildCron,
 		chainSteps,
 		defaultCronForm,
+		deferralLimit,
 		describeCron,
 		describeExpression,
 		kindLabel,
@@ -21,6 +22,7 @@
 		schedules,
 		scheduleKinds,
 		stopsServer,
+		type ChainStep,
 		type CronForm,
 		type Schedule,
 		type ScheduleKind
@@ -45,7 +47,7 @@
 		schedulePatch,
 		stepDraft,
 		stepValid,
-		toStep,
+		toSteps,
 		upcomingRuns,
 		type ScheduleForm,
 		type StepDraft
@@ -72,6 +74,10 @@
 	let unknownPlayers = $state<'wait' | 'run'>('wait');
 	/** Whether an update test schedule applies what it tested. */
 	let applyTested = $state(false);
+	/** Whether a game update schedule also updates mods. */
+	let updateMods = $state(false);
+	/** Whether a game update or update test schedule waits for a mod release. */
+	let waitForModRelease = $state(false);
 
 	const built = $derived(buildCron(form));
 
@@ -105,8 +111,8 @@
 	 * (ADR-132). */
 	const offered = $derived(scheduleKinds.filter((k) => allowed.includes(k.action)));
 
-	/** Common schedules, each filling the form for review. Only those whose kind this member may
-	 * schedule are offered. */
+	/** Common schedules, each filling the form for review. Only those whose kind and steps this
+	 * member may schedule are offered. */
 	const recipes: {
 		label: string;
 		kind: ScheduleKind;
@@ -114,6 +120,7 @@
 		wait: boolean;
 		maxDeferral: string;
 		apply: boolean;
+		steps?: ChainStep[];
 	}[] = [
 		{
 			label: 'Nightly restart with warning',
@@ -138,22 +145,53 @@
 			wait: false,
 			maxDeferral: '7200',
 			apply: true
+		},
+		{
+			label: 'Tested update with warning',
+			kind: 'chain',
+			atTime: '05:00',
+			wait: false,
+			maxDeferral: '7200',
+			apply: false,
+			steps: [
+				{ type: 'test_update' },
+				{
+					type: 'command',
+					command: 'say A server update is ready. It runs once everyone has left.',
+					only_if: ['update_test_passed']
+				},
+				{ type: 'wait_for', condition: 'empty', seconds: 600, only_if: ['update_test_passed'] },
+				{ type: 'game_update', only_if: ['update_test_passed', 'empty'] }
+			]
 		}
 	];
 	const offeredRecipes = $derived(
-		recipes.filter((recipe) => offered.some((option) => option.kind === recipe.kind))
+		recipes.filter(
+			(recipe) =>
+				offered.some((option) => option.kind === recipe.kind) &&
+				(recipe.steps ?? []).every((st) => offeredSteps.some((o) => o.type === st.type))
+		)
 	);
 
 	/** Fills the new-schedule form from recipe, every day at its time. Nothing is saved until
 	 * Add schedule. */
 	function useRecipe(recipe: (typeof recipes)[number]) {
 		kind = recipe.kind;
-		draft = [];
+		draft = (recipe.steps ?? []).map((step) => stepDraft(step, nextStepId++));
 		form = { ...defaultCronForm(), every: 'day', atTime: recipe.atTime };
 		waitForEmpty = recipe.wait;
 		maxDeferral = recipe.maxDeferral;
 		unknownPlayers = 'wait';
 		applyTested = recipe.apply;
+		updateMods = false;
+		waitForModRelease = false;
+	}
+
+	/** Gives a new schedule the waiting rules its kind starts with: a game update waits for
+	 * players, for at most as long as the daemon lets it. */
+	function pickKind(next: string) {
+		waitForEmpty = next === 'game_update';
+		maxDeferral = String(Math.min(7200, deferralLimit(next)));
 	}
 	const mine = $derived(list.filter((s) => s.instance_id === instance.id));
 
@@ -166,6 +204,7 @@
 	const effectiveKind = $derived(editBase?.kind ?? kind);
 	const isChain = $derived(effectiveKind === 'chain');
 	const isUpdateTest = $derived(effectiveKind === 'update_test');
+	const isGameUpdate = $derived(effectiveKind === 'game_update');
 	/** Each step is offered to whoever may do it by hand; the daemon checks it again on write. */
 	const offeredSteps = $derived(
 		chainSteps.filter((c) => c.action === null || allowed.includes(c.action))
@@ -179,8 +218,16 @@
 		);
 	}
 
-	const steps = $derived(draft.map(toStep));
-	const stepsOk = $derived(!isChain || (draft.length > 0 && draft.every(stepValid)));
+	const steps = $derived(toSteps(draft));
+	// The daemon refuses a test of the update that comes after the update.
+	const testAfterUpdate = $derived(
+		draft.some(
+			(d, i) => d.type === 'test_update' && draft.slice(0, i).some((e) => e.type === 'game_update')
+		)
+	);
+	const stepsOk = $derived(
+		!isChain || (draft.length > 0 && draft.every(stepValid) && !testAfterUpdate)
+	);
 
 	function addStep() {
 		const first = offeredSteps[0]?.type ?? 'wait';
@@ -194,6 +241,8 @@
 		cron: built,
 		steps: isChain ? steps : null,
 		apply: isUpdateTest ? applyTested : null,
+		updateMods: isGameUpdate ? updateMods : null,
+		waitForModRelease: isGameUpdate || isUpdateTest ? waitForModRelease : null,
 		playerAware,
 		waitForEmpty,
 		maxDeferralSeconds: Number(maxDeferral),
@@ -293,9 +342,11 @@
 		form = { ...defaultCronForm(), ...readCron(s.cron) };
 		draft = (s.steps ?? []).map((step) => stepDraft(step, nextStepId++));
 		waitForEmpty = s.wait_for_empty;
-		maxDeferral = String(s.max_deferral_seconds);
+		maxDeferral = String(Math.min(s.max_deferral_seconds, deferralLimit(s.kind)));
 		unknownPlayers = s.unknown_players;
 		applyTested = s.apply ?? false;
+		updateMods = s.update_mods ?? false;
+		waitForModRelease = s.wait_for_mod_release ?? false;
 		await tick();
 		formHeading?.focus();
 	}
@@ -311,6 +362,8 @@
 		maxDeferral = '7200';
 		unknownPlayers = 'wait';
 		applyTested = false;
+		updateMods = false;
+		waitForModRelease = false;
 	}
 
 	/** Leaves an edit the user ended and moves focus back to the form's heading or summary. */
@@ -503,7 +556,7 @@
 							role="group"
 							aria-label="Start from a common schedule"
 						>
-							{#each offeredRecipes as recipe (recipe.kind)}
+							{#each offeredRecipes as recipe (recipe.label)}
 								<Button variant="outline" size="sm" onclick={() => useRecipe(recipe)}>
 									{recipe.label}
 								</Button>
@@ -512,7 +565,7 @@
 					{/if}
 					<div class={['grid gap-2', editBase && 'hidden']}>
 						<Label for="schedule-kind">What to run</Label>
-						<Select.Root type="single" bind:value={kind}>
+						<Select.Root type="single" bind:value={kind} onValueChange={pickKind}>
 							<Select.Trigger id="schedule-kind">
 								{kind ? label(kind) : 'Choose…'}
 							</Select.Trigger>
@@ -525,6 +578,11 @@
 					</div>
 					{#if isChain}
 						<ChainStepsEditor bind:draft {offeredSteps} {addStep} />
+						{#if testAfterUpdate}
+							<p class="text-sm text-destructive">
+								Move Test the update on a copy above Update the game.
+							</p>
+						{/if}
 					{/if}
 					<CronBuilder
 						bind:form
@@ -577,8 +635,46 @@
 						</SwitchRow>
 					{/if}
 
+					{#if isGameUpdate}
+						<p class="text-sm text-muted-foreground">
+							The update is tested on a copy of this server first and applied only if the copy comes
+							out clean. A stopped server stays stopped; a running one is stopped, updated and
+							started again.
+						</p>
+						<SwitchRow
+							id="schedule-update-mods"
+							label="Also update mods"
+							describedby="schedule-update-mods-help"
+							bind:checked={updateMods}
+						>
+							<p id="schedule-update-mods-help" class="text-sm text-muted-foreground">
+								Pending mod updates are tested on the copy with the game and applied with it. Locked
+								mods keep their version.
+							</p>
+						</SwitchRow>
+					{/if}
+
+					{#if isGameUpdate || isUpdateTest}
+						<SwitchRow
+							id="schedule-wait-mod-release"
+							label="Wait for a mod release"
+							describedby="schedule-wait-mod-release-help"
+							bind:checked={waitForModRelease}
+						>
+							<p id="schedule-wait-mod-release-help" class="text-sm text-muted-foreground">
+								Only test once one of this server's mods has a release newer than the game build.
+								Has no effect on a server without mods.
+							</p>
+						</SwitchRow>
+					{/if}
+
 					{#if playerAware}
-						<ScheduleWaitFields bind:waitForEmpty bind:maxDeferral bind:unknownPlayers />
+						<ScheduleWaitFields
+							bind:waitForEmpty
+							bind:maxDeferral
+							bind:unknownPlayers
+							maxSeconds={deferralLimit(effectiveKind)}
+						/>
 					{/if}
 
 					{#if editBase}

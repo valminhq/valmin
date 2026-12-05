@@ -38,6 +38,8 @@ function report(overrides: Partial<UpdateTest> = {}): UpdateTest {
 			failed: 0,
 			complete: true
 		},
+		modded: true,
+		made_by_schedule: false,
 		...overrides
 	};
 }
@@ -91,14 +93,54 @@ describe('the update test card', () => {
 		expect(screen.getByText(/already has the newest public build/)).toBeTruthy();
 	});
 
-	// Nobody who cannot use the card asks the daemon about it.
-	it('shows and asks for nothing on a vanilla server', async () => {
-		session.permissions = permissions('inst-a', admin);
-		render(UpdateTestCard, { instance: instance({ modded: false }) });
+	it('offers a server without mods a test of the game build alone', async () => {
+		daemon.on('POST', '/instances/inst-a/update-test', () =>
+			Response.json(job({ kind: 'update_test' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
+		await open(admin, null, instance({ modded: false }));
 
-		await tick();
-		expect(screen.queryByRole('heading', { name: 'Test on a copy' })).toBeNull();
-		expect(daemon.requests('GET', '/instances/inst-a/update-test')).toHaveLength(0);
+		const start = await screen.findByRole('button', { name: 'Test on a copy' });
+		expect(screen.queryByLabelText('Install the pending mod updates')).toBeNull();
+		await click(start);
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
+		);
+		expect(daemon.requests('POST', '/instances/inst-a/update-test')[0].body).toEqual({
+			game: true,
+			mods: false
+		});
+	});
+
+	it('shows the copy a schedule made of a vanilla server, with no mods to check', async () => {
+		const vanilla = { mod_changes: [], plugin_load: null, modded: false, made_by_schedule: true };
+		await open(admin, report(vanilla), instance({ modded: false }));
+
+		const result = await screen.findByTestId('boot-result');
+		expect(text(result).trim()).toBe('No mods to check: the copy started and its world loaded.');
+		expect(text(document.getElementById('update-test'))).toContain(
+			'Made by a schedule. A scheduled game update replaces it on its next run, or, after a failed test, once a newer game build or mod release is out. A scheduled update test waits until you apply or discard it.'
+		);
+	});
+
+	it('says nothing about a copy without mods whose test has not passed', async () => {
+		await open(
+			admin,
+			report({
+				plugin_load: null,
+				modded: false,
+				applicable: false,
+				apply_blocker: 'it is starting'
+			}),
+			instance({ modded: false })
+		);
+		expect(text(await screen.findByTestId('boot-result')).trim()).toBe('');
+	});
+
+	it('says nothing about a schedule on a copy made by hand', async () => {
+		await open(admin, report());
+		await screen.findByText('inst-a update test');
+		expect(screen.queryByText(/Made by a schedule/)).toBeNull();
 	});
 
 	it('shows and asks for nothing without the permissions the test needs', async () => {

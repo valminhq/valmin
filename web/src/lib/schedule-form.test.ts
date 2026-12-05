@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { defaultCronForm, type CronForm, type Schedule } from '#lib/api/schedules.js';
+import {
+	chainSteps,
+	defaultCronForm,
+	type ChainStep,
+	type CronForm,
+	type Schedule
+} from '#lib/api/schedules.js';
 import { schedule } from '#lib/testing/daemon.js';
 import {
 	clashNote,
 	createBody,
+	onlyIfChoices,
 	runDescription,
 	runMinutes,
 	schedulePatch,
 	stepDraft,
 	stepValid,
-	toStep,
+	toSteps,
+	typesFor,
 	upcomingRuns,
 	type ScheduleForm
 } from './schedule-form';
@@ -20,6 +28,8 @@ function described(change: Partial<ScheduleForm> = {}): ScheduleForm {
 		cron: '00 04 * * *',
 		steps: null,
 		apply: null,
+		updateMods: null,
+		waitForModRelease: null,
 		playerAware: true,
 		waitForEmpty: true,
 		maxDeferralSeconds: 7200,
@@ -29,7 +39,7 @@ function described(change: Partial<ScheduleForm> = {}): ScheduleForm {
 }
 
 describe('the schedule form', () => {
-	it.each([
+	it.each<[ChainStep, ChainStep, boolean]>([
 		[{ type: 'command', command: '  say hi ' }, { type: 'command', command: 'say hi' }, true],
 		[{ type: 'command', command: ' ' }, { type: 'command', command: '' }, false],
 		[{ type: 'wait', seconds: 30 }, { type: 'wait', seconds: 30 }, true],
@@ -39,10 +49,19 @@ describe('the schedule form', () => {
 			{ type: 'wait_for', condition: 'ready', seconds: 0 },
 			false
 		],
-		[{ type: 'restart', command: 'ignored' }, { type: 'restart' }, true]
-	] as const)('writes the step %j as %j, valid: %s', (step, sent, valid) => {
+		[{ type: 'restart', command: 'ignored' }, { type: 'restart' }, true],
+		[{ type: 'test_update', update_mods: true }, { type: 'test_update', update_mods: true }, true],
+		[{ type: 'test_update', update_mods: false }, { type: 'test_update' }, true],
+		[{ type: 'stop', update_mods: true }, { type: 'stop' }, true],
+		[
+			{ type: 'stop', only_if: ['empty', 'mod_released_since_build'] },
+			{ type: 'stop', only_if: ['empty', 'mod_released_since_build'] },
+			true
+		],
+		[{ type: 'stop', only_if: [] }, { type: 'stop' }, true]
+	])('writes the step %j as %j, valid: %s', (step, sent, valid) => {
 		const d = stepDraft(step, 1);
-		expect(toStep(d)).toEqual(sent);
+		expect(toSteps([d])).toEqual([sent]);
 		expect(stepValid(d)).toBe(valid);
 	});
 
@@ -52,8 +71,65 @@ describe('the schedule form', () => {
 			type: 'wait_for',
 			command: '',
 			seconds: '60',
-			condition: 'ready'
+			condition: 'ready',
+			updateMods: false,
+			onlyIf: []
 		});
+	});
+
+	const drafts = (...steps: ChainStep[]) => steps.map((s, i) => stepDraft(s, i));
+
+	it('offers the update test’s result only after a test step', () => {
+		const d = drafts({ type: 'stop' }, { type: 'test_update' }, { type: 'start' });
+		const without = ['empty', 'mod_released_since_build'];
+		expect(onlyIfChoices(d, 0)).toEqual({ offered: without, locked: null });
+		expect(onlyIfChoices(d, 1), 'not on the test step itself').toEqual({
+			offered: without,
+			locked: null
+		});
+		expect(onlyIfChoices(d, 2)).toEqual({
+			offered: ['empty', 'update_test_passed', 'mod_released_since_build'],
+			locked: null
+		});
+	});
+
+	it('locks the update test’s result on a game update after a test step, and only there', () => {
+		expect(onlyIfChoices(drafts({ type: 'test_update' }, { type: 'game_update' }), 1).locked).toBe(
+			'update_test_passed'
+		);
+		expect(onlyIfChoices(drafts({ type: 'game_update' }, { type: 'test_update' }), 0).locked).toBe(
+			null
+		);
+	});
+
+	it('sends the locked condition first and drops one the step no longer offers', () => {
+		const d = drafts(
+			{ type: 'stop', only_if: ['update_test_passed', 'empty'] },
+			{ type: 'test_update' },
+			{ type: 'game_update', only_if: ['empty'] },
+			{ type: 'start', only_if: ['update_test_passed'] }
+		);
+		expect(toSteps(d).map((s) => s.only_if)).toEqual([
+			['empty'],
+			undefined,
+			['update_test_passed', 'empty'],
+			['update_test_passed']
+		]);
+	});
+
+	it('sends a step’s conditions in one order however they were ticked', () => {
+		const ticked = drafts({ type: 'stop', only_if: ['mod_released_since_build', 'empty'] });
+		expect(toSteps(ticked)[0].only_if).toEqual(['empty', 'mod_released_since_build']);
+	});
+
+	it('offers a step held once per sequence only while no other step is of it', () => {
+		const d = drafts({ type: 'test_update' }, { type: 'game_update' }, { type: 'stop' });
+		const types = (i: number) => typesFor(chainSteps, d, i).map((o) => o.type);
+		expect(types(2)).not.toContain('test_update');
+		expect(types(2)).not.toContain('game_update');
+		expect(types(2)).toContain('stop');
+		expect(types(0)).toContain('test_update');
+		expect(types(0)).not.toContain('game_update');
 	});
 
 	it.each<[Partial<CronForm>, number[]]>([
@@ -154,6 +230,47 @@ describe('the schedule form', () => {
 		expect(schedulePatch(schedule(), described(change), moveTo)).toEqual(patch);
 	});
 
+	it('adds a game update with its mod choices and player policy', () => {
+		const form = described({
+			updateMods: true,
+			waitForModRelease: false,
+			maxDeferralSeconds: 3600
+		});
+		expect(createBody('inst-a', 'game_update', 'UTC', form)).toEqual({
+			instance_id: 'inst-a',
+			kind: 'game_update',
+			cron: '00 04 * * *',
+			timezone: 'UTC',
+			update_mods: true,
+			wait_for_mod_release: false,
+			wait_for_empty: true,
+			max_deferral_seconds: 3600,
+			unknown_players: 'wait'
+		});
+	});
+
+	it('patches a game update’s mod choices only when they change', () => {
+		const base = schedule({ kind: 'game_update', update_mods: false, wait_for_mod_release: true });
+		const form = described({ updateMods: false, waitForModRelease: true });
+		expect(schedulePatch(base, form, null)).toEqual({});
+		expect(schedulePatch(base, { ...form, updateMods: true }, null)).toEqual({ update_mods: true });
+		expect(schedulePatch(base, { ...form, waitForModRelease: false }, null)).toEqual({
+			wait_for_mod_release: false
+		});
+	});
+
+	it('takes a step’s conditions as loaded for no change, and sends the steps when they change', () => {
+		const steps: ChainStep[] = [
+			{ type: 'test_update' },
+			{ type: 'game_update', only_if: ['update_test_passed', 'empty'] }
+		];
+		const chain = schedule({ kind: 'chain', steps, wait_for_empty: false });
+		const form = described({ steps, waitForEmpty: false });
+		expect(schedulePatch(chain, form, null)).toEqual({});
+		const changed: ChainStep[] = [steps[0], { ...steps[1], only_if: ['update_test_passed'] }];
+		expect(schedulePatch(chain, { ...form, steps: changed }, null)).toEqual({ steps: changed });
+	});
+
 	it('leaves a time written without leading zeros unsent', () => {
 		expect(schedulePatch(schedule({ cron: '0 4 * * *' }), described(), null)).toEqual({});
 	});
@@ -185,7 +302,7 @@ describe('runDescription', () => {
 		expect(
 			runDescription(schedule({ kind: 'game_update', wait_for_empty: true }), { unsaved: true })
 		).toBe(
-			'Update the game. It runs now without waiting for players to leave, and its next run stays as it is. It runs as saved, without the changes in the form.'
+			'Update the game. Connected players are disconnected. It runs now without waiting for players to leave, and its next run stays as it is. It runs as saved, without the changes in the form.'
 		);
 	});
 	it('names a sequence by its steps and disconnects players only when a step stops the server', () => {

@@ -25,7 +25,7 @@ export interface Schedule {
 	created_by_username: string | null;
 	/** The location the expression is evaluated in. */
 	timezone: string;
-	/** Hold a due run while players are connected. Only restart and backup schedules set it. */
+	/** Hold a due run while players are connected. Only kinds that stop the server set it. */
 	wait_for_empty: boolean;
 	/** How long a due run may be held before it runs with players connected. */
 	max_deferral_seconds: number;
@@ -42,6 +42,12 @@ export interface Schedule {
 	/** Whether an update test applies what it tested when every mod loaded and nobody is on.
 	 * Null for every other kind. */
 	apply: boolean | null;
+	/** Whether a game update also tests and applies pending mod updates. Null for every other
+	 * kind. */
+	update_mods: boolean | null;
+	/** Whether a game update or update test waits until one of the server's mods has a release
+	 * newer than the game build. Null for every other kind. */
+	wait_for_mod_release: boolean | null;
 }
 
 /**
@@ -56,6 +62,10 @@ export interface ChainStep {
 	seconds?: number;
 	/** Only for `wait_for`. */
 	condition?: WaitCondition;
+	/** Only for `test_update`: also test pending mod updates. Left out when false. */
+	update_mods?: boolean;
+	/** The step runs only when every one of these holds, and is skipped otherwise. */
+	only_if?: OnlyIfCondition[];
 }
 
 export interface CreateSchedule {
@@ -69,6 +79,8 @@ export interface CreateSchedule {
 	unknown_players?: 'wait' | 'run';
 	steps?: ChainStep[];
 	apply?: boolean;
+	update_mods?: boolean;
+	wait_for_mod_release?: boolean;
 }
 
 export interface PatchSchedule {
@@ -80,6 +92,8 @@ export interface PatchSchedule {
 	max_deferral_seconds?: number;
 	unknown_players?: 'wait' | 'run';
 	apply?: boolean;
+	update_mods?: boolean;
+	wait_for_mod_release?: boolean;
 }
 
 /** How often the schedule builder runs a task. `custom` is an expression written by hand. */
@@ -256,7 +270,7 @@ interface Page<T> {
 export const scheduleKinds = [
 	{ kind: 'backup', action: 'backups.create', label: 'Back up this server', playerAware: true },
 	{ kind: 'restart', action: 'instance.restart', label: 'Restart this server', playerAware: true },
-	{ kind: 'game_update', action: 'instance.update', label: 'Update the game', playerAware: false },
+	{ kind: 'game_update', action: 'instance.update', label: 'Update the game', playerAware: true },
 	{
 		kind: 'update_test',
 		action: 'instance.update',
@@ -292,6 +306,12 @@ export const chainSteps = [
 	{ type: 'stop', action: 'instance.stop', label: 'Stop the server', stops: true },
 	{ type: 'start', action: 'instance.start', label: 'Start the server', stops: false },
 	{ type: 'restart', action: 'instance.restart', label: 'Restart the server', stops: true },
+	{
+		type: 'test_update',
+		action: 'instance.update',
+		label: 'Test the update on a copy',
+		stops: false
+	},
 	{ type: 'game_update', action: 'instance.update', label: 'Update the game', stops: true }
 ] as const satisfies readonly {
 	type: string;
@@ -302,13 +322,47 @@ export const chainSteps = [
 
 export type ChainStepType = (typeof chainSteps)[number]['type'];
 
-/** What a `wait_for` step waits for. */
-export const waitConditions = [
-	{ value: 'ready', label: 'to be ready' },
-	{ value: 'empty', label: 'to have no players' }
+/** The step types a sequence holds at most once, as the daemon enforces them. */
+export const oncePerChain: readonly ChainStepType[] = ['test_update', 'game_update'];
+
+/**
+ * The conditions a step can name: those a `wait_for` step waits for, and those a step's
+ * `only_if` checks before it runs. The daemon holds the authoritative set.
+ */
+export const conditions = [
+	{ value: 'ready', waitLabel: 'to be ready', waitable: true, checkable: false },
+	{
+		value: 'empty',
+		waitLabel: 'to have no players',
+		onlyIfLabel: 'no players are connected',
+		waitable: true,
+		checkable: true
+	},
+	{
+		value: 'update_test_passed',
+		onlyIfLabel: 'the update test passed',
+		waitable: false,
+		checkable: true
+	},
+	{
+		value: 'mod_released_since_build',
+		onlyIfLabel: 'a mod has a release newer than the game build',
+		waitable: false,
+		checkable: true
+	}
 ] as const;
 
-export type WaitCondition = (typeof waitConditions)[number]['value'];
+type Condition = (typeof conditions)[number];
+type Waitable = Extract<Condition, { waitable: true }>;
+type Checkable = Extract<Condition, { checkable: true }>;
+
+/** What a `wait_for` step waits for. */
+export type WaitCondition = Waitable['value'];
+/** What a step's `only_if` checks. */
+export type OnlyIfCondition = Checkable['value'];
+
+export const waitableConditions = conditions.filter((c): c is Waitable => c.waitable);
+export const checkableConditions = conditions.filter((c): c is Checkable => c.checkable);
 
 /** The most steps a chain holds, and the longest single wait, as the daemon enforces them. */
 export const maxChainSteps = 20;
@@ -335,26 +389,43 @@ const stepWords: Record<Exclude<ChainStepType, 'command' | 'wait' | 'wait_for'>,
 	stop: 'stop',
 	start: 'start',
 	restart: 'restart',
+	test_update: 'test the update on a copy',
 	game_update: 'update the game'
 };
 
-/** A chain in one line: `send "save" → wait 5 minutes → stop → start`. */
+/** One step in words, without its conditions. */
+function stepAction(s: ChainStep): string {
+	if (s.type === 'command') return `send "${s.command ?? ''}"`;
+	if (s.type === 'wait') return `wait ${waitWords(s.seconds ?? 0)}`;
+	if (s.type === 'wait_for') {
+		const until = waitableConditions.find((c) => c.value === s.condition)?.waitLabel;
+		return `wait up to ${waitWords(s.seconds ?? 0)} for the server ${until ?? 'to be ready'}`;
+	}
+	if (s.type === 'test_update' && s.update_mods) return `${stepWords[s.type]}, with mod updates`;
+	return stepWords[s.type];
+}
+
+/** A chain in one line: `send "save" → wait 5 minutes → stop → update the game, only if no
+ * players are connected`. */
 export function describeSteps(steps: ChainStep[]): string {
 	return steps
-		.map((s) =>
-			s.type === 'command'
-				? `send "${s.command ?? ''}"`
-				: s.type === 'wait'
-					? `wait ${waitWords(s.seconds ?? 0)}`
-					: s.type === 'wait_for'
-						? `wait up to ${waitWords(s.seconds ?? 0)} for the server ${s.condition === 'empty' ? 'to have no players' : 'to be ready'}`
-						: stepWords[s.type]
-		)
+		.map((s) => {
+			const checks = (s.only_if ?? []).map(
+				(v) => checkableConditions.find((c) => c.value === v)?.onlyIfLabel ?? v
+			);
+			return checks.length ? `${stepAction(s)}, only if ${joinWords(checks)}` : stepAction(s);
+		})
 		.join(' → ');
 }
 
 /** The longest waits the editor offers, in seconds. The daemon accepts 60 to 86400. */
 export const deferralChoices = [900, 1800, 3600, 7200, 14400, 28800, 86400];
+
+/** The longest a run of kind may wait for players, in seconds, as the daemon enforces it: an
+ * hour for a game update, a day for the rest. */
+export function deferralLimit(kind: string): number {
+	return kind === 'game_update' ? 3600 : 86400;
+}
 
 /** A deferral in words: "15 minutes", "2 hours". */
 export function deferral(seconds: number): string {

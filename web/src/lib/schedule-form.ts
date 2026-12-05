@@ -1,17 +1,20 @@
 import {
 	buildCron,
+	checkableConditions,
 	defaultCronForm,
 	describeSteps,
 	firstHourOf,
 	kindLabel,
 	kindPlayerAware,
 	maxWaitSeconds,
+	oncePerChain,
 	readCron,
 	stopsServer,
 	type ChainStep,
 	type ChainStepType,
 	type CreateSchedule,
 	type CronForm,
+	type OnlyIfCondition,
 	type PatchSchedule,
 	type Schedule,
 	type ScheduleKind,
@@ -20,13 +23,16 @@ import {
 import type { ClockChange } from '#lib/format.js';
 
 /** A chain step as being written. Wait seconds stay text so the input can be empty; id only
- * tells steps apart in the list. */
+ * tells steps apart in the list. onlyIf may hold a condition the step no longer offers, which
+ * toSteps leaves out. */
 export interface StepDraft {
 	id: number;
 	type: ChainStepType;
 	command: string;
 	seconds: string;
 	condition: WaitCondition;
+	updateMods: boolean;
+	onlyIf: OnlyIfCondition[];
 }
 
 /** A step as the form holds it; a step of type alone gets the form's starting values. */
@@ -36,18 +42,61 @@ export function stepDraft(step: ChainStep, id: number): StepDraft {
 		type: step.type,
 		command: step.command ?? '',
 		seconds: String(step.seconds ?? 60),
-		condition: step.condition ?? 'ready'
+		condition: step.condition ?? 'ready',
+		updateMods: step.update_mods ?? false,
+		onlyIf: [...(step.only_if ?? [])]
 	};
 }
 
-/** The step as it is sent: only the fields its type reads. */
-export function toStep(d: StepDraft): ChainStep {
+/** The step's own fields as they are sent: only those its type reads. */
+function stepFields(d: StepDraft): ChainStep {
 	if (d.type === 'command') return { type: d.type, command: d.command.trim() };
 	if (d.type === 'wait') return { type: d.type, seconds: Number(d.seconds) };
 	if (d.type === 'wait_for') {
 		return { type: d.type, condition: d.condition, seconds: Number(d.seconds) };
 	}
+	if (d.type === 'test_update' && d.updateMods) return { type: d.type, update_mods: true };
 	return { type: d.type };
+}
+
+/**
+ * The Only if conditions step i offers, and the one it must keep: the update test's result is
+ * offered only after a test step, and a game update after one runs only if the test passed.
+ */
+export function onlyIfChoices(
+	draft: readonly StepDraft[],
+	i: number
+): { offered: OnlyIfCondition[]; locked: OnlyIfCondition | null } {
+	const tested = draft.slice(0, i).some((d) => d.type === 'test_update');
+	return {
+		offered: checkableConditions
+			.map((c) => c.value)
+			.filter((v) => tested || v !== 'update_test_passed'),
+		locked: tested && draft[i].type === 'game_update' ? 'update_test_passed' : null
+	};
+}
+
+/** The steps as they are sent, each with the Only if conditions it offers: the locked one first,
+ * then the rest in the conditions table's order. */
+export function toSteps(draft: readonly StepDraft[]): ChainStep[] {
+	return draft.map((d, i) => {
+		const { offered, locked } = onlyIfChoices(draft, i);
+		const kept = offered.filter((c) => c !== locked && d.onlyIf.includes(c));
+		const onlyIf = locked ? [locked, ...kept] : kept;
+		return { ...stepFields(d), ...(onlyIf.length > 0 && { only_if: onlyIf }) };
+	});
+}
+
+/** The step types step i may take: one a sequence holds once is offered only while no other
+ * step is of it. */
+export function typesFor<T extends { type: ChainStepType }>(
+	offered: readonly T[],
+	draft: readonly StepDraft[],
+	i: number
+): T[] {
+	return offered.filter(
+		(o) => !oncePerChain.includes(o.type) || !draft.some((d, j) => j !== i && d.type === o.type)
+	);
 }
 
 /** Whether the step can be sent: a command is not blank, a wait is 1 to maxWaitSeconds. */
@@ -104,11 +153,14 @@ export function upcomingRuns(list: readonly Schedule[]) {
 		.sort((a, b) => Number(b.held) - Number(a.held) || Date.parse(a.at) - Date.parse(b.at));
 }
 
-/** A schedule as the form describes it. steps and apply are null for kinds without them. */
+/** A schedule as the form describes it. steps, apply, updateMods and waitForModRelease are null
+ * for kinds without them. */
 export interface ScheduleForm {
 	cron: string;
 	steps: ChainStep[] | null;
 	apply: boolean | null;
+	updateMods: boolean | null;
+	waitForModRelease: boolean | null;
 	/** Whether the run stops the server, so it may wait for players to leave. */
 	playerAware: boolean;
 	waitForEmpty: boolean;
@@ -130,6 +182,8 @@ export function createBody(
 		timezone: zone,
 		...(f.steps !== null && { steps: f.steps }),
 		...(f.apply !== null && { apply: f.apply }),
+		...(f.updateMods !== null && { update_mods: f.updateMods }),
+		...(f.waitForModRelease !== null && { wait_for_mod_release: f.waitForModRelease }),
 		...(f.playerAware && {
 			wait_for_empty: f.waitForEmpty,
 			max_deferral_seconds: f.maxDeferralSeconds,
@@ -152,11 +206,20 @@ export function schedulePatch(
 	const baseCron = buildCron({ ...defaultCronForm(), ...readCron(base.cron) });
 	if (f.cron !== baseCron || moveTo !== null) body.cron = f.cron;
 	if (moveTo !== null) body.timezone = moveTo;
-	const baseSteps = (base.steps ?? []).map((s) => toStep(stepDraft(s, 0)));
+	const baseSteps = toSteps((base.steps ?? []).map((s, i) => stepDraft(s, i)));
 	if (f.steps !== null && JSON.stringify(f.steps) !== JSON.stringify(baseSteps)) {
 		body.steps = f.steps;
 	}
 	if (f.apply !== null && f.apply !== (base.apply ?? false)) body.apply = f.apply;
+	if (f.updateMods !== null && f.updateMods !== (base.update_mods ?? false)) {
+		body.update_mods = f.updateMods;
+	}
+	if (
+		f.waitForModRelease !== null &&
+		f.waitForModRelease !== (base.wait_for_mod_release ?? false)
+	) {
+		body.wait_for_mod_release = f.waitForModRelease;
+	}
 	if (!f.playerAware) {
 		if (base.wait_for_empty) body.wait_for_empty = false;
 		return body;

@@ -327,12 +327,15 @@ On **Maintenance**, open **Add a schedule** (open already while nothing is sched
 **What to run** and **How often**, then choose **Add schedule** to run backups, restarts, game
 updates or update tests on their own. Editing a schedule opens the same form.
 
-Three buttons above the form fill it with a common schedule, for you to adjust and add:
+Four buttons above the form fill it with a common schedule, for you to adjust and add:
 **Nightly restart with warning** restarts at 04:00 once players have left, waiting at most
 15 minutes and warning them in chat when the RCON mod is installed. **Daily backup when
 empty** backs up at 04:00 once players have left, waiting at most 2 hours. **Test updates
 nightly and apply if clean** tests game and mod updates on a copy at 05:00 and applies them when every
-mod loads and nobody is on. Each shows only to someone who may schedule what it runs.
+mod loads and nobody is on. **Tested update with warning** is a sequence that tests the game
+update at 05:00 and applies it once players have left (see
+[Test an update before it is applied](#test-an-update-before-it-is-applied)). Each shows only
+to someone who may schedule what it runs.
 
 New schedules use the browser's time zone, including across daylight saving changes.
 Existing schedules keep the time zone they were created with (UTC for schedules created
@@ -484,8 +487,9 @@ tries again. A copy that runs nothing newer than the server is deleted. A run wh
 notification when it ends, saying whether the update was applied and, if not, why.
 
 The **Tested update with warning** recipe sets this up: it tests the update, and only if the
-test passed it warns the players, waits up to 10 minutes for them to leave and updates the
-game, only once nobody is on. On a night when the game is current, or the test does not pass,
+test passed it tells the players an update is ready, waits up to 10 minutes for them to leave
+and updates the game, only once nobody is on; if players are still on, it waits for the next
+run. On a night when the game is current, or the test does not pass,
 nothing touches the server. Add **Only if a mod has a release newer than the game build** to
 its first step to wait for mod authors to catch up with a new game build.
 
