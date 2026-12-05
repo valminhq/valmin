@@ -39,6 +39,7 @@ import type {
 } from '#lib/socket/messages.js';
 import {
 	backup,
+	capabilities,
 	grant,
 	installedMod,
 	instance,
@@ -198,7 +199,8 @@ describe('screen test builders', () => {
 		['user', user(), v.user.full],
 		['grant', grant(), v.grant.full],
 		['installed mod', installedMod(), v.installed_mod.full],
-		['saved setup', savedSetup(), v.setup_detail.full]
+		['saved setup', savedSetup(), v.setup_detail.full],
+		['capabilities', capabilities(), v.capabilities.full]
 	])('%s carries only keys the daemon sends', (_name, built, full) => {
 		expect(Object.keys(built).filter((key) => !(key in full))).toEqual([]);
 	});

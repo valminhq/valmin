@@ -187,7 +187,8 @@
         "packages": {
           "rcon": "x",
           "upgrade_world": "x",
-          "fresh_world": "x"
+          "fresh_world": "x",
+          "valmin_eye": "x"
         }
       },
       "zero": {
@@ -203,7 +204,8 @@
         "packages": {
           "rcon": "",
           "upgrade_world": "",
-          "fresh_world": ""
+          "fresh_world": "",
+          "valmin_eye": ""
         }
       }
     },

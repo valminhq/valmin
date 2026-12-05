@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AlertRule, Webhook } from '#lib/api/notifications.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, permissions } from '#lib/testing/daemon.js';
+import { instance, permissions, capabilities } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
@@ -53,7 +53,8 @@ function open({
 	held = [actions.view, actions.notificationsManage],
 	rules = [] as AlertRule[],
 	hooks = [webhook('wh-own', 'Friends', 'inst-a'), webhook('wh-shared', 'Ops', null)],
-	eye = null as string | null
+	eye = null as string | null,
+	eyePackage = 'valminhq-ValminEye'
 } = {}) {
 	daemon.on('GET', base, () => Response.json(instance({ name: 'Midgard' })));
 	daemon.on('GET', `${base}/webhooks`, () => Response.json({ items: hooks, next_cursor: null }));
@@ -62,19 +63,13 @@ function open({
 	);
 	daemon.on('GET', `${base}/alert-rules`, () => Response.json({ items: rules, next_cursor: null }));
 	daemon.on('GET', `${base}/capabilities`, () =>
-		Response.json({
-			command_channel: 'none',
-			detected: true,
-			allowed_commands: [],
-			allowed_actions: [],
-			world_tools: { upgrade_world: false, fresh_world: false },
-			valmin_eye: eye,
-			packages: {
-				rcon: 'Tristan-ValheimRcon',
-				upgrade_world: 'JereKuusela-Upgrade_World',
-				fresh_world: 'sighsorry-FreshWorld'
-			}
-		})
+		Response.json(
+			capabilities({
+				command_channel: 'none',
+				valmin_eye: eye,
+				packages: { ...capabilities().packages, valmin_eye: eyePackage }
+			})
+		)
 	);
 	session.permissions = permissions('inst-a', held);
 	render(Page);
@@ -161,6 +156,12 @@ describe("a server's notifications", () => {
 		open({ rules: [rule({})] });
 		const card = await screen.findByTestId('plugin-status');
 		await vi.waitFor(() => expect(text(card)).toContain('Game events need the ValminEye plugin'));
+	});
+
+	it('links the install to a search for the package the daemon names', async () => {
+		open({ rules: [rule({})], eyePackage: 'someone-OtherEye' });
+		const install = await screen.findByRole('link', { name: 'Install ValminEye' });
+		expect(install.getAttribute('href')).toBe('/instances/inst-a/mods?q=OtherEye');
 	});
 
 	it('shows no plugin card before any game event is set up', async () => {

@@ -4,7 +4,7 @@ import { actions, type DiskUsage } from '#lib/api/instances.js';
 import type { Operation } from '#lib/api/operations.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions, capabilities } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
@@ -47,17 +47,7 @@ async function open(
 ) {
 	daemon.on('GET', '/instances/inst-a', () => Response.json(row));
 	daemon.on('GET', '/instances/inst-a/capabilities', () =>
-		Response.json({
-			command_channel: channel,
-			detected: channel !== 'none',
-			allowed_commands: [],
-			allowed_actions: [],
-			packages: {
-				rcon: 'Tristan-ValheimRcon',
-				upgrade_world: 'JereKuusela-Upgrade_World',
-				fresh_world: 'sighsorry-FreshWorld'
-			}
-		})
+		Response.json(capabilities({ command_channel: channel, detected: channel !== 'none' }))
 	);
 	daemon.on('GET', '/instances/inst-a/jobs', () =>
 		Response.json({ items: history, next_cursor: next })

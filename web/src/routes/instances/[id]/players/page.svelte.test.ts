@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click } from '#lib/testing/interact.js';
-import { envelope, instance, job, permissions } from '#lib/testing/daemon.js';
+import { envelope, instance, job, permissions, capabilities } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import Page from './+page.svelte';
 
@@ -348,7 +348,7 @@ describe('the seen-players actions', () => {
 		'kicks crossplay=$crossplay by the id the game names the connection with',
 		async ({ crossplay, command }) => {
 			daemon.on('GET', '/instances/inst-a/capabilities', () =>
-				Response.json({ command_channel: 'rcon', allowed_commands: ['kick'] })
+				Response.json(capabilities({ allowed_commands: ['kick'] }))
 			);
 			daemon.on('POST', '/instances/inst-a/commands', () =>
 				Response.json({ accepted: true, output: 'Kicked Steam_76561198000000007' })
@@ -365,9 +365,7 @@ describe('the seen-players actions', () => {
 	);
 
 	it('offers no kick on a stopped server', async () => {
-		daemon.on('GET', '/instances/inst-a/capabilities', () =>
-			Response.json({ command_channel: 'rcon', allowed_commands: [] })
-		);
+		daemon.on('GET', '/instances/inst-a/capabilities', () => Response.json(capabilities()));
 		await open([actions.view, actions.playersManage, actions.commandsSend], { state: 'stopped' });
 		await screen.findByRole('button', { name: `Ban ${kari}` });
 		expect(screen.queryByRole('button', { name: `Kick ${kari}` })).toBeNull();

@@ -5,6 +5,7 @@ import {
 	type WorldToolRequest
 } from '#lib/api/instances.js';
 import type { SetupPreview } from '#lib/api/setups.js';
+import { catalogueQuery } from '#lib/mod-catalogue.js';
 
 /** Why a world import cannot start, or null when it can. busy is an import running or being
  * sent. */
@@ -113,7 +114,7 @@ type WorldTool = WorldToolRequest['tool'];
 
 /** A mod to install, and the catalogue search that finds it: its name without the author. */
 function install(fullName: string) {
-	return { name: fullName, query: fullName.slice(fullName.indexOf('-') + 1) };
+	return { name: fullName, query: catalogueQuery(fullName) };
 }
 
 /** Why a world tool cannot run, with the mod to install when that is the reason, or null when

@@ -12,6 +12,10 @@ import {
 	type RegistryStatus
 } from '#lib/api/mods.js';
 
+/** The catalogue search that finds a package by its full name: the part after the namespace,
+ * since the search matches mod names, not `Namespace-Name`. */
+export const catalogueQuery = (fullName: string) => fullName.slice(fullName.indexOf('-') + 1);
+
 export function modOffer(mod: ModSummary, installed: InstalledMod | undefined) {
 	if (!installed) return 'install';
 	if (installed.source !== mod.source) return 'other-source';
