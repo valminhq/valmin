@@ -96,7 +96,7 @@ func (h *RemoteBackups) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	audit := &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsRemoteCopy,
-		Detail: detailJSON(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
 	}
 	c, err := h.DB.QueueRemoteCopy(r.Context(), id, b.ID, audit)
 	if err != nil {
@@ -199,7 +199,7 @@ func (h *RemoteBackups) retry(w http.ResponseWriter, r *http.Request) {
 	}
 	audit := &store.AuditEntry{
 		UserID: u.ID, InstanceID: c.InstanceID, Action: store.AuditInstancesBackupsRemoteRetry,
-		Detail: detailJSON(map[string]string{remotecopy.CopyIDField: c.ID}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]string{remotecopy.CopyIDField: c.ID}), IP: clientIP(r.Context()),
 	}
 	if err := h.DB.RetryRemoteCopy(r.Context(), c.InstanceID, c.ID, audit); err != nil {
 		remoteAPIError(w, r, err)
@@ -230,7 +230,7 @@ func (h *RemoteBackups) cancel(w http.ResponseWriter, r *http.Request) {
 	}
 	audit := &store.AuditEntry{
 		UserID: u.ID, InstanceID: c.InstanceID, Action: store.AuditInstancesBackupsRemoteCancel,
-		Detail: detailJSON(map[string]string{remotecopy.CopyIDField: c.ID}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]string{remotecopy.CopyIDField: c.ID}), IP: clientIP(r.Context()),
 	}
 	if err := h.DB.CancelRemoteCopy(r.Context(), c.InstanceID, c.ID, audit); err != nil {
 		remoteAPIError(w, r, err)

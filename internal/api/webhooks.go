@@ -159,7 +159,7 @@ func (s notifyScope) audit(r *http.Request, detail string) {
 	}
 	if err := s.db.WriteAuditLog(r.Context(), &store.AuditEntry{
 		UserID: s.user.ID, InstanceID: s.instanceID, Action: action, Detail: detail,
-		IP: middleware.ClientIPFrom(r.Context()).String(),
+		IP: clientIP(r.Context()),
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "audit notification change",
 			slog.String("detail", detail), slog.Any("error", err))

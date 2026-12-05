@@ -257,7 +257,7 @@ func (s *Supervisor) restartHung(ctx context.Context, inst *store.Instance) bool
 		Instance: inst, ContainerID: *inst.ContainerID, ForceStart: true,
 		Audit: &store.AuditEntry{
 			InstanceID: inst.ID, Action: store.AuditInstancesRestart, ActorName: "Watchdog",
-			Detail: `{"reason":"unresponsive"}`,
+			Detail: store.AuditDetail(map[string]string{"reason": "unresponsive"}),
 		},
 	})
 	if busy(err) {

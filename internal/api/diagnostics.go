@@ -13,7 +13,6 @@ import (
 	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/diag"
 	"github.com/valminhq/valmin/internal/diag/deep"
@@ -108,7 +107,7 @@ func (d *Diagnostics) runDeep(w http.ResponseWriter, r *http.Request) {
 		RequestedBy: caller.ID,
 		Audit: &store.AuditEntry{
 			UserID: caller.ID, Action: store.AuditPanelSettings,
-			Detail: `{"operation":"deep_checks"}`, IP: middleware.ClientIPFrom(r.Context()).String(),
+			Detail: `{"operation":"deep_checks"}`, IP: clientIP(r.Context()),
 		},
 		AnnounceBuild: d.Instances.ctl.UpdateChecker.NewBuildNotification,
 	})
@@ -129,7 +128,7 @@ func (d *Diagnostics) audit(r *http.Request, userID, name string) {
 	if err := d.Instances.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		UserID: userID, Action: store.AuditPanelSettings,
 		Detail: fmt.Sprintf(`{"operation":"support_bundle","file":%q}`, name),
-		IP:     middleware.ClientIPFrom(r.Context()).String(),
+		IP:     clientIP(r.Context()),
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "audit support bundle", slog.Any("error", err))
 	}

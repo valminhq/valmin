@@ -8,7 +8,6 @@ import (
 	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance/control"
@@ -142,7 +141,7 @@ func (h *Caches) prune(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	ip := middleware.ClientIPFrom(r.Context()).String()
+	ip := clientIP(r.Context())
 	job, err := h.Pruner.Submit(r.Context(), &jobs.Spec{
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {

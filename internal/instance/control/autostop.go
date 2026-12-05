@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -63,7 +62,7 @@ func (s *Supervisor) submitAutoStop(ctx context.Context, inst *store.Instance) {
 		Instance: inst, ContainerID: *inst.ContainerID, Reason: instance.StopNoPlayers, Archive: true,
 		Audit: &store.AuditEntry{
 			InstanceID: inst.ID, Action: store.AuditInstancesStop, ActorName: "Auto-stop",
-			Detail: fmt.Sprintf(`{"reason":"no_players","minutes":%d}`, inst.AutoStopMinutes),
+			Detail: store.AuditDetail(map[string]any{"reason": "no_players", "minutes": inst.AutoStopMinutes}),
 		},
 	})
 	if busy(err) {

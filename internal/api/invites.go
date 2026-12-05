@@ -112,7 +112,7 @@ func (i *Invites) issue(w http.ResponseWriter, r *http.Request) {
 	}
 	issued, err := i.Invites.Issue(
 		r.Context(), caller.ID, body.servers(), body.GrantRole, string(permsJSON),
-		middleware.ClientIPFrom(r.Context()).String(),
+		clientIP(r.Context()),
 	)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
@@ -199,7 +199,7 @@ func (i *Invites) revoke(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		id,
 		caller.ID,
-		middleware.ClientIPFrom(r.Context()).String(),
+		clientIP(r.Context()),
 	); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return

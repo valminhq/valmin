@@ -105,7 +105,7 @@ func TestAutoStopSubmitsAStopForAnEmptyServer(t *testing.T) {
 		`SELECT actor_name, detail FROM audit_log WHERE action = 'instances.stop'`).Scan(&actor, &detail); err != nil {
 		t.Fatalf("read audit row: %v", err)
 	}
-	if actor != "Auto-stop" || detail != `{"reason":"no_players","minutes":5}` {
+	if actor != "Auto-stop" || detail != `{"minutes":5,"reason":"no_players"}` {
 		t.Errorf("audit row = %q %s", actor, detail)
 	}
 }

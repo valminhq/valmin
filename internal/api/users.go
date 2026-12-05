@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -27,14 +26,6 @@ type Users struct {
 
 // auditTargetUser is the audit detail key naming the account an action was applied to.
 const auditTargetUser = "target_user_id"
-
-func userAuditDetail(value any) (string, error) {
-	b, err := json.Marshal(value)
-	if err != nil {
-		return "", fmt.Errorf("encode user audit detail: %w", err)
-	}
-	return string(b), nil
-}
 
 // writeMutationError classifies the store sentinels the user-administration writes raise.
 // The owner refusal is 403 rather than 404: the account is visible to the caller, so
@@ -121,16 +112,12 @@ func (u *Users) create(w http.ResponseWriter, r *http.Request) {
 
 	id := store.NewID()
 	now := time.Now()
-	detail, err := userAuditDetail(map[string]any{auditTargetUser: id, "username": body.Username, "role": body.Role})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
+	detail := store.AuditDetail(map[string]any{auditTargetUser: id, "username": body.Username, "role": body.Role})
 	if err := u.DB.CreateUserAudited(r.Context(), id, body.Username, hash, body.Role, now, &store.AuditEntry{
 		UserID: caller.ID,
 		Action: store.AuditUsersCreate,
 		Detail: detail,
-		IP:     middleware.ClientIPFrom(r.Context()).String(),
+		IP:     clientIP(r.Context()),
 	}); err != nil {
 		if errors.Is(err, store.ErrUsernameTaken) {
 			apierr.Write(w, r, apierr.New(errcode.NameTaken).With("field", "username"))
@@ -241,18 +228,14 @@ func (u *Users) update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	revokeSessions := disabled || role != current.Role
-	detail, err := userAuditDetail(map[string]any{
+	detail := store.AuditDetail(map[string]any{
 		auditTargetUser: id, "username": current.Username, "role": role, "disabled": disabled,
 	})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
 	if err := u.DB.UpdateUserAudited(r.Context(), id, role, disabled, revokeSessions, &store.AuditEntry{
 		UserID: caller.ID,
 		Action: store.AuditUsersUpdate,
 		Detail: detail,
-		IP:     middleware.ClientIPFrom(r.Context()).String(),
+		IP:     clientIP(r.Context()),
 	}); err != nil {
 		u.writeMutationError(w, r, err)
 		return
@@ -286,16 +269,12 @@ func (u *Users) delete(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	detail, err := userAuditDetail(map[string]any{auditTargetUser: id, "username": current.Username})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
+	detail := store.AuditDetail(map[string]any{auditTargetUser: id, "username": current.Username})
 	if err := u.DB.DeleteUserAudited(r.Context(), id, &store.AuditEntry{
 		UserID: caller.ID,
 		Action: store.AuditUsersDelete,
 		Detail: detail,
-		IP:     middleware.ClientIPFrom(r.Context()).String(),
+		IP:     clientIP(r.Context()),
 	}); err != nil {
 		u.writeMutationError(w, r, err)
 		return
@@ -327,15 +306,11 @@ func (u *Users) resetPassword(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	detail, err := userAuditDetail(map[string]string{auditTargetUser: id, "username": target.Username})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
+	detail := store.AuditDetail(map[string]string{auditTargetUser: id, "username": target.Username})
 	password := auth.RandomPassword()
 	if err := u.Sessions.SetPassword(r.Context(), id, password, &store.AuditEntry{
 		UserID: caller.ID, Action: store.AuditUsersPasswordReset, Detail: detail,
-		IP: middleware.ClientIPFrom(r.Context()).String(),
+		IP: clientIP(r.Context()),
 	}); err != nil {
 		u.writeMutationError(w, r, err)
 		return

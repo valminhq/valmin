@@ -11,7 +11,6 @@ import (
 	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/export"
@@ -90,7 +89,7 @@ func (h *Exports) create(w http.ResponseWriter, r *http.Request) {
 		}
 		locks = append(locks, jobs.InstanceLockKey(instances[i].ID))
 	}
-	ip := middleware.ClientIPFrom(r.Context()).String()
+	ip := clientIP(r.Context())
 	job, err := h.Engine.Submit(r.Context(), &jobs.Spec{
 		Kind:        jobs.KindExport,
 		LockKey:     jobs.GlobalLockKey(jobs.KindExport),
@@ -173,7 +172,7 @@ func (h *Exports) download(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		UserID: u.ID, Action: store.AuditPanelSettings,
 		Detail: fmt.Sprintf(`{"operation":"export_download","filename":%q}`, name),
-		IP:     middleware.ClientIPFrom(r.Context()).String(),
+		IP:     clientIP(r.Context()),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return

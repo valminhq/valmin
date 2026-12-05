@@ -16,7 +16,6 @@ import (
 
 	"github.com/valminhq/valmin/internal/alerts/scan"
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/command"
 	"github.com/valminhq/valmin/internal/config"
@@ -616,7 +615,7 @@ func (h *Instances) mergePatch(
 
 // changesDetail is the audit detail of a settings change: the fields that changed.
 func changesDetail(changes []change) string {
-	return detailJSON(map[string]any{"changes": changes})
+	return store.AuditDetail(map[string]any{"changes": changes})
 }
 
 // fieldChange appends a change for field when the value differs.
@@ -1031,7 +1030,7 @@ func (h *Instances) password(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesPasswordRead,
-		IP: middleware.ClientIPFrom(r.Context()).String(),
+		IP: clientIP(r.Context()),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -1090,15 +1089,11 @@ func (h *Instances) acknowledge(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	detail, err := json.Marshal(map[string]instance.State{"from": instance.StateError, "to": next})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
+	detail := store.AuditDetail(map[string]instance.State{"from": instance.StateError, "to": next})
 	if _, err := instance.SetStateAudited(r.Context(), h.DB, id,
 		instance.StateError, next, &store.AuditEntry{
-			UserID: u.ID, InstanceID: id, Action: store.AuditInstancesAcknowledge, Detail: string(detail),
-			IP: middleware.ClientIPFrom(r.Context()).String(),
+			UserID: u.ID, InstanceID: id, Action: store.AuditInstancesAcknowledge, Detail: detail,
+			IP: clientIP(r.Context()),
 		}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
