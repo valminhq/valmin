@@ -1,0 +1,466 @@
+package control
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"strings"
+	"time"
+
+	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/scheduler"
+	"github.com/valminhq/valmin/internal/store"
+)
+
+// runTest is a chain run's update test: whether it passed, the copy it left for the update step to
+// apply, and what is announced when the run ends.
+type runTest struct {
+	passed bool
+	// reason says why the test did not pass.
+	reason string
+	copyID string
+	// modsAtClone is the server's enabled mods when the copy was made, so an apply can tell they
+	// have not changed since.
+	modsAtClone map[string]string
+	// result is announced when the run ends; nil when no trial ran, which is not announced.
+	result *UpdateTestResult
+	// applied is set once the update step installed the copy's updates; notApplied says why it
+	// did not.
+	applied    bool
+	notApplied string
+}
+
+// runChainStep carries out one step of a chain's run. It skips a step whose only_if conditions do
+// not all hold, runs the update test step and a scheduled update step, keeps a scheduled start
+// from waking a server that was stopped before the run began, and leaves every other step to
+// runStep.
+func (c *Chainer) runChainStep(
+	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun, step *ChainStep,
+) error {
+	if step.Type == StepStop {
+		run.stopSeen = true
+	}
+	inst, err := c.fresh(ctx, in.Instance.ID)
+	if err != nil {
+		return err
+	}
+	if err := c.requireOnlyIf(ctx, in, run, inst, step); err != nil {
+		return err
+	}
+	scheduled := in.ScheduleID != ""
+	stopped := instance.State(inst.State) == instance.StateStopped
+	switch {
+	case step.Type == StepTestUpdate:
+		return c.testStep(ctx, jh, in, run, step)
+	case step.Type == StepGameUpdate && scheduled:
+		return c.testedUpdateStep(ctx, jh, in, run)
+	case step.Type == StepStart && scheduled && run.stopSeen && run.stoppedBefore && stopped:
+		return fmt.Errorf("%w: the server was stopped before this run began, so it stays stopped", errStepSkipped)
+	}
+	return c.runStep(ctx, jh, in, step)
+}
+
+// requireOnlyIf skips step, with the first failing condition's reason, unless every condition of
+// its only_if holds for inst. A skipped update records the reason for the run's announcement.
+func (c *Chainer) requireOnlyIf(
+	ctx context.Context, in *ChainSubmission, run *chainRun, inst *store.Instance, step *ChainStep,
+) error {
+	ok, reason, err := c.holds(ctx, &conditionEnv{chainer: c, in: in, run: run, inst: inst}, step.OnlyIf)
+	if err != nil || ok {
+		return err
+	}
+	if step.Type == StepGameUpdate && run.test != nil {
+		run.test.notApplied = reason
+	}
+	return fmt.Errorf("%w: %s", errStepSkipped, reason)
+}
+
+// holds reports whether every condition named holds for env, with the first failing one's reason.
+func (c *Chainer) holds(
+	ctx context.Context, env *conditionEnv, names []string,
+) (ok bool, reason string, err error) {
+	for _, name := range names {
+		check := conditions[name].check
+		if check == nil {
+			return false, "", fmt.Errorf("no condition %q to check", name)
+		}
+		ok, reason, err := check(ctx, env)
+		if err != nil {
+			return false, "", fmt.Errorf("check %s: %w", name, err)
+		}
+		if !ok {
+			return false, reason, nil
+		}
+	}
+	return true, "", nil
+}
+
+// testStep runs a test_update step: it tests the pending game update, with mod updates when the
+// step asks for them, and records the result for the steps after it. A test that has nothing to
+// try is skipped; one that ran and did not pass is done, with the reason logged.
+func (c *Chainer) testStep(
+	ctx context.Context,
+	jh *jobs.Handle,
+	in *ChainSubmission,
+	run *chainRun,
+	step *ChainStep,
+) error {
+	if run.test != nil {
+		return fmt.Errorf("%w: the update was already tested in this run", errStepSkipped)
+	}
+	test, err := c.testUpdate(ctx, jh, in, step.UpdateMods)
+	if err != nil {
+		return err
+	}
+	run.test = test
+	switch {
+	case test.passed:
+		jh.Log("the update test passed")
+	case test.result == nil:
+		return fmt.Errorf("%w: %s", errStepSkipped, test.reason)
+	default:
+		jh.Log("the update test did not pass: " + test.reason)
+	}
+	return nil
+}
+
+// testedUpdateStep runs a scheduled game update step: it applies the copy of this run's passed
+// test, testing the update first when no test step came before it.
+func (c *Chainer) testedUpdateStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun) error {
+	if run.test == nil {
+		test, err := c.testUpdate(ctx, jh, in, false)
+		if err != nil {
+			return err
+		}
+		run.test = test
+	}
+	if !run.test.passed {
+		return fmt.Errorf("%w: the update was not applied: %s", errStepSkipped, run.test.reason)
+	}
+	return c.applyTested(ctx, jh, in, run.test)
+}
+
+// testUpdate tests the game update pending for the chain's server on a copy, inside the chain's
+// job. It returns a test that did not pass, with its reason and no copy, when there is nothing to
+// try: the game is current or its newest build unknown, a copy is in the way, or the host has no
+// memory for one. A copy that runs nothing newer than the server is deleted and not announced.
+func (c *Chainer) testUpdate(
+	ctx context.Context,
+	jh *jobs.Handle,
+	in *ChainSubmission,
+	withMods bool,
+) (*runTest, error) {
+	t := c.Tester
+	src, err := c.fresh(ctx, in.Instance.ID)
+	if err != nil {
+		return nil, err
+	}
+	if reason, err := c.nothingToTest(ctx, jh, in, src); err != nil || reason != "" {
+		return &runTest{reason: reason}, err
+	}
+	mods := false
+	if withMods {
+		targets, err := t.PendingMods(ctx, src.ID)
+		if err != nil {
+			return nil, err
+		}
+		mods = len(targets) > 0
+	}
+	atClone, err := enabledMods(ctx, c.DB, src.ID)
+	if err != nil {
+		return nil, err
+	}
+	copyID := store.NewID()
+	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
+		CopyID: copyID, Game: true, Mods: mods,
+		RequestedBy: in.RequestedBy, ScheduleID: in.ScheduleID,
+		Progress: func(_ int, msg string) { jh.Log(msg) },
+	})
+	if err != nil {
+		return c.failedTrial(ctx, jh, in, src, copyID, err)
+	}
+	if err := c.DB.MarkTestPassed(ctx, copyInst.ID); err != nil {
+		return nil, err
+	}
+	jh.Log(t.bootReport(ctx, jh, copyInst.ID))
+	res := &UpdateTestResult{Instance: src}
+	t.readResult(ctx, src, copyInst.ID, res)
+	if res.Unchanged() {
+		if err := t.deleteCopy(ctx, jh, copyInst.ID, in.RequestedBy); err != nil {
+			jh.Log("the copy runs nothing newer than the server, but it was not deleted: " + err.Error())
+		}
+		return &runTest{reason: "the copy runs nothing newer than the server"}, nil
+	}
+	test := &runTest{copyID: copyInst.ID, modsAtClone: atClone, result: res}
+	if test.reason = verdictProblems(res.Verdict); test.reason == "" {
+		test.passed = true
+	} else if err := c.DB.MarkTestFailed(ctx, copyInst.ID); err != nil {
+		return nil, err
+	}
+	return test, nil
+}
+
+// failedTrial is the test of a trial that failed with err. A cancel or a shutdown is returned as
+// it is. Otherwise the failure is announced; a copy that failed to boot is kept for inspection
+// and marked failed, and one left by any other failure is deleted so the next run tries again.
+func (c *Chainer) failedTrial(
+	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, src *store.Instance, copyID string, err error,
+) (*runTest, error) {
+	var failed *phaseError
+	if ctx.Err() != nil || errors.Is(err, jobs.ErrCancelRequested) || errors.Is(err, jobs.ErrShuttingDown) ||
+		!errors.As(err, &failed) {
+		return nil, err
+	}
+	test := &runTest{reason: err.Error(), result: &UpdateTestResult{Instance: src, Error: err.Error()}}
+	testCopy, readErr := c.DB.InstanceByID(ctx, copyID)
+	switch {
+	case readErr != nil:
+		return nil, readErr
+	case testCopy == nil:
+	case failed.boot:
+		if err := c.DB.MarkTestFailed(ctx, copyID); err != nil {
+			return nil, err
+		}
+		jh.Log(fmt.Sprintf("the copy %q is kept for inspection", testCopy.Name))
+	default:
+		if err := c.Tester.deleteCopy(ctx, jh, copyID, in.RequestedBy); err != nil {
+			jh.Log("the copy of the failed test was not deleted: " + err.Error())
+		}
+	}
+	return test, nil
+}
+
+// nothingToTest says why src has no game update to test now, "" when it has one: its branch's
+// newest build is unknown or already installed, a copy is in the way, or the host has no memory
+// for another. A copy an earlier scheduled run made is deleted to make room.
+func (c *Chainer) nothingToTest(
+	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, src *store.Instance,
+) (string, error) {
+	observed, err := lastObservedBuild(ctx, c.DB)
+	if err != nil {
+		return "", err
+	}
+	status := instance.ObserveBuild(src, observed)
+	switch {
+	case status.Available == nil:
+		return "the newest build of this server's branch is not known yet", nil
+	case !*status.Available:
+		return "the game is current", nil
+	}
+	if reason, err := c.clearLeftoverCopy(ctx, jh, in, src); err != nil || reason != "" {
+		return reason, err
+	}
+	var lowMemory *LowMemoryError
+	if err := c.Tester.checkMemory(ctx, src); errors.As(err, &lowMemory) {
+		return lowMemory.Error(), nil
+	} else if err != nil {
+		return "", err
+	}
+	return "", nil
+}
+
+// verdictProblems is why verdict keeps a test from passing, "" when every mod loaded.
+func verdictProblems(verdict *TestVerdict) string {
+	if verdict == nil {
+		return "the copy's mods could not be checked"
+	}
+	problems := verdict.Problems()
+	if len(problems) == 0 {
+		return ""
+	}
+	return strings.Join(problems, "; ")
+}
+
+// clearLeftoverCopy makes room for a new test copy of src. A copy a person made is left alone and
+// its reason returned; a copy an earlier scheduled run made is deleted, unless its test failed and
+// nothing newer has come out since it was made, which is returned as the reason to wait.
+func (c *Chainer) clearLeftoverCopy(
+	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, src *store.Instance,
+) (string, error) {
+	testCopy, err := c.DB.InstanceTestCopy(ctx, src.ID)
+	if err != nil || testCopy == nil {
+		return "", err
+	}
+	if !testCopy.TestScheduled {
+		return "a person's update test copy exists; apply or discard it", nil
+	}
+	if testCopy.TestFailed {
+		newer, err := releasedSince(ctx, c.DB, src, testCopy.CreatedAt)
+		if err != nil {
+			return "", err
+		}
+		if !newer {
+			return "waiting for a newer game build or mod release than the last failed test", nil
+		}
+	}
+	jh.Log(fmt.Sprintf("replacing the update test copy %q an earlier scheduled run made", testCopy.Name))
+	if err := c.Tester.deleteCopy(ctx, jh, testCopy.ID, in.RequestedBy); err != nil {
+		return "", fmt.Errorf("replace the earlier update test copy: %w", err)
+	}
+	return "", nil
+}
+
+// applyTested installs what test's copy runs onto the chain's server under applyCopy's rule: a
+// running server is stopped and started again, a stopped one stays stopped. It is skipped, with
+// the reason recorded for the announcement, when the copy is gone, the server's mods changed after
+// the copy was made or have changes queued, or a planned power cut is near. The chain cannot be
+// cancelled while the copy is applied.
+func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, test *runTest) error {
+	skip := func(reason string) error {
+		test.notApplied = reason
+		return fmt.Errorf("%w: %s", errStepSkipped, reason)
+	}
+	src, err := c.fresh(ctx, in.Instance.ID)
+	if err != nil {
+		return err
+	}
+	testCopy, err := c.DB.InstanceByID(ctx, test.copyID)
+	if err != nil {
+		return err
+	}
+	if testCopy == nil {
+		return skip("the update test copy is gone")
+	}
+	now, err := enabledMods(ctx, c.DB, src.ID)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(now, test.modsAtClone) {
+		return skip("the server's mods changed after the copy was made")
+	}
+	queued, err := c.DB.QueuedModInstalls(ctx, src.ID)
+	if err != nil {
+		return err
+	}
+	if len(queued) > 0 {
+		return skip("mod changes are queued for this server")
+	}
+	soon, err := c.DB.PowerCutWithin(ctx, time.Now().UTC(), scheduler.ShutdownQuietLead)
+	if err != nil {
+		return err
+	}
+	if soon {
+		return skip("a power cut is planned within minutes")
+	}
+	if src, err = c.Tester.beginApply(ctx, jh, src.ID); err != nil {
+		return err
+	}
+	defer func() {
+		if err := jh.Checkpoint(context.WithoutCancel(ctx), ""); err != nil {
+			jh.Log("the chain could not be made cancellable again: " + err.Error())
+		}
+	}()
+	changes, err := c.Tester.Changes(ctx, src, testCopy)
+	if err != nil {
+		return err
+	}
+	payload := newApplyPayload(testCopy.ID, changes)
+	if _, err := c.Tester.applyCopy(ctx, jh, src, &payload, in.RequestedBy,
+		func(_ int, msg string) { jh.Log(msg) }); err != nil {
+		return err
+	}
+	test.applied = true
+	return nil
+}
+
+// announceTest announces how the run's update test ended, once, when a trial ran.
+func (c *Chainer) announceTest(ctx context.Context, run *chainRun) {
+	test := run.test
+	if test == nil || test.result == nil || c.Tester == nil || c.Tester.Notify == nil {
+		return
+	}
+	res := test.result
+	res.Applying = test.applied
+	if test.passed && !test.applied {
+		res.NotApplied = test.notApplied
+		if res.NotApplied == "" {
+			res.NotApplied = "no update step applied it"
+		}
+	}
+	c.Tester.Notify(context.WithoutCancel(ctx), res)
+}
+
+// enabledMods is the server id's enabled mods, each name with its version and registry.
+func enabledMods(ctx context.Context, db *store.DB, id string) (map[string]string, error) {
+	mods, err := db.InstanceMods(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the mods of %s: %w", id, err)
+	}
+	out := map[string]string{}
+	for i := range mods {
+		if mods[i].Enabled {
+			out[mods[i].FullName] = mods[i].Version + "@" + mods[i].Source.String()
+		}
+	}
+	return out, nil
+}
+
+// lastObservedBuild is the last successful update check, nil when there has been none.
+func lastObservedBuild(ctx context.Context, db *store.DB) (*instance.PublicBuild, error) {
+	var observed instance.PublicBuild
+	found, err := db.KVGet(ctx, instance.PublicBuildKey, &observed)
+	if err != nil {
+		return nil, fmt.Errorf("read the observed builds: %w", err)
+	}
+	if !found {
+		return nil, nil
+	}
+	return &observed, nil
+}
+
+// modReleasedSince reports whether one of inst's mods has a release published after its branch's
+// game build went live, with the reason when not. A server without the mod framework has nothing
+// to wait for.
+func modReleasedSince(
+	ctx context.Context, db *store.DB, inst *store.Instance,
+) (ok bool, reason string, err error) {
+	modded, err := instance.HasDoorstop(inst.DataDir)
+	if err != nil {
+		return false, "", fmt.Errorf("check whether %s is modded: %w", inst.ID, err)
+	}
+	if !modded {
+		return true, "", nil
+	}
+	observed, err := lastObservedBuild(ctx, db)
+	if err != nil {
+		return false, "", err
+	}
+	var live time.Time
+	if observed != nil {
+		live = observed.BuildUpdatedAt(inst.GameBranch)
+	}
+	if live.IsZero() {
+		return false, "when this branch's game build went live is not known yet", nil
+	}
+	latest, dated, err := db.LatestModRelease(ctx, inst.ID)
+	if err != nil {
+		return false, "", err
+	}
+	if !dated {
+		return false, "none of this server's mods has a known release date", nil
+	}
+	if !latest.After(live) {
+		return false, fmt.Sprintf("no mod of this server has a release since the game build went live on %s",
+			live.Format("2006-01-02 15:04 UTC")), nil
+	}
+	return true, "", nil
+}
+
+// releasedSince reports whether a game build of inst's branch went live, or one of its mods was
+// released, after since.
+func releasedSince(ctx context.Context, db *store.DB, inst *store.Instance, since time.Time) (bool, error) {
+	observed, err := lastObservedBuild(ctx, db)
+	if err != nil {
+		return false, err
+	}
+	if observed != nil && observed.BuildUpdatedAt(inst.GameBranch).After(since) {
+		return true, nil
+	}
+	latest, dated, err := db.LatestModRelease(ctx, inst.ID)
+	if err != nil {
+		return false, err
+	}
+	return dated && latest.After(since), nil
+}

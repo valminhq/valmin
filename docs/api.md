@@ -178,12 +178,26 @@ list. `steps` on any other kind, or a chain without it, is `422` on `steps`.
 | `stop`        |                        | Stops the server.                                                                                     | `instance.stop`    |
 | `start`       |                        | Starts the server.                                                                                    | `instance.start`   |
 | `restart`     |                        | Restarts the server.                                                                                  | `instance.restart` |
-| `game_update` |                        | Updates the game.                                                                                     | `instance.update`  |
+| `game_update` |                        | Updates the game, tested on a copy first when the run is scheduled.                                   | `instance.update`  |
+| `test_update` | `update_mods`          | Tests the pending game update on a copy, with the pending mod updates when `update_mods` is `true`.  | `instance.update`  |
+
+Any step may carry `only_if`, a list of conditions that must all hold when the step's turn
+comes; otherwise the step is skipped and the job log says which condition failed and why.
+
+| Condition                  | Holds when                                                                                                                                                  | `wait_for` | `only_if` |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------- |
+| `ready`                    | The server logged that its world loaded.                                                                                                                    | yes        | no        |
+| `empty`                    | Nobody can be on the server: it is stopped, or running with a player count of zero. In `only_if`, an unknown count follows the schedule's `unknown_players`. | yes        | yes       |
+| `update_test_passed`       | The chain's `test_update` step, earlier in the same run, came out clean.                                                                                   | no         | yes       |
+| `mod_released_since_build` | The server has no mods, or one of its enabled, unlocked mods has a release in the catalogue published after its branch's game build went live on Steam. | no         | yes       |
 
 Writing, editing or deleting a chain needs `instance.stop` and every action its steps need, so
 `403` means the caller could not run a step by hand. A `command` outside the operator allowlist also needs
 `commands.unrestricted`. A bad step is `422` on `steps[N].type`, `steps[N].seconds`,
-`steps[N].condition` or `steps[N].command`. A chain with a step that stops the server may run at most once an hour,
+`steps[N].condition`, `steps[N].command`, `steps[N].only_if` or `steps[N].update_mods`. A
+chain holds at most one `test_update` and one `game_update`; `update_test_passed` needs a
+`test_update` before the step, and a `game_update` after a `test_update` must list it, so a
+tested update never falls back to an untested one. A chain with a step that stops the server may run at most once an hour,
 and takes the player policy of `restart` and `backup` schedules.
 
 Each lifecycle step is submitted as the job it normally is, with the schedule's id, and
@@ -196,8 +210,27 @@ When `seconds` pass first, the job log records a warning and the chain goes on. 
 for the server's ready line, so it covers a `start` whose own wait ended before the world
 loaded. `empty` waits for the server's own player count to read zero and keeps waiting while
 the count is unknown. A `wait_for` is skipped when the server is not running, and fails the
-chain if the server stops while it waits. A `game_update` step on a modded
-server is refused when the run is submitted, so the run is recorded as skipped. A chain
+chain if the server stops while it waits.
+
+On a scheduled run, including **Run now**, a `game_update` step is tested on a copy first,
+with or without mods. A `test_update` step, or a `game_update` with none before it, skips
+with its reason when the server's branch has no known newer build, when the server already
+has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, or
+its mods did not load) and no newer build or mod release has come out since, or when the host has too little memory for the copy.
+Otherwise it copies the server, installs the new build (and, for `update_mods`, the pending
+mod updates) on the copy, starts it and judges it as `POST /instances/{id}/update-test` does;
+a copy an earlier scheduled run made is deleted first. A copy that runs nothing newer than the
+server is deleted, and so is the copy of a test that failed for another reason, such as a
+download error, so the next run tries again. The `game_update` then installs what a clean copy runs: a running server is
+stopped first and started again, and a stopped one stays stopped. It is skipped when the copy
+is gone, the server's enabled mods changed after the copy was made, mod installs are queued for
+the server, or a power cut is planned within 15 minutes; the chain cannot be cancelled while
+the copy is applied. A run whose test ran sends one
+`update_test_finished` notification at its end, saying whether the update was applied and, if
+not, why. On a scheduled run, a `start` after a `stop` of the same run, run or skipped, is
+skipped when the server was stopped as the run began and still is, so a server stopped on
+purpose stays stopped.
+A `game_update` step in a chain a person starts, such as **Stop and update**, is not tested. A chain
 is not resumed after the panel restarts, and one that fires while another chain on the
 server is running is skipped. Cancelling the `chain` job stops it after the step in flight.
 
@@ -213,16 +246,16 @@ are. It needs what editing the schedule needs, and is entered in the audit log a
 `schedules.run`.
 
 A schedule holding a run for players, a panel schedule (`update_check`, `prune`,
-`alert_scan`), a server in a state the kind cannot run from, and a `game_update` (or a chain
-with one) on a modded server are `409 invalid_state`. So is a `backup` of a stopped server whose
+`alert_scan`), a server in a state the kind cannot run from, and a `game_update` schedule on a
+modded server are `409 invalid_state`. So is a `backup` of a stopped server whose
 save directory holds nothing but its player lists, as before its first start. So is an `update_test` with nothing
 pending, or on a server that already has a copy, answered as `POST /instances/{id}/update-test`
 answers it. A `backup`, `restart` or `game_update`
 schedule on a server busy with another job, and a chain while another chain runs on the
 server, are `409 job_in_progress`. Otherwise a chain is accepted and runs as on its time: a
 `command` or `wait_for` step on a stopped server, a `backup` of a stopped server with no world on
-disk, and a `restart` of a server that was stopped when the chain began are skipped, and the
-chain fails at the first step that fails.
+disk, a `restart` of a server that was stopped when the chain began, and a step whose `only_if`
+does not hold are skipped, and the chain fails at the first step that fails.
 
 ### Read the scheduler timezone
 

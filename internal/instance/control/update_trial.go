@@ -177,7 +177,7 @@ func (t *UpdateTester) testCPULimit(src *store.Instance) *float64 {
 // that was not cancelled applies the updates when it may and announces how it ended.
 func (t *UpdateTester) runTest(src *store.Instance, p *UpdateTestPayload, origin StepOrigin) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
-		out := t.test(ctx, jh, src, p, origin.RequestedBy)
+		out := t.test(ctx, jh, src, p, origin)
 		if out.Status != jobs.StatusCancelled {
 			out.AfterFinish = func(ctx context.Context) { t.finishTest(ctx, src.ID, p, origin, out.Error) }
 		}
@@ -187,10 +187,11 @@ func (t *UpdateTester) runTest(src *store.Instance, p *UpdateTestPayload, origin
 
 // test is the work of an update-test job, as runTest describes it.
 func (t *UpdateTester) test(
-	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateTestPayload, requestedBy string,
+	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateTestPayload, origin StepOrigin,
 ) jobs.Outcome {
 	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
-		CopyID: p.CopyID, Game: p.Game, Mods: p.Mods, RequestedBy: requestedBy,
+		CopyID: p.CopyID, Game: p.Game, Mods: p.Mods,
+		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID,
 		Progress: func(pct int, msg string) { jh.Progress(ctx, pct, msg) },
 	})
 	if err != nil {
@@ -212,6 +213,8 @@ type trialSpec struct {
 	// Game and Mods say which pending updates go on the copy.
 	Game, Mods  bool
 	RequestedBy string
+	// ScheduleID is the schedule running the trial, "" for a person's; the copy records it.
+	ScheduleID string
 	// Progress reports each phase as it begins. It must not be nil.
 	Progress func(pct int, msg string)
 }
@@ -220,6 +223,8 @@ type trialSpec struct {
 type phaseError struct {
 	what string
 	err  error
+	// boot is set when the started copy failed to load its world, stay up or keep its mods.
+	boot bool
 }
 
 // Error reads as the phase and its cause.
@@ -253,7 +258,7 @@ func (t *UpdateTester) trial(
 		return fail("check whether the server is modded", err)
 	}
 	spec.Progress(5, "copying the server")
-	copyInst, err := t.cloneForTest(ctx, jh, src, spec.CopyID, spec.RequestedBy)
+	copyInst, err := t.cloneForTest(ctx, jh, src, spec)
 	if err != nil {
 		return fail("copy the server", err)
 	}
@@ -298,14 +303,14 @@ func (t *UpdateTester) awaitCopy(ctx context.Context, jh *jobs.Handle, copyID st
 		if err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, ""), &ChainStep{
 			Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
 		}); err != nil && !errors.Is(err, errStepSkipped) {
-			return &phaseError{what: "wait for the copy to load", err: err}
+			return &phaseError{what: "wait for the copy to load", err: err, boot: true}
 		}
 	} else if err := t.awaitReady(ctx, jh, copyInst); err != nil {
-		return &phaseError{what: "wait for the copy's world to load", err: err}
+		return &phaseError{what: "wait for the copy's world to load", err: err, boot: true}
 	}
 	// A wait skips a copy that already stopped, which must fail the test, not pass it.
 	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
-		return &phaseError{what: "check the copy is still running", err: err}
+		return &phaseError{what: "check the copy is still running", err: err, boot: true}
 	}
 	if !modded {
 		return nil
@@ -318,6 +323,7 @@ func (t *UpdateTester) awaitCopy(ctx context.Context, jh *jobs.Handle, copyID st
 		return &phaseError{
 			what: "check the copy is still modded",
 			err:  errors.New("the update removed the mod framework from the copy"),
+			boot: true,
 		}
 	}
 	return nil
@@ -491,8 +497,9 @@ func trialFailure(ctx context.Context, err error, what string) jobs.Outcome {
 
 // cloneForTest submits the copy's clone job, waits for it and returns the copy's row.
 func (t *UpdateTester) cloneForTest(
-	ctx context.Context, jh *jobs.Handle, src *store.Instance, copyID, requestedBy string,
+	ctx context.Context, jh *jobs.Handle, src *store.Instance, spec *trialSpec,
 ) (*store.Instance, error) {
+	copyID := spec.CopyID
 	name := src.Name + " update test"
 	archiveID := store.NewID()
 	run := &CloneRun{
@@ -501,7 +508,7 @@ func (t *UpdateTester) cloneForTest(
 			ID: copyID, Name: name, DataDir: instance.DataDir(t.DataRoot, copyID),
 			CPULimit: t.testCPULimit(src),
 		},
-		ArchiveID: archiveID, RequestedBy: requestedBy, UpdateTest: true,
+		ArchiveID: archiveID, RequestedBy: spec.RequestedBy, ScheduleID: spec.ScheduleID, UpdateTest: true,
 		ArchivePath: filepath.Join(instance.BackupsDir(t.DataRoot), copyID,
 			backup.Name(name, "clone", archiveID)),
 	}
@@ -783,6 +790,16 @@ type UpdateApplyPayload struct {
 	Mods    []manager.UpdateTarget `json:"mods,omitempty"`
 }
 
+// newApplyPayload is the apply of the copy copyID given what it runs that its server does not: the
+// mod versions that are newer, and its game build when that is newer too.
+func newApplyPayload(copyID string, changes TestChanges) UpdateApplyPayload {
+	payload := UpdateApplyPayload{CopyID: copyID, Mods: changes.Mods}
+	if changes.GameNewer() {
+		payload.BuildID = changes.CopyBuildID
+	}
+	return payload
+}
+
 // UpdateApplySubmission carries the inputs recorded when an apply is queued.
 type UpdateApplySubmission struct {
 	Instance    *store.Instance
@@ -834,10 +851,7 @@ func (t *UpdateTester) SubmitApply(ctx context.Context, sub *UpdateApplySubmissi
 	if err != nil {
 		return nil, err
 	}
-	payload := UpdateApplyPayload{CopyID: testCopy.ID, Mods: changes.Mods}
-	if changes.GameNewer() {
-		payload.BuildID = changes.CopyBuildID
-	}
+	payload := newApplyPayload(testCopy.ID, changes)
 	id := src.ID
 	job, err := t.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindUpdateApply, LockKey: jobs.ChainLockKey(id),
@@ -908,11 +922,12 @@ func (t *UpdateTester) beginApply(ctx context.Context, jh *jobs.Handle, srcID st
 	if err != nil {
 		return nil, err
 	}
-	if jh.CancelRequested(ctx) {
-		return nil, jobs.ErrCancelRequested
-	}
+	// Closed first, so a cancel is either refused or seen here.
 	if err := jh.Checkpoint(ctx, applyStarted); err != nil {
 		return nil, fmt.Errorf("record the start: %w", err)
+	}
+	if jh.CancelRequested(ctx) {
+		return nil, jobs.ErrCancelRequested
 	}
 	return src, nil
 }

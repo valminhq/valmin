@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/valminhq/valmin/internal/command"
@@ -24,14 +26,11 @@ const (
 	StepStart      = "start"
 	StepRestart    = "restart"
 	StepGameUpdate = "game_update"
+	// StepTestUpdate tests a game update on a copy of the server, for a scheduled update step
+	// after it to apply.
+	StepTestUpdate = "test_update"
 	// StepJob submits a job the code that builds the chain supplies. No request can name it.
 	StepJob = "job"
-)
-
-// The conditions a wait_for step can wait on.
-const (
-	ConditionReady = "ready"
-	ConditionEmpty = "empty"
 )
 
 // Bounds of a chain.
@@ -65,6 +64,12 @@ type ChainStep struct {
 	// Label names the step in the chain's progress. Set only by code that builds a chain itself.
 	Job   func(ctx context.Context, inst *store.Instance) (*store.Job, error) `json:"-"`
 	Label string                                                              `json:"-"`
+	// OnlyIf lists conditions that must all hold when the step's turn comes; otherwise the step
+	// is skipped.
+	OnlyIf []string `json:"only_if,omitempty"`
+	// UpdateMods puts a test_update step's pending mod updates on the copy, to be applied with
+	// the game.
+	UpdateMods bool `json:"update_mods,omitempty"`
 }
 
 // ChainPayload is what a chain schedule stores and a chain job records.
@@ -139,6 +144,69 @@ func ValidateSteps(steps []ChainStep) []StepProblem {
 	var problems []StepProblem
 	for i := range steps {
 		problems = append(problems, validateStep(i, &steps[i])...)
+		problems = append(problems, onlyIfProblems(i, &steps[i])...)
+	}
+	return append(problems, testProblems(steps)...)
+}
+
+// onlyIfProblems names each condition of step i's only_if that a step cannot require, and an
+// update_mods on a step other than a test.
+func onlyIfProblems(i int, s *ChainStep) []StepProblem {
+	var problems []StepProblem
+	for _, name := range s.OnlyIf {
+		if conditions[name].check == nil {
+			problems = append(problems, StepProblem{
+				fmt.Sprintf("steps[%d].only_if", i), ProblemInvalid,
+				fmt.Sprintf("%q is not a condition a step can require.", name),
+			})
+		}
+	}
+	if s.UpdateMods && s.Type != StepTestUpdate {
+		problems = append(problems, StepProblem{
+			fmt.Sprintf("steps[%d].update_mods", i), ProblemInvalid, "Only a test of the update takes mod updates.",
+		})
+	}
+	return problems
+}
+
+// testProblems checks how a chain's update test and update fit together: at most one of each,
+// update_test_passed only after a test, and an update after a test only when the test passed.
+func testProblems(steps []ChainStep) []StepProblem {
+	var problems []StepProblem
+	tested, updates := false, 0
+	for i := range steps {
+		s := &steps[i]
+		requiresPass := slices.Contains(s.OnlyIf, ConditionUpdateTestPassed)
+		switch {
+		case s.Type == StepTestUpdate && tested:
+			problems = append(problems, StepProblem{
+				fmt.Sprintf("steps[%d].type", i), ProblemInvalid, "A chain tests the update at most once.",
+			})
+		case s.Type == StepTestUpdate && updates > 0:
+			problems = append(problems, StepProblem{
+				fmt.Sprintf("steps[%d].type", i), ProblemInvalid, "A test of the update comes before the update.",
+			})
+		case s.Type == StepGameUpdate && updates > 0:
+			problems = append(problems, StepProblem{
+				fmt.Sprintf("steps[%d].type", i), ProblemInvalid, "A chain updates the game at most once.",
+			})
+		case requiresPass && !tested:
+			problems = append(problems, StepProblem{
+				fmt.Sprintf("steps[%d].only_if", i), ProblemInvalid,
+				"Only a step after a test of the update can require that it passed.",
+			})
+		case s.Type == StepGameUpdate && tested && !requiresPass:
+			problems = append(problems, StepProblem{
+				fmt.Sprintf("steps[%d].only_if", i), ProblemInvalid,
+				"An update after a test of the update must require that the test passed.",
+			})
+		}
+		if s.Type == StepTestUpdate {
+			tested = true
+		}
+		if s.Type == StepGameUpdate {
+			updates++
+		}
 	}
 	return problems
 }
@@ -146,7 +214,7 @@ func ValidateSteps(steps []ChainStep) []StepProblem {
 func validateStep(i int, s *ChainStep) []StepProblem {
 	field := func(name string) string { return fmt.Sprintf("steps[%d].%s", i, name) }
 	switch s.Type {
-	case StepBackup, StepStop, StepStart, StepRestart, StepGameUpdate:
+	case StepBackup, StepStop, StepStart, StepRestart, StepGameUpdate, StepTestUpdate:
 		return nil
 	case StepWait:
 		return secondsProblem(field("seconds"), s.Seconds)
@@ -180,8 +248,8 @@ func secondsProblem(field string, seconds int) []StepProblem {
 
 // StopsServer reports whether any step takes a running server down.
 func StopsServer(steps []ChainStep) bool {
-	for _, s := range steps {
-		switch s.Type {
+	for i := range steps {
+		switch steps[i].Type {
 		case StepBackup, StepStop, StepRestart, StepGameUpdate:
 			return true
 		}
@@ -190,7 +258,17 @@ func StopsServer(steps []ChainStep) bool {
 }
 
 func (s ChainStep) String() string {
+	if len(s.OnlyIf) > 0 {
+		bare := s
+		bare.OnlyIf = nil
+		return bare.String() + ", only if " + strings.Join(s.OnlyIf, " and ")
+	}
 	switch s.Type {
+	case StepTestUpdate:
+		if s.UpdateMods {
+			return "test the update on a copy, with mod updates"
+		}
+		return "test the update on a copy"
 	case StepCommand:
 		return "send " + s.Command
 	case StepWait:
@@ -251,6 +329,8 @@ type Chainer struct {
 	Starter     *Starter
 	Restarter   *Restarter
 	GameUpdater *GameUpdater
+	// Tester tests a scheduled game update on a copy before the chain applies it.
+	Tester *UpdateTester
 	// states wakes a step waiting for the instance to reach a state.
 	states *stateWatch
 	// Streams reads a server's log for the conditions a wait_for step waits on.
@@ -275,16 +355,30 @@ type ChainSubmission struct {
 	Payload any
 	// From is the state the instance must be in when the chain begins. Empty accepts any.
 	From instance.State
+	// UnknownPlayers is how the empty condition treats a player count that is not known yet,
+	// store.UnknownPlayersWait when empty. Set only by code that builds a chain itself.
+	UnknownPlayers string
 }
 
-// Submit queues the chain. A game update step is refused for a modded server unless a person
-// confirmed it.
+// chainRun is what one run of a chain has learned, for the steps and conditions after it.
+type chainRun struct {
+	// test is the run's update test, nil until one runs.
+	test *runTest
+	// stoppedBefore is whether the server was stopped when the run began.
+	stoppedBefore bool
+	// stopSeen is set once the run reaches a stop step, run or skipped; a scheduled start after
+	// one leaves a server that was stopped before the run stopped.
+	stopSeen bool
+}
+
+// Submit queues the chain. A person's game update step is refused for a modded server unless they
+// confirmed it; a scheduled one is tested on a copy when it runs instead.
 func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, error) {
-	for _, s := range in.Steps {
-		if s.Type != StepGameUpdate {
+	for i := range in.Steps {
+		if s := &in.Steps[i]; s.Type != StepGameUpdate || in.ScheduleID != "" {
 			continue
 		}
-		if err := ConfirmModded(in.Instance, s.Confirmed); err != nil {
+		if err := ConfirmModded(in.Instance, in.Steps[i].Confirmed); err != nil {
 			return nil, err
 		}
 	}
@@ -321,9 +415,11 @@ func (c *Chainer) SubmitAfterPlayers(
 	})
 }
 
-// ChainCancelPolicy lets a chain be cancelled at any point: the step in flight finishes on its
-// own and no further step runs.
-func ChainCancelPolicy(string) (cancellable bool, phase string) { return true, "" }
+// ChainCancelPolicy lets a chain be cancelled at any point but the apply of a tested update: the
+// step in flight finishes on its own and no further step runs.
+func ChainCancelPolicy(checkpoint string) (cancellable bool, phase string) {
+	return UpdateApplyCancelPolicy(checkpoint)
+}
 
 // chainMessage is a finished chain's progress line, naming the steps it skipped.
 func chainMessage(skipped, steps int) string {
@@ -344,13 +440,20 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 		if err := c.requireState(ctx, in.Instance.ID, in.From); err != nil {
 			return jobs.Failed(errcode.InvalidState, err)
 		}
+		inst, err := c.fresh(ctx, in.Instance.ID)
+		if err != nil {
+			return jobs.Failed(errcode.Internal, err)
+		}
+		run := &chainRun{stoppedBefore: instance.State(inst.State) == instance.StateStopped}
+		defer c.announceTest(ctx, run)
 		skipped := 0
-		for i, step := range steps {
+		for i := range steps {
+			step := &steps[i]
 			if jh.CancelRequested(ctx) {
 				return jobs.Outcome{Status: jobs.StatusCancelled}
 			}
 			jh.Progress(ctx, i*100/len(steps), fmt.Sprintf("step %d of %d: %s", i+1, len(steps), step))
-			err := c.runStep(ctx, jh, in, &step)
+			err := c.runChainStep(ctx, jh, in, run, step)
 			switch {
 			case err == nil:
 				jh.Log(fmt.Sprintf("step %d done", i+1))

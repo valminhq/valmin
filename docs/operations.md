@@ -424,6 +424,21 @@ for each one, in order. A step is one of:
   log records a warning. A wait for no players needs the server to be running.
 - **Back up the world**, **Stop the server**, **Start the server**, **Restart the server**
   or **Update the game**.
+- **Test the update on a copy**, with **Also update mods** to try the pending mod updates
+  with the game. See [Test an update before it is applied](#test-an-update-before-it-is-applied).
+
+Any step can have **Only if** conditions; when its turn comes, the step runs only if all of
+them hold, and otherwise is skipped with the reason in the job log:
+
+- **No players are connected**: the server is stopped, or running with a player count of
+  zero. A count that is not known yet follows the schedule's **If the player count is
+  unknown** setting.
+- **The update test passed**: the sequence's **Test the update on a copy** step, earlier in
+  the same run, came out clean.
+- **A mod has a release newer than the game build**: the server has no mods, or one of its
+  enabled, unlocked mods has a release in the catalogue published after the server's game
+  build went live on Steam. The catalogue is refreshed every 6 hours, so a release can take
+  that long to count.
 
 Each step runs as the job it normally is and appears in the job history. The next step
 starts when the previous one has finished, and the sequence stops at the first step that
@@ -435,9 +450,46 @@ On a scheduled run, including **Run now**, a restart is skipped too when the ser
 as the sequence began and is still stopped; a sequence that began with the server running fails
 at a restart its own steps left stopped. The job's last line
 then says how many steps were skipped, and its log says which and why. Backing up a
-running server stops it for the backup and starts it again before the next step. A game
-update needs a stopped server, so put **Stop the server** before it. A sequence with an
-update step is skipped on a modded server, as an update alone is.
+running server stops it for the backup and starts it again before the next step. On a
+scheduled run, a start that follows a stop step, whether the stop ran or was skipped, is
+skipped when the server was stopped as the sequence began and still is, so a server stopped on
+purpose or by a power cut stays stopped.
+
+#### Test an update before it is applied
+
+On a scheduled run, including **Run now**, **Update the game** always tests the update on a
+copy of the server first, with or without mods; a person's **Update** and **Stop and update**
+are not tested. The test is a **Test the update on a copy** step, or, when the sequence has
+none before the update, part of the update step itself. It copies the server, which keeps
+running, installs the new game build on the copy, with the pending mod updates when the step
+asks for them, starts it and judges it as
+[Test an update on a copy](usage.md#test-an-update-on-a-copy) does. **Update the game** then
+installs what a clean copy runs: a running server is stopped, updated and started again, and a
+stopped server is updated and stays stopped. The update is not applied when the copy was
+discarded meanwhile, the server's mods changed after the copy was made, mod changes are queued
+for the server, or a power cut is planned within 15 minutes. Once the update is being applied,
+the sequence cannot be cancelled. An update on a running server
+stops it even with players on, so protect them with **Only if no players are connected**, or a
+warning and a wait before it.
+
+The test is skipped, with nothing copied, when the server's branch has no newer build the
+panel knows of, when the server has a copy a person made, which a schedule never touches, or
+when the host has too little memory for the copy. A copy an earlier scheduled run made is
+replaced, unless the copy did not boot or its mods did not load and no newer game build or mod
+release has come out since; then the run waits and the copy stays for you to look at. A test
+that fails for another reason, such as a download error, deletes its copy, so the next run
+tries again. A copy that runs nothing newer than the server is deleted. A run whose test ran sends one **Update test finished**
+notification when it ends, saying whether the update was applied and, if not, why.
+
+The **Tested update with warning** recipe sets this up: it tests the update, and only if the
+test passed it warns the players, waits up to 10 minutes for them to leave and updates the
+game, only once nobody is on. On a night when the game is current, or the test does not pass,
+nothing touches the server. Add **Only if a mod has a release newer than the game build** to
+its first step to wait for mod authors to catch up with a new game build.
+
+A sequence written as **Stop the server**, **Update the game**, **Start the server** still
+works, with the update tested, but it stops and starts the server on every run, also when there
+is nothing to update; the recipe does not.
 
 Only one sequence runs on a server at a time. You can add only the steps you could run by
 hand: an operator can stop, start, restart and back up a server and send the commands

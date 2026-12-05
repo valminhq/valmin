@@ -159,6 +159,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	if d.Notifier != nil {
 		c.UpdateTester.Notify = d.Notifier.NotifyUpdateTest
 	}
+	c.Chainer.Tester = c.UpdateTester
 	c.UpdateChecker = &UpdateChecker{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Config: cfg, Notifier: d.Notifier,
 	}

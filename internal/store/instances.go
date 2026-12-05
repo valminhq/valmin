@@ -88,6 +88,12 @@ type Instance struct {
 	TestOf *string `json:"test_of,omitempty"`
 	// TestPassed is whether the test that made this update-test copy ran to the end.
 	TestPassed bool `json:"-"`
+	// TestScheduled is whether a schedule made this update-test copy, so a later scheduled run
+	// may replace it.
+	TestScheduled bool `json:"-"`
+	// TestFailed is whether the scheduled test that made this update-test copy failed: the copy
+	// did not boot, or its mods did not load.
+	TestFailed bool `json:"-"`
 	// ContainerStartedAt is when the observer last saw this instance's container start, nil
 	// before its first look.
 	ContainerStartedAt *time.Time `json:"-"`
@@ -104,7 +110,7 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
  remote_keep_cold, remote_keep_hot, remote_keep_snapshots, status_published,
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
 	setup_versions_kept, setup_worlds_kept, test_of,
-	(test_passed_at IS NOT NULL), container_started_at, created_at, updated_at`
+	(test_passed_at IS NOT NULL), test_scheduled, test_failed, container_started_at, created_at, updated_at`
 
 func scanInstance(s scanner) (Instance, error) {
 	var inst Instance
@@ -153,6 +159,8 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.SetupWorldsKept,
 		&testOf,
 		&inst.TestPassed,
+		&inst.TestScheduled,
+		&inst.TestFailed,
 		&containerStartedAt,
 		&createdAt,
 		&updatedAt,
@@ -695,6 +703,8 @@ type NewInstance struct {
 	// running on CPULimit, stopping itself after ten idle minutes, and allowed to be made from
 	// a running source.
 	UpdateTest bool
+	// TestScheduled records that a schedule made the update-test copy.
+	TestScheduled bool
 }
 
 // ErrInstanceNameTaken and ErrBasePortTaken report which of instances' two user-visible UNIQUE
@@ -1024,7 +1034,7 @@ func TxCreateCloneInstance(
 			modded, bepinex_version, restart_required, mem_limit_mb, cpu_limit, game_build_id,
 			game_branch, game_branch_password, game_backups, auto_stop_minutes, watchdog, join_host,
 			backup_keep_cold, backup_keep_hot, backup_on_restart, setup_before_update,
-			setup_versions_kept, setup_worlds_kept, test_of,
+			setup_versions_kept, setup_worlds_kept, test_of, test_scheduled,
 			created_at, updated_at
 		)
 		SELECT ?, ?, 'provisioning', ?, ?, server_name, world_name, ?,
@@ -1036,7 +1046,7 @@ func TxCreateCloneInstance(
 			backup_keep_cold, backup_keep_hot, CASE WHEN ? THEN FALSE ELSE backup_on_restart END,
 			CASE WHEN ? THEN 'off' ELSE setup_before_update END,
 			setup_versions_kept, setup_worlds_kept,
-			CASE WHEN ? THEN id END, ?, ?
+			CASE WHEN ? THEN id END, ?, ?, ?
 		FROM instances WHERE id = ? AND (state = 'stopped' OR (? AND state = 'running'))`,
 		n.ID, n.Name, n.DataDir, n.BasePort, n.Password,
 		n.UpdateTest, n.UpdateTest, n.CrossplayInstanceID,
@@ -1045,7 +1055,7 @@ func TxCreateCloneInstance(
 		n.UpdateTest,
 		n.UpdateTest,
 		n.UpdateTest,
-		n.UpdateTest, now, now, sourceID, n.UpdateTest)
+		n.UpdateTest, n.TestScheduled, now, now, sourceID, n.UpdateTest)
 	if err != nil {
 		if !isUniqueViolation(err) {
 			return fmt.Errorf("create clone destination %s: %w", n.Name, err)
@@ -1336,6 +1346,25 @@ func (u *InstanceUpdate) writes(ctx context.Context, ex execer, id string) []fun
 		out = append(out, func() error { return renameInstance(ctx, ex, id, *u.Name) })
 	}
 	return out
+}
+
+// MarkTestPassed records that the test which made the update-test copy id ran to the end, for a
+// test run inside a job of another kind.
+func (db *DB) MarkTestPassed(ctx context.Context, id string) error {
+	if _, err := db.Writer.ExecContext(ctx,
+		`UPDATE instances SET test_passed_at = ? WHERE id = ?`, Now(), id); err != nil {
+		return fmt.Errorf("record the passed test of instance %s: %w", id, err)
+	}
+	return nil
+}
+
+// MarkTestFailed records that the scheduled test which made the update-test copy id failed.
+func (db *DB) MarkTestFailed(ctx context.Context, id string) error {
+	if _, err := db.Writer.ExecContext(ctx,
+		`UPDATE instances SET test_failed = TRUE WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("record the failed test of instance %s: %w", id, err)
+	}
+	return nil
 }
 
 // TxMarkTestPassed records, inside a caller's transaction, that the test which made the
