@@ -1,7 +1,7 @@
 import type { AlertRule, RuleKind } from '#lib/api/notifications.js';
 
 /** One event a rule can send, as the notification pages show it. The headline, colour and default
- * message mirror what the daemon sends (notify.headline, notify.accent, delivery.defaultTemplates). */
+ * message are the daemon's own (see notification-defaults.ts). */
 export interface NotifyEvent<K extends RuleKind = RuleKind, G extends string = string> {
 	kind: K;
 	group: G;
@@ -18,9 +18,6 @@ export interface NotifyEvent<K extends RuleKind = RuleKind, G extends string = s
 	/** Placeholder values for the preview. */
 	sample: Record<string, string>;
 }
-
-/** The longest template the daemon stores, in characters. */
-export const MAX_TEMPLATE = 1000;
 
 /**
  * Replaces each {name} with its value. A name without one becomes empty, and a line whose every

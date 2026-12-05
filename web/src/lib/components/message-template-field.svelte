@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { MAX_TEMPLATE } from '#lib/message.js';
+	import { MAX_TEMPLATE } from '#lib/notification-defaults.js';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 
 	/** A message template: the text, a way back to the default, and buttons that insert a

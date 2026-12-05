@@ -1,20 +1,18 @@
 import type { GameKind } from '#lib/api/notifications.js';
 import type { NotifyEvent } from '#lib/message.js';
+import { withDaemon, type DescribedEvent } from '#lib/notification-defaults.js';
 
 /** A ValminEye event a rule can send. Samples are the plugin's documented examples. */
 export type GameEvent = NotifyEvent<GameKind, 'Players' | 'Bosses' | 'Raids'>;
 
 const FIGHTERS = 'Alex (2 deaths), Bo';
 
-export const GAME_EVENTS: GameEvent[] = [
+const DESCRIBED: DescribedEvent<GameKind, GameEvent['group']>[] = [
 	{
 		kind: 'player_joined',
 		group: 'Players',
 		label: 'Player joined',
 		when: 'A player’s character enters the world.',
-		headline: 'Player joined',
-		accent: '#2ECC71',
-		template: '{player} joined',
 		placeholders: ['player', 'id', 'server', 'event'],
 		sample: { player: 'Alex', id: 'Steam_76561198000000000' }
 	},
@@ -23,9 +21,6 @@ export const GAME_EVENTS: GameEvent[] = [
 		group: 'Players',
 		label: 'Player left',
 		when: 'A player quits, loses connection, or is kicked.',
-		headline: 'Player left',
-		accent: '#95A5A6',
-		template: '{player} left',
 		placeholders: ['player', 'id', 'server', 'event'],
 		sample: { player: 'Alex', id: 'Steam_76561198000000000' }
 	},
@@ -34,9 +29,6 @@ export const GAME_EVENTS: GameEvent[] = [
 		group: 'Bosses',
 		label: 'Fight started',
 		when: 'A boss notices players. By default only bosses not yet defeated in this world.',
-		headline: 'Boss fight started',
-		accent: '#E67E22',
-		template: '{players} started a fight with {boss}',
 		placeholders: ['boss', 'key', 'first', 'day', 'players', 'server', 'event'],
 		sample: {
 			boss: 'The Elder',
@@ -51,9 +43,6 @@ export const GAME_EVENTS: GameEvent[] = [
 		group: 'Bosses',
 		label: 'Fight ended',
 		when: 'The boss dies, everyone dies or runs, or the boss disappears.',
-		headline: 'Boss fight ended',
-		accent: '#5865F2',
-		template: 'The fight with {boss} is over ({outcome}) after {duration} s. Fighters: {players}',
 		placeholders: [
 			'boss',
 			'key',
@@ -80,9 +69,6 @@ export const GAME_EVENTS: GameEvent[] = [
 		group: 'Bosses',
 		label: 'First defeat',
 		when: 'A boss is defeated for the first time in this world.',
-		headline: 'Boss defeated',
-		accent: '#F1C40F',
-		template: '{boss} was defeated for the first time on day {day}. Fighters: {players}',
 		placeholders: ['boss', 'key', 'day', 'duration', 'wipes', 'players', 'server', 'event'],
 		sample: {
 			boss: 'Eikthyr',
@@ -98,9 +84,6 @@ export const GAME_EVENTS: GameEvent[] = [
 		group: 'Raids',
 		label: 'Raid started',
 		when: 'A raid begins near players.',
-		headline: 'Raid started',
-		accent: '#D83C3E',
-		template: '{name}. Players in the raid: {players}',
 		placeholders: ['name', 'raid', 'players', 'server', 'event'],
 		sample: { name: 'The ground is shaking', raid: 'army_eikthyr', players: 'Alex' }
 	},
@@ -109,13 +92,13 @@ export const GAME_EVENTS: GameEvent[] = [
 		group: 'Raids',
 		label: 'Raid ended',
 		when: 'The raid is over.',
-		headline: 'Raid ended',
-		accent: '#2ECC71',
-		template: 'The raid is over: {name}',
 		placeholders: ['name', 'raid', 'players', 'server', 'event'],
 		sample: { name: 'The ground is shaking', raid: 'army_eikthyr', players: 'Alex' }
 	}
 ];
+
+/** Every game event a rule can send, with what the daemon sends for it. */
+export const GAME_EVENTS: GameEvent[] = DESCRIBED.map((e) => withDaemon(e));
 
 export const GAME_KINDS: GameKind[] = GAME_EVENTS.map((e) => e.kind);
 

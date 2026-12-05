@@ -54,6 +54,27 @@ func boolRank(b bool) int {
 	return 0
 }
 
+// eventKinds is the notification kind each one-off event rule kind is sent as. Conditions are
+// sent as alert edges instead.
+var eventKinds = map[alerts.Kind]notify.Kind{
+	alerts.KindServerStarted:      notify.KindServerStarted,
+	alerts.KindServerStopped:      notify.KindServerStopped,
+	alerts.KindInstanceDown:       notify.KindInstanceDown,
+	alerts.KindGameUpdated:        notify.KindGameUpdated,
+	alerts.KindUpdateTestFinished: notify.KindUpdateTestFinished,
+	alerts.KindBackupFailed:       notify.KindBackupFailed,
+	alerts.KindNewGameBuild:       notify.KindUpdateAvailable,
+	alerts.KindPowerCut:           notify.KindPowerCutSoon,
+	alerts.KindSignInsBlocked:     notify.KindSignInsBlocked,
+	alerts.KindPlayerJoined:       notify.KindPlayerJoined,
+	alerts.KindPlayerLeft:         notify.KindPlayerLeft,
+	alerts.KindBossDefeated:       notify.KindBossDefeated,
+	alerts.KindBossFightStarted:   notify.KindBossFightStarted,
+	alerts.KindBossFightEnded:     notify.KindBossFightEnded,
+	alerts.KindRaidStarted:        notify.KindRaidStarted,
+	alerts.KindRaidEnded:          notify.KindRaidEnded,
+}
+
 // emitByRules sends the deliveries prepareByRules makes and records them as it goes.
 func (n *Notifier) emitByRules(
 	ctx context.Context, kind alerts.Kind, instanceID string, build func(*alerts.ParamsWire) *notify.Event,
@@ -98,7 +119,7 @@ func (n *Notifier) prepareByRules(
 		}
 		params := alerts.ParamsWireOf(r.Params)
 		event := build(&params)
-		event.ID, event.OccurredAt = eventID, now
+		event.ID, event.Kind, event.OccurredAt = eventID, eventKinds[kind], now
 		Compose(event, kind, &params)
 		deliveries, err := n.ruleDeliveries(ctx, event, r.ID, targets)
 		if err != nil {

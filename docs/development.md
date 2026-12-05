@@ -71,7 +71,9 @@ that JSON is out of date, and svelte-check names the frontend field that no long
 matches. Nested objects are checked for their shape, not for keys an empty row leaves out.
 The same tests write the daemon's closed sets (actions, error codes, server states, job
 kinds, mod registries, schedule kinds), and vitest fails on a value the frontend names that
-the daemon does not have.
+the daemon does not have. One of these files is also read by the app itself:
+`notifications.json` carries the daemon's default notification messages, headlines, colours
+and thresholds, which the rule editor and its preview show as they are.
 Deployment files are in `deploy`, and container definitions are in `docker`.
 See [Architecture](architecture.md) for how the components fit together and
 [the API guide](api.md) for the browser/backend contract.

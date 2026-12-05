@@ -95,7 +95,7 @@ func (n *Notifier) NotifyGameUpdated(ctx context.Context, instanceID, build stri
 	at := time.Now().UTC()
 	n.emitByRules(ctx, alerts.KindGameUpdated, instanceID, func(p *alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindGameUpdated, InstanceID: inst.ID, InstanceName: inst.Name,
+			InstanceID: inst.ID, InstanceName: inst.Name,
 			Detail: shown(p, []shownField{
 				{alerts.FieldBuild, "Game build", build},
 				{alerts.FieldMods, "Mods updated", strings.Join(mods, ", ")},
@@ -131,7 +131,7 @@ func (n *Notifier) NotifyUpdateTest(ctx context.Context, res *control.UpdateTest
 	at := time.Now().UTC()
 	n.emitByRules(ctx, alerts.KindUpdateTestFinished, inst.ID, func(p *alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindUpdateTestFinished, InstanceID: inst.ID, InstanceName: inst.Name,
+			InstanceID: inst.ID, InstanceName: inst.Name,
 			Detail: shown(p, []shownField{
 				{alerts.FieldStatus, "Result", updateTestStatus(res)},
 				{alerts.FieldBuild, "Game build", build},
@@ -195,7 +195,7 @@ func (n *Notifier) NotifyServerStarted(ctx context.Context, instanceID string, w
 	at := time.Now().UTC()
 	n.emitByRules(ctx, alerts.KindServerStarted, instanceID, func(p *alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindServerStarted, InstanceID: inst.ID, InstanceName: inst.Name,
+			InstanceID: inst.ID, InstanceName: inst.Name,
 			Detail: shown(p, []shownField{
 				{alerts.FieldServerName, "Server name", inst.ServerName},
 				{alerts.FieldWorld, "World", inst.WorldName},
@@ -223,7 +223,7 @@ func (n *Notifier) NotifyServerStopped(
 	at := time.Now().UTC()
 	n.emitByRules(ctx, alerts.KindServerStopped, instanceID, func(p *alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindServerStopped, InstanceID: inst.ID, InstanceName: inst.Name,
+			InstanceID: inst.ID, InstanceName: inst.Name,
 			Detail: shown(p, []shownField{
 				{alerts.FieldReason, "Reason", why},
 				{alerts.FieldServerName, "Server name", inst.ServerName},

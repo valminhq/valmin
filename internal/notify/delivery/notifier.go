@@ -100,7 +100,6 @@ func (n *Notifier) OnJobFinished(ctx context.Context, tx *sql.Tx, fin *jobs.Fini
 	n.record(ctx, tx, n.prepareByRules(ctx, alerts.KindBackupFailed, deref(fin.InstanceID),
 		func(p *alerts.ParamsWire) *notify.Event {
 			return &notify.Event{
-				Kind:       notify.KindBackupFailed,
 				InstanceID: deref(fin.InstanceID),
 				// Named from the job's own submission, so nothing here reads a row inside the
 				// finish transaction.
@@ -146,7 +145,7 @@ func (n *Notifier) NotifyUnexpectedStop(ctx context.Context, inst *store.Instanc
 			{alerts.FieldTime, "Time", formatInstant(now, p.Location())},
 		})
 		return &notify.Event{
-			Kind: notify.KindInstanceDown, InstanceID: inst.ID, InstanceName: inst.Name,
+			InstanceID: inst.ID, InstanceName: inst.Name,
 			Detail: append(fields, detail[2]),
 		}
 	})
@@ -158,7 +157,6 @@ func (n *Notifier) NotifyPowerCutSoon(ctx context.Context, powerOff, stopAt time
 	servers := strings.Join(running, ", ")
 	n.emitByRules(ctx, alerts.KindPowerCut, "", func(p *alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindPowerCutSoon,
 			Detail: []notify.Field{
 				{Key: "power_off", Name: "Power goes off", Value: formatInstant(powerOff, p.Location())},
 				{Key: "stop_at", Name: "Servers stop", Value: formatInstant(stopAt, p.Location())},
@@ -173,7 +171,6 @@ func (n *Notifier) NotifyPowerCutSoon(ctx context.Context, powerOff, stopAt time
 func (n *Notifier) NotifySignInsBlocked(ctx context.Context, username, address string) {
 	n.emitByRules(ctx, alerts.KindSignInsBlocked, "", func(*alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindSignInsBlocked,
 			Detail: []notify.Field{
 				{Key: "username", Name: "Account", Value: username},
 				{Key: "address", Name: "Blocked attempt from", Value: address},
@@ -195,7 +192,6 @@ func (n *Notifier) NotifyPublicBuild(
 	}
 	prepared := n.prepareByRules(ctx, alerts.KindNewGameBuild, "", func(p *alerts.ParamsWire) *notify.Event {
 		return &notify.Event{
-			Kind: notify.KindUpdateAvailable,
 			Detail: append(shown(p, []shownField{{alerts.FieldBuild, "Available build", observed}}),
 				notify.Field{
 					Key:   "what_to_do",

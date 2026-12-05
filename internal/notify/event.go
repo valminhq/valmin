@@ -200,17 +200,24 @@ type Field struct {
 	Value string `json:"value"`
 }
 
-// Headline is the event's one-line summary.
+// Headline is the event's one-line summary: its own summary, or else its kind's headline.
 func (e *Event) Headline() string {
 	if e.Summary != "" {
 		return e.Summary
 	}
-	h, ok := headline[e.Kind]
-	if !ok {
-		return "Panel notification"
-	}
-	return h
+	return e.Kind.Headline()
 }
+
+// Headline is what an event of this kind says when it carries no summary of its own.
+func (k Kind) Headline() string {
+	if h, ok := headline[k]; ok {
+		return h
+	}
+	return "Panel notification"
+}
+
+// Accent is the Discord card colour of this kind, as 0xRRGGBB.
+func (k Kind) Accent() int { return accent[k] }
 
 // truncate cuts s to n characters, marking the cut with an ellipsis.
 func truncate(s string, n int) string {
@@ -382,5 +389,5 @@ func (e *Event) color() int {
 	if c, err := strconv.ParseUint(strings.TrimPrefix(e.Style.Color, "#"), 16, 24); err == nil {
 		return int(c)
 	}
-	return accent[e.Kind]
+	return e.Kind.Accent()
 }

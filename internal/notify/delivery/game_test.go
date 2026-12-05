@@ -78,23 +78,25 @@ func TestExpandFillsPlaceholdersAndKeepsOtherBraces(t *testing.T) {
 }
 
 func TestEveryRuleKindHasADefaultMessage(t *testing.T) {
-	kinds := slices.Concat(alerts.Kinds(), []alerts.Kind{
-		alerts.KindPowerCut, alerts.KindSignInsBlocked, alerts.KindServerStarted, alerts.KindServerStopped,
-	})
-	for _, game := range gameEvents {
-		kinds = append(kinds, game.rule)
-	}
-	for _, k := range kinds {
+	for _, k := range alerts.RuleKinds() {
 		if defaultTemplates[k] == "" {
 			t.Errorf("%s has no default message", k)
 		}
 	}
 }
 
+func TestEveryEventKindIsSentAsANotification(t *testing.T) {
+	for _, k := range alerts.RuleKinds() {
+		if _, ok := eventKinds[k]; !ok && !slices.Contains(alerts.Kinds(), k) {
+			t.Errorf("event kind %s has no notification kind to be sent as", k)
+		}
+	}
+}
+
 func TestEveryAnnouncedEventIsSentUnderItsRuleKind(t *testing.T) {
-	for name, game := range gameEvents {
-		if game.rule.String() != game.kind.String() {
-			t.Errorf("%s routes as %s, sends %s", name, game.rule, game.kind)
+	for name, rule := range gameEvents {
+		if sent := eventKinds[rule]; rule.String() != sent.String() {
+			t.Errorf("%s routes as %s, sends %s", name, rule, sent)
 		}
 	}
 	if _, ok := gameEvents["world_start"]; ok {

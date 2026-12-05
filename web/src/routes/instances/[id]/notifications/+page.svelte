@@ -6,7 +6,8 @@
 	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import { notifications, type AlertRule, type Webhook } from '#lib/api/notifications.js';
 	import { isGameKind } from '#lib/game-events.js';
-	import { HOST_WIDE, starterKinds } from '#lib/notification-events.js';
+	import { isHostWide } from '#lib/notification-defaults.js';
+	import { starterKinds } from '#lib/notification-events.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ChannelList from '#lib/components/channel-list.svelte';
@@ -40,7 +41,7 @@
 	const ownChannels = $derived(channels.filter((c) => c.instance_id === id));
 	// Host-wide rules post about the host, never about this server.
 	const panelWide = $derived(
-		rules.filter((r) => r.instance_id === null && !HOST_WIDE.includes(r.condition_kind))
+		rules.filter((r) => r.instance_id === null && !isHostWide(r.condition_kind))
 	);
 	const gameRules = $derived(rules.some((r) => r.enabled && isGameKind(r.condition_kind)));
 

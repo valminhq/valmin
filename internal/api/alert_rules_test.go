@@ -257,7 +257,7 @@ func TestARuleTakesAMessageTemplateAndStyle(t *testing.T) {
 		}, "", ""},
 		{
 			"long template", "player_left",
-			alerts.ParamsWire{Template: strings.Repeat("x", maxTemplate+1)},
+			alerts.ParamsWire{Template: strings.Repeat("x", alerts.MaxTemplate+1)},
 			"params.template", "out_of_range",
 		},
 		{"unknown layout", "player_left", alerts.ParamsWire{Layout: "stacked"}, "params.layout", "not_an_option"},

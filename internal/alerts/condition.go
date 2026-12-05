@@ -115,7 +115,7 @@ var events = slices.Concat(
 // ParseKind resolves a condition or event kind name to its constant. An unresolved name is the
 // caller's cue to answer 422.
 func ParseKind(name string) (Kind, bool) {
-	for _, k := range slices.Concat(all, events) {
+	for _, k := range RuleKinds() {
 		if k.name == name {
 			return k, true
 		}
@@ -125,6 +125,9 @@ func ParseKind(name string) (Kind, bool) {
 
 // Kinds returns every condition kind.
 func Kinds() []Kind { return append([]Kind(nil), all...) }
+
+// RuleKinds returns every kind a rule can route: the conditions, then the one-off events.
+func RuleKinds() []Kind { return slices.Concat(all, events) }
 
 // HostWide reports whether k never concerns one server, so a rule for it cannot name one.
 func HostWide(k Kind) bool {

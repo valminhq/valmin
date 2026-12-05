@@ -20,6 +20,8 @@ import {
 } from '#lib/api/instances.js';
 import { errorCodes } from '#lib/api/errors.js';
 import { KIND_NAMES, nextActions } from '#lib/job-history.js';
+import { LAYOUTS } from '#lib/message.js';
+import { NOTIFY_EVENTS } from '#lib/notification-events.js';
 import type { Job, MyPermissions, Page, User } from '#lib/api/types.js';
 import type {
 	ConsoleMessage,
@@ -49,6 +51,7 @@ import authz from './contract/authz.json';
 import errcode from './contract/errcode.json';
 import states from './contract/instance.json';
 import jobs from './contract/jobs.json';
+import notifications from './contract/notifications.json';
 import sources from './contract/source.json';
 import ws from './contract/ws.json';
 
@@ -226,6 +229,16 @@ describe('closed sets the daemon owns', () => {
 
 	it('knows every mod registry and no other', () => {
 		expect(Object.keys(sourceLabel).sort()).toEqual([...sources].sort());
+	});
+
+	it('offers every kind a rule can route and no other', () => {
+		expect(NOTIFY_EVENTS.map((e) => e.kind).sort()).toEqual(
+			Object.keys(notifications.rule_kinds).sort()
+		);
+	});
+
+	it('knows every message layout and no other', () => {
+		expect(LAYOUTS.map((l) => l.value)).toEqual(notifications.layouts);
 	});
 
 	it('gates each schedule kind as the daemon does', () => {
