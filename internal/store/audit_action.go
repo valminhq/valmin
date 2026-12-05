@@ -1,6 +1,9 @@
 package store
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // AuditAction is what an audit entry records was done. The set is closed to this file: a name
 // is persisted in audit_log.action, filtered on and exported, so it is never renamed, and an
@@ -115,4 +118,57 @@ var (
 	AuditRemoteBackupsConnectionCreate  = newAuditAction("remote_backups.connection.create")
 	AuditShutdownsCreate                = newAuditAction("shutdowns.create")
 	AuditShutdownsDelete                = newAuditAction("shutdowns.delete")
+)
+
+// AuditOperation names what a panel.settings or notifications.manage entry changed, as the
+// "operation" key of its detail. Like AuditAction, the set is closed to this file and persisted.
+type AuditOperation struct{ name string }
+
+// String is the persisted name.
+func (o AuditOperation) String() string { return o.name }
+
+// MarshalJSON writes the operation as its name.
+func (o AuditOperation) MarshalJSON() ([]byte, error) { return []byte(strconv.Quote(o.name)), nil }
+
+// auditOperations lists every operation in declaration order; newAuditOperation fills it.
+var auditOperations []AuditOperation
+
+// newAuditOperation registers name, panicking on a duplicate.
+func newAuditOperation(name string) AuditOperation {
+	for _, o := range auditOperations {
+		if o.name == name {
+			panic(fmt.Sprintf("store: audit operation %q declared twice", name))
+		}
+	}
+	o := AuditOperation{name}
+	auditOperations = append(auditOperations, o)
+	return o
+}
+
+// AuditOperations returns every operation this build writes.
+func AuditOperations() []AuditOperation { return append([]AuditOperation(nil), auditOperations...) }
+
+// Panel-wide changes, recorded as panel.settings.
+var (
+	AuditOpDeepChecks     = newAuditOperation("deep_checks")
+	AuditOpSupportBundle  = newAuditOperation("support_bundle")
+	AuditOpCachePrune     = newAuditOperation("cache_prune")
+	AuditOpKeyRotate      = newAuditOperation("key_rotate")
+	AuditOpExport         = newAuditOperation("export")
+	AuditOpExportDownload = newAuditOperation("export_download")
+	AuditOpDiscordUpdate  = newAuditOperation("discord_update")
+	AuditOpDiscordDelete  = newAuditOperation("discord_delete")
+)
+
+// Notification channel and rule changes: panel.settings for the shared ones, notifications.manage
+// for one server's.
+var (
+	AuditOpWebhookCreate   = newAuditOperation("webhook_create")
+	AuditOpWebhookUpdate   = newAuditOperation("webhook_update")
+	AuditOpWebhookDelete   = newAuditOperation("webhook_delete")
+	AuditOpWebhookTest     = newAuditOperation("webhook_test")
+	AuditOpAlertRuleCreate = newAuditOperation("alert_rule_create")
+	AuditOpAlertRuleUpdate = newAuditOperation("alert_rule_update")
+	AuditOpAlertRuleDelete = newAuditOperation("alert_rule_delete")
+	AuditOpAlertRuleTest   = newAuditOperation("alert_rule_test")
 )

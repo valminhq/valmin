@@ -16,6 +16,25 @@ func TestAuditActionNames(t *testing.T) {
 	}
 }
 
+// Every operation is a lowercase word or words, the key the SPA's operation sentences use.
+func TestAuditOperationNames(t *testing.T) {
+	t.Parallel()
+	valid := regexp.MustCompile(`^[a-z_]+$`)
+	for _, o := range AuditOperations() {
+		if !valid.MatchString(o.String()) {
+			t.Errorf("audit operation %q is not a lowercase name", o)
+		}
+	}
+}
+
+// An operation encodes as its name, so a detail carries it as a plain string.
+func TestAuditOperationEncodesAsItsName(t *testing.T) {
+	t.Parallel()
+	if got := AuditDetail(map[string]any{"operation": AuditOpKeyRotate}); got != `{"operation":"key_rotate"}` {
+		t.Errorf("AuditDetail = %s, want {\"operation\":\"key_rotate\"}", got)
+	}
+}
+
 // A second variable cannot take a name another one already holds.
 func TestAuditActionDeclaredTwicePanics(t *testing.T) {
 	defer func() {
@@ -24,6 +43,16 @@ func TestAuditActionDeclaredTwicePanics(t *testing.T) {
 		}
 	}()
 	newAuditAction(AuditInstancesStart.String())
+}
+
+// The same holds for operations.
+func TestAuditOperationDeclaredTwicePanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("newAuditOperation accepted a name that is already declared")
+		}
+	}()
+	newAuditOperation(AuditOpKeyRotate.String())
 }
 
 // An entry that names no action is refused rather than stored with an empty one.

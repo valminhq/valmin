@@ -89,7 +89,7 @@ func (h *Exports) create(w http.ResponseWriter, r *http.Request) {
 		}
 		locks = append(locks, jobs.InstanceLockKey(instances[i].ID))
 	}
-	ip := clientIP(r.Context())
+	audit := panelAudit(r.Context(), u.ID, store.AuditOpExport, map[string]any{"mode": mode})
 	job, err := h.Engine.Submit(r.Context(), &jobs.Spec{
 		Kind:        jobs.KindExport,
 		LockKey:     jobs.GlobalLockKey(jobs.KindExport),
@@ -97,10 +97,7 @@ func (h *Exports) create(w http.ResponseWriter, r *http.Request) {
 		Payload:     exportRequest{Mode: string(mode)},
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
-			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: u.ID, Action: store.AuditPanelSettings,
-				Detail: fmt.Sprintf(`{"operation":"export","mode":%q}`, mode), IP: ip,
-			}); err != nil {
+			if err := store.TxWriteAuditLog(ctx, tx, audit); err != nil {
 				return fmt.Errorf("audit export: %w", err)
 			}
 			return nil
@@ -169,11 +166,8 @@ func (h *Exports) download(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = f.Close() }()
 	name := filepath.Base(path)
 	// The archive carries the master key, so who took a copy is on record.
-	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, Action: store.AuditPanelSettings,
-		Detail: fmt.Sprintf(`{"operation":"export_download","filename":%q}`, name),
-		IP:     clientIP(r.Context()),
-	}); err != nil {
+	audit := panelAudit(r.Context(), u.ID, store.AuditOpExportDownload, map[string]any{"filename": name})
+	if err := h.DB.WriteAuditLog(r.Context(), audit); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}

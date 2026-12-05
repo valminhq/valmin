@@ -73,5 +73,23 @@
     "users.password.reset",
     "users.session.revoke",
     "users.update"
+  ],
+  "operations": [
+    "alert_rule_create",
+    "alert_rule_delete",
+    "alert_rule_test",
+    "alert_rule_update",
+    "cache_prune",
+    "deep_checks",
+    "discord_delete",
+    "discord_update",
+    "export",
+    "export_download",
+    "key_rotate",
+    "support_bundle",
+    "webhook_create",
+    "webhook_delete",
+    "webhook_test",
+    "webhook_update"
   ]
 }

@@ -114,7 +114,7 @@ func (h *AlertRules) create(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	h.audit(r, s, "alert_rule_create", rule.ID)
+	s.audit(r, store.AuditOpAlertRuleCreate, "alert_rule_id", rule.ID)
 	JSON(w, r, http.StatusCreated, toAlertRuleView(rule))
 }
 
@@ -139,7 +139,7 @@ func (h *AlertRules) patch(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	h.audit(r, s, "alert_rule_update", rule.ID)
+	s.audit(r, store.AuditOpAlertRuleUpdate, "alert_rule_id", rule.ID)
 	JSON(w, r, http.StatusOK, toAlertRuleView(rule))
 }
 
@@ -156,7 +156,7 @@ func (h *AlertRules) delete(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	h.audit(r, s, "alert_rule_delete", rule.ID)
+	s.audit(r, store.AuditOpAlertRuleDelete, "alert_rule_id", rule.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -223,7 +223,7 @@ func (h *AlertRules) test(w http.ResponseWriter, r *http.Request) {
 		writeJobSubmitError(w, r, err)
 		return
 	}
-	s.audit(r, fmt.Sprintf(`{"operation":"alert_rule_test","webhook_id":%q}`, hook.ID))
+	s.audit(r, store.AuditOpAlertRuleTest, "webhook_id", hook.ID)
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
@@ -253,11 +253,6 @@ func (h *AlertRules) lookup(w http.ResponseWriter, r *http.Request, s notifyScop
 		return nil, false
 	}
 	return rule, true
-}
-
-// audit records who changed a rule.
-func (h *AlertRules) audit(r *http.Request, s notifyScope, operation, ruleID string) {
-	s.audit(r, fmt.Sprintf(`{"operation":%q,"alert_rule_id":%q}`, operation, ruleID))
 }
 
 // apply validates a request onto a rule, answering 422 itself when it cannot. A field the

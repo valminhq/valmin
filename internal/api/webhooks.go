@@ -148,21 +148,20 @@ func (s notifyScope) owner() *string {
 	return &s.instanceID
 }
 
-// audit records a change made in the scope: as panel.settings for the shared channels and rules,
-// as notifications.manage for one server's. The change has
-// already committed, so a failure is logged rather than returned: refusing the response would
-// not undo it.
-func (s notifyScope) audit(r *http.Request, detail string) {
+// audit records op on the channel or rule that idField and id name: as panel.settings for the
+// shared ones, as notifications.manage for one server's. The change has already committed, so a
+// failure is logged rather than returned: refusing the response would not undo it.
+func (s notifyScope) audit(r *http.Request, op store.AuditOperation, idField, id string) {
 	action := store.AuditNotificationsManage
 	if s.instanceID == "" {
 		action = store.AuditPanelSettings
 	}
 	if err := s.db.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: s.user.ID, InstanceID: s.instanceID, Action: action, Detail: detail,
-		IP: clientIP(r.Context()),
+		UserID: s.user.ID, InstanceID: s.instanceID, Action: action,
+		Detail: store.AuditDetail(map[string]any{"operation": op, idField: id}), IP: clientIP(r.Context()),
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "audit notification change",
-			slog.String("detail", detail), slog.Any("error", err))
+			slog.String("operation", op.String()), slog.Any("error", err))
 	}
 }
 
@@ -291,7 +290,7 @@ func (h *Webhooks) create(w http.ResponseWriter, r *http.Request) {
 		writeWebhookSaveError(w, r, err)
 		return
 	}
-	h.audit(r, s, "webhook_create", id)
+	s.audit(r, store.AuditOpWebhookCreate, "webhook_id", id)
 	h.respond(w, r, http.StatusCreated, id)
 }
 
@@ -343,7 +342,7 @@ func (h *Webhooks) update(w http.ResponseWriter, r *http.Request) {
 		writeWebhookSaveError(w, r, err)
 		return
 	}
-	h.audit(r, s, "webhook_update", existing.ID)
+	s.audit(r, store.AuditOpWebhookUpdate, "webhook_id", existing.ID)
 	h.respond(w, r, http.StatusOK, existing.ID)
 }
 
@@ -379,7 +378,7 @@ func (h *Webhooks) delete(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	h.audit(r, s, "webhook_delete", existing.ID)
+	s.audit(r, store.AuditOpWebhookDelete, "webhook_id", existing.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -469,7 +468,7 @@ func (h *Webhooks) test(w http.ResponseWriter, r *http.Request) {
 		writeJobSubmitError(w, r, err)
 		return
 	}
-	h.audit(r, s, "webhook_test", existing.ID)
+	s.audit(r, store.AuditOpWebhookTest, "webhook_id", existing.ID)
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
@@ -485,11 +484,6 @@ func (h *Webhooks) lookup(w http.ResponseWriter, r *http.Request, s notifyScope)
 		return nil, false
 	}
 	return row, true
-}
-
-// audit records who changed a destination.
-func (h *Webhooks) audit(r *http.Request, s notifyScope, operation, webhookID string) {
-	s.audit(r, fmt.Sprintf(`{"operation":%q,"webhook_id":%q}`, operation, webhookID))
 }
 
 // writeAddressError turns a refused destination into a field error rather than a transport
