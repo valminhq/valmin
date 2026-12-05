@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/crypto"
 	"github.com/valminhq/valmin/internal/crypto/rotation"
@@ -39,7 +38,7 @@ func (h *Keys) rotate(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	ip := middleware.ClientIPFrom(r.Context()).String()
+	ip := clientIP(r.Context())
 	job, err := h.Engine.Submit(r.Context(), &jobs.Spec{
 		Kind:        jobs.KindKeyRotate,
 		LockKey:     jobs.GlobalLockKey(jobs.KindKeyRotate),

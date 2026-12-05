@@ -54,7 +54,7 @@ func (h *Instances) command(w http.ResponseWriter, r *http.Request) {
 	auditID := store.NewID()
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		ID: auditID, UserID: u.ID, InstanceID: id, Action: store.AuditInstancesCommandsSend,
-		Detail:  detailJSON(map[string]string{"channel": "rcon", "command": body.Command}),
+		Detail:  store.AuditDetail(map[string]string{"channel": "rcon", "command": body.Command}),
 		Outcome: store.AuditRequested, IP: clientIP(r.Context()),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

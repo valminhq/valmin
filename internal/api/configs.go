@@ -675,7 +675,7 @@ func (h *Instances) recordConfigDelete(ctx context.Context, u *store.User, id, n
 	}
 	err := h.DB.WriteAuditLog(ctx, &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesConfigsDelete,
-		Detail: detailJSON(map[string]any{"file": name, "installed_mods": by}), IP: clientIP(ctx),
+		Detail: store.AuditDetail(map[string]any{"file": name, "installed_mods": by}), IP: clientIP(ctx),
 	})
 	if err != nil {
 		return fmt.Errorf("audit a config deletion: %w", err)
@@ -873,7 +873,7 @@ func configAuditDetail(file string, current, next []byte, raw bool) string {
 		}
 		changes = append(changes, c)
 	}
-	return detailJSON(map[string]any{
+	return store.AuditDetail(map[string]any{
 		"file": file, "bytes": len(next), "raw": raw, "changes": changes, "truncated": truncated,
 	})
 }

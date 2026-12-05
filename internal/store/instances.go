@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -389,6 +390,16 @@ type AuditEntry struct {
 	InstanceName string
 	JobID        string
 	Outcome      string
+}
+
+// AuditDetail encodes an entry's structured detail as JSON. Details are plain maps and structs,
+// which always encode; an empty detail is preferable to losing the entry if one does not.
+func AuditDetail(v any) string {
+	encoded, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
 // WriteAuditLog records one entry.

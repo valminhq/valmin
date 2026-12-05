@@ -122,14 +122,10 @@ func (a *Auth) revokeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	detail, err := userAuditDetail(map[string]string{auditTargetUser: caller.ID})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	err = a.Sessions.Revoke(r.Context(), caller.ID, id, &store.AuditEntry{
+	detail := store.AuditDetail(map[string]string{auditTargetUser: caller.ID})
+	err := a.Sessions.Revoke(r.Context(), caller.ID, id, &store.AuditEntry{
 		UserID: caller.ID, Action: store.AuditUsersSessionRevoke, Detail: detail,
-		IP: middleware.ClientIPFrom(r.Context()).String(),
+		IP: clientIP(r.Context()),
 	})
 	switch {
 	case errors.Is(err, store.ErrSessionNotFound):
@@ -386,16 +382,12 @@ func (a *Auth) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	detail, err := userAuditDetail(map[string]string{auditTargetUser: caller.ID})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	err = a.Sessions.ChangePassword(
+	detail := store.AuditDetail(map[string]string{auditTargetUser: caller.ID})
+	err := a.Sessions.ChangePassword(
 		r.Context(), caller.Username, middleware.SessionIDFrom(r.Context()),
 		body.CurrentPassword, body.NewPassword, &store.AuditEntry{
 			UserID: caller.ID, Action: store.AuditUsersPasswordChange, Detail: detail,
-			IP: middleware.ClientIPFrom(r.Context()).String(),
+			IP: clientIP(r.Context()),
 		})
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):

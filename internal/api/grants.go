@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -173,16 +172,13 @@ func grantCondition(r *http.Request) (store.GrantCondition, error) {
 	return store.GrantCondition{Revision: match[1 : len(match)-1]}, nil
 }
 
-func auditDetail(userID string, body *replaceGrantRequest) (string, error) {
-	b, err := json.Marshal(struct {
+// grantAuditDetail is the detail of a grant write: whose access, as which role, with which extras.
+func grantAuditDetail(userID string, body *replaceGrantRequest) string {
+	return store.AuditDetail(struct {
 		UserID string          `json:"user_id"`
 		Role   store.GrantRole `json:"role"`
 		Perms  []string        `json:"perms"`
 	}{UserID: userID, Role: body.Role, Perms: body.Perms})
-	if err != nil {
-		return "", fmt.Errorf("encode grant audit detail: %w", err)
-	}
-	return string(b), nil
 }
 
 func (g *Grants) put(w http.ResponseWriter, r *http.Request) {
@@ -209,15 +205,11 @@ func (g *Grants) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, instanceID := r.PathValue("user_id"), r.PathValue("id")
-	detail, err := auditDetail(userID, &body)
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
+	detail := grantAuditDetail(userID, &body)
 	record, created, err := g.DB.ReplaceGrant(r.Context(), userID, instanceID, body.Role, body.Perms,
 		condition, &store.AuditEntry{
 			UserID: caller.ID, InstanceID: instanceID,
-			Action: store.AuditInstancesGrantsWrite, Detail: detail, IP: middleware.ClientIPFrom(r.Context()).String(),
+			Action: store.AuditInstancesGrantsWrite, Detail: detail, IP: clientIP(r.Context()),
 		})
 	if err != nil {
 		g.writeMutationError(w, r, err)
@@ -257,14 +249,10 @@ func (g *Grants) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, instanceID := r.PathValue("user_id"), r.PathValue("id")
-	detail, err := json.Marshal(map[string]string{"user_id": userID})
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
+	detail := store.AuditDetail(map[string]string{"user_id": userID})
 	err = g.DB.DeleteGrant(r.Context(), userID, instanceID, condition.Revision, &store.AuditEntry{
 		UserID: caller.ID, InstanceID: instanceID, Action: store.AuditInstancesGrantsDelete,
-		Detail: string(detail), IP: middleware.ClientIPFrom(r.Context()).String(),
+		Detail: detail, IP: clientIP(r.Context()),
 	})
 	if err != nil {
 		g.writeMutationError(w, r, err)

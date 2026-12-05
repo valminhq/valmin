@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 
 	"github.com/valminhq/valmin/internal/crypto"
@@ -307,14 +306,11 @@ func (c *Cloner) resealBranchPassword(ctx context.Context, tx *sql.Tx, sourceID,
 // creates the destination row and audits the request in one transaction.
 func (c *Cloner) Submit(ctx context.Context, run *CloneRun) (*store.Job, error) {
 	sourceID, destinationID := run.Source.ID, run.Destination.ID
-	detail, err := json.Marshal(map[string]string{
+	detail := store.AuditDetail(map[string]string{
 		"source_instance_id":      sourceID,
 		"destination_instance_id": destinationID,
 		"destination_name":        run.Destination.Name,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("encode clone audit detail: %w", err)
-	}
 	job, err := c.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindClone, LockKey: jobs.InstanceLockKey(destinationID),
 		LockKeys:   []string{jobs.InstanceLockKey(sourceID)},
@@ -352,7 +348,7 @@ func (c *Cloner) Submit(ctx context.Context, run *CloneRun) (*store.Job, error) 
 			}
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
 				UserID: run.RequestedBy, InstanceID: sourceID, Action: store.AuditInstanceClone,
-				Detail: string(detail), IP: run.AuditIP,
+				Detail: detail, IP: run.AuditIP,
 			}); err != nil {
 				return fmt.Errorf("audit clone submission: %w", err)
 			}

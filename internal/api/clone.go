@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/errcode"
@@ -80,7 +79,7 @@ func (h *Instances) clone(w http.ResponseWriter, r *http.Request) {
 	run := &control.CloneRun{
 		Source: source, Destination: destination,
 		ArchiveID: archiveID, ArchivePath: archivePath, RequestedBy: u.ID,
-		AuditIP: middleware.ClientIPFrom(r.Context()).String(),
+		AuditIP: clientIP(r.Context()),
 	}
 	if around {
 		h.submitStopAndClone(w, r, u, source, run, body.Start)

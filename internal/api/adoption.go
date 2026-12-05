@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
-	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/crypto"
@@ -140,7 +139,7 @@ func (h *Instances) adopt(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	job, err := h.submitAdoption(r.Context(), u.ID, middleware.ClientIPFrom(r.Context()).String(),
+	job, err := h.submitAdoption(r.Context(), u.ID, clientIP(r.Context()),
 		facts, &body, modifiers, envelope)
 	if err != nil {
 		writeAdoptionError(w, r, err)

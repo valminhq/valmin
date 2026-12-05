@@ -253,7 +253,7 @@ func (m *Mods) setLocked(
 	}
 	if err := m.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: action, IP: clientIP(r.Context()),
-		Detail: detailJSON(map[string]string{"full_name": fullName, "version": version}),
+		Detail: store.AuditDetail(map[string]string{"full_name": fullName, "version": version}),
 	}); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return false

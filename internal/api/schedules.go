@@ -591,7 +591,7 @@ func scheduleAudit(
 ) *store.AuditEntry {
 	return &store.AuditEntry{
 		UserID: u.ID, InstanceID: deref(row.InstanceID), Action: action,
-		Detail: detailJSON(detail), IP: clientIP(ctx),
+		Detail: store.AuditDetail(detail), IP: clientIP(ctx),
 	}
 }
 

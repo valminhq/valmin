@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -226,12 +225,8 @@ func (q *ModQueue) installUpdates(
 	if !allowed {
 		return q.drop(ctx, inst.ID, head, "its requester may no longer make it")
 	}
-	audit, err := updateAudit(inst.ID, head.RequestedBy, targets)
-	if err != nil {
-		return err
-	}
 	_, err = q.Installer.Submit(ctx, &manager.InstallSubmission{
-		Instance: inst, RequestedBy: head.RequestedBy, Audit: audit,
+		Instance: inst, RequestedBy: head.RequestedBy, Audit: updateAudit(inst.ID, head.RequestedBy, targets),
 		Payload: &manager.InstallPayload{Updates: targets, Backup: true},
 	})
 	if busy(err) {
@@ -252,7 +247,7 @@ func (q *ModQueue) installUpdates(
 }
 
 // updateAudit is the trail entry of a batched update, the shape POST /mods/updates records.
-func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget) (*store.AuditEntry, error) {
+func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget) *store.AuditEntry {
 	type change struct {
 		FullName string `json:"full_name"`
 		From     string `json:"from"`
@@ -262,14 +257,10 @@ func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget)
 	for i, t := range targets {
 		packages[i] = change{FullName: t.FullName, From: t.FromVersion, To: t.Version}
 	}
-	detail, err := json.Marshal(map[string]any{"packages": packages})
-	if err != nil {
-		return nil, fmt.Errorf("encode audit detail: %w", err)
-	}
 	return &store.AuditEntry{
 		UserID: requestedBy, InstanceID: instanceID,
-		Action: store.AuditInstancesModsUpdate, Detail: string(detail),
-	}, nil
+		Action: store.AuditInstancesModsUpdate, Detail: store.AuditDetail(map[string]any{"packages": packages}),
+	}
 }
 
 // install submits one queued install.
@@ -300,10 +291,7 @@ func (q *ModQueue) uninstall(ctx context.Context, inst *store.Instance, next *st
 	if len(configs) > 0 {
 		detail["configs"] = configs
 	}
-	audit, err := queuedAudit(next, store.AuditInstancesModsUninstall, detail)
-	if err != nil {
-		return false, err
-	}
+	audit := queuedAudit(next, store.AuditInstancesModsUninstall, detail)
 	_, err = q.Installer.SubmitUninstall(ctx, inst, names, configs, next.RequestedBy, audit)
 	return err == nil, err
 }
@@ -327,10 +315,7 @@ func (q *ModQueue) toggle(ctx context.Context, inst *store.Instance, next *store
 	if enable {
 		action = store.AuditInstancesModsEnable
 	}
-	audit, err := queuedAudit(next, action, map[string]string{"full_name": next.FullName})
-	if err != nil {
-		return false, err
-	}
+	audit := queuedAudit(next, action, map[string]string{"full_name": next.FullName})
 	_, err = q.Installer.SubmitToggle(ctx, inst, next.FullName, enable, next.RequestedBy, audit)
 	return err == nil, err
 }
@@ -344,14 +329,10 @@ func refused(err error) bool {
 }
 
 // queuedAudit is a queued change's trail entry, credited to whoever queued it.
-func queuedAudit(next *store.QueuedModInstall, action store.AuditAction, detail any) (*store.AuditEntry, error) {
-	raw, err := json.Marshal(detail)
-	if err != nil {
-		return nil, fmt.Errorf("encode audit detail: %w", err)
-	}
+func queuedAudit(next *store.QueuedModInstall, action store.AuditAction, detail any) *store.AuditEntry {
 	return &store.AuditEntry{
-		UserID: next.RequestedBy, InstanceID: next.InstanceID, Action: action, Detail: string(raw),
-	}, nil
+		UserID: next.RequestedBy, InstanceID: next.InstanceID, Action: action, Detail: store.AuditDetail(detail),
+	}
 }
 
 // drop takes a queued change off the queue without running it, logging why.
@@ -418,7 +399,7 @@ func (q *ModQueue) audit(ctx context.Context, next *store.QueuedModInstall) (*st
 		From     string `json:"from,omitempty"`
 		To       string `json:"to"`
 		Source   string `json:"source"`
-	}{next.FullName, from, next.Version, src})
+	}{next.FullName, from, next.Version, src}), nil
 }
 
 // busy reports a submission refused because another job holds the instance.

@@ -3,7 +3,6 @@ package control
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 
 	"github.com/valminhq/valmin/internal/jobs"
@@ -17,13 +16,10 @@ func SubmitAdoption(
 	row *store.AdoptedInstance,
 	requestedBy, auditIP string,
 ) (*store.Job, error) {
-	detail, err := json.Marshal(map[string]any{
+	detail := store.AuditDetail(map[string]any{
 		"container_id": row.ContainerID, "instance_id": row.ID,
 		"state": row.State, "game_build_id": row.GameBuildID,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("encode adoption audit detail: %w", err)
-	}
 	job, err := engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindAdopt, LockKey: jobs.InstanceLockKey(row.ID),
 		InstanceID: &row.ID, InstanceName: row.Name, RequestedBy: requestedBy,
@@ -34,7 +30,7 @@ func SubmitAdoption(
 			}
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
 				UserID: requestedBy, InstanceID: row.ID, Action: store.AuditInstanceAdopt,
-				Detail: string(detail), IP: auditIP,
+				Detail: detail, IP: auditIP,
 			}); err != nil {
 				return fmt.Errorf("write adoption audit: %w", err)
 			}

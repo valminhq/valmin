@@ -450,12 +450,9 @@ func discordAudit(
 		"via": "discord", "discord_user_id": who.ID, "guild_id": in.GuildID, "channel_id": in.ChannelID,
 	}
 	maps.Copy(fields, detail)
-	raw, err := json.Marshal(fields)
-	if err != nil {
-		raw = nil
-	}
+	raw := store.AuditDetail(fields)
 	return &store.AuditEntry{
-		InstanceID: instanceID, Action: action, ActorName: actorName(in), Detail: string(raw),
+		InstanceID: instanceID, Action: action, ActorName: actorName(in), Detail: raw,
 	}
 }
 

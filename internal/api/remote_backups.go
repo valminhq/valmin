@@ -177,7 +177,7 @@ func (h *RemoteBackups) putDestination(w http.ResponseWriter, r *http.Request) {
 	audit := &store.AuditEntry{
 		UserID: u.ID,
 		Action: store.AuditRemoteBackupsDestinationUpdate,
-		Detail: detailJSON(
+		Detail: store.AuditDetail(
 			map[string]any{"destination_id": d.ID, remoteKindField: d.Kind, "enabled": d.Enabled},
 		),
 		IP: clientIP(r.Context()),

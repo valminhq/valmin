@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -217,12 +216,9 @@ func (s *Sessions) RecordBlockedSignIns(ctx context.Context, username, address s
 	if rec == nil {
 		return false, nil
 	}
-	detail, err := json.Marshal(map[string]string{"username": username, "address": address})
-	if err != nil {
-		return false, fmt.Errorf("encode audit detail: %w", err)
-	}
+	detail := store.AuditDetail(map[string]string{"username": username, "address": address})
 	if err := s.db.WriteAuditLog(ctx, &store.AuditEntry{
-		Action: store.AuditAuthLoginBlocked, Detail: string(detail), IP: address,
+		Action: store.AuditAuthLoginBlocked, Detail: detail, IP: address,
 	}); err != nil {
 		return false, fmt.Errorf("record blocked sign-ins: %w", err)
 	}

@@ -54,7 +54,7 @@ func (inv *Invites) Issue(
 	if err := json.Unmarshal([]byte(permsJSON), &rec.GrantPerms); err != nil {
 		return nil, fmt.Errorf("decode invite perms: %w", err)
 	}
-	detail, err := json.Marshal(struct {
+	detail := store.AuditDetail(struct {
 		InviteID  string           `json:"invite_id"`
 		Instances []string         `json:"instance_ids"`
 		GrantRole *store.GrantRole `json:"grant_role"`
@@ -64,11 +64,8 @@ func (inv *Invites) Issue(
 		InviteID: rec.ID, Instances: instanceIDs, GrantRole: role,
 		Perms: rec.GrantPerms, ExpiresAt: rec.ExpiresAt,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("encode invite audit detail: %w", err)
-	}
 	if err := inv.db.CreateInviteAudited(ctx, &rec, hash, permsJSON, &store.AuditEntry{
-		UserID: createdBy, Action: store.AuditInvitesIssue, Detail: string(detail), IP: ip,
+		UserID: createdBy, Action: store.AuditInvitesIssue, Detail: detail, IP: ip,
 	}); err != nil {
 		return nil, fmt.Errorf("create invite: %w", err)
 	}
@@ -110,12 +107,9 @@ func (inv *Invites) Redeem(
 	}
 	now := time.Now()
 	userID := store.NewID()
-	detail, err := json.Marshal(map[string]string{"invite_id": matched.ID, "target_user_id": userID})
-	if err != nil {
-		return nil, nil, fmt.Errorf("encode invite redemption audit detail: %w", err)
-	}
+	detail := store.AuditDetail(map[string]string{"invite_id": matched.ID, "target_user_id": userID})
 	audit := &store.AuditEntry{
-		UserID: userID, Action: store.AuditInvitesRedeem, Detail: string(detail), IP: ip,
+		UserID: userID, Action: store.AuditInvitesRedeem, Detail: detail, IP: ip,
 	}
 	if err := inv.db.RedeemInviteToUser(ctx, &matched.Invite, userID, username, hash, now, audit); err != nil {
 		if errors.Is(err, store.ErrInviteNotLive) {
@@ -131,12 +125,9 @@ func (inv *Invites) Redeem(
 // Revoke marks an invite dead. Revoking one that is already dead is a no-op, not an error
 // — 09 §5's own liveness check already treats it as gone either way.
 func (inv *Invites) Revoke(ctx context.Context, id, actorID, ip string) error {
-	detail, err := json.Marshal(map[string]string{"invite_id": id})
-	if err != nil {
-		return fmt.Errorf("encode invite revocation audit detail: %w", err)
-	}
+	detail := store.AuditDetail(map[string]string{"invite_id": id})
 	if err := inv.db.RevokeInviteAudited(ctx, id, time.Now(), &store.AuditEntry{
-		UserID: actorID, Action: store.AuditInvitesRevoke, Detail: string(detail), IP: ip,
+		UserID: actorID, Action: store.AuditInvitesRevoke, Detail: detail, IP: ip,
 	}); err != nil {
 		return fmt.Errorf("revoke invite %s: %w", id, err)
 	}
