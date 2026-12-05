@@ -1,5 +1,6 @@
 // Package contracttest writes the JSON fixtures the web build checks its API types against, and
-// fails a Go test when a fixture no longer matches what the daemon sends.
+// fails a Go test when a fixture no longer matches what the daemon sends. The tests are the only
+// writer, under make contract. One fixture, notifications.json, also ships: the app reads it.
 package contracttest
 
 import (
