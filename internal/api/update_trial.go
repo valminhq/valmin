@@ -193,6 +193,9 @@ type updateTestView struct {
 	ApplyBlocker *string `json:"apply_blocker"`
 	// ModChanges are the packages the copy runs at a newer version than the server.
 	ModChanges []testModChange `json:"mod_changes"`
+	// Modded is whether the server runs the mod framework. A copy of a server without it has no
+	// mod load to check, and its test is judged by its world loading.
+	Modded bool `json:"modded"`
 	// Failed and NotSeen are the copy's load verification, empty until it has booted.
 	Failed     []failedModView `json:"failed"`
 	NotSeen    []string        `json:"not_seen"`
@@ -237,6 +240,12 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 		CopyID: testCopy.ID, CopyName: testCopy.Name, CopyState: testCopy.State, CopyPort: testCopy.BasePort,
 		CopyMemLimit: testCopy.MemLimitMB, CopyCPULimit: testCopy.CPULimit, Branch: inst.GameBranch,
 		ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+	}
+	if modded, err := instance.HasDoorstop(inst.DataDir); err == nil {
+		view.Modded = modded
+	} else {
+		slog.WarnContext(r.Context(), "could not tell whether the server is modded",
+			slog.String("instance_id", inst.ID), slog.Any("error", err))
 	}
 	blocker := h.ctl.UpdateTester.ApplyBlocker(r.Context(), inst, testCopy)
 	view.Applicable = blocker == nil

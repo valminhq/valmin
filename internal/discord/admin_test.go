@@ -254,6 +254,10 @@ func TestAnUpdateTestReportsHowTheModsLoaded(t *testing.T) {
 				"The updates were not applied. `/update apply` installs them anyway, or `/update discard` removes the copy.",
 		},
 		{
+			"no mods", false, newer, &control.TestVerdict{NoMods: true},
+			" Game build 100 → 200. Its world loaded; the server has no mods to check. `/update apply` installs them.",
+		},
+		{
 			"nothing newer", false,
 			control.TestChanges{SourceBuildID: "200", CopyBuildID: "200"},
 			loaded,

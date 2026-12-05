@@ -637,8 +637,11 @@ that moved to another version, with a **Changelog** under it (see
 [Read what changed in a mod](#read-what-changed-in-a-mod)). Mods the loader said it could
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is
 reported as not checked rather than as a success, and one whose loader had not finished
-when it was read is reported with the count so far. The test job's last line says the
-same, and also names enabled mods the loader said nothing about.
+when it was read is reported with the count so far. A copy of a server without mods has no
+loader to read: its test passes only when the copy logs that its world loaded within the
+ready timeout, 3 minutes by default, and is still running. A copy of a modded server that
+lost its mod framework in the update fails its test. The test job's last line says the same,
+and also names enabled mods the loader said nothing about.
 
 - **Apply to the server** stops the original with its world saved if it is running,
   backs up the world, installs the game build and mod versions the copy runs, starts the

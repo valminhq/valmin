@@ -247,6 +247,11 @@ func (t *UpdateTester) trial(
 	fail := func(what string, err error) (*store.Instance, error) {
 		return nil, &phaseError{what: what, err: err}
 	}
+	// Read from the server, not the copy: an update can drop a framework placed by hand.
+	modded, err := instance.HasDoorstop(src.DataDir)
+	if err != nil {
+		return fail("check whether the server is modded", err)
+	}
 	spec.Progress(5, "copying the server")
 	copyInst, err := t.cloneForTest(ctx, jh, src, spec.CopyID, spec.RequestedBy)
 	if err != nil {
@@ -272,18 +277,71 @@ func (t *UpdateTester) trial(
 	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
 		return fail("start the copy", err)
 	}
-	// The mod loader finishes before the world loads, so its log is whole only after this.
 	spec.Progress(85, "waiting for the copy's world to load")
-	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{
-		Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
-	}); err != nil && !errors.Is(err, errStepSkipped) {
-		return fail("wait for the copy to load", err)
-	}
-	// The wait skips a copy that already stopped, which must fail the test, not pass it.
-	if err := t.Chainer.requireState(ctx, copyInst.ID, instance.StateRunning); err != nil {
-		return fail("check the copy is still running", err)
+	if failed := t.awaitCopy(ctx, jh, copyInst.ID, modded); failed != nil {
+		return nil, failed
 	}
 	return copyInst, nil
+}
+
+// awaitCopy waits for the started copy copyID to load its world, and fails it unless it is still
+// running. A copy of a modded server must still carry the mod framework, and its loader log is
+// judged afterwards, so a late ready line only warns. A copy of a server without mods has no
+// loader log, so its ready line is the whole test and a late one fails it.
+func (t *UpdateTester) awaitCopy(ctx context.Context, jh *jobs.Handle, copyID string, modded bool) *phaseError {
+	copyInst, err := t.Chainer.fresh(ctx, copyID)
+	if err != nil {
+		return &phaseError{what: "read the copy", err: err}
+	}
+	if modded {
+		// The mod loader finishes before the world loads, so its log is whole only after this.
+		if err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, ""), &ChainStep{
+			Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
+		}); err != nil && !errors.Is(err, errStepSkipped) {
+			return &phaseError{what: "wait for the copy to load", err: err}
+		}
+	} else if err := t.awaitReady(ctx, jh, copyInst); err != nil {
+		return &phaseError{what: "wait for the copy's world to load", err: err}
+	}
+	// A wait skips a copy that already stopped, which must fail the test, not pass it.
+	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
+		return &phaseError{what: "check the copy is still running", err: err}
+	}
+	if !modded {
+		return nil
+	}
+	kept, err := instance.HasDoorstop(copyInst.DataDir)
+	switch {
+	case err != nil:
+		return &phaseError{what: "check the copy is still modded", err: err}
+	case !kept:
+		return &phaseError{
+			what: "check the copy is still modded",
+			err:  errors.New("the update removed the mod framework from the copy"),
+		}
+	}
+	return nil
+}
+
+// awaitReady waits up to ReadyTimeout for copyInst to log that its world loaded, and fails when it
+// does not. A cancel request ends the wait.
+func (t *UpdateTester) awaitReady(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) error {
+	if copyInst.ContainerID == nil {
+		return errors.New("the copy has no container")
+	}
+	waitCtx, release := cancelOnRequest(ctx, jh)
+	defer release()
+	ready, err := t.Streams.AwaitReady(waitCtx, *copyInst.ContainerID, t.ReadyTimeout)
+	switch {
+	case ctx.Err() == nil && waitCtx.Err() != nil:
+		return jobs.ErrCancelRequested
+	case err != nil:
+		return err
+	case !ready:
+		return fmt.Errorf("it did not log that its world loaded within %s", t.ReadyTimeout)
+	}
+	jh.Log("the copy's world loaded")
+	return nil
 }
 
 // finishTest runs once an update test of the server srcID started by origin has finished, with
@@ -545,6 +603,8 @@ func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyID s
 	switch {
 	case err != nil:
 		return "the copy started; its mods could not be checked: " + err.Error()
+	case verdict.NoMods:
+		return "the copy started and its world loaded; it has no mods to check"
 	case verdict.Load == nil:
 		return "the copy started; the mod loader wrote no log, so no mod was checked"
 	}
@@ -560,6 +620,9 @@ func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyID s
 
 // TestVerdict is what a test copy's mod loader said about the copy's enabled mods.
 type TestVerdict struct {
+	// NoMods is a copy without the mod framework: there is no mod load to check, and its test is
+	// judged by the copy reporting ready and staying up.
+	NoMods bool
 	// Load is the loader's last run, nil when the copy wrote no loader log.
 	Load *instance.PluginLoad
 	// Failed are the enabled packages the loader said it could not load.
@@ -578,6 +641,9 @@ type FailedMod struct {
 // count it did not keep. An unfinished run reports only itself and its failures so far, since
 // the rest are still to come. Empty means every mod loaded.
 func (v *TestVerdict) Problems() []string {
+	if v.NoMods {
+		return nil
+	}
 	if v.Load == nil {
 		return []string{"the mod loader wrote no log, so no mod was checked"}
 	}
@@ -604,8 +670,16 @@ func (v *TestVerdict) Problems() []string {
 	return problems
 }
 
-// Verify reads what testCopy's mod loader said about each of its enabled mods.
+// Verify reads what testCopy's mod loader said about each of its enabled mods. A copy without the
+// mod framework has nothing to read and gets a NoMods verdict.
 func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*TestVerdict, error) {
+	modded, err := instance.HasDoorstop(testCopy.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("check whether %s is modded: %w", testCopy.Name, err)
+	}
+	if !modded {
+		return &TestVerdict{NoMods: true}, nil
+	}
 	load, err := instance.ReadPluginLoad(testCopy.DataDir, t.Streams.Patterns())
 	if err != nil {
 		return nil, fmt.Errorf("read the mod loader log of %s: %w", testCopy.Name, err)

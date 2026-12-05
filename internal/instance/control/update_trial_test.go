@@ -1,13 +1,18 @@
 package control
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/mods/source"
+	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -170,6 +175,7 @@ func TestVerdictProblems(t *testing.T) {
 	}{
 		{"every mod loaded", TestVerdict{Load: done(2)}, 0},
 		{"no loader log", TestVerdict{}, 1},
+		{"no mod framework, so nothing to check", TestVerdict{NoMods: true}, 0},
 		{"loader not finished", TestVerdict{Load: &instance.PluginLoad{Declared: 0}}, 1},
 		{
 			"loader not finished, with packages still to come",
@@ -216,6 +222,8 @@ func TestApplyDecision(t *testing.T) {
 		{"server busy", clean, instance.StateStopping, &none, false},
 		{"loader not finished", unfinished, instance.StateStopped, nil, false},
 		{"mods not checked", nil, instance.StateStopped, nil, false},
+		{"no mods and stopped", &TestVerdict{NoMods: true}, instance.StateStopped, nil, true},
+		{"no mods, players on", &TestVerdict{NoMods: true}, instance.StateRunning, &one, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -258,5 +266,103 @@ func TestSubmitCloneTakesTheNextNameWhenOneIsTaken(t *testing.T) {
 	}
 	if want := "inst-a update test 2"; run.Destination.Name != want {
 		t.Errorf("copy named %q, want %q", run.Destination.Name, want)
+	}
+}
+
+// TestVerifyOfACopyWithoutModsHasNothingToCheck asserts a copy without the mod framework is judged
+// by its boot alone: its verdict carries no loader problems, while a copy with the framework and
+// no loader log still has one.
+func TestVerifyOfACopyWithoutModsHasNothingToCheck(t *testing.T) {
+	w := newWorld(t)
+	seedInstance(t, w, string(instance.StateRunning))
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	verdict, err := w.c.UpdateTester.Verify(t.Context(), inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !verdict.NoMods || len(verdict.Problems()) != 0 {
+		t.Errorf("verdict without mods = %+v, problems %q; want NoMods and none", verdict, verdict.Problems())
+	}
+
+	doorstop := filepath.Join(inst.DataDir, "server", "doorstop_libs", "libdoorstop_x64.so")
+	if err := os.MkdirAll(filepath.Dir(doorstop), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(doorstop, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	verdict, err = w.c.UpdateTester.Verify(t.Context(), inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict.NoMods || len(verdict.Problems()) == 0 {
+		t.Errorf("verdict with the framework and no log = %+v, want a problem", verdict)
+	}
+}
+
+// inJob runs fn inside a job of its own, so code that needs a job handle can be tested alone, and
+// returns what fn returned.
+func inJob(t *testing.T, w *world, fn func(ctx context.Context, jh *jobs.Handle) error) error {
+	t.Helper()
+	got := make(chan error, 1)
+	job, err := w.c.Chainer.Engine.Submit(t.Context(), &jobs.Spec{
+		Kind: jobs.KindChain, LockKey: "test:" + store.NewID(), Payload: struct{}{},
+	}, func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+		got <- fn(ctx, jh)
+		return jobs.Outcome{Status: jobs.StatusSucceeded}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitJob(t, w, job.ID)
+	return <-got
+}
+
+// TestAwaitCopy asserts a copy of a server without mods fails unless it logs that its world
+// loaded, and a copy of a modded server is left to its loader verdict unless the update removed
+// its mod framework.
+func TestAwaitCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		ready         bool
+		serverModded  bool
+		copyKeepsMods bool
+		ok            bool
+	}{
+		{"no mods, ready", true, false, false, true},
+		{"no mods, never ready", false, false, false, false},
+		{"modded, never ready, framework kept", false, true, true, true},
+		{"modded, ready, framework removed", true, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			if tc.ready {
+				w.fake.OnStart = func(c *runtime.FakeContainer) { c.Stdout("Game server connected\n") }
+			}
+			seedInstance(t, w, string(instance.StateRunning))
+			if tc.copyKeepsMods {
+				doorstop := filepath.Join(instance.DataDir(w.cfg.Data.HostRoot, seededInstanceID),
+					"server", "doorstop_libs", "libdoorstop_x64.so")
+				if err := os.MkdirAll(filepath.Dir(doorstop), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(doorstop, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+				if failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.serverModded); failed != nil {
+					return failed
+				}
+				return nil
+			})
+			if (err == nil) != tc.ok {
+				t.Errorf("awaitCopy = %v, want ok %v", err, tc.ok)
+			}
+		})
 	}
 }
