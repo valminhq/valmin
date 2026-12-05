@@ -27,6 +27,8 @@ CREATE TABLE mod_versions (
     dependencies TEXT NOT NULL,
     download_url TEXT NOT NULL,
     file_size    INTEGER,
+    -- When the registry published the version, null when it did not say.
+    published_at TIMESTAMP,
     PRIMARY KEY (full_name, source, version)
 );
 

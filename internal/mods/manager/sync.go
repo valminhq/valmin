@@ -249,7 +249,8 @@ func ToStoreRows(p *thunderstore.Package, src source.Source) (store.ModPackage, 
 	}
 
 	versions := make([]store.ModVersion, 0, len(p.Versions))
-	for _, v := range p.Versions {
+	for i := range p.Versions {
+		v := &p.Versions[i]
 		deps, err := json.Marshal(v.Dependencies)
 		if err != nil {
 			return store.ModPackage{}, nil,
@@ -258,6 +259,7 @@ func ToStoreRows(p *thunderstore.Package, src source.Source) (store.ModPackage, 
 		versions = append(versions, store.ModVersion{
 			FullName: p.FullName, Source: src, Version: v.VersionNumber,
 			DependenciesJSON: string(deps), DownloadURL: v.DownloadURL, FileSize: v.FileSize,
+			PublishedAt: v.DateCreated.Time,
 		})
 	}
 	return row, versions, nil

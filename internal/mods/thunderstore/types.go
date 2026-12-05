@@ -1,6 +1,11 @@
 package thunderstore
 
-import "github.com/valminhq/valmin/internal/mods/semver"
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/valminhq/valmin/internal/mods/semver"
+)
 
 // Package is one community package from the v1 listing. Fields the panel never reads are left
 // undecoded, which encoding/json ignores silently.
@@ -28,6 +33,23 @@ type Version struct {
 	DownloadURL   string   `json:"download_url"`
 	Downloads     int64    `json:"downloads"`
 	FileSize      int64    `json:"file_size"`
+	// DateCreated is when the registry published this version.
+	DateCreated Timestamp `json:"date_created"`
+}
+
+// Timestamp is an RFC 3339 time from a registry. One that is missing or malformed decodes as
+// the zero time rather than an error, so a bad date never stops a registry's sync.
+type Timestamp struct{ time.Time }
+
+// UnmarshalJSON reads an RFC 3339 string, leaving t zero for anything else.
+func (t *Timestamp) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		if parsed, err := time.Parse(time.RFC3339, s); err == nil {
+			t.Time = parsed.UTC()
+		}
+	}
+	return nil
 }
 
 // Latest returns the version with the highest version_number (03 §6.2), never simply
@@ -42,7 +64,8 @@ func (p *Package) Latest() (Version, bool) {
 	var best Version
 	var bestParsed semver.Version
 	found := false
-	for _, v := range p.Versions {
+	for i := range p.Versions {
+		v := &p.Versions[i]
 		parsed, ok := semver.ParseVersion(v.VersionNumber)
 		if !ok {
 			continue
@@ -56,7 +79,7 @@ func (p *Package) Latest() (Version, bool) {
 		case semver.Compare(parsed, bestParsed) <= 0:
 			continue
 		}
-		best, bestParsed, found = v, parsed, true
+		best, bestParsed, found = *v, parsed, true
 	}
 	if found {
 		return best, true
@@ -73,8 +96,8 @@ func (p *Package) Latest() (Version, bool) {
 // site shows, since the v1 listing carries no package-level total of its own.
 func (p *Package) TotalDownloads() int64 {
 	var total int64
-	for _, v := range p.Versions {
-		total += v.Downloads
+	for i := range p.Versions {
+		total += p.Versions[i].Downloads
 	}
 	return total
 }

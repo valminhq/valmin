@@ -69,6 +69,13 @@ func TestSyncDecodesTheRealCapture(t *testing.T) {
 	if withDeps == 0 {
 		t.Error("no decoded package carried a non-empty dependency list")
 	}
+
+	// Each version's publication time, which the capture's first version gives to the microsecond.
+	want := time.Date(2025, 9, 9, 11, 16, 45, 685746000, time.UTC)
+	if got := pkgs[0].Versions[0].DateCreated; !got.Equal(want) {
+		t.Errorf("%s %s date_created = %v, want %v",
+			pkgs[0].FullName, pkgs[0].Versions[0].VersionNumber, got, want)
+	}
 }
 
 // TestSyncMapsFieldsNotCopiesThem is F7: mod_packages has no top-level namespace or
