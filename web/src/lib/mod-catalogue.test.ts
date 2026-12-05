@@ -13,9 +13,10 @@ import {
 	type InstalledFilter
 } from './mod-catalogue';
 import type { InstalledMod, ModSummary, QueuedMod, RegistryStatus } from '#lib/api/mods.js';
+import { installedMod } from '#lib/testing/daemon.js';
 
 const listing = { source: 'hexium', latest_version: '1.0.0' } as ModSummary;
-const installed = { source: 'thunderstore', version: '2.0.0', update_version: '' } as InstalledMod;
+const installed = installedMod({ version: '2.0.0' });
 
 describe('mod offers', () => {
 	it('identifies another registry instead of offering an update or claiming its bytes are installed', () => {
@@ -65,6 +66,7 @@ describe('installed update targets', () => {
 		};
 		expect(installedUpdateTarget(mod)).toEqual({
 			full_name: 'Author-Mod',
+			namespace: 'Author',
 			name: 'Mod',
 			source: 'thunderstore',
 			latest_version: '3.0.0',
@@ -84,21 +86,7 @@ describe('installed update targets', () => {
 	});
 });
 
-/** An installed mod, enabled and loaded, with no update known. */
-function mod(overrides: Partial<InstalledMod> = {}): InstalledMod {
-	return {
-		full_name: 'Author-Farming',
-		name: 'Farming',
-		source: 'thunderstore',
-		installed_as: 'explicit',
-		enabled: true,
-		update_version: '',
-		is_deprecated: false,
-		not_indexed: false,
-		load_status: 'loaded',
-		...overrides
-	} as InstalledMod;
-}
+const mod = installedMod;
 
 describe('the installed mods list', () => {
 	it.each<[string, InstalledMod[], string]>([
@@ -210,7 +198,7 @@ describe('change wording', () => {
 });
 
 describe('enabledAfterQueue', () => {
-	const mod = { full_name: 'A', enabled: true } as InstalledMod;
+	const mod = installedMod({ full_name: 'A' });
 	const queued = (full_name: string, action: QueuedMod['action']) =>
 		({ full_name, action }) as QueuedMod;
 	it.each([

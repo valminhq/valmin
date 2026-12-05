@@ -4,18 +4,18 @@ import type { Job } from './types';
 import type { Socket } from '#lib/socket/client.js';
 import type { ServerMessage } from '#lib/socket/messages.js';
 import { flush } from '#lib/testing/interact.js';
+import { job as jobRow } from '#lib/testing/daemon.js';
 
 function job(status: Job['status'], progress = 0): Job {
-	return {
+	return jobRow({
 		job_id: 'job-1',
 		kind: 'provision',
 		status,
 		progress,
 		message: '',
 		instance_id: 'inst-a',
-		scheduled: false,
 		created_at: '2026-08-31T00:00:00Z'
-	};
+	});
 }
 
 describe('merge', () => {

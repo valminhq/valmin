@@ -9,7 +9,7 @@ import {
 	conditionDetail
 } from '#lib/conditions.js';
 import { session } from '#lib/state/session.svelte.js';
-import type { User } from '#lib/api/types.js';
+import { user } from '#lib/testing/daemon.js';
 
 function item(kind: InboxKind, over: Partial<InboxItem> = {}): InboxItem {
 	return {
@@ -116,7 +116,7 @@ describe('conditionAge', () => {
 
 describe('conditionDetail', () => {
 	it("shows the last archive on the viewer's clock, not the daemon's UTC", () => {
-		session.user = { timezone: 'Asia/Tokyo', hour_cycle: 'h23', date_order: 'ymd' } as User;
+		session.user = user({ timezone: 'Asia/Tokyo', hour_cycle: 'h23', date_order: 'ymd' });
 		try {
 			const stale = item('stale_backup', { detail: { Last: '2026-09-20T12:05:00Z' } });
 			expect(conditionDetail(stale)).toBe('last archive 2026-09-20, 21:05');

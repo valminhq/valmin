@@ -1,10 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { InstalledMod } from '#lib/api/mods.js';
 import type { SavedSetup } from '#lib/api/setups.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, job, permissions } from '#lib/testing/daemon.js';
+import { instance, job, permissions, installedMod, savedSetup } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import LastModChange from './last-mod-change.svelte';
@@ -12,27 +11,21 @@ import LastModChange from './last-mod-change.svelte';
 const mod = { full_name: 'Author-Plugin', source: 'thunderstore', enabled: true } as const;
 
 function setup(overrides: Partial<SavedSetup>): SavedSetup {
-	return {
+	return savedSetup({
 		id: 'auto-1',
 		name: 'Before updating Author-Plugin',
 		created_at: '2026-11-23T10:00:00Z',
 		created_by: 'sam',
 		game_build_id: '100',
 		world_name: 'World',
-		config_tree: true,
-		configs_truncated: false,
 		automatic: true,
-		light: false,
-		world_pending: false,
 		mods: [{ ...mod, version: '1.0.0', side: 'unknown', locked: false, installed_as: 'explicit' }],
 		configs_digest: 'd',
-		world_backups_count: 0,
-		world_backups_newest_at: null,
 		...overrides
-	};
+	});
 }
 
-const installed = [{ ...mod, version: '2.0.0' }] as InstalledMod[];
+const installed = [installedMod({ ...mod, version: '2.0.0' })];
 
 const daemon = useDaemon();
 
@@ -78,7 +71,7 @@ describe('LastModChange', () => {
 		daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [setup({})] }));
 		render(LastModChange, {
 			instance: server,
-			installed: [{ ...mod, version: '1.0.0' }] as InstalledMod[]
+			installed: [installedMod({ ...mod, version: '1.0.0' })]
 		});
 		await vi.waitFor(() =>
 			expect(daemon.requests('GET', '/instances/inst-a/setups')).toHaveLength(1)

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Invite } from '#lib/api/admin.js';
 import type { GrantPage } from '#lib/api/grants.js';
 import type { User } from '#lib/api/types.js';
-import { instance } from '#lib/testing/daemon.js';
+import { instance, user as userRow } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
@@ -21,19 +21,7 @@ const at = (offset: number) => new Date(Date.now() + offset).toISOString();
 const shown = (iso: string) => formatInstant(iso);
 
 function user(id: string, username: string): User {
-	return {
-		id,
-		username,
-		role: 'member',
-		disabled: false,
-		owner: false,
-		created_at: '2026-09-01T00:00:00Z',
-		last_login_at: null,
-		password_change_required: false,
-		timezone: '',
-		hour_cycle: '',
-		date_order: ''
-	};
+	return userRow({ id, username });
 }
 
 function invite(id: string, overrides: Partial<Invite> = {}): Invite {

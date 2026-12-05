@@ -7,24 +7,13 @@ import { hasUnsaved } from '#lib/state/dirty.svelte.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
+import { user } from '#lib/testing/daemon.js';
 
 vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const daemon = useDaemon();
 
-const ada: User = {
-	id: 'u-1',
-	username: 'ada',
-	role: 'admin',
-	disabled: false,
-	owner: true,
-	created_at: '2026-09-01T00:00:00Z',
-	last_login_at: null,
-	password_change_required: false,
-	timezone: '',
-	hour_cycle: '',
-	date_order: ''
-};
+const ada = user({ id: 'u-1', role: 'admin', owner: true });
 
 beforeEach(() => {
 	session.user = ada;

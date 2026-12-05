@@ -35,7 +35,15 @@ import type {
 	StreamResetMessage,
 	SubscribedMessage
 } from '#lib/socket/messages.js';
-import { backup, instance, job } from '#lib/testing/daemon.js';
+import {
+	backup,
+	grant,
+	installedMod,
+	instance,
+	job,
+	savedSetup,
+	user
+} from '#lib/testing/daemon.js';
 import api from './contract/api.json';
 import authz from './contract/authz.json';
 import errcode from './contract/errcode.json';
@@ -183,7 +191,11 @@ describe('screen test builders', () => {
 	it.each([
 		['instance', instance(), v.instance.full],
 		['job', job(), v.job.full],
-		['backup', backup(), v.backup.full]
+		['backup', backup(), v.backup.full],
+		['user', user(), v.user.full],
+		['grant', grant(), v.grant.full],
+		['installed mod', installedMod(), v.installed_mod.full],
+		['saved setup', savedSetup(), v.setup_detail.full]
 	])('%s carries only keys the daemon sends', (_name, built, full) => {
 		expect(Object.keys(built).filter((key) => !(key in full))).toEqual([]);
 	});

@@ -8,25 +8,20 @@ import {
 	removalNote
 } from '#lib/backup-points.js';
 import { formatInstant } from '#lib/format.js';
+import { backup } from '#lib/testing/daemon.js';
 
 function archive(id: string, createdAt: string, consistent: boolean): Backup {
-	return {
+	return backup({
 		id,
 		instance_id: 'one',
 		size_bytes: 1,
 		sha256: '',
 		world_name: 'World',
-		trigger: 'manual',
 		consistent,
 		created_at: createdAt,
-		confirmed_at: null,
 		filename: `${id}.tar.gz`,
-		prunes_next: false,
-		world_bytes: null,
-		world_attention: [],
-		kept_for_setup: false,
-		mods_match_current: null
-	};
+		world_bytes: null
+	});
 }
 
 describe('recoveryPoints', () => {

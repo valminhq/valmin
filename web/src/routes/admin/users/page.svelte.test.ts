@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Grant, GrantPage, GrantRole } from '#lib/api/grants.js';
 import type { Role, User } from '#lib/api/types.js';
-import { envelope, instance } from '#lib/testing/daemon.js';
+import { envelope, instance, user as userRow, grant as grantRow } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { choose, click, text } from '#lib/testing/interact.js';
 import Page from './+page.svelte';
@@ -11,33 +11,11 @@ const daemon = useDaemon();
 let users: User[];
 
 function user(id: string, username: string, overrides: Partial<User> = {}): User {
-	return {
-		id,
-		username,
-		role: 'member',
-		disabled: false,
-		owner: false,
-		created_at: '2026-09-01T00:00:00Z',
-		last_login_at: null,
-		password_change_required: false,
-		timezone: '',
-		hour_cycle: '',
-		date_order: '',
-		...overrides
-	};
+	return userRow({ id, username, ...overrides });
 }
 
 function grant(userId: string, instanceId: string, role: GrantRole): Grant {
-	return {
-		user_id: userId,
-		instance_id: instanceId,
-		role,
-		perms: [],
-		granted_by: 'u-root',
-		granted_at: '2026-09-01T00:00:00Z',
-		expires_at: null,
-		etag: '"v1"'
-	};
+	return grantRow({ user_id: userId, instance_id: instanceId, role });
 }
 
 const grantPage = (items: Grant[]): Response =>

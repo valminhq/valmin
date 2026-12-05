@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { User } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { envelope } from '#lib/testing/daemon.js';
+import { envelope, user } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click } from '#lib/testing/interact.js';
 import { goto } from '$app/navigation';
@@ -13,19 +12,7 @@ vi.mock('#lib/socket/index.svelte.js', () => import('#lib/testing/socket.js'));
 
 const daemon = useDaemon();
 
-const ada: User = {
-	id: 'u-1',
-	username: 'ada',
-	role: 'admin',
-	disabled: false,
-	owner: true,
-	created_at: '2026-09-01T00:00:00Z',
-	last_login_at: null,
-	password_change_required: false,
-	timezone: '',
-	hour_cycle: '',
-	date_order: ''
-};
+const ada = user({ id: 'u-1', role: 'admin', owner: true });
 
 beforeEach(() => {
 	session.user = ada;
