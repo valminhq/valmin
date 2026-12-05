@@ -1,5 +1,79 @@
 {
   "views": {
+    "alert_rule": {
+      "full": {
+        "id": "x",
+        "instance_id": "x",
+        "condition_kind": "x",
+        "params": {
+          "crash_count": 1,
+          "crash_window_seconds": 1,
+          "stuck_after_seconds": 1,
+          "stale_factor": 1.5,
+          "hidden_fields": [
+            "x"
+          ],
+          "timezone": "x",
+          "template": "x",
+          "layout": "x",
+          "hide_link": true,
+          "hide_time": true,
+          "color": "x"
+        },
+        "quiet_start_minutes": 1,
+        "quiet_end_minutes": 1,
+        "quiet_timezone": "x",
+        "enabled": true,
+        "webhook_ids": [
+          "x"
+        ],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      "zero": {
+        "id": "",
+        "instance_id": null,
+        "condition_kind": "",
+        "params": {},
+        "quiet_start_minutes": null,
+        "quiet_end_minutes": null,
+        "quiet_timezone": null,
+        "enabled": false,
+        "webhook_ids": [],
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    },
+    "audit": {
+      "full": {
+        "id": "x",
+        "user_id": "x",
+        "actor": "x",
+        "instance_id": "x",
+        "instance": "x",
+        "action": "x",
+        "detail": "x",
+        "ip": "x",
+        "outcome": "x",
+        "job_id": "x",
+        "job_error": "x",
+        "created_at": "x"
+      },
+      "zero": {
+        "id": "",
+        "user_id": null,
+        "actor": null,
+        "instance_id": null,
+        "instance": null,
+        "action": "",
+        "detail": null,
+        "ip": null,
+        "outcome": null,
+        "job_id": null,
+        "job_error": null,
+        "created_at": "0001-01-01T00:00:00.000000000Z"
+      }
+    },
     "backup": {
       "full": {
         "id": "x",
@@ -51,6 +125,259 @@
         "world_attention": [],
         "kept_for_setup": false,
         "mods_match_current": null
+      }
+    },
+    "capabilities": {
+      "full": {
+        "command_channel": "x",
+        "detected": true,
+        "allowed_commands": [
+          "x"
+        ],
+        "allowed_actions": [
+          ""
+        ],
+        "world_tools": {
+          "upgrade_world": true,
+          "fresh_world": true
+        },
+        "valmin_eye": "x",
+        "packages": {
+          "rcon": "x",
+          "upgrade_world": "x",
+          "fresh_world": "x"
+        }
+      },
+      "zero": {
+        "command_channel": "",
+        "detected": false,
+        "allowed_commands": [],
+        "allowed_actions": [],
+        "world_tools": {
+          "upgrade_world": false,
+          "fresh_world": false
+        },
+        "valmin_eye": null,
+        "packages": {
+          "rcon": "",
+          "upgrade_world": "",
+          "fresh_world": ""
+        }
+      }
+    },
+    "config_file": {
+      "full": {
+        "file": "x",
+        "plugin": "x",
+        "size_bytes": 1,
+        "dir": "x",
+        "installed_mods": [
+          "x"
+        ],
+        "portable": true,
+        "mod_replaced_edits": {
+          "mod": "x",
+          "version": "x",
+          "created_at": "0001-01-01T00:00:00Z"
+        }
+      },
+      "zero": {
+        "file": "",
+        "plugin": "",
+        "size_bytes": 0,
+        "dir": "",
+        "installed_mods": [],
+        "portable": false,
+        "mod_replaced_edits": null
+      }
+    },
+    "config_revision": {
+      "full": {
+        "id": "x",
+        "created_at": "0001-01-01T00:00:00Z",
+        "source": "x",
+        "user": "x",
+        "mod": "x",
+        "from_version": "x",
+        "to_version": "x",
+        "replaced_edits": true,
+        "baseline": true,
+        "size_bytes": 1
+      },
+      "zero": {
+        "id": "",
+        "created_at": "0001-01-01T00:00:00Z",
+        "source": "",
+        "user": null,
+        "mod": null,
+        "from_version": null,
+        "to_version": null,
+        "replaced_edits": false,
+        "baseline": false,
+        "size_bytes": 0
+      }
+    },
+    "delivery": {
+      "full": {
+        "id": "x",
+        "webhook_id": "x",
+        "event_id": "x",
+        "event_kind": "x",
+        "instance_id": "x",
+        "rule_id": "x",
+        "status": "x",
+        "attempts": 1,
+        "last_error": "x",
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      "zero": {
+        "id": "",
+        "webhook_id": "",
+        "event_id": "",
+        "event_kind": "",
+        "instance_id": null,
+        "rule_id": null,
+        "status": "",
+        "attempts": 0,
+        "last_error": null,
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    },
+    "discord": {
+      "full": {
+        "configured": true,
+        "enabled": true,
+        "links": [
+          {
+            "id": "x",
+            "guild_id": "x",
+            "channel_id": "x",
+            "allow_start": true,
+            "instance_ids": [
+              "x"
+            ]
+          }
+        ],
+        "admin_ids": [
+          "x"
+        ],
+        "timezone": "x",
+        "status": {
+          "state": "x",
+          "bot_name": "x",
+          "application_id": "x",
+          "error": "x"
+        },
+        "invite_url": "x"
+      },
+      "zero": {
+        "configured": false,
+        "enabled": false,
+        "links": [],
+        "admin_ids": [],
+        "timezone": "",
+        "status": {
+          "state": ""
+        }
+      }
+    },
+    "grant": {
+      "full": {
+        "user_id": "x",
+        "instance_id": "x",
+        "role": "x",
+        "perms": [
+          "x"
+        ],
+        "granted_by": "x",
+        "granted_at": "0001-01-01T00:00:00Z",
+        "expires_at": "0001-01-01T00:00:00Z",
+        "etag": "x"
+      },
+      "zero": {
+        "user_id": "",
+        "instance_id": "",
+        "role": "",
+        "perms": [],
+        "granted_by": null,
+        "granted_at": "0001-01-01T00:00:00Z",
+        "expires_at": null,
+        "etag": ""
+      }
+    },
+    "inbox_item": {
+      "full": {
+        "kind": "x",
+        "severity": "x",
+        "instance_id": "x",
+        "instance_name": "x",
+        "since_at": "0001-01-01T00:00:00Z",
+        "detail": {
+          "x": "x"
+        }
+      },
+      "zero": {
+        "kind": "",
+        "severity": "",
+        "instance_id": null,
+        "since_at": "0001-01-01T00:00:00Z"
+      }
+    },
+    "installed_mod": {
+      "full": {
+        "full_name": "x",
+        "source": "x",
+        "namespace": "x",
+        "name": "x",
+        "version": "x",
+        "update_version": "x",
+        "is_deprecated": true,
+        "not_indexed": true,
+        "installed_as": "x",
+        "side": "x",
+        "enabled": true,
+        "locked": true,
+        "is_pack": true,
+        "pack": "x",
+        "pack_version": "x",
+        "pack_override": true,
+        "installed_at": "x",
+        "file_count": 1,
+        "config_file_count": 1,
+        "config_files": [
+          "x"
+        ],
+        "leftover_configs": [
+          "x"
+        ],
+        "load_status": "x",
+        "load_error": "x"
+      },
+      "zero": {
+        "full_name": "",
+        "source": "",
+        "namespace": "",
+        "name": "",
+        "version": "",
+        "update_version": "",
+        "is_deprecated": false,
+        "not_indexed": false,
+        "installed_as": "",
+        "side": "",
+        "enabled": false,
+        "locked": false,
+        "is_pack": false,
+        "pack": "",
+        "pack_version": "",
+        "pack_override": false,
+        "installed_at": "",
+        "file_count": 0,
+        "config_file_count": 0,
+        "config_files": [],
+        "load_status": null,
+        "load_error": null
       }
     },
     "instance": {
@@ -179,6 +506,62 @@
         "scheduled": false
       }
     },
+    "mod_summary": {
+      "full": {
+        "full_name": "x",
+        "source": "x",
+        "namespace": "x",
+        "name": "x",
+        "description": "x",
+        "latest_version": "x",
+        "downloads": 1,
+        "rating": 1,
+        "is_deprecated": true,
+        "categories": [
+          "x"
+        ],
+        "icon_url": "x"
+      },
+      "zero": {
+        "full_name": "",
+        "source": "",
+        "namespace": "",
+        "name": "",
+        "description": "",
+        "latest_version": "",
+        "downloads": 0,
+        "rating": 0,
+        "is_deprecated": false,
+        "categories": [],
+        "icon_url": ""
+      }
+    },
+    "operation": {
+      "full": {
+        "id": "x",
+        "kind": "x",
+        "state": "x",
+        "cursor": 1,
+        "steps": [
+          {
+            "kind": "x",
+            "ref": "x",
+            "job_id": "x"
+          }
+        ],
+        "created_at": "x",
+        "updated_at": "x"
+      },
+      "zero": {
+        "id": "",
+        "kind": "",
+        "state": "",
+        "cursor": 0,
+        "steps": [],
+        "created_at": "",
+        "updated_at": ""
+      }
+    },
     "page": {
       "full": {
         "items": [
@@ -216,6 +599,262 @@
         "instances": []
       }
     },
+    "schedule": {
+      "full": {
+        "id": "x",
+        "instance_id": "x",
+        "kind": "x",
+        "cron": "x",
+        "enabled": true,
+        "last_run_at": "0001-01-01T00:00:00Z",
+        "next_run_at": "0001-01-01T00:00:00Z",
+        "created_by": "x",
+        "created_by_username": "x",
+        "timezone": "x",
+        "wait_for_empty": true,
+        "max_deferral_seconds": 1,
+        "unknown_players": "x",
+        "deferred_since": "0001-01-01T00:00:00Z",
+        "deferred_until": "0001-01-01T00:00:00Z",
+        "upcoming_runs": [
+          "0001-01-01T00:00:00Z"
+        ],
+        "steps": [
+          {
+            "type": "x",
+            "command": "x",
+            "seconds": 1,
+            "condition": "x"
+          }
+        ],
+        "apply": true
+      },
+      "zero": {
+        "id": "",
+        "instance_id": null,
+        "kind": "",
+        "cron": "",
+        "enabled": false,
+        "last_run_at": null,
+        "next_run_at": null,
+        "created_by": null,
+        "created_by_username": null,
+        "timezone": "",
+        "wait_for_empty": false,
+        "max_deferral_seconds": 0,
+        "unknown_players": "",
+        "deferred_since": null,
+        "deferred_until": null,
+        "upcoming_runs": [],
+        "steps": null,
+        "apply": null
+      }
+    },
+    "seen_player": {
+      "full": {
+        "platform_id": "x",
+        "name": "x",
+        "first_seen_at": "x",
+        "last_seen_at": "x",
+        "names": [
+          {
+            "name": "x",
+            "exact": true,
+            "hits": 1,
+            "likely": true
+          }
+        ],
+        "wrong_password_at": "x"
+      },
+      "zero": {
+        "platform_id": "",
+        "name": "",
+        "first_seen_at": "",
+        "last_seen_at": "",
+        "names": [],
+        "wrong_password_at": null
+      }
+    },
+    "setup_detail": {
+      "full": {
+        "id": "x",
+        "name": "x",
+        "created_at": "0001-01-01T00:00:00Z",
+        "created_by": "x",
+        "game_build_id": "x",
+        "world_name": "x",
+        "instance": {
+          "server_name": "x",
+          "world_name": "x",
+          "public": true,
+          "crossplay": true,
+          "preset": "x",
+          "modifiers": {
+            "x": "x"
+          },
+          "extra_args": "x",
+          "mem_limit_mb": 1,
+          "cpu_limit": 1.5,
+          "backup_keep_cold": 1,
+          "backup_keep_hot": 1,
+          "backup_on_restart": true
+        },
+        "mods": [
+          {
+            "full_name": "x",
+            "source": "x",
+            "version": "x",
+            "installed_as": "x",
+            "side": "x",
+            "enabled": true,
+            "locked": true
+          }
+        ],
+        "configs": [
+          {
+            "file": "x",
+            "content": "x",
+            "sha256": "x",
+            "size_bytes": 1
+          }
+        ],
+        "configs_digest": "x",
+        "world_backup": {
+          "id": "x",
+          "world_name": "x",
+          "created_at": "0001-01-01T00:00:00Z",
+          "consistent": true,
+          "available": true,
+          "size_bytes": 1,
+          "trigger": "x",
+          "linked": true,
+          "mods_match": true
+        },
+        "world_backups_count": 1,
+        "world_backups_newest_at": "0001-01-01T00:00:00Z",
+        "world_backups": [
+          {
+            "id": "x",
+            "world_name": "x",
+            "created_at": "0001-01-01T00:00:00Z",
+            "consistent": true,
+            "available": true,
+            "size_bytes": 1,
+            "trigger": "x",
+            "linked": true,
+            "mods_match": true
+          }
+        ],
+        "config_tree": true,
+        "configs_truncated": true,
+        "automatic": true,
+        "world_pending": true,
+        "light": true
+      },
+      "zero": {
+        "id": "",
+        "name": "",
+        "created_at": "0001-01-01T00:00:00Z",
+        "created_by": null,
+        "game_build_id": "",
+        "world_name": "",
+        "instance": {
+          "server_name": "",
+          "world_name": "",
+          "public": false,
+          "crossplay": false,
+          "mem_limit_mb": 0,
+          "cpu_limit": null
+        },
+        "mods": [],
+        "configs": [],
+        "configs_digest": "",
+        "world_backups_count": 0,
+        "world_backups_newest_at": null,
+        "config_tree": false,
+        "configs_truncated": false,
+        "automatic": false,
+        "world_pending": false,
+        "light": false
+      }
+    },
+    "shutdown": {
+      "full": {
+        "id": "x",
+        "power_off_at": "0001-01-01T00:00:00Z",
+        "stop_at": "0001-01-01T00:00:00Z",
+        "warn_at": "0001-01-01T00:00:00Z",
+        "created_by_username": "x",
+        "created_by_name": "x"
+      },
+      "zero": {
+        "id": "",
+        "power_off_at": "0001-01-01T00:00:00Z",
+        "stop_at": "0001-01-01T00:00:00Z",
+        "warn_at": "0001-01-01T00:00:00Z",
+        "created_by_username": null,
+        "created_by_name": ""
+      }
+    },
+    "update_test": {
+      "full": {
+        "copy_id": "x",
+        "copy_name": "x",
+        "copy_state": "x",
+        "copy_port": 1,
+        "copy_mem_limit_mb": 1,
+        "copy_cpu_limit": 1.5,
+        "branch": "x",
+        "source_build_id": "x",
+        "copy_build_id": "x",
+        "game_newer": true,
+        "applicable": true,
+        "apply_blocker": "x",
+        "mod_changes": [
+          {
+            "full_name": "x",
+            "from": "x",
+            "to": "x",
+            "source": "x"
+          }
+        ],
+        "failed": [
+          {
+            "full_name": "x",
+            "load_error": "x"
+          }
+        ],
+        "not_seen": [
+          "x"
+        ],
+        "plugin_load": {
+          "observed_at": "x",
+          "declared": 1,
+          "loaded": 1,
+          "failed": 1,
+          "complete": true,
+          "discrepancy": "x"
+        }
+      },
+      "zero": {
+        "copy_id": "",
+        "copy_name": "",
+        "copy_state": "",
+        "copy_port": 0,
+        "copy_mem_limit_mb": 0,
+        "copy_cpu_limit": null,
+        "branch": "",
+        "source_build_id": "",
+        "copy_build_id": "",
+        "game_newer": false,
+        "applicable": false,
+        "apply_blocker": null,
+        "mod_changes": [],
+        "failed": [],
+        "not_seen": [],
+        "plugin_load": null
+      }
+    },
     "user": {
       "full": {
         "id": "x",
@@ -242,6 +881,52 @@
         "hour_cycle": "",
         "date_order": "",
         "password_change_required": false
+      }
+    },
+    "webhook": {
+      "full": {
+        "id": "x",
+        "name": "x",
+        "kind": "x",
+        "enabled": true,
+        "instance_id": "x",
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      },
+      "zero": {
+        "id": "",
+        "name": "",
+        "kind": "",
+        "enabled": false,
+        "instance_id": null,
+        "created_at": "0001-01-01T00:00:00Z",
+        "updated_at": "0001-01-01T00:00:00Z"
+      }
+    },
+    "world": {
+      "full": {
+        "name": "x",
+        "dir": "x",
+        "layout": "x",
+        "bytes": 1,
+        "db_bytes": 1,
+        "fwl_bytes": 1,
+        "modified_at": "x",
+        "loaded": true,
+        "complete": true,
+        "game_backup": true
+      },
+      "zero": {
+        "name": "",
+        "dir": "",
+        "layout": "",
+        "bytes": 0,
+        "db_bytes": null,
+        "fwl_bytes": null,
+        "modified_at": "",
+        "loaded": false,
+        "complete": false,
+        "game_backup": false
       }
     }
   }

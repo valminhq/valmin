@@ -47,6 +47,9 @@ func toModSummary(ctx context.Context, p *store.ModPackage) modSummary {
 			categories = nil
 		}
 	}
+	if categories == nil {
+		categories = []string{}
+	}
 	return modSummary{
 		FullName: p.FullName, Source: p.Source.String(),
 		Namespace: p.Namespace, Name: p.Name, Description: p.Description,

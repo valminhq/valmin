@@ -26,6 +26,8 @@ function setup(overrides: Partial<SavedSetup>): SavedSetup {
 		world_pending: false,
 		mods: [{ ...mod, version: '1.0.0', side: 'unknown', locked: false, installed_as: 'explicit' }],
 		configs_digest: 'd',
+		world_backups_count: 0,
+		world_backups_newest_at: null,
 		...overrides
 	};
 }

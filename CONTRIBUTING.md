@@ -76,7 +76,7 @@ Use the additional checks relevant to your change:
 | Provisioning or file ownership under the panel UID      | `make test-integration-as-panel` after `make dev-setup` |
 | Concurrent backup, job, or mod behavior                 | `make race`                                             |
 | Mod configuration parser                                | `make fuzz FUZZ_TIME=30s`                               |
-| A response view in `internal/api/contract_test.go`      | `make contract`, then `make lint`                       |
+| A struct listed in a Go `TestContract`                  | `make contract`, then `make lint`                       |
 | Release packaging                                       | `make release-check` with GoReleaser installed          |
 | Shell scripts                                           | ShellCheck on the changed scripts                       |
 | Documentation or issue forms                            | Check links, commands, and YAML syntax                  |

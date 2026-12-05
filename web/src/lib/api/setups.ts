@@ -30,9 +30,9 @@ export interface SavedSetup {
 	world_backup?: LinkedWorldBackup | null;
 	/** How many backups a rollback to the setup can restore: those taken with its mods, and the
 	 * linked one. */
-	world_backups_count?: number;
+	world_backups_count: number;
 	/** When the newest of them was taken; null when there is none. */
-	world_backups_newest_at?: string | null;
+	world_backups_newest_at: string | null;
 	/** Every backup a rollback can restore: all of the server's, newest first. The setup list
 	 * leaves them out. */
 	world_backups?: LinkedWorldBackup[];
