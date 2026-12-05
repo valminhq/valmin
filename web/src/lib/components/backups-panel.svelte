@@ -35,10 +35,13 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
 	import { latestCall } from '#lib/latest.js';
+	import { reveal } from '#lib/reveal.js';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
 	let list = $state<Backup[]>([]);
+	/** The first archive of the last older page loaded, scrolled into view when it lands. */
+	let firstOlder = $state<string | null>(null);
 	let removedByConsistent = $state<BackupRemoval[]>([]);
 	let removedByBestEffort = $state<BackupRemoval[]>([]);
 	let cursor = $state<string | null>(null);
@@ -155,6 +158,7 @@
 		loading = true;
 		loadFailure = null;
 		moreFailure = null;
+		firstOlder = null;
 		try {
 			const page = await backups.list(id);
 			if (!current()) return;
@@ -183,6 +187,7 @@
 			// The first page was read again meanwhile, so this one no longer follows it.
 			if (loadedFor !== id || cursor !== from) return;
 			list = [...list, ...page.items];
+			firstOlder = page.items[0]?.id ?? null;
 			cursor = page.next_cursor;
 		} catch (err) {
 			if (loadedFor === id && cursor === from) moreFailure = err;
@@ -440,11 +445,12 @@
 							A backup kept with a version can be deleted once no version in Mod history keeps it.
 						</p>
 					{/if}
+					<!-- Scrolls inside a capped height, with the column headers kept in view. -->
 					<div
-						class="grid gap-2 md:grid-cols-[minmax(0,1.3fr)_8.5rem_minmax(0,1.6fr)_5.5rem] md:gap-0 lg:grid-cols-[11rem_8.5rem_minmax(8rem,1fr)_5.5rem_auto]"
+						class="grid gap-2 md:max-h-[36rem] md:grid-cols-[minmax(0,1.3fr)_8.5rem_minmax(0,1.6fr)_5.5rem] md:gap-0 md:overflow-y-auto lg:grid-cols-[11rem_8.5rem_minmax(8rem,1fr)_5.5rem_auto]"
 					>
 						<div
-							class="hidden gap-3 px-3 text-xs font-medium text-muted-foreground md:col-span-full md:grid md:grid-cols-subgrid"
+							class="hidden gap-3 bg-card px-3 pb-1 text-xs font-medium text-muted-foreground md:sticky md:top-0 md:z-10 md:col-span-full md:grid md:grid-cols-subgrid"
 						>
 							<span>Created</span>
 							<span>Consistency</span>
@@ -456,6 +462,7 @@
 							{#each list as archive (archive.id)}
 								{@const name = `the backup from ${when(archive.created_at)}`}
 								<li
+									{@attach archive.id === firstOlder ? reveal : null}
 									class="grid gap-3 rounded-lg border p-3 md:col-span-full md:grid-cols-subgrid md:items-baseline md:gap-y-2 md:rounded-none md:border-x-0 md:border-b-0 md:px-3 md:py-2"
 								>
 									<div class="grid gap-0.5">
@@ -613,6 +620,7 @@
 									{#if rollingBack?.archiveId === archive.id}
 										{@const setup = rollingBack.setup}
 										<section
+											{@attach reveal}
 											class="grid gap-3 rounded-lg border p-4 md:col-span-full"
 											aria-label="Restore with its mods"
 											data-testid="restore-with-mods"
@@ -681,12 +689,12 @@
 	{/if}
 	<RemoteBackupsPanel {instance} refreshKey={remoteRefresh} bind:summary={remote} />
 	{#if canImport}
-		<details class="group" data-testid="bring-in-world">
+		<details class="group" data-testid="import-world">
 			<summary
 				class="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border bg-card px-6 py-4 text-sm hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"
 			>
 				<ChevronRight class="size-4 transition-transform group-open:rotate-90" aria-hidden="true" />
-				<span class="font-medium">Bring in a world</span>
+				<span class="font-medium">Import a world</span>
 				<span class="text-muted-foreground"
 					>from a single-player save, a world file, or another server's backup</span
 				>

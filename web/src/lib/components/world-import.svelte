@@ -52,7 +52,7 @@
 
 <Card.Root>
 	<Card.Header>
-		<Card.Title>Import a world</Card.Title>
+		<Card.Title>Import from a file</Card.Title>
 		<Card.Description>
 			Bring a save from a single-player game or another server. It replaces the world this server
 			loads.

@@ -681,7 +681,7 @@ no update alert fires for it.
 ## Manage worlds
 
 The **Backups** page holds everything about the world: backups, the worlds in the save
-directory, remote copies, and import under **Bring in a world**. How many backups are kept is
+directory, remote copies, and import under **Import a world**. How many backups are kept is
 set under **Settings**, **Backups**. Backups and restore are described in
 [back up or restore a world](operations.md#back-up-or-restore-a-world).
 
@@ -689,7 +689,7 @@ set under **Settings**, **Backups**. Backups and restore are described in
 
 Bring a save from a single-player game or another server, either on the
 [creation form](#start-from-an-existing-world) or, for an existing stopped server,
-under **Bring in a world**, **Import a world** on **Backups**.
+under **Import a world**, **Import from a file** on **Backups**.
 
 Choose the world folder under `worlds_local`, a ZIP of that folder, a world backup
 `.tar.gz` downloaded from a Valmin server, or both the `.db` and `.fwl` files of an

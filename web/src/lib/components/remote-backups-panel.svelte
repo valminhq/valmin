@@ -11,6 +11,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import Problem from '#lib/components/problem.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import { reveal } from '#lib/reveal.js';
 
 	// Off-host copies of this server's backups: where they stand, and retrying or cancelling one.
 	// How many are kept and whether new backups upload is set in Settings.
@@ -35,6 +36,8 @@
 		copies.filter((copy) => copy.destination_id === summary?.destination_id).length
 	);
 	let cursor = $state<string | null>(null);
+	/** The first copy of the last older page loaded, scrolled into view when it lands. */
+	let firstOlder = $state<string | null>(null);
 	let failure = $state<unknown>(null);
 	let loading = $state(true);
 	let busy = $state<string | null>(null);
@@ -43,7 +46,10 @@
 	$effect(() => {
 		const id = instance.id;
 		void refreshKey;
-		if (!canList) return;
+		if (!canList) {
+			firstOlder = null;
+			return;
+		}
 		let disposed = false;
 		let fetching = false;
 		let readAt = 0;
@@ -91,6 +97,7 @@
 			await remoteBackups[operation](instance.id, copy.id);
 			const page = await remoteBackups.list(instance.id);
 			copies = page.items;
+			firstOlder = null;
 			cursor = page.next_cursor;
 			summary = page.summary;
 			failure = null;
@@ -106,7 +113,9 @@
 		try {
 			const page = await remoteBackups.list(instance.id, cursor);
 			const ids = new Set(copies.map((copy) => copy.id));
-			copies = [...copies, ...page.items.filter((copy) => !ids.has(copy.id))];
+			const added = page.items.filter((copy) => !ids.has(copy.id));
+			copies = [...copies, ...added];
+			firstOlder = added[0]?.id ?? null;
 			cursor = page.next_cursor;
 		} catch (err) {
 			failure = err;
@@ -172,9 +181,12 @@
 				{/if}
 			{/if}
 			{#if copies.length > 0}
-				<ul class="grid gap-3">
+				<ul class="grid gap-3 md:max-h-[36rem] md:overflow-y-auto">
 					{#each copies as copy (copy.id)}
-						<li class="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-[1fr_auto]">
+						<li
+							{@attach copy.id === firstOlder ? reveal : null}
+							class="grid gap-2 rounded-lg border p-3 text-sm sm:grid-cols-[1fr_auto]"
+						>
 							<div class="grid gap-1">
 								<p class="font-medium">{copyName(copy)}</p>
 								<p>

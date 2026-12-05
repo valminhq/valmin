@@ -13,7 +13,7 @@
 
 <div class="grid gap-6">
 	<PageHeader title="Backups" level={2}>
-		World backups of this server: take one, restore one, or bring in a world.
+		World backups of this server: take one, restore one, or import a world.
 	</PageHeader>
 
 	<Problem error={live.failure} />

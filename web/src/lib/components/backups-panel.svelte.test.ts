@@ -1021,10 +1021,19 @@ describe('the backups panel', () => {
 		render(BackupsPanel, { instance: instance() });
 		await screen.findByText('NewWorld');
 
-		await click(button('Load older backups'));
-		await screen.findByText('OldWorld');
-		expect(screen.getByText('NewWorld'), 'the first page is still there').toBeTruthy();
-		expect(screen.queryByRole('button', { name: 'Load older backups' })).toBeNull();
+		const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+		try {
+			await click(button('Load older backups'));
+			await screen.findByText('OldWorld');
+			expect(screen.getByText('NewWorld'), 'the first page is still there').toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Load older backups' })).toBeNull();
+			expect(
+				scroll.mock.contexts.map((el) => (el as Element).textContent?.includes('OldWorld')),
+				'the first older row is scrolled into view, and nothing else'
+			).toEqual([true]);
+		} finally {
+			scroll.mockRestore();
+		}
 	});
 });
 
