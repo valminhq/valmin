@@ -76,7 +76,7 @@ func (h *Instances) startUpdateTest(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := h.ctl.UpdateTester.Submit(r.Context(), &control.UpdateTestSubmission{
 		Instance: inst, Game: body.Game, Mods: body.Mods, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, inst.ID, "instances.update_test.start", body),
+		Audit: jobAudit(r.Context(), u.ID, inst.ID, store.AuditInstancesUpdateTestStart, body),
 	})
 	if err != nil {
 		writeUpdateTestError(w, r, err)
@@ -107,7 +107,7 @@ func (h *Instances) applyUpdateTest(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := h.ctl.UpdateTester.SubmitApply(r.Context(), &control.UpdateApplySubmission{
 		Instance: inst, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, inst.ID, "instances.update_test.apply", struct{}{}),
+		Audit: jobAudit(r.Context(), u.ID, inst.ID, store.AuditInstancesUpdateTestApply, struct{}{}),
 	})
 	if err != nil {
 		writeUpdateTestError(w, r, err)

@@ -301,7 +301,7 @@ func (j *Jobs) cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := j.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: u.ID, InstanceID: jobInstanceID(job), Action: "jobs.cancel",
+		UserID: u.ID, InstanceID: jobInstanceID(job), Action: store.AuditJobsCancel,
 		Detail: detailJSON(map[string]string{"job_id": job.ID, "kind": job.Kind}),
 		IP:     clientIP(r.Context()),
 	}); err != nil {

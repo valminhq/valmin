@@ -13,7 +13,8 @@ export interface ChangeRow {
 	secret: boolean;
 }
 
-const LABELS: Record<string, string> = {
+/** What each action the daemon writes is called; the contract test holds it to the daemon's list. */
+export const LABELS = {
 	'instances.create': 'Server created',
 	'instances.start': 'Server started',
 	'instances.stop': 'Server stopped',
@@ -87,7 +88,10 @@ const LABELS: Record<string, string> = {
 	'shutdowns.create': 'Host shutdown scheduled',
 	'shutdowns.delete': 'Host shutdown cancelled',
 	'notifications.manage': 'Notifications changed'
-};
+} satisfies Record<string, string>;
+
+/** An action the daemon writes. */
+export type AuditActionName = keyof typeof LABELS;
 
 const OUTCOMES: Record<AuditOutcome, { label: string; variant: BadgeVariant }> = {
 	requested: { label: 'In progress', variant: 'outline' },
@@ -262,7 +266,8 @@ const WORLD_TOOLS: Record<string, (d: Detail) => string> = {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-const PHRASES: Record<string, Phrase> = {
+/** The sentence for each action that has one. */
+export const PHRASES: Partial<Record<AuditActionName, Phrase>> = {
 	'orphans.remove': (d) =>
 		`removed the unrecoverable container ${text(d.container_name) || ''}`.trim(),
 	'leftovers.delete': (d) =>

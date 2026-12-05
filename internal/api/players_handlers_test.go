@@ -252,8 +252,22 @@ func TestPlayerListWriteIsAudited(t *testing.T) {
 	if count != 1 {
 		t.Errorf("audit rows = %d, want 1", count)
 	}
-	rows := auditRecordsFor(t, db, "instances.players."+string(instance.BannedList)+".write")
+	rows := auditRecordsFor(t, db, "instances.players.bannedlist.txt.write")
 	if len(rows) != 1 || rows[0].IP == nil {
 		t.Errorf("the entry carries no client address: %+v", rows)
+	}
+
+	// Each list is recorded under its own action.
+	for path, action := range map[string]string{
+		"admins":    "instances.players.adminlist.txt.write",
+		"permitted": "instances.players.permittedlist.txt.write",
+	} {
+		_, etag := getList(t, rt, admin, listPath(path))
+		if rec := putList(t, rt, admin, listPath(path), etag, []string{"Steam_2"}); rec.Code != http.StatusOK {
+			t.Fatalf("PUT %s = %d (%s)", path, rec.Code, rec.Body)
+		}
+		if got := auditRecordsFor(t, db, action); len(got) != 1 {
+			t.Errorf("%s: %s entries = %d, want 1", path, action, len(got))
+		}
 	}
 }

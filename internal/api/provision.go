@@ -171,7 +171,7 @@ func (h *Instances) createInstance(
 		MemLimitMB: memLimitMB, CPULimit: body.CPULimit,
 		GameBranch: body.GameBranch, GameBranchPassword: body.GameBranchPassword,
 		StartAfterProvision: body.StartAfterProvision, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, id, "instances.create",
+		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesCreate,
 			map[string]string{"name": body.Name, "source": origin}),
 	}, instance.StateCreated)
 	if err != nil {

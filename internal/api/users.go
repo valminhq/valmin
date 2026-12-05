@@ -127,7 +127,10 @@ func (u *Users) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := u.DB.CreateUserAudited(r.Context(), id, body.Username, hash, body.Role, now, &store.AuditEntry{
-		UserID: caller.ID, Action: "users.create", Detail: detail, IP: middleware.ClientIPFrom(r.Context()).String(),
+		UserID: caller.ID,
+		Action: store.AuditUsersCreate,
+		Detail: detail,
+		IP:     middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {
 		if errors.Is(err, store.ErrUsernameTaken) {
 			apierr.Write(w, r, apierr.New(errcode.NameTaken).With("field", "username"))
@@ -246,7 +249,10 @@ func (u *Users) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := u.DB.UpdateUserAudited(r.Context(), id, role, disabled, revokeSessions, &store.AuditEntry{
-		UserID: caller.ID, Action: "users.update", Detail: detail, IP: middleware.ClientIPFrom(r.Context()).String(),
+		UserID: caller.ID,
+		Action: store.AuditUsersUpdate,
+		Detail: detail,
+		IP:     middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {
 		u.writeMutationError(w, r, err)
 		return
@@ -286,7 +292,10 @@ func (u *Users) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := u.DB.DeleteUserAudited(r.Context(), id, &store.AuditEntry{
-		UserID: caller.ID, Action: "users.delete", Detail: detail, IP: middleware.ClientIPFrom(r.Context()).String(),
+		UserID: caller.ID,
+		Action: store.AuditUsersDelete,
+		Detail: detail,
+		IP:     middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {
 		u.writeMutationError(w, r, err)
 		return
@@ -325,7 +334,7 @@ func (u *Users) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	password := auth.RandomPassword()
 	if err := u.Sessions.SetPassword(r.Context(), id, password, &store.AuditEntry{
-		UserID: caller.ID, Action: "users.password.reset", Detail: detail,
+		UserID: caller.ID, Action: store.AuditUsersPasswordReset, Detail: detail,
 		IP: middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {
 		u.writeMutationError(w, r, err)

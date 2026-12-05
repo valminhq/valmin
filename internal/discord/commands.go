@@ -431,12 +431,17 @@ func pick(servers []server, named, prompt string) (*server, reply) {
 
 // startAudit is the audit entry for a start a Discord user asked for.
 func startAudit(in *interaction, instanceID string) *store.AuditEntry {
-	return discordAudit(in, "instances.start", instanceID, nil)
+	return discordAudit(in, store.AuditInstancesStart, instanceID, nil)
 }
 
 // discordAudit is the audit entry for action taken by the Discord user behind in. detail adds
 // to the fields naming the Discord user and channel.
-func discordAudit(in *interaction, action, instanceID string, detail map[string]string) *store.AuditEntry {
+func discordAudit(
+	in *interaction,
+	action store.AuditAction,
+	instanceID string,
+	detail map[string]string,
+) *store.AuditEntry {
 	var who user
 	if in.Member != nil {
 		who = in.Member.User

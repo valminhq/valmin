@@ -15,6 +15,7 @@ import (
 	"github.com/valminhq/valmin/internal/backup/remotecopy"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/store"
 )
 
 func rcloneSetupRoutes(rt *routeTable, h *RemoteBackups) {
@@ -152,7 +153,7 @@ func (h *RemoteBackups) finishRcloneSetup(w http.ResponseWriter, r *http.Request
 		LockKey:     remotecopy.LockKey,
 		RequestedBy: u.ID,
 		Payload:     detail,
-		Audit:       jobAudit(r.Context(), u.ID, "", "remote_backups.connection.create", detail),
+		Audit:       jobAudit(r.Context(), u.ID, "", store.AuditRemoteBackupsConnectionCreate, detail),
 	}, h.createRemote(owner, id, section))
 	if err != nil {
 		writeJobSubmitError(w, r, err)

@@ -244,7 +244,7 @@ func (h *Instances) importWorld(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			u.ID,
 			id,
-			"instances.worlds.import",
+			store.AuditInstancesWorldsImport,
 			map[string]string{"world": stagedWorldName(staging)},
 		),
 	)
@@ -377,7 +377,7 @@ func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	name := r.PathValue("name")
-	audit := jobAudit(r.Context(), u.ID, id, "instances.worlds.restore", map[string]string{"world": name})
+	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesWorldsRestore, map[string]string{"world": name})
 
 	var job *store.Job
 	var err error
@@ -482,7 +482,7 @@ func (h *Instances) deleteWorld(w http.ResponseWriter, r *http.Request) {
 		Kind: jobs.KindWorldDelete, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: u.ID,
 		Payload: control.WorldDeletePayload{World: name},
-		Audit:   jobAudit(r.Context(), u.ID, id, "instances.worlds.delete", map[string]string{"world": name}),
+		Audit:   jobAudit(r.Context(), u.ID, id, store.AuditInstancesWorldsDelete, map[string]string{"world": name}),
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			ok, err := instance.HoldStateTx(ctx, tx, id, instance.StateStopped)
 			if err != nil {

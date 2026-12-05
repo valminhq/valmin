@@ -400,7 +400,7 @@ func TestAuditShowsTheNamesRecordedAtWriteTime(t *testing.T) {
 	decodeInto(t, create, &bea)
 	seedTestInstance(t, db, "inst-x", 2456)
 	if err := db.WriteAuditLog(t.Context(), &store.AuditEntry{
-		UserID: bea.ID, InstanceID: "inst-x", Action: "history.event",
+		UserID: bea.ID, InstanceID: "inst-x", Action: store.AuditInstancesStart,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestAuditShowsTheNamesRecordedAtWriteTime(t *testing.T) {
 		}},
 	} {
 		step.change()
-		page := readAudit(t, rt, admin, "?action=history.event")
+		page := readAudit(t, rt, admin, "?action=instances.start")
 		if len(page.Items) != 1 {
 			t.Fatalf("%s: %d rows, want 1", step.name, len(page.Items))
 		}

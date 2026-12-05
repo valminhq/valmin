@@ -218,7 +218,7 @@ func TestUpdateInstanceStateAuditedWritesOnlyWhatMoved(t *testing.T) {
 	t.Parallel()
 	db := open(t)
 	id := seedInstance(t, db, NewID(), 2456) // starts 'stopped'
-	entry := &AuditEntry{UserID: "u", InstanceID: id, Action: "test.move"}
+	entry := &AuditEntry{UserID: "u", InstanceID: id, Action: AuditInstancesAcknowledge}
 
 	for _, tc := range []struct {
 		from, to string
@@ -234,7 +234,7 @@ func TestUpdateInstanceStateAuditedWritesOnlyWhatMoved(t *testing.T) {
 		}
 		var audits int
 		if err := db.Reader.QueryRowContext(t.Context(),
-			`SELECT COUNT(*) FROM audit_log WHERE action = 'test.move'`).Scan(&audits); err != nil {
+			`SELECT COUNT(*) FROM audit_log WHERE action = 'instances.acknowledge'`).Scan(&audits); err != nil {
 			t.Fatal(err)
 		}
 		if moved != tc.moved || audits != tc.audits {

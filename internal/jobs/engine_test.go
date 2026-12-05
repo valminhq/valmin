@@ -773,7 +773,7 @@ func TestSubmitWritesTheAuditEntryWithTheJobID(t *testing.T) {
 	e := New(db, "panel:boot-a", testConfig())
 	audit := &store.AuditEntry{
 		UserID: "u1", ActorName: "ada", InstanceID: "i1", InstanceName: "alpha",
-		Action: "instances.start", Detail: `{"k":"v"}`, IP: "203.0.113.9",
+		Action: store.AuditInstancesStart, Detail: `{"k":"v"}`, IP: "203.0.113.9",
 	}
 
 	j, err := e.Submit(t.Context(), &Spec{Kind: KindStart, LockKey: "instance:audited", Audit: audit}, noop)
@@ -847,7 +847,7 @@ func TestSubmitRunsOnClaimBeforeTheAuditEntry(t *testing.T) {
 			auditRowsSeen := -1
 			spec := &Spec{
 				Kind: KindStart, LockKey: "instance:ordered",
-				Audit: &store.AuditEntry{UserID: "u1", Action: "instances.start"},
+				Audit: &store.AuditEntry{UserID: "u1", Action: store.AuditInstancesStart},
 				OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 					err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log`).Scan(&auditRowsSeen)
 					if err != nil {
@@ -913,7 +913,7 @@ func TestSubmitConflictLeavesNoAuditEntry(t *testing.T) {
 			}()
 
 			spec := tc.spec
-			spec.Audit = &store.AuditEntry{UserID: "u1", Action: "instances.stop"}
+			spec.Audit = &store.AuditEntry{UserID: "u1", Action: store.AuditInstancesStop}
 			_, err = e.Submit(t.Context(), &spec, noop)
 			var conflict *store.JobConflict
 			if !errors.As(err, &conflict) {
@@ -935,13 +935,16 @@ func TestSubmitConflictLeavesNoAuditEntry(t *testing.T) {
 func TestSubmitRollsBackTheClaimWhenTheAuditEntryCannotBeWritten(t *testing.T) {
 	db := testDB(t)
 	e := New(db, "panel:boot-a", testConfig())
-	if err := db.WriteAuditLog(t.Context(), &store.AuditEntry{ID: "taken", Action: "earlier.event"}); err != nil {
+	if err := db.WriteAuditLog(
+		t.Context(),
+		&store.AuditEntry{ID: "taken", Action: store.AuditInstancesStop},
+	); err != nil {
 		t.Fatal(err)
 	}
 
 	_, err := e.Submit(t.Context(), &Spec{
 		Kind: KindStart, LockKey: "instance:rollback",
-		Audit: &store.AuditEntry{ID: "taken", UserID: "u1", Action: "instances.start"},
+		Audit: &store.AuditEntry{ID: "taken", UserID: "u1", Action: store.AuditInstancesStart},
 	}, noop)
 	if err == nil {
 		t.Fatal("Submit() succeeded although its audit entry could not be written")

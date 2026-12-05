@@ -65,7 +65,7 @@ func (m *Mods) uninstallMod(w http.ResponseWriter, r *http.Request) {
 		detail["configs"] = configs
 	}
 	job, err := m.install.SubmitUninstall(r.Context(), inst, names, configs, u.ID,
-		jobAudit(r.Context(), u.ID, id, "instances.mods.uninstall", detail))
+		jobAudit(r.Context(), u.ID, id, store.AuditInstancesModsUninstall, detail))
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
@@ -247,9 +247,9 @@ func (m *Mods) setLocked(
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return false
 	}
-	action := "instances.mods.unlock"
+	action := store.AuditInstancesModsUnlock
 	if locked {
-		action = "instances.mods.lock"
+		action = store.AuditInstancesModsLock
 	}
 	if err := m.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: action, IP: clientIP(r.Context()),

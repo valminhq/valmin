@@ -330,7 +330,7 @@ func (h *Instances) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	// The row goes in a transaction that also checks no setup links to it. The archive is
 	// unlinked only after the commit, so a slow disk never holds the panel's one writer.
 	err := h.DB.DeleteBackupUnpinned(r.Context(), id, b.ID, &store.AuditEntry{
-		UserID: u.ID, InstanceID: id, Action: "instances.backups.delete",
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsDelete,
 		Detail: detailJSON(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
 	})
 	if errors.Is(err, store.ErrBackupPinned) {
@@ -371,7 +371,7 @@ func (h *Instances) acknowledgeWorld(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found, err := h.DB.AcknowledgeWorld(r.Context(), id, b.ID, &store.AuditEntry{
-		UserID: u.ID, InstanceID: id, Action: "instances.backups.acknowledge_world",
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsAcknowledgeWorld,
 		Detail: detailJSON(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
 	})
 	if err != nil {

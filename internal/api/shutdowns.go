@@ -108,7 +108,7 @@ func (h *Shutdowns) create(w http.ResponseWriter, r *http.Request) {
 	}
 	row := &store.PlannedShutdown{ID: store.NewID(), PowerOffAt: at, CreatedBy: &u.ID}
 	audit := &store.AuditEntry{
-		UserID: u.ID, Action: "shutdowns.create", IP: clientIP(r.Context()),
+		UserID: u.ID, Action: store.AuditShutdownsCreate, IP: clientIP(r.Context()),
 		Detail: detailJSON(map[string]any{"power_off_at": at, "timezone": zone}),
 	}
 	if err := h.DB.CreatePlannedShutdown(r.Context(), row, audit); err != nil {
@@ -129,7 +129,7 @@ func (h *Shutdowns) remove(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	found, err := h.DB.DeletePlannedShutdown(r.Context(), id, &store.AuditEntry{
-		UserID: u.ID, Action: "shutdowns.delete", IP: clientIP(r.Context()),
+		UserID: u.ID, Action: store.AuditShutdownsDelete, IP: clientIP(r.Context()),
 		Detail: detailJSON(map[string]any{"id": id}),
 	})
 	switch {
@@ -162,7 +162,7 @@ func (h *Shutdowns) Stop(ctx context.Context, inst *store.Instance, powerOff tim
 	_, err := h.Instances.ctl.Stopper.Submit(ctx, &control.StopSubmission{
 		Instance: inst, ContainerID: deref(inst.ContainerID), Reason: instance.StopPowerCut,
 		Audit: &store.AuditEntry{
-			InstanceID: inst.ID, Action: "instances.stop", ActorName: "Planned shutdown",
+			InstanceID: inst.ID, Action: store.AuditInstancesStop, ActorName: "Planned shutdown",
 			Detail: detailJSON(map[string]any{"reason": "planned_shutdown", "power_off_at": powerOff}),
 		},
 	})

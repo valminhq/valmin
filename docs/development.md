@@ -67,13 +67,14 @@ fake daemon in `web/src/lib/testing`; prefer them to asserting on a component's 
 The frontend's types for the API responses and socket messages that the Go `TestContract`
 tests list are checked against JSON those tests write from the Go structs
 (`internal/contracttest`, `web/src/lib/api/contract.test.ts`). `make test-go` fails when
-that JSON is out of date, and svelte-check names the frontend field that no longer
-matches. Nested objects are checked for their shape, not for keys an empty row leaves out.
-The same tests write the daemon's closed sets (actions, error codes, server states, job
-kinds, mod registries, schedule kinds), and vitest fails on a value the frontend names that
-the daemon does not have. One of these files is also read by the app itself:
-`notifications.json` carries the daemon's default notification messages, headlines, colours
-and thresholds, which the rule editor and its preview show as they are.
+that JSON is out of date, and svelte-check names the frontend field that no longer matches.
+Nested objects are checked for their shape, not for keys an empty row leaves out. The same
+tests write the daemon's closed sets (actions, error codes, server states, job kinds, mod
+registries, schedule kinds, audit actions), and vitest fails on a value the frontend names
+that the daemon does not have, or on an audit action it has no label for. One of these
+files is also read by the app itself: `notifications.json` carries the daemon's default
+notification messages, headlines, colours and thresholds, which the rule editor and its
+preview show as they are.
 Deployment files are in `deploy`, and container definitions are in `docker`.
 See [Architecture](architecture.md) for how the components fit together and
 [the API guide](api.md) for the browser/backend contract.

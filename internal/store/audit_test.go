@@ -86,7 +86,7 @@ func TestWriteAuditLogRecordsNamesAtWriteTime(t *testing.T) {
 			seedInstance(t, db, "i1", 2456)
 
 			entry := tc.entry
-			entry.ID, entry.Action = "e1", "test.action"
+			entry.ID, entry.Action = "e1", AuditInstancesStart
 			if err := db.WriteAuditLog(t.Context(), &entry); err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestAuditNamesSurviveRenamingAndDeletingTheSubjects(t *testing.T) {
 	seedUser(t, db, "u1")
 	seedInstance(t, db, "i1", 2456)
 	if err := db.WriteAuditLog(t.Context(), &AuditEntry{
-		ID: "e1", UserID: "u1", InstanceID: "i1", Action: "instances.start",
+		ID: "e1", UserID: "u1", InstanceID: "i1", Action: AuditInstancesStart,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestWriteAuditLogStoresEmptyFieldsAsNull(t *testing.T) {
 	}{
 		{
 			"empty user, instance, ip and job",
-			AuditEntry{ID: "e1", Action: "test.action"},
+			AuditEntry{ID: "e1", Action: AuditInstancesStart},
 			auditColumns{
 				UserID: "NULL", InstanceID: "NULL", IP: "NULL", ActorName: "NULL",
 				InstanceName: "NULL", JobID: "NULL", Outcome: "succeeded",
@@ -181,7 +181,7 @@ func TestWriteAuditLogStoresEmptyFieldsAsNull(t *testing.T) {
 		{
 			"every field set",
 			AuditEntry{
-				ID: "e1", UserID: "u1", InstanceID: "i1", Action: "test.action",
+				ID: "e1", UserID: "u1", InstanceID: "i1", Action: AuditInstancesStart,
 				IP: "203.0.113.9", JobID: "job-1",
 			},
 			auditColumns{
@@ -209,7 +209,7 @@ func TestWriteAuditLogUsesTheCallersIDOrMintsOne(t *testing.T) {
 	t.Parallel()
 	db := open(t)
 	for _, id := range []string{"chosen", ""} {
-		if err := db.WriteAuditLog(t.Context(), &AuditEntry{ID: id, Action: "test.action"}); err != nil {
+		if err := db.WriteAuditLog(t.Context(), &AuditEntry{ID: id, Action: AuditInstancesStart}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -243,7 +243,7 @@ func TestWriteAuditLogOutcomeDefaults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db := open(t)
 			entry := tc.entry
-			entry.ID, entry.Action = "e1", "test.action"
+			entry.ID, entry.Action = "e1", AuditInstancesStart
 			if err := db.WriteAuditLog(t.Context(), &entry); err != nil {
 				t.Fatal(err)
 			}
@@ -259,7 +259,7 @@ func TestSetAuditOutcomeUpdatesOnlyThatEntry(t *testing.T) {
 	db := open(t)
 	for _, id := range []string{"sent", "other"} {
 		if err := db.WriteAuditLog(t.Context(), &AuditEntry{
-			ID: id, Action: "instances.commands.send", Outcome: AuditRequested,
+			ID: id, Action: AuditInstancesCommandsSend, Outcome: AuditRequested,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +281,12 @@ func TestListAuditLogBoundsBySinceAndUntil(t *testing.T) {
 	db := open(t)
 	// r0..r3 are one second apart, r0 at auditBase.
 	for i, id := range []string{"r0", "r1", "r2", "r3"} {
-		writeAuditAt(t, db, &AuditEntry{ID: id, Action: "test.action"}, auditBase.Add(time.Duration(i)*time.Second))
+		writeAuditAt(
+			t,
+			db,
+			&AuditEntry{ID: id, Action: AuditInstancesStart},
+			auditBase.Add(time.Duration(i)*time.Second),
+		)
 	}
 	at := func(seconds int) time.Time { return auditBase.Add(time.Duration(seconds) * time.Second) }
 
@@ -320,12 +325,12 @@ func TestListAuditLogPagesTiedTimestampsWithinBounds(t *testing.T) {
 	db := open(t)
 	first, second := auditBase, auditBase.Add(time.Second)
 	for _, id := range []string{"a", "b", "c"} {
-		writeAuditAt(t, db, &AuditEntry{ID: id, Action: "test.action"}, first)
+		writeAuditAt(t, db, &AuditEntry{ID: id, Action: AuditInstancesStart}, first)
 	}
 	for _, id := range []string{"d", "e"} {
-		writeAuditAt(t, db, &AuditEntry{ID: id, Action: "test.action"}, second)
+		writeAuditAt(t, db, &AuditEntry{ID: id, Action: AuditInstancesStart}, second)
 	}
-	writeAuditAt(t, db, &AuditEntry{ID: "z", Action: "test.action"}, second.Add(time.Second))
+	writeAuditAt(t, db, &AuditEntry{ID: "z", Action: AuditInstancesStart}, second.Add(time.Second))
 
 	for _, tc := range []struct {
 		name   string
@@ -381,10 +386,10 @@ func TestListAuditLogReportsTheJobBehindAnEntry(t *testing.T) {
 	}
 
 	for _, e := range []AuditEntry{
-		{ID: "e-failed", Action: "instances.start", JobID: failed.ID},
-		{ID: "e-running", Action: "instances.stop", JobID: running.ID},
-		{ID: "e-swept", Action: "instances.restart", JobID: "swept-job"},
-		{ID: "e-direct", Action: "instances.settings.update"},
+		{ID: "e-failed", Action: AuditInstancesStart, JobID: failed.ID},
+		{ID: "e-running", Action: AuditInstancesStop, JobID: running.ID},
+		{ID: "e-swept", Action: AuditInstancesRestart, JobID: "swept-job"},
+		{ID: "e-direct", Action: AuditInstancesSettingsUpdate},
 	} {
 		if err := db.WriteAuditLog(t.Context(), &e); err != nil {
 			t.Fatal(err)
@@ -444,20 +449,20 @@ func TestAuditFacetsListEverySubjectWithItsLastRecordedName(t *testing.T) {
 
 	// u1 and i1 are renamed between two entries, then renamed again with no entry: the last
 	// recorded name is the one that counts.
-	writeAuditAt(t, db, &AuditEntry{UserID: "u1", InstanceID: "i1", Action: "instances.start"}, step(0))
+	writeAuditAt(t, db, &AuditEntry{UserID: "u1", InstanceID: "i1", Action: AuditInstancesStart}, step(0))
 	exec(t, db.Writer, `UPDATE users SET username = 'ada' WHERE id = 'u1'`)
 	exec(t, db.Writer, `UPDATE instances SET name = 'alpha' WHERE id = 'i1'`)
-	writeAuditAt(t, db, &AuditEntry{UserID: "u1", InstanceID: "i1", Action: "instances.stop"}, step(1))
+	writeAuditAt(t, db, &AuditEntry{UserID: "u1", InstanceID: "i1", Action: AuditInstancesStop}, step(1))
 	exec(t, db.Writer, `UPDATE users SET username = 'ada-live' WHERE id = 'u1'`)
 	exec(t, db.Writer, `UPDATE instances SET name = 'alpha-live' WHERE id = 'i1'`)
 
 	// u2 and i2 are deleted; a later entry that could not look up a name keeps the earlier one.
-	writeAuditAt(t, db, &AuditEntry{UserID: "u2", InstanceID: "i2", Action: "instances.delete"}, step(2))
+	writeAuditAt(t, db, &AuditEntry{UserID: "u2", InstanceID: "i2", Action: AuditInstancesDelete}, step(2))
 	exec(t, db.Writer, `DELETE FROM users WHERE id = 'u2'`)
 	exec(t, db.Writer, `DELETE FROM instances WHERE id = 'i2'`)
-	writeAuditAt(t, db, &AuditEntry{UserID: "u2", InstanceID: "i2", Action: "jobs.cancel"}, step(3))
+	writeAuditAt(t, db, &AuditEntry{UserID: "u2", InstanceID: "i2", Action: AuditJobsCancel}, step(3))
 
-	writeAuditAt(t, db, &AuditEntry{Action: "users.login"}, step(4))
+	writeAuditAt(t, db, &AuditEntry{Action: AuditUsersCreate}, step(4))
 
 	// Rows that recorded no name: one whose subjects still exist, one whose subjects are gone.
 	exec(t, db.Writer, `
@@ -472,7 +477,7 @@ func TestAuditFacetsListEverySubjectWithItsLastRecordedName(t *testing.T) {
 	}
 
 	wantActions := []string{
-		"instances.delete", "instances.start", "instances.stop", "jobs.cancel", "legacy.event", "users.login",
+		"instances.delete", "instances.start", "instances.stop", "jobs.cancel", "legacy.event", "users.create",
 	}
 	if !slices.Equal(got.Actions, wantActions) {
 		t.Errorf("actions = %v, want %v", got.Actions, wantActions)
@@ -496,8 +501,8 @@ func TestAuditFacetsListEverySubjectWithItsLastRecordedName(t *testing.T) {
 func TestDeletedInstanceName(t *testing.T) {
 	t.Parallel()
 	db := open(t)
-	writeAuditAt(t, db, &AuditEntry{InstanceID: "gone", InstanceName: "Old", Action: "instances.delete"}, auditBase)
-	writeAuditAt(t, db, &AuditEntry{InstanceID: "gone", InstanceName: "Renamed", Action: "instances.update"},
+	writeAuditAt(t, db, &AuditEntry{InstanceID: "gone", InstanceName: "Old", Action: AuditInstancesDelete}, auditBase)
+	writeAuditAt(t, db, &AuditEntry{InstanceID: "gone", InstanceName: "Renamed", Action: AuditInstancesSettingsUpdate},
 		auditBase.Add(time.Hour))
 
 	name, at, err := db.DeletedInstanceName(t.Context(), "gone")

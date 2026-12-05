@@ -29,7 +29,7 @@ func detailJSON(v any) string {
 
 // jobAudit builds the entry a job Spec carries. A job nobody requested (userID empty: the
 // scheduler, crash recovery) is not a privileged action and gets none.
-func jobAudit(ctx context.Context, userID, instanceID, action string, detail any) *store.AuditEntry {
+func jobAudit(ctx context.Context, userID, instanceID string, action store.AuditAction, detail any) *store.AuditEntry {
 	if userID == "" {
 		return nil
 	}

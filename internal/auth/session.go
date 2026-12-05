@@ -222,7 +222,7 @@ func (s *Sessions) RecordBlockedSignIns(ctx context.Context, username, address s
 		return false, fmt.Errorf("encode audit detail: %w", err)
 	}
 	if err := s.db.WriteAuditLog(ctx, &store.AuditEntry{
-		Action: "auth.login.blocked", Detail: string(detail), IP: address,
+		Action: store.AuditAuthLoginBlocked, Detail: string(detail), IP: address,
 	}); err != nil {
 		return false, fmt.Errorf("record blocked sign-ins: %w", err)
 	}

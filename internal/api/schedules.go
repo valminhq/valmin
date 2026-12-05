@@ -570,7 +570,11 @@ func (s *Schedules) insert(ctx context.Context, u *store.User, row *store.Schedu
 	if scheduleKinds[row.Kind].applies {
 		detail["apply"] = scheduledApply(row)
 	}
-	if err := s.DB.CreateSchedule(ctx, row, scheduleAudit(ctx, u, row, "schedules.create", detail)); err != nil {
+	if err := s.DB.CreateSchedule(
+		ctx,
+		row,
+		scheduleAudit(ctx, u, row, store.AuditSchedulesCreate, detail),
+	); err != nil {
 		return fmt.Errorf("insert schedule: %w", err)
 	}
 	return nil
@@ -582,7 +586,7 @@ func scheduleAudit(
 	ctx context.Context,
 	u *store.User,
 	row *store.Schedule,
-	action string,
+	action store.AuditAction,
 	detail any,
 ) *store.AuditEntry {
 	return &store.AuditEntry{
@@ -651,7 +655,7 @@ func (s *Schedules) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	var audit *store.AuditEntry
 	if changes := scheduleChanges(&before, row); len(changes) > 0 {
-		audit = scheduleAudit(r.Context(), u, row, "schedules.update", map[string]any{
+		audit = scheduleAudit(r.Context(), u, row, store.AuditSchedulesUpdate, map[string]any{
 			"kind": row.Kind, "changes": changes,
 		})
 	}
@@ -775,7 +779,7 @@ func (s *Schedules) delete(w http.ResponseWriter, r *http.Request) {
 	if s.lacksAction(w, r, u, spec, deref(row.InstanceID), steps) {
 		return
 	}
-	if err := s.DB.DeleteSchedule(r.Context(), row.ID, scheduleAudit(r.Context(), u, row, "schedules.delete",
+	if err := s.DB.DeleteSchedule(r.Context(), row.ID, scheduleAudit(r.Context(), u, row, store.AuditSchedulesDelete,
 		map[string]any{"kind": row.Kind, "cron": row.Cron})); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -833,7 +837,7 @@ func (s *Schedules) run(w http.ResponseWriter, r *http.Request) {
 	}{row.Kind}
 	job, err := s.submitSchedule(r.Context(), row, inst, control.StepOrigin{
 		ScheduleID: row.ID, RequestedBy: u.ID,
-		Audit: scheduleAudit(r.Context(), u, row, "schedules.run", detail),
+		Audit: scheduleAudit(r.Context(), u, row, store.AuditSchedulesRun, detail),
 	})
 	if errors.Is(err, control.ErrModdedNotConfirmed) {
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(

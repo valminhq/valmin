@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -34,7 +33,7 @@ func SubmitAdoption(
 				return fmt.Errorf("publish adopted instance: %w", err)
 			}
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: requestedBy, InstanceID: row.ID, Action: authz.InstanceAdopt.String(),
+				UserID: requestedBy, InstanceID: row.ID, Action: store.AuditInstanceAdopt,
 				Detail: string(detail), IP: auditIP,
 			}); err != nil {
 				return fmt.Errorf("write adoption audit: %w", err)

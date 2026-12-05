@@ -47,7 +47,7 @@ func (h *Keys) rotate(w http.ResponseWriter, r *http.Request) {
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: u.ID, Action: authz.PanelSettings.String(),
+				UserID: u.ID, Action: store.AuditPanelSettings,
 				Detail: `{"operation":"key_rotate"}`, IP: ip,
 			}); err != nil {
 				return fmt.Errorf("audit key rotation: %w", err)

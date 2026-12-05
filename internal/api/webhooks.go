@@ -148,12 +148,17 @@ func (s notifyScope) owner() *string {
 	return &s.instanceID
 }
 
-// audit records a change made in the scope, under the action that allowed it. The change has
+// audit records a change made in the scope: as panel.settings for the shared channels and rules,
+// as notifications.manage for one server's. The change has
 // already committed, so a failure is logged rather than returned: refusing the response would
 // not undo it.
 func (s notifyScope) audit(r *http.Request, detail string) {
+	action := store.AuditNotificationsManage
+	if s.instanceID == "" {
+		action = store.AuditPanelSettings
+	}
 	if err := s.db.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: s.user.ID, InstanceID: s.instanceID, Action: s.action().String(), Detail: detail,
+		UserID: s.user.ID, InstanceID: s.instanceID, Action: action, Detail: detail,
 		IP: middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {
 		slog.ErrorContext(r.Context(), "audit notification change",

@@ -29,7 +29,7 @@ func seedLeftover(t *testing.T, rt *Server, db *store.DB) (dataDir, backupDir st
 	backupDir = backupsDirFor(rt, "gone")
 	writeBackupArchive(t, filepath.Join(backupDir, "old.tar.gz"), archiveWorld{"Dvalin", dbBytes()})
 	if err := db.WriteAuditLog(t.Context(), &store.AuditEntry{
-		InstanceID: "gone", InstanceName: "Old friends", Action: "instances.delete",
+		InstanceID: "gone", InstanceName: "Old friends", Action: store.AuditInstancesDelete,
 	}); err != nil {
 		t.Fatal(err)
 	}

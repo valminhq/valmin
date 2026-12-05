@@ -53,7 +53,7 @@ func (h *Instances) command(w http.ResponseWriter, r *http.Request) {
 	// Written before the send, so a command that cannot be audited is never sent.
 	auditID := store.NewID()
 	if err := h.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		ID: auditID, UserID: u.ID, InstanceID: id, Action: "instances.commands.send",
+		ID: auditID, UserID: u.ID, InstanceID: id, Action: store.AuditInstancesCommandsSend,
 		Detail:  detailJSON(map[string]string{"channel": "rcon", "command": body.Command}),
 		Outcome: store.AuditRequested, IP: clientIP(r.Context()),
 	}); err != nil {

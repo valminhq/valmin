@@ -143,7 +143,8 @@ func decodePlayerWait(w http.ResponseWriter, r *http.Request) (req playerWait, o
 // submitAfterPlayers queues step on the running inst after warning its players and waiting
 // req.WaitMinutes for them to leave, as one chain recorded under action.
 func (h *Instances) submitAfterPlayers(
-	ctx context.Context, inst *store.Instance, step, action, requestedBy string, req playerWait,
+	ctx context.Context, inst *store.Instance, step string, action store.AuditAction, requestedBy string,
+	req playerWait,
 ) (*store.Job, error) {
 	return h.ctl.Chainer.SubmitAfterPlayers(ctx, inst, &control.ChainStep{Type: step}, req.WaitMinutes,
 		control.StepOrigin{RequestedBy: requestedBy, Audit: jobAudit(ctx, requestedBy, inst.ID, action, req)})
@@ -180,7 +181,7 @@ func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	audit := jobAudit(r.Context(), u.ID, id, "instances.start", struct{}{})
+	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesStart, struct{}{})
 	job, err := h.submitStart(r.Context(), inst, containerID, u.ID, audit)
 	if err != nil {
 		writeJobSubmitError(w, r, err)
@@ -236,11 +237,11 @@ func (h *Instances) stop(w http.ResponseWriter, r *http.Request) {
 	var job *store.Job
 	var err error
 	if wait.WaitMinutes > 0 {
-		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepStop, "instances.stop", u.ID, wait)
+		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepStop, store.AuditInstancesStop, u.ID, wait)
 	} else {
 		job, err = h.ctl.Stopper.Submit(r.Context(), &control.StopSubmission{
 			Instance: inst, ContainerID: containerID, RequestedBy: u.ID,
-			Audit: jobAudit(r.Context(), u.ID, id, "instances.stop", struct{}{}),
+			Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesStop, struct{}{}),
 		})
 	}
 	if err != nil {
@@ -285,7 +286,7 @@ func (h *Instances) restart(w http.ResponseWriter, r *http.Request) {
 	var job *store.Job
 	var err error
 	if wait.WaitMinutes > 0 {
-		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepRestart, "instances.restart", u.ID, wait)
+		job, err = h.submitAfterPlayers(r.Context(), inst, control.StepRestart, store.AuditInstancesRestart, u.ID, wait)
 	} else {
 		job, err = h.submitRestart(r.Context(), inst, containerID, u.ID, "")
 	}
@@ -302,7 +303,7 @@ func (h *Instances) submitRestart(
 ) (*store.Job, error) {
 	return h.ctl.Restarter.Submit(ctx, &control.RestartSubmission{
 		Instance: inst, ContainerID: containerID, RequestedBy: requestedBy, ScheduleID: scheduleID,
-		Audit: jobAudit(ctx, requestedBy, inst.ID, "instances.restart", struct{}{}),
+		Audit: jobAudit(ctx, requestedBy, inst.ID, store.AuditInstancesRestart, struct{}{}),
 	})
 }
 
@@ -363,8 +364,16 @@ func (h *Instances) submitDelete(
 	ctx context.Context, inst *store.Instance, keepWorlds bool, requestedBy string,
 ) (*store.Job, error) {
 	return h.ctl.Deleter.Submit(ctx, &control.DeleteSubmission{
-		Instance: inst, KeepWorlds: keepWorlds, RequestedBy: requestedBy,
-		Audit: jobAudit(ctx, requestedBy, inst.ID, "instances.delete", control.DeletePayload{KeepWorlds: keepWorlds}),
+		Instance:    inst,
+		KeepWorlds:  keepWorlds,
+		RequestedBy: requestedBy,
+		Audit: jobAudit(
+			ctx,
+			requestedBy,
+			inst.ID,
+			store.AuditInstancesDelete,
+			control.DeletePayload{KeepWorlds: keepWorlds},
+		),
 	})
 }
 

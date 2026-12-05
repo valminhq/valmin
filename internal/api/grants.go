@@ -217,7 +217,7 @@ func (g *Grants) put(w http.ResponseWriter, r *http.Request) {
 	record, created, err := g.DB.ReplaceGrant(r.Context(), userID, instanceID, body.Role, body.Perms,
 		condition, &store.AuditEntry{
 			UserID: caller.ID, InstanceID: instanceID,
-			Action: "instances.grants.write", Detail: detail, IP: middleware.ClientIPFrom(r.Context()).String(),
+			Action: store.AuditInstancesGrantsWrite, Detail: detail, IP: middleware.ClientIPFrom(r.Context()).String(),
 		})
 	if err != nil {
 		g.writeMutationError(w, r, err)
@@ -263,7 +263,7 @@ func (g *Grants) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = g.DB.DeleteGrant(r.Context(), userID, instanceID, condition.Revision, &store.AuditEntry{
-		UserID: caller.ID, InstanceID: instanceID, Action: "instances.grants.delete",
+		UserID: caller.ID, InstanceID: instanceID, Action: store.AuditInstancesGrantsDelete,
 		Detail: string(detail), IP: middleware.ClientIPFrom(r.Context()).String(),
 	})
 	if err != nil {

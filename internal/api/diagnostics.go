@@ -107,7 +107,7 @@ func (d *Diagnostics) runDeep(w http.ResponseWriter, r *http.Request) {
 		Engine: d.Instances.Engine, Cfg: d.Instances.Cfg, Runtime: d.Instances.Runtime,
 		RequestedBy: caller.ID,
 		Audit: &store.AuditEntry{
-			UserID: caller.ID, Action: authz.PanelSettings.String(),
+			UserID: caller.ID, Action: store.AuditPanelSettings,
 			Detail: `{"operation":"deep_checks"}`, IP: middleware.ClientIPFrom(r.Context()).String(),
 		},
 		AnnounceBuild: d.Instances.ctl.UpdateChecker.NewBuildNotification,
@@ -127,7 +127,7 @@ func (d *Diagnostics) runDeep(w http.ResponseWriter, r *http.Request) {
 // audit records who took a copy of the panel's state.
 func (d *Diagnostics) audit(r *http.Request, userID, name string) {
 	if err := d.Instances.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: userID, Action: authz.PanelSettings.String(),
+		UserID: userID, Action: store.AuditPanelSettings,
 		Detail: fmt.Sprintf(`{"operation":"support_bundle","file":%q}`, name),
 		IP:     middleware.ClientIPFrom(r.Context()).String(),
 	}); err != nil {

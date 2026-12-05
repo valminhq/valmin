@@ -50,7 +50,7 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	audit := jobAudit(r.Context(), u.ID, id, "instances.backups.restore", control.RestorePayload{BackupID: b.ID})
+	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesBackupsRestore, control.RestorePayload{BackupID: b.ID})
 	var job *store.Job
 	var err error
 	if around {

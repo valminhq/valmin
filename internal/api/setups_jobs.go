@@ -125,7 +125,7 @@ func (h *Instances) saveSetup(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			u.ID,
 			id,
-			"instances.setups.save",
+			store.AuditInstancesSetupsSave,
 			map[string]any{
 				"setup_id":               payload.SetupID,
 				setupNameField:           req.Name,
@@ -243,7 +243,7 @@ func (h *Instances) restoreSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := h.ctl.SetupJobs.SubmitRestore(r.Context(), &control.SetupRestoreSubmission{
 		Instance: inst, Setup: row, Refs: refs, ETag: preview.ETag, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, id, "instances.setups.restore",
+		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsRestore,
 			map[string]any{"setup_id": row.ID, setupNameField: row.Name}),
 	})
 	if err != nil {
@@ -281,7 +281,7 @@ func (h *Instances) deleteSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := control.SubmitSetupDelete(r.Context(), h.Engine, inst, row, u.ID,
-		jobAudit(r.Context(), u.ID, id, "instances.setups.delete",
+		jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsDelete,
 			map[string]any{"setup_id": row.ID, setupNameField: row.Name}))
 	if err != nil {
 		writeJobSubmitError(w, r, err)
@@ -339,7 +339,7 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := h.ctl.SetupRollback.Submit(r.Context(), &control.RollbackSubmission{
 		Instance: inst, Payload: *payload, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, id, "instances.setups.rollback", map[string]any{
+		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsRollback, map[string]any{
 			"setup_id": row.ID, setupNameField: row.Name, rollbackWorldField: req.World, "start": req.Start,
 			"mods_only": req.ModsOnly, worldBackupIDField: payload.WorldBackupID,
 		}),
