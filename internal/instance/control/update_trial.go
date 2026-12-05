@@ -189,46 +189,12 @@ func (t *UpdateTester) runTest(src *store.Instance, p *UpdateTestPayload, origin
 func (t *UpdateTester) test(
 	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateTestPayload, requestedBy string,
 ) jobs.Outcome {
-	jh.Progress(ctx, 5, "copying the server")
-	copyInst, err := t.cloneForTest(ctx, jh, src, p.CopyID, requestedBy)
+	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
+		CopyID: p.CopyID, Game: p.Game, Mods: p.Mods, RequestedBy: requestedBy,
+		Progress: func(pct int, msg string) { jh.Progress(ctx, pct, msg) },
+	})
 	if err != nil {
-		return trialFailure(ctx, err, "copy the server")
-	}
-	jh.Log(fmt.Sprintf("the copy is %q, limited to %s", copyInst.Name, limitsText(copyInst)))
-
-	if p.Game {
-		jh.Progress(ctx, 30, "installing the new game build on the copy")
-		err := t.updateGame(ctx, jh, copyInst.ID, "", requestedBy)
-		if err != nil {
-			return trialFailure(ctx, err, "update the game on the copy")
-		}
-	}
-	if p.Mods {
-		jh.Progress(ctx, 55, "updating mods on the copy")
-		if err := t.updateMods(ctx, jh, copyInst.ID, nil, requestedBy); err != nil {
-			return trialFailure(ctx, err, "update the mods on the copy")
-		}
-	}
-
-	jh.Progress(ctx, 70, "starting the copy")
-	if err := t.Chainer.runStep(
-		ctx,
-		jh,
-		trialChain(copyInst, requestedBy),
-		&ChainStep{Type: StepStart},
-	); err != nil {
-		return trialFailure(ctx, err, "start the copy")
-	}
-	// The mod loader finishes before the world loads, so its log is whole only after this.
-	jh.Progress(ctx, 85, "waiting for the copy's world to load")
-	if err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, requestedBy), &ChainStep{
-		Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
-	}); err != nil && !errors.Is(err, errStepSkipped) {
-		return trialFailure(ctx, err, "wait for the copy to load")
-	}
-	// The wait skips a copy that already stopped, which must fail the test, not pass it.
-	if err := t.Chainer.requireState(ctx, copyInst.ID, instance.StateRunning); err != nil {
-		return trialFailure(ctx, err, "check the copy is still running")
+		return phaseFailure(ctx, err)
 	}
 	jh.Progress(ctx, 100, t.bootReport(ctx, jh, copyInst.ID))
 	return jobs.Outcome{
@@ -237,6 +203,87 @@ func (t *UpdateTester) test(
 			return store.TxMarkTestPassed(ctx, tx, copyInst.ID)
 		},
 	}
+}
+
+// trialSpec is one trial of an update on a copy of a server.
+type trialSpec struct {
+	// CopyID is the id the copy is created under.
+	CopyID string
+	// Game and Mods say which pending updates go on the copy.
+	Game, Mods  bool
+	RequestedBy string
+	// Progress reports each phase as it begins. It must not be nil.
+	Progress func(pct int, msg string)
+}
+
+// phaseError is the phase of a trial or an apply that failed, worded as what it was doing.
+type phaseError struct {
+	what string
+	err  error
+}
+
+// Error reads as the phase and its cause.
+func (e *phaseError) Error() string { return e.what + ": " + e.err.Error() }
+
+// Unwrap returns the cause, so callers can still test for cancellation and the like.
+func (e *phaseError) Unwrap() error { return e.err }
+
+// phaseFailure maps the error of a trial or an apply to the job's outcome, naming the phase that
+// failed.
+func phaseFailure(ctx context.Context, err error) jobs.Outcome {
+	var failed *phaseError
+	if errors.As(err, &failed) {
+		return trialFailure(ctx, failed.err, failed.what)
+	}
+	return trialFailure(ctx, err, "run the update")
+}
+
+// trial copies src, puts the updates spec names on the copy, starts it and waits for its world to
+// load, leaving the copy running. It runs inside the caller's job; a failed phase is returned as a
+// *phaseError. The copy is returned so the caller can read its verdict.
+func (t *UpdateTester) trial(
+	ctx context.Context, jh *jobs.Handle, src *store.Instance, spec *trialSpec,
+) (*store.Instance, error) {
+	fail := func(what string, err error) (*store.Instance, error) {
+		return nil, &phaseError{what: what, err: err}
+	}
+	spec.Progress(5, "copying the server")
+	copyInst, err := t.cloneForTest(ctx, jh, src, spec.CopyID, spec.RequestedBy)
+	if err != nil {
+		return fail("copy the server", err)
+	}
+	jh.Log(fmt.Sprintf("the copy is %q, limited to %s", copyInst.Name, limitsText(copyInst)))
+
+	if spec.Game {
+		spec.Progress(30, "installing the new game build on the copy")
+		if err := t.updateGame(ctx, jh, copyInst.ID, "", spec.RequestedBy); err != nil {
+			return fail("update the game on the copy", err)
+		}
+	}
+	if spec.Mods {
+		spec.Progress(55, "updating mods on the copy")
+		if err := t.updateMods(ctx, jh, copyInst.ID, nil, spec.RequestedBy); err != nil {
+			return fail("update the mods on the copy", err)
+		}
+	}
+
+	spec.Progress(70, "starting the copy")
+	chain := trialChain(copyInst, spec.RequestedBy)
+	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
+		return fail("start the copy", err)
+	}
+	// The mod loader finishes before the world loads, so its log is whole only after this.
+	spec.Progress(85, "waiting for the copy's world to load")
+	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{
+		Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
+	}); err != nil && !errors.Is(err, errStepSkipped) {
+		return fail("wait for the copy to load", err)
+	}
+	// The wait skips a copy that already stopped, which must fail the test, not pass it.
+	if err := t.Chainer.requireState(ctx, copyInst.ID, instance.StateRunning); err != nil {
+		return fail("check the copy is still running", err)
+	}
+	return copyInst, nil
 }
 
 // finishTest runs once an update test of the server srcID started by origin has finished, with
@@ -738,30 +785,46 @@ func (t *UpdateTester) runApply(srcID string, p *UpdateApplyPayload, requestedBy
 		if err != nil {
 			return trialFailure(ctx, err, "begin the apply")
 		}
-		wasRunning := instance.State(src.State) == instance.StateRunning
-		// A server is only stopped when there is something to install on it.
-		stops := wasRunning && (p.BuildID != "" || len(p.Mods) > 0)
-		for i, step := range t.applySteps(src, p, requestedBy, stops) {
-			jh.Progress(ctx, step.progress, step.message)
-			if err := step.run(ctx, jh); err != nil {
-				// The stop is the first step, so a later one failing means it succeeded.
-				if stops && i > 0 {
-					jh.Log("the server was stopped for the update and has not been started again")
-				}
-				return trialFailure(ctx, err, step.failure)
-			}
-		}
-
-		jh.Progress(ctx, 90, "deleting the copy")
-		if err := t.deleteCopy(ctx, jh, p.CopyID, requestedBy); err != nil {
-			if ctx.Err() != nil {
-				return trialFailure(ctx, err, "delete the copy")
-			}
-			jh.Log("the update is applied, but the copy was not deleted: " + err.Error())
+		wasRunning, err := t.applyCopy(ctx, jh, src, p, requestedBy,
+			func(pct int, msg string) { jh.Progress(ctx, pct, msg) })
+		if err != nil {
+			return phaseFailure(ctx, err)
 		}
 		jh.Progress(ctx, 100, applyReport(p, wasRunning))
 		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
+}
+
+// applyCopy installs the game build and mod versions p records onto src and deletes the test copy
+// p names. src is stopped first only when it runs and something is to be installed, and started
+// again only then, so a stopped server stays stopped. It runs inside the caller's job and reports
+// whether src was running; a failed phase is returned as a *phaseError, and a copy that could not
+// be deleted after a successful install is only logged.
+func (t *UpdateTester) applyCopy(
+	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, requestedBy string,
+	progress func(pct int, msg string),
+) (wasRunning bool, err error) {
+	wasRunning = instance.State(src.State) == instance.StateRunning
+	stops := wasRunning && (p.BuildID != "" || len(p.Mods) > 0)
+	for i, step := range t.applySteps(src, p, requestedBy, stops) {
+		progress(step.progress, step.message)
+		if err := step.run(ctx, jh); err != nil {
+			// The stop is the first step, so a later one failing means it succeeded.
+			if stops && i > 0 {
+				jh.Log("the server was stopped for the update and has not been started again")
+			}
+			return wasRunning, &phaseError{what: step.failure, err: err}
+		}
+	}
+
+	progress(90, "deleting the copy")
+	if err := t.deleteCopy(ctx, jh, p.CopyID, requestedBy); err != nil {
+		if ctx.Err() != nil {
+			return wasRunning, &phaseError{what: "delete the copy", err: err}
+		}
+		jh.Log("the update is applied, but the copy was not deleted: " + err.Error())
+	}
+	return wasRunning, nil
 }
 
 // beginApply reads the server and closes cancellation. A cancel requested before that is
