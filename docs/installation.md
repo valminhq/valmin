@@ -63,7 +63,7 @@ curl -fsSL https://github.com/valminhq/valmin/releases/latest/download/install.s
 | `--dir`           | `/opt/valmin`       | Where `compose.yaml` and `.env` go.                                                    |
 | `--version`       | The latest release  | Release tag to install, such as `v1.7.0`.                                              |
 | `--http-port`     | `80`                | Host port for HTTP.                                                                    |
-| `--https-port`    | `443`               | Host port for HTTPS. The script also sets the matching browser origin.                 |
+| `--https-port`    | `443`               | Host port for HTTPS. For a LAN address the script also sets the matching browser origin; a public domain keeps port 443, forwarded by the router. |
 | `--subnet-prefix` | `10.89`             | First two octets of the [Docker subnets](advanced-network-setup.md#change-the-docker-subnets), such as `172.30`. |
 | `--upgrade`       | Off                 | [Upgrade](operations.md#update-the-panel-or-game) an install made by this script.      |
 | `--restore FILE`  | Off                 | Install from an [installation export](operations.md#move-to-a-new-host) of another host. |
