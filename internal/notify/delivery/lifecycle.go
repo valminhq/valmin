@@ -151,6 +151,8 @@ func updateTestStatus(res *control.UpdateTestResult) string {
 	}
 	verdict, loaded := "Every mod loaded.", true
 	switch {
+	case res.Verdict != nil && res.Verdict.NoMods:
+		verdict = "The copy started and its world loaded; the server has no mods to check."
 	case res.Verdict == nil:
 		verdict, loaded = "The copy started, but its mods could not be checked.", false
 	case len(res.Verdict.Problems()) > 0:

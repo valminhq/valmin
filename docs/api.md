@@ -631,8 +631,10 @@ copy, and otherwise `{"test": {...}}` with `copy_id`, `copy_name`, `copy_state`,
 stopped or running and its test ran to the end), `apply_blocker` (why it is not applicable, as
 a sentence, or null), the
 `mod_changes` (`full_name`, `from`, `to`, `source`) where the copy runs a newer version,
-`failed` (`full_name`, `load_error`) and `not_seen` for the copy's load verification, and
-`plugin_load`, which is null until the copy's loader has written a log. Its `complete` is
+`modded` (whether the server runs the mod framework; a copy of a server without it has no
+load to verify, and its test passes only when its world loads), `failed` (`full_name`, `load_error`) and
+`not_seen` for the copy's load verification, and `plugin_load`, which is null until the
+copy's loader has written a log. Its `complete` is
 false while the loader has not logged that it finished, and the counts are then partial.
 While the copy is being created the build ids are empty and the lists are empty. The copy has no grants of
 its own, so an account that cannot see the copy, which is anyone but an administrator, gets

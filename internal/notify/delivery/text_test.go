@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/notify"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -226,5 +227,26 @@ func TestALinkPointsAtTheServerOrThePanel(t *testing.T) {
 	(&Notifier{}).link(none)
 	if none.URL != "" {
 		t.Errorf("link without an address = %q, want none", none.URL)
+	}
+}
+
+// TestUpdateTestStatusSaysWhatWasChecked asserts an update test's result sentence names what was
+// checked: the mods on a modded server, the world loading on a server without mods.
+func TestUpdateTestStatusSaysWhatWasChecked(t *testing.T) {
+	clean := &control.TestVerdict{Load: &instance.PluginLoad{Declared: -1, Complete: true}}
+	for _, tc := range []struct {
+		name    string
+		verdict *control.TestVerdict
+		want    string
+	}{
+		{"mods loaded", clean, "Every mod loaded."},
+		{
+			"no mods", &control.TestVerdict{NoMods: true},
+			"The copy started and its world loaded; the server has no mods to check.",
+		},
+	} {
+		if got := updateTestStatus(&control.UpdateTestResult{Verdict: tc.verdict}); got != tc.want {
+			t.Errorf("%s: updateTestStatus = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

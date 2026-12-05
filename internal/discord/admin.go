@@ -261,6 +261,8 @@ func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bo
 	switch {
 	case err != nil:
 		return "Its mods could not be checked.", false
+	case v.NoMods:
+		return "Its world loaded; the server has no mods to check.", true
 	case len(v.Problems()) == 0:
 		return "Every mod loaded.", true
 	case v.Load == nil:
