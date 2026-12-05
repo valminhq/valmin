@@ -146,7 +146,7 @@ export interface InstalledMod {
 	config_file_count: number;
 	/** The config files this package placed that the config screens open, by the name the
 	 * config list gives them, sorted. A file a plugin writes on first launch is not listed. */
-	config_files?: string[];
+	config_files: string[];
 	/** The config files on disk that belong to this mod alone, including the ones its plugin
 	 * wrote. An uninstall leaves them unless asked to remove them. */
 	leftover_configs?: string[];

@@ -47,6 +47,7 @@ function mod(
 		installed_at: '2026-09-01T00:00:00Z',
 		file_count: 1,
 		config_file_count: 0,
+		config_files: [],
 		load_status: null,
 		load_error: null
 	};

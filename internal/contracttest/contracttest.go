@@ -12,6 +12,14 @@ import (
 	"testing"
 )
 
+// View is one response shape as the web checks it: every key it can carry, and what an empty
+// row sends, which shows the keys it omits and the ones that go out as null. Zero goes through
+// the view's constructor where it has one; otherwise it is the literal its sender builds.
+type View struct {
+	Full any `json:"full"`
+	Zero any `json:"zero"`
+}
+
 // Check compares v, as indented JSON, with web/src/lib/api/contract/<name>.json. With
 // UPDATE_CONTRACT=1 in the environment it writes the file instead.
 func Check(t *testing.T, name string, v any) {

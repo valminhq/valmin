@@ -205,7 +205,7 @@
 	const mainSource = $derived(mainSourceOf(installed));
 	/** Which row icons appear on some row, so the legend names only those. */
 	const shownIcons = $derived({
-		configure: canReadConfig && installed.some((m) => m.config_files?.length),
+		configure: canReadConfig && installed.some((m) => m.config_files.length),
 		lock: canManage && installed.some((m) => !m.locked),
 		unlock: canManage && installed.some((m) => m.locked),
 		version: canManage && installed.some((m) => m.enabled && !m.locked && m.namespace),
@@ -1253,7 +1253,7 @@
 						: 'bg-background'
 				].join(' ')}
 			>
-				{#if canReadConfig && mod.config_files?.length}
+				{#if canReadConfig && mod.config_files.length}
 					<Button
 						variant="ghost"
 						size="icon-sm"

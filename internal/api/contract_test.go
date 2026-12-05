@@ -5,21 +5,15 @@ import (
 
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/contracttest"
+	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/store"
 )
-
-// view is one response shape as the web checks it: every key it can carry, and what an empty
-// row sends, which shows the keys it omits and the ones that go out as null.
-type view struct {
-	Full any `json:"full"`
-	Zero any `json:"zero"`
-}
 
 // TestContract checks the response views the SPA's types are checked against, and rewrites
 // them under make contract.
 func TestContract(t *testing.T) {
 	contracttest.Check(t, "api", map[string]any{
-		"views": map[string]view{
+		"views": map[string]contracttest.View{
 			"instance": {
 				Full: contracttest.Full[instanceView](),
 				Zero: instanceView{Instance: &store.Instance{}},
@@ -32,6 +26,56 @@ func TestContract(t *testing.T) {
 			},
 			"backup": {Full: contracttest.Full[backupView](), Zero: toBackupView(&store.Backup{})},
 			"page":   {Full: contracttest.Full[Page[struct{}]](), Zero: NewPage[struct{}](nil, nil)},
+
+			"capabilities": {
+				Full: contracttest.Full[capabilities](),
+				Zero: capabilities{AllowedCommands: []string{}, AllowedActions: []authz.Action{}},
+			},
+			"schedule": {
+				Full: contracttest.Full[scheduleView](),
+				Zero: toScheduleView(&store.Schedule{}, nil),
+			},
+			"installed_mod": {
+				Full: contracttest.Full[installedModView](),
+				Zero: toInstalledModView(&store.InstanceMod{}, nil, nil),
+			},
+			"alert_rule": {Full: contracttest.Full[alertRuleView](), Zero: toAlertRuleView(&store.AlertRule{})},
+			"webhook":    {Full: contracttest.Full[webhookView](), Zero: toWebhookView(&store.Webhook{})},
+			"delivery":   {Full: contracttest.Full[deliveryView](), Zero: deliveryView{}},
+			"audit":      {Full: contracttest.Full[auditView](), Zero: toAuditView(&store.AuditRecord{})},
+			"operation": {
+				Full: contracttest.Full[operationView](),
+				Zero: toOperationView(&store.Operation{}, []control.OperationStep{}),
+			},
+			"grant": {
+				Full: contracttest.Full[grantView](),
+				Zero: grantView{GrantRecord: store.GrantRecord{Perms: []string{}}},
+			},
+			"setup_detail": {
+				Full: contracttest.Full[setupDetailView](),
+				Zero: setupDetailView{Mods: setupModsView(nil), Configs: []setupConfigView{}},
+			},
+			"world": {Full: contracttest.Full[worldView](), Zero: worldView{}},
+			"mod_summary": {
+				Full: contracttest.Full[modSummary](),
+				Zero: toModSummary(t.Context(), &store.ModPackage{}),
+			},
+			"config_file": {Full: contracttest.Full[configFileView](), Zero: configFileView{InstalledMods: []string{}}},
+			"inbox_item":  {Full: contracttest.Full[inboxItem](), Zero: inboxItem{}},
+			"seen_player": {Full: contracttest.Full[seenPlayerView](), Zero: seenPlayerView{Names: nameViews(nil)}},
+			"update_test": {
+				Full: contracttest.Full[updateTestView](),
+				Zero: updateTestView{ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{}},
+			},
+			"config_revision": {
+				Full: contracttest.Full[configRevisionView](),
+				Zero: toConfigRevisionView(&store.ConfigRevision{}),
+			},
+			"discord": {
+				Full: contracttest.Full[discordView](),
+				Zero: discordView{Links: []store.DiscordLink{}, AdminIDs: []string{}},
+			},
+			"shutdown": {Full: contracttest.Full[shutdownView](), Zero: shutdownView{}},
 		},
 	})
 }

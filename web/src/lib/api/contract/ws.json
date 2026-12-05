@@ -1,0 +1,170 @@
+{
+  "console": {
+    "full": {
+      "type": "x",
+      "instance": "x",
+      "seq": 1,
+      "ts": "0001-01-01T00:00:00Z",
+      "stream": "x",
+      "line": "x"
+    },
+    "zero": {
+      "type": "",
+      "instance": "",
+      "seq": 0,
+      "ts": "0001-01-01T00:00:00Z",
+      "stream": "",
+      "line": ""
+    }
+  },
+  "error": {
+    "full": {
+      "type": "x",
+      "topic": "x",
+      "code": "x",
+      "message": "x"
+    },
+    "zero": {
+      "type": "",
+      "code": "",
+      "message": ""
+    }
+  },
+  "gap": {
+    "full": {
+      "type": "x",
+      "topic": "x",
+      "dropped": 1,
+      "from_seq": 1
+    },
+    "zero": {
+      "type": "",
+      "topic": "",
+      "dropped": 0,
+      "from_seq": 0
+    }
+  },
+  "job": {
+    "full": {
+      "type": "x",
+      "id": "x",
+      "kind": "x",
+      "status": "x",
+      "progress": 1,
+      "message": "x",
+      "log": "x"
+    },
+    "zero": {
+      "type": "",
+      "id": "",
+      "kind": "",
+      "status": "",
+      "progress": 0,
+      "message": ""
+    }
+  },
+  "join_code": {
+    "full": {
+      "type": "x",
+      "instance": "x",
+      "code": "x"
+    },
+    "zero": {
+      "type": "",
+      "instance": "",
+      "code": null
+    }
+  },
+  "maintenance": {
+    "full": {
+      "type": "x",
+      "instance": "x"
+    },
+    "zero": {
+      "type": "",
+      "instance": ""
+    }
+  },
+  "mods": {
+    "full": {
+      "type": "x",
+      "instance": "x"
+    },
+    "zero": {
+      "type": "",
+      "instance": ""
+    }
+  },
+  "pong": {
+    "full": {
+      "type": "x"
+    },
+    "zero": {
+      "type": ""
+    }
+  },
+  "state": {
+    "full": {
+      "type": "x",
+      "instance": "x",
+      "state": "x",
+      "restart_required": true,
+      "pending_restart": true
+    },
+    "zero": {
+      "type": "",
+      "instance": "",
+      "state": "",
+      "restart_required": false,
+      "pending_restart": false
+    }
+  },
+  "stats": {
+    "full": {
+      "type": "x",
+      "instance": "x",
+      "ts": "0001-01-01T00:00:00Z",
+      "cpu_pct": 1.5,
+      "mem_bytes": 1,
+      "mem_limit": 1,
+      "mem_pct": 1.5,
+      "players": 1,
+      "rx_bytes_per_second": 1.5,
+      "tx_bytes_per_second": 1.5
+    },
+    "zero": {
+      "type": "",
+      "instance": "",
+      "ts": "0001-01-01T00:00:00Z",
+      "cpu_pct": null,
+      "mem_bytes": 0,
+      "mem_limit": 0,
+      "mem_pct": null,
+      "players": null,
+      "rx_bytes_per_second": null,
+      "tx_bytes_per_second": null
+    }
+  },
+  "stream.reset": {
+    "full": {
+      "type": "x",
+      "topic": "x"
+    },
+    "zero": {
+      "type": "",
+      "topic": ""
+    }
+  },
+  "subscribed": {
+    "full": {
+      "type": "x",
+      "topic": "x",
+      "seq": 1
+    },
+    "zero": {
+      "type": "",
+      "topic": "",
+      "seq": 0
+    }
+  }
+}

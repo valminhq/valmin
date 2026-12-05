@@ -28,7 +28,7 @@ export interface StatsMessage {
 	mem_bytes: number;
 	mem_limit: number;
 	mem_pct: number | null;
-	/** Always null on this build (E7, Q7). Render "unknown", never 0. */
+	/** Players connected, null when the panel cannot tell. Render "unknown", never 0. */
 	players: number | null;
 	/** Network traffic since the previous sample; null until there is one, and after a restart. */
 	rx_bytes_per_second: number | null;

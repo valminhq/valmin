@@ -14,12 +14,13 @@ export interface OperationStep {
  * owed: everything before it completed, everything from it on has not run.
  *
  * `running` means a job is carrying the chain forward; `interrupted` means the daemon stopped
- * while it was mid-chain and nothing will continue it without being asked.
+ * while it was mid-chain and nothing will continue it without being asked. Only the reply to
+ * abandoning it says `abandoned`.
  */
 export interface Operation {
 	id: string;
 	kind: 'create' | 'import';
-	state: 'running' | 'interrupted';
+	state: 'running' | 'interrupted' | 'abandoned';
 	cursor: number;
 	steps: OperationStep[];
 	created_at: string;
