@@ -218,11 +218,13 @@ export interface GameOptions {
 	branches: SteamBranch[];
 }
 
-/** A branch Steam lists for the dedicated server, with its description from Steam. */
+/** A branch Steam lists for the dedicated server, with its description from Steam and when
+ * Steam received its build. */
 export interface SteamBranch {
 	name: string;
 	build_id: string;
 	description?: string;
+	build_updated_at?: string;
 }
 
 /** `GET /instances/{id}/disk`, allocated bytes as `du` reports them. Split by category because

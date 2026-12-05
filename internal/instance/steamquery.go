@@ -33,6 +33,17 @@ func (p *PublicBuild) BranchBuilds() map[string]string {
 	return out
 }
 
+// BuildUpdatedAt is when Steam received branch's build, zero when the branch was not listed
+// or Steam did not say.
+func (p *PublicBuild) BuildUpdatedAt(branch string) time.Time {
+	for _, b := range p.Branches {
+		if b.Name == branch {
+			return b.BuildUpdatedAt
+		}
+	}
+	return time.Time{}
+}
+
 // QueryBuilds reads Steam metadata in an isolated container with no instance mounts. The
 // result's ObservedAt is left for the caller to stamp.
 func QueryBuilds(ctx context.Context, rt runtime.Runtime, image, hostDataRoot string) (PublicBuild, error) {
