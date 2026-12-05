@@ -19,13 +19,16 @@ export interface ErrorEnvelope {
 }
 
 /** The codes the SPA branches on. The daemon sends more; any other is shown as it came. */
-export type ErrorCode =
-	| 'invalid_credentials'
-	| 'job_in_progress'
-	| 'not_found'
-	| 'setup_required'
-	| 'stale_write'
-	| 'unauthenticated';
+export const errorCodes = [
+	'invalid_credentials',
+	'job_in_progress',
+	'mod_unowned_files',
+	'not_found',
+	'setup_required',
+	'stale_write',
+	'unauthenticated'
+] as const;
+export type ErrorCode = (typeof errorCodes)[number];
 
 /**
  * A failed request, carrying the envelope the panel sent.

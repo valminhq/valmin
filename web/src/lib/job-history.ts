@@ -9,7 +9,7 @@ const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 export const jobMessage = (message: string) => upperFirst(message.trim());
 
 /** Kinds whose own name is not what the panel calls them. */
-const KIND_NAMES: Record<string, string> = { chain: 'Sequence' };
+export const KIND_NAMES: Record<string, string> = { chain: 'Sequence' };
 
 /**
  * A readable name for a job kind: the kind in words, so a kind this build does not know still
@@ -133,7 +133,7 @@ const failedUpdate: NextAction = {
 	requires: actions.gameUpdate
 };
 
-const nextActions: Record<string, NextAction> = {
+export const nextActions: Record<string, NextAction> = {
 	start: failedStart,
 	restart: failedStart,
 	mod_install: failedMods,
