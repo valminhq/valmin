@@ -2,6 +2,7 @@ package manager
 
 import (
 	"testing"
+	"time"
 
 	"github.com/valminhq/valmin/internal/mods/source"
 	"github.com/valminhq/valmin/internal/mods/thunderstore"
@@ -34,5 +35,22 @@ func TestToStoreRowsIgnoresCategoryOrder(t *testing.T) {
 	}
 	if row.CategoriesJSON != "[]" {
 		t.Errorf("CategoriesJSON of no categories = %s, want []", row.CategoriesJSON)
+	}
+}
+
+// TestToStoreRowsKeepsEachVersionsPublicationTime asserts the registry's date for each version
+// reaches its row.
+func TestToStoreRowsKeepsEachVersionsPublicationTime(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 30, 14, 8, 6, 0, time.UTC)
+	pkg := thunderstore.Package{FullName: "a-b", Owner: "a", Name: "b", Versions: []thunderstore.Version{
+		{VersionNumber: "1.0.0", DateCreated: thunderstore.Timestamp{Time: at}},
+	}}
+	_, versions, err := ToStoreRows(&pkg, source.Thunderstore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != 1 || !versions[0].PublishedAt.Equal(at) {
+		t.Errorf("versions = %+v, want one published at %v", versions, at)
 	}
 }

@@ -1,6 +1,10 @@
 package thunderstore
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
 
 // TestPackageLatestPicksHighestSemverNotArrayOrder is why Latest() parses rather than
 // trusts position: "1.10.0" sorts before "1.2.0" and "1.9.9" as a plain string, but is
@@ -76,5 +80,28 @@ func TestLatestNeverChoosesAPreRelease(t *testing.T) {
 				t.Errorf("Latest() = %q, want %q", got.VersionNumber, tt.want)
 			}
 		})
+	}
+}
+
+// TestTimestampLeavesAMalformedDateZero asserts a bad date decodes as unknown rather than
+// failing the version, and a good one keeps its fraction.
+func TestTimestampLeavesAMalformedDateZero(t *testing.T) {
+	t.Parallel()
+	for raw, want := range map[string]time.Time{
+		`"2026-07-05T22:19:17.000000Z"`: time.Date(2026, 7, 5, 22, 19, 17, 0, time.UTC),
+		`"2025-09-09T11:16:45.685746Z"`: time.Date(2025, 9, 9, 11, 16, 45, 685746000, time.UTC),
+		`""`:                            {},
+		`"2026-07-05 22:19:17"`:         {},
+		`null`:                          {},
+		`17`:                            {},
+	} {
+		var v Version
+		if err := json.Unmarshal([]byte(`{"version_number":"1.0.0","date_created":`+raw+`}`), &v); err != nil {
+			t.Errorf("date_created %s: err = %v, want nil", raw, err)
+			continue
+		}
+		if !v.DateCreated.Equal(want) || v.VersionNumber != "1.0.0" {
+			t.Errorf("date_created %s = %v, want %v", raw, v.DateCreated.Time, want)
+		}
 	}
 }

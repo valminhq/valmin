@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/valminhq/valmin/internal/mods/source"
 )
@@ -53,6 +54,8 @@ type ModVersion struct {
 	DependenciesJSON string
 	DownloadURL      string
 	FileSize         int64
+	// PublishedAt is when the registry published the version, zero when it did not say.
+	PublishedAt time.Time
 }
 
 // UpsertModPackages writes one batch of packages and their versions in a single transaction on
@@ -115,12 +118,13 @@ func (db *DB) UpsertModPackages(ctx context.Context, packages []ModPackage, vers
 	}
 
 	upsertVersion, err := tx.PrepareContext(ctx, `
-		INSERT INTO mod_versions (full_name, source, version, dependencies, download_url, file_size)
-		VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO mod_versions (full_name, source, version, dependencies, download_url, file_size, published_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (full_name, source, version) DO UPDATE SET
 			dependencies = excluded.dependencies,
 			download_url = excluded.download_url,
-			file_size = excluded.file_size`)
+			file_size = excluded.file_size,
+			published_at = excluded.published_at`)
 	if err != nil {
 		return fmt.Errorf("prepare mod_versions upsert: %w", err)
 	}
@@ -129,6 +133,7 @@ func (db *DB) UpsertModPackages(ctx context.Context, packages []ModPackage, vers
 		v := &versions[i]
 		if _, err := upsertVersion.ExecContext(ctx,
 			v.FullName, v.Source.String(), v.Version, v.DependenciesJSON, v.DownloadURL, v.FileSize,
+			formatOrNilZero(v.PublishedAt),
 		); err != nil {
 			return fmt.Errorf("upsert mod_versions %s-%s: %w", v.FullName, v.Version, err)
 		}
@@ -138,6 +143,14 @@ func (db *DB) UpsertModPackages(ctx context.Context, packages []ModPackage, vers
 		return fmt.Errorf("commit mod sync batch: %w", err)
 	}
 	return nil
+}
+
+// formatOrNilZero renders t for storage, or NULL when it is the zero time.
+func formatOrNilZero(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return FormatTime(t)
 }
 
 // scanSource resolves a persisted registry name back to its constant. A name no build

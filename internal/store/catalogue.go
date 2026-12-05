@@ -24,7 +24,7 @@ var catalogueSchema string
 
 // catalogueVersion is the schema catalogue.sql creates. A file at any other version is deleted
 // and created again, which costs one sync.
-const catalogueVersion = 1
+const catalogueVersion = 2
 
 // CataloguePath is where the mod catalogue lives under data.root.
 func CataloguePath(dataRoot string) string {

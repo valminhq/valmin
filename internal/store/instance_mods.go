@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/valminhq/valmin/internal/mods/source"
 )
@@ -35,6 +36,30 @@ func (db *DB) InstanceModVersion(
 		return "", source.Source{}, false, err
 	}
 	return version, src, true, nil
+}
+
+// LatestModRelease is when the newest of the catalogue's latest versions of instanceID's
+// enabled, unlocked packages was published: the releases an update could bring to the server.
+// ok is false when none of them has a known date.
+func (db *DB) LatestModRelease(ctx context.Context, instanceID string) (at time.Time, ok bool, err error) {
+	var latest sql.NullString
+	if err := db.Reader.QueryRowContext(ctx, `
+		SELECT MAX(v.published_at)
+		FROM instance_mods im
+		JOIN mod_packages p ON p.full_name = im.full_name AND p.source = im.source
+		JOIN mod_versions v ON v.full_name = p.full_name AND v.source = p.source
+			AND v.version = p.latest_version
+		WHERE im.instance_id = ? AND im.enabled = TRUE AND im.locked = FALSE`, instanceID,
+	).Scan(&latest); err != nil {
+		return time.Time{}, false, fmt.Errorf("read the latest mod release of %s: %w", instanceID, err)
+	}
+	if !latest.Valid {
+		return time.Time{}, false, nil
+	}
+	if at, err = ParseTime(latest.String); err != nil {
+		return time.Time{}, false, err
+	}
+	return at, true, nil
 }
 
 // EnabledModVersion reads the version of fullName on instanceID when it is installed and

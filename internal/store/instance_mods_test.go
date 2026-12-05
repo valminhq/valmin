@@ -169,3 +169,82 @@ func TestInstanceModsCataloguedCarriesTheUnlistedStamp(t *testing.T) {
 		t.Errorf("Pulled after being listed again: UnlistedAt = %q, want none", c.UnlistedAt)
 	}
 }
+
+// TestLatestModReleaseReadsOnlyTheInstalledRegistrysLatestVersion checks that the newest
+// release counts only each enabled, unlocked package's latest version on its own registry, on
+// this server: an older version, another registry's copy, a disabled or locked mod, another
+// server's mod and a version without a date are ignored.
+func TestLatestModReleaseReadsOnlyTheInstalledRegistrysLatestVersion(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	ctx := t.Context()
+
+	for _, id := range []string{"inst-a", "inst-b"} {
+		exec(t, db.Writer, `INSERT INTO instances (
+			id, name, state, data_dir, base_port, server_name, world_name, password,
+			crossplay_instance_id, created_at, updated_at
+		) VALUES (?, ?, 'stopped', ?, ?, 'Server', 'World', 'v1.k.n.ct', ?, ?, ?)`,
+			id, id, "/srv/valmin/instances/"+id, map[string]int{"inst-a": 2456, "inst-b": 2466}[id],
+			"cp-"+id, Now(), Now())
+	}
+	install := func(instance, name string, enabled, locked bool) {
+		exec(t, db.Writer, `INSERT INTO instance_mods (
+			instance_id, full_name, source, version, installed_as, file_manifest, installed_at,
+			enabled, locked
+		) VALUES (?, ?, 'thunderstore', '1.0.0', 'explicit', '[]', ?, ?, ?)`,
+			instance, name, Now(), enabled, locked)
+	}
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 12, 0, 0, 123456000, time.UTC) }
+	pkg := func(name string, src source.Source) ModPackage {
+		return ModPackage{
+			FullName: name, Source: src, Namespace: "N", Name: name,
+			LatestVersion: "2.0.0", CategoriesJSON: "[]",
+		}
+	}
+	version := func(name string, src source.Source, v string, at time.Time) ModVersion {
+		return ModVersion{FullName: name, Source: src, Version: v, DependenciesJSON: "[]", PublishedAt: at}
+	}
+
+	install("inst-a", "A-Undated", true, false)
+	if err := db.UpsertModPackages(ctx,
+		[]ModPackage{pkg("A-Undated", source.Thunderstore)},
+		[]ModVersion{version("A-Undated", source.Thunderstore, "2.0.0", time.Time{})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.LatestModRelease(ctx, "inst-a"); err != nil || ok {
+		t.Fatalf("only undated mods: ok = %v, err = %v, want false, nil", ok, err)
+	}
+
+	install("inst-a", "B-Older", true, false)
+	install("inst-a", "C-Newest", true, false)
+	install("inst-a", "D-Disabled", false, false)
+	install("inst-a", "E-Locked", true, true)
+	install("inst-b", "F-Elsewhere", true, false)
+	if err := db.UpsertModPackages(ctx,
+		[]ModPackage{
+			pkg("B-Older", source.Thunderstore),
+			pkg("C-Newest", source.Thunderstore), pkg("C-Newest", source.Hexium),
+			pkg("D-Disabled", source.Thunderstore),
+			pkg("E-Locked", source.Thunderstore),
+			pkg("F-Elsewhere", source.Thunderstore),
+		},
+		[]ModVersion{
+			version("B-Older", source.Thunderstore, "2.0.0", day(5)),
+			version("C-Newest", source.Thunderstore, "1.0.0", day(28)),
+			version("C-Newest", source.Thunderstore, "2.0.0", day(10)),
+			version("C-Newest", source.Hexium, "2.0.0", day(27)),
+			version("D-Disabled", source.Thunderstore, "2.0.0", day(26)),
+			version("E-Locked", source.Thunderstore, "2.0.0", day(25)),
+			version("F-Elsewhere", source.Thunderstore, "2.0.0", day(24)),
+		}); err != nil {
+		t.Fatal(err)
+	}
+
+	at, ok, err := db.LatestModRelease(ctx, "inst-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok || !at.Equal(day(10)) {
+		t.Errorf("latest release = %v, ok = %v, want %v, true", at, ok, day(10))
+	}
+}
