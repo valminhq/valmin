@@ -66,10 +66,11 @@ type rendered struct {
 	} `json:"networks"`
 }
 
-func config(t *testing.T) rendered {
+// config renders compose.yaml with the complete deployment plus extra, whose entries win.
+func config(t *testing.T, extra ...string) rendered {
 	t.Helper()
 	cmd := exec.Command("docker", "compose", "-f", "compose.yaml", "config", "--format", "json")
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(append(os.Environ(), env...), extra...)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("docker compose config: %v\n%s", err, out)
@@ -307,16 +308,63 @@ func TestTheHostPathIsPassedAsTheHostSeesIt(t *testing.T) {
 // error — which is how the optional ACME address was first written — takes the whole stack
 // down on a restart months later.
 func TestTheCaddyfileParses(t *testing.T) {
-	image := "caddy:2-alpine"
-	out, err := exec.Command("docker", "run", "--rm",
-		"-e", "VALMIN_DOMAIN=panel.example.invalid", "-e", "VALMIN_TLS=",
-		"-v", wd(t)+"/Caddyfile:/etc/caddy/Caddyfile:ro", image,
-		"caddy", "validate", "--config", "/etc/caddy/Caddyfile").CombinedOutput()
+	out, err := caddyValidate(t)
 	if err != nil {
 		t.Fatalf("caddy validate: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "Valid configuration") {
+	if !strings.Contains(out, "Valid configuration") {
 		t.Errorf("caddy did not report a valid configuration:\n%s", out)
+	}
+}
+
+// TestTheDNSChallengeReachesTheGlobalOptions sets VALMIN_ACME_DNS on the stock image, which
+// has no DNS provider. Caddy refusing the provider by name proves the value arrived as tokens
+// in the global options; a missing placeholder validates, and one in a site block fails as an
+// unknown directive.
+func TestTheDNSChallengeReachesTheGlobalOptions(t *testing.T) {
+	out, err := caddyValidate(t, "VALMIN_ACME_DNS=acme_dns duckdns token")
+	if err == nil {
+		t.Fatalf("caddy accepted a DNS provider the stock image lacks, so VALMIN_ACME_DNS never reached it:\n%s", out)
+	}
+	if !strings.Contains(out, "module not registered: dns.providers.duckdns") {
+		t.Errorf("caddy failed for a reason other than the missing provider:\n%s", out)
+	}
+}
+
+// caddyValidate runs Caddy's own adapter from the stock image over the shipped Caddyfile, with
+// a public domain plus extra environment, and returns its output.
+func caddyValidate(t *testing.T, extra ...string) (string, error) {
+	t.Helper()
+	args := []string{"run", "--rm", "-e", "VALMIN_DOMAIN=panel.example.invalid", "-e", "VALMIN_TLS="}
+	for _, kv := range extra {
+		args = append(args, "-e", kv)
+	}
+	args = append(args, "-v", wd(t)+"/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:2-alpine",
+		"caddy", "validate", "--config", "/etc/caddy/Caddyfile")
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	return string(out), err
+}
+
+// TestTheOriginFollowsTheExternalURL asserts the panel's origin is https://VALMIN_DOMAIN, and
+// VALMIN_EXTERNAL_URL instead when browsers reach the panel on another port.
+func TestTheOriginFollowsTheExternalURL(t *testing.T) {
+	const domainOrigin, portOrigin = "https://panel.example.invalid", "https://panel.example.invalid:15732"
+	if got := config(t).Services["valmind"].Environment["VALMIN_SERVER_EXTERNAL_URL"]; got != domainOrigin {
+		t.Errorf("external URL = %q, want %q from VALMIN_DOMAIN", got, domainOrigin)
+	}
+	panel := config(t, "VALMIN_EXTERNAL_URL="+portOrigin).Services["valmind"]
+	if got := panel.Environment["VALMIN_SERVER_EXTERNAL_URL"]; got != portOrigin {
+		t.Errorf("external URL with VALMIN_EXTERNAL_URL=%s = %q, want it unchanged", portOrigin, got)
+	}
+}
+
+// TestCaddyReceivesTheDNSChallenge asserts compose.yaml passes VALMIN_ACME_DNS to Caddy, whose
+// Caddyfile reads it; a variable set only in .env never reaches a container.
+func TestCaddyReceivesTheDNSChallenge(t *testing.T) {
+	const directive = "acme_dns duckdns token"
+	caddy := config(t, "VALMIN_ACME_DNS="+directive).Services["caddy"]
+	if got := caddy.Environment["VALMIN_ACME_DNS"]; got != directive {
+		t.Errorf("caddy VALMIN_ACME_DNS = %q, want %q", got, directive)
 	}
 }
 

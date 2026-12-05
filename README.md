@@ -92,7 +92,7 @@ every server gets its own copy.
 
 ## Get started
 
-On a Linux x86-64 host with Docker Engine and Docker Compose v2:
+On a Linux x86-64 host with Docker Engine and Docker Compose v2.18 or later:
 
 ```sh
 curl -fsSL https://github.com/valminhq/valmin/releases/latest/download/install.sh | sudo sh
