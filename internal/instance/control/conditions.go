@@ -22,8 +22,15 @@ const (
 // holds or limit passes; a limit that passes is logged as a warning and returns nil. check, when
 // set, reports at once whether the condition holds, with the reason when it does not.
 type condition struct {
-	wait  func(c *Chainer, ctx context.Context, jh *jobs.Handle, inst *store.Instance, limit time.Duration) error
+	wait  func(c *Chainer, ctx context.Context, jh *jobs.Handle, inst *store.Instance, req waitRequest) error
 	check func(ctx context.Context, env *conditionEnv) (ok bool, reason string, err error)
+}
+
+// waitRequest is one wait for a condition: the longest it may take and the chain's
+// unknown-players policy.
+type waitRequest struct {
+	limit   time.Duration
+	unknown string
 }
 
 // conditionEnv is what a check may read: the chain, its run so far and the server as it is now.
@@ -90,5 +97,5 @@ func checkUpdateTestPassed(_ context.Context, env *conditionEnv) (ok bool, reaso
 // checkModReleased holds when a server without mods has nothing to wait for, or when one of the
 // server's mods has a release published after its branch's game build went live.
 func checkModReleased(ctx context.Context, env *conditionEnv) (ok bool, reason string, err error) {
-	return modReleasedSince(ctx, env.chainer.DB, env.inst)
+	return ModReleasedSince(ctx, env.chainer.DB, env.inst)
 }

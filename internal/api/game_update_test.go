@@ -7,11 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
-	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -163,47 +161,6 @@ func TestStopAndUpdateOfAModdedServerNeedsConfirmation(t *testing.T) {
 	}
 	if rec := postUpdate(t, w.rt, w.admin, `{"stop": true, "confirm_modded": true}`); rec.Code != http.StatusAccepted {
 		t.Errorf("confirmed = %d, want 202 (%s)", rec.Code, rec.Body)
-	}
-}
-
-// Asserts a schedule is standing permission and never standing confirmation: a tick against a
-// modded instance records a skip and submits nothing (03 §8, ADR-137).
-func TestAScheduledUpdateSkipsAModdedInstance(t *testing.T) {
-	t.Parallel()
-	w := newBackupWorld(t, "stopped")
-	rt, db := w.rt, w.db
-	makeModded(t, db)
-	id := seededInstanceID
-	scheduleID := seedScheduleRow(t, db, "game_update", &id, time.Now().UTC().Add(-time.Minute))
-
-	(&scheduler.Scheduler{DB: db, Enqueue: schedulesOf(rt).Enqueue}).Tick(t.Context(), time.Now().UTC())
-
-	rows := jobRowsForSchedule(t, db, scheduleID)
-	if len(rows) != 1 || rows[0].Status != "cancelled" {
-		t.Fatalf("the tick produced %v, want one recorded skip", rows)
-	}
-	if got := stateOf(t, db); got != "stopped" {
-		t.Errorf("state = %q, want the instance untouched", got)
-	}
-}
-
-// Asserts a scheduled update of a vanilla instance runs, with no requester: the confirmation
-// rule is about mods, and a vanilla server has nothing to confirm (ADR-137).
-func TestAScheduledUpdateRunsOnAVanillaInstance(t *testing.T) {
-	t.Parallel()
-	w := newBackupWorld(t, "stopped")
-	rt, db := w.rt, w.db
-	id := seededInstanceID
-	scheduleID := seedScheduleRow(t, db, "game_update", &id, time.Now().UTC().Add(-time.Minute))
-
-	(&scheduler.Scheduler{DB: db, Enqueue: schedulesOf(rt).Enqueue}).Tick(t.Context(), time.Now().UTC())
-
-	rows := jobRowsForSchedule(t, db, scheduleID)
-	if len(rows) != 1 || rows[0].Kind != "game_update" {
-		t.Fatalf("the tick produced %v, want one game_update job", rows)
-	}
-	if rows[0].RequestedBy != nil {
-		t.Errorf("requested_by = %v, want NULL for a scheduled run", *rows[0].RequestedBy)
 	}
 }
 

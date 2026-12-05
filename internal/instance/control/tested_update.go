@@ -410,10 +410,10 @@ func lastObservedBuild(ctx context.Context, db *store.DB) (*instance.PublicBuild
 	return &observed, nil
 }
 
-// modReleasedSince reports whether one of inst's mods has a release published after its branch's
+// ModReleasedSince reports whether one of inst's mods has a release published after its branch's
 // game build went live, with the reason when not. A server without the mod framework has nothing
 // to wait for.
-func modReleasedSince(
+func ModReleasedSince(
 	ctx context.Context, db *store.DB, inst *store.Instance,
 ) (ok bool, reason string, err error) {
 	modded, err := instance.HasDoorstop(inst.DataDir)

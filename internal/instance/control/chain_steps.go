@@ -145,7 +145,7 @@ func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmiss
 	case StepCommand:
 		return c.sendCommand(ctx, jh, id, step)
 	case StepWaitFor:
-		return c.waitFor(ctx, jh, id, step)
+		return c.waitFor(ctx, jh, in, step)
 	}
 	inst, err := c.fresh(ctx, id)
 	if err != nil {
@@ -306,22 +306,22 @@ func retryableSend(err error) bool {
 // waitFor holds the chain until a condition of the running server holds or the step's limit
 // passes. A limit that passes is a warning and the chain goes on. The step is skipped when the
 // server is not running, since it can reach neither condition.
-func (c *Chainer) waitFor(ctx context.Context, jh *jobs.Handle, id string, step *ChainStep) error {
-	inst, err := c.fresh(ctx, id)
+func (c *Chainer) waitFor(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, step *ChainStep) error {
+	inst, err := c.fresh(ctx, in.Instance.ID)
 	if err != nil {
 		return err
 	}
 	if instance.State(inst.State) != instance.StateRunning || inst.ContainerID == nil {
 		return fmt.Errorf("%w: the server is not running", errStepSkipped)
 	}
-	limit := time.Duration(step.Seconds) * time.Second
+	req := waitRequest{limit: time.Duration(step.Seconds) * time.Second, unknown: in.UnknownPlayers}
 	waitCtx, release := cancelOnRequest(ctx, jh)
 	defer release()
 	wait := conditions[step.Condition].wait
 	if wait == nil {
 		return fmt.Errorf("no condition %q to wait for", step.Condition)
 	}
-	err = wait(c, waitCtx, jh, inst, limit)
+	err = wait(c, waitCtx, jh, inst, req)
 	if err != nil && ctx.Err() == nil && waitCtx.Err() != nil {
 		return jobs.ErrCancelRequested
 	}
@@ -329,7 +329,8 @@ func (c *Chainer) waitFor(ctx context.Context, jh *jobs.Handle, id string, step 
 }
 
 // waitReady waits for the running server's current boot to log that it is ready.
-func (c *Chainer) waitReady(ctx context.Context, jh *jobs.Handle, inst *store.Instance, limit time.Duration) error {
+func (c *Chainer) waitReady(ctx context.Context, jh *jobs.Handle, inst *store.Instance, req waitRequest) error {
+	limit := req.limit
 	ready, err := c.Streams.AwaitReady(ctx, *inst.ContainerID, limit)
 	switch {
 	case ctx.Err() != nil:
@@ -345,8 +346,9 @@ func (c *Chainer) waitReady(ctx context.Context, jh *jobs.Handle, inst *store.In
 }
 
 // waitEmpty waits for the server's own player count to read zero. An unknown count keeps
-// waiting. It fails if the server stops while it waits.
-func (c *Chainer) waitEmpty(ctx context.Context, jh *jobs.Handle, inst *store.Instance, limit time.Duration) error {
+// waiting unless the chain's unknown-players policy is run. It fails if the server stops while
+// it waits.
+func (c *Chainer) waitEmpty(ctx context.Context, jh *jobs.Handle, inst *store.Instance, req waitRequest) error {
 	reader := c.Streams.Open(inst.ID, *inst.ContainerID) //nolint:contextcheck // the reader outlives this wait
 	counted, stopWatch := reader.WatchPlayers()
 	defer stopWatch()
@@ -354,13 +356,13 @@ func (c *Chainer) waitEmpty(ctx context.Context, jh *jobs.Handle, inst *store.In
 	defer stopStates()
 	recheck := time.NewTicker(stateRecheck)
 	defer recheck.Stop()
-	timer := time.NewTimer(limit)
+	timer := time.NewTimer(req.limit)
 	defer timer.Stop()
 	for {
 		if err := c.requireState(ctx, inst.ID, instance.StateRunning); err != nil {
 			return fmt.Errorf("wait for no players: %w", err)
 		}
-		if players := reader.Players(); players != nil && *players == 0 {
+		if !Occupied(instance.StateRunning, reader.Players(), req.unknown) {
 			jh.Log("no players are connected")
 			return nil
 		}
@@ -368,7 +370,7 @@ func (c *Chainer) waitEmpty(ctx context.Context, jh *jobs.Handle, inst *store.In
 		case <-ctx.Done():
 			return fmt.Errorf("wait for no players: %w", ctx.Err())
 		case <-timer.C:
-			jh.Log(fmt.Sprintf("warning: players were still connected after %s; continuing", limit))
+			jh.Log(fmt.Sprintf("warning: players were still connected after %s; continuing", req.limit))
 			return nil
 		case <-stateChanged:
 		case <-recheck.C:

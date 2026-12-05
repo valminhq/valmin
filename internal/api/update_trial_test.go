@@ -100,8 +100,9 @@ func TestTheReportIsNullWithoutACopyAndNamesTheCopyWithOne(t *testing.T) {
 	w := newBackupWorld(t, "stopped")
 	type report struct {
 		Test *struct {
-			CopyID    string `json:"copy_id"`
-			CopyState string `json:"copy_state"`
+			CopyID         string `json:"copy_id"`
+			CopyState      string `json:"copy_state"`
+			MadeBySchedule bool   `json:"made_by_schedule"`
 		} `json:"test"`
 	}
 	read := func() report {
@@ -124,8 +125,12 @@ func TestTheReportIsNullWithoutACopyAndNamesTheCopyWithOne(t *testing.T) {
 	// discarded.
 	seedTestCopy(t, w.db, "error")
 	got := read()
-	if got.Test == nil || got.Test.CopyID != testCopyID || got.Test.CopyState != "error" {
-		t.Errorf("report with a failed copy = %+v, want the copy in error", got.Test)
+	if got.Test == nil || got.Test.CopyID != testCopyID || got.Test.CopyState != "error" || got.Test.MadeBySchedule {
+		t.Errorf("report with a failed copy = %+v, want the copy in error, made by a person", got.Test)
+	}
+	seed(t, w.db, `UPDATE instances SET test_scheduled = TRUE WHERE id = ?`, testCopyID)
+	if got := read(); got.Test == nil || !got.Test.MadeBySchedule {
+		t.Errorf("report of a scheduled copy = %+v, want made_by_schedule", got.Test)
 	}
 }
 

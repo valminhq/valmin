@@ -904,3 +904,103 @@ func TestWaitForEmptyFailsWhenTheServerStops(t *testing.T) {
 		t.Fatalf("chain = %s %q, want failed invalid_state", got.Status, deref(got.ErrorCode))
 	}
 }
+
+// TestWaitForEmptyFollowsTheUnknownPlayersPolicy asserts an unknown player count ends a wait
+// for no players only when the chain's policy is run.
+func TestWaitForEmptyFollowsTheUnknownPlayersPolicy(t *testing.T) {
+	for _, tt := range []struct {
+		unknown string
+		ends    bool
+	}{{store.UnknownPlayersRun, true}, {store.UnknownPlayersWait, false}, {"", false}} {
+		t.Run("unknown "+tt.unknown, func(t *testing.T) {
+			w, _ := chainWorld(t, instance.StateRunning)
+			inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps := []ChainStep{{Type: StepWaitFor, Condition: ConditionEmpty, Seconds: 600}}
+			job, err := w.c.Chainer.Submit(t.Context(), &ChainSubmission{
+				Instance: inst, Steps: steps, Kind: jobs.KindChain, Payload: ChainPayload{Steps: steps},
+				UnknownPlayers: tt.unknown,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.ends {
+				if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusSucceeded {
+					t.Errorf("chain status = %s, want succeeded", got.Status)
+				}
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+			if row, err := w.db.JobByID(t.Context(), job.ID); err != nil || row.Status != "running" {
+				t.Errorf("job = %+v, %v, want it still waiting on an unknown count", row, err)
+			}
+			_ = w.c.Chainer.Engine.Cancel(t.Context(), job.ID)
+			awaitJob(t, w, job.ID)
+		})
+	}
+}
+
+// TestTestedUpdateSteps asserts the tested update tests first, warns and waits only after a clean
+// test, warns again five minutes before a longer wait ends, caps the wait at an hour, and is a
+// valid chain.
+func TestTestedUpdateSteps(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		wait  time.Duration
+		types []string
+		waits []int
+	}{
+		{"no wait", 0, []string{StepTestUpdate, StepGameUpdate}, nil},
+		{
+			"short wait", 2 * time.Minute,
+			[]string{StepTestUpdate, StepCommand, StepWaitFor, StepGameUpdate},
+			[]int{120},
+		},
+		{
+			"long wait", 20 * time.Minute,
+			[]string{StepTestUpdate, StepCommand, StepWaitFor, StepCommand, StepWaitFor, StepGameUpdate},
+			[]int{900, 300},
+		},
+		{
+			"over the cap", 2 * time.Hour,
+			[]string{StepTestUpdate, StepCommand, StepWaitFor, StepCommand, StepWaitFor, StepGameUpdate},
+			[]int{3300, 300},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			steps := TestedUpdateSteps(true, tt.wait)
+			var types []string
+			var waits []int
+			for i, s := range steps {
+				types = append(types, s.Type)
+				if s.Type == StepWaitFor {
+					waits = append(waits, s.Seconds)
+				}
+				if i > 0 && !slices.Equal(s.OnlyIf, []string{ConditionUpdateTestPassed}) {
+					t.Errorf("step %d (%s) only_if = %v, want the test passed", i, s.Type, s.OnlyIf)
+				}
+			}
+			if !slices.Equal(types, tt.types) || !slices.Equal(waits, tt.waits) {
+				t.Errorf("steps = %v %v, want %v %v", types, waits, tt.types, tt.waits)
+			}
+			if !steps[0].UpdateMods {
+				t.Error("the test does not update mods")
+			}
+			if problems := ValidateSteps(steps); len(problems) != 0 {
+				t.Errorf("ValidateSteps = %v, want none", problems)
+			}
+		})
+	}
+	if got := TestedUpdateSteps(false, 20*time.Minute)[1].Command; !strings.Contains(
+		got,
+		"restarts for a game update",
+	) ||
+		!strings.Contains(got, "20 minutes") {
+		t.Errorf("first warning = %q, want the update and the whole wait", got)
+	}
+}
