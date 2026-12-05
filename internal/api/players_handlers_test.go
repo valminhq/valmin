@@ -254,7 +254,10 @@ func TestPlayerListWriteIsAudited(t *testing.T) {
 	}
 	rows := auditRecordsFor(t, db, "instances.players.bannedlist.txt.write")
 	if len(rows) != 1 || rows[0].IP == nil {
-		t.Errorf("the entry carries no client address: %+v", rows)
+		t.Fatalf("the entry carries no client address: %+v", rows)
+	}
+	if detail := rows[0].Detail; detail == nil || *detail != `{"entries":1}` {
+		t.Errorf("detail = %s, want {\"entries\":1}", deref(detail))
 	}
 
 	// Each list is recorded under its own action.
