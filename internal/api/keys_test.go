@@ -136,3 +136,19 @@ func TestEveryRotationMintsAGeneration(t *testing.T) {
 		t.Errorf("straggler envelope is %q, want the v1.3. generation", envelope)
 	}
 }
+
+// TestARotationIsAuditedAgainstItsJob asserts the entry links the job, so it reads as the job's
+// outcome rather than as done the moment it was requested.
+func TestARotationIsAuditedAgainstItsJob(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := provisionWorld(t)
+
+	done := rotate(t, rt, admin)
+	rows := auditRecordsFor(t, db, "panel.settings")
+	if len(rows) != 1 || rows[0].JobID == nil || *rows[0].JobID != done.JobID {
+		t.Fatalf("panel.settings entries = %+v, want one linked to job %s", rows, done.JobID)
+	}
+	if rows[0].Detail == nil || *rows[0].Detail != `{"operation":"key_rotate"}` {
+		t.Errorf("detail = %v, want the key_rotate operation", rows[0].Detail)
+	}
+}

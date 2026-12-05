@@ -1,9 +1,6 @@
 package api
 
 import (
-	"context"
-	"database/sql"
-	"fmt"
 	"net/http"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
@@ -44,12 +41,7 @@ func (h *Keys) rotate(w http.ResponseWriter, r *http.Request) {
 		LockKey:     jobs.GlobalLockKey(jobs.KindKeyRotate),
 		Payload:     struct{}{},
 		RequestedBy: u.ID,
-		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
-			if err := store.TxWriteAuditLog(ctx, tx, audit); err != nil {
-				return fmt.Errorf("audit key rotation: %w", err)
-			}
-			return nil
-		},
+		Audit:       audit,
 	}, rotation.Job(h.DB, h.Keeper))
 	if err != nil {
 		writeJobSubmitError(w, r, err)
