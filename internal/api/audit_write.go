@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 
 	"github.com/valminhq/valmin/internal/api/middleware"
 	"github.com/valminhq/valmin/internal/store"
@@ -25,6 +26,16 @@ func jobAudit(ctx context.Context, userID, instanceID string, action store.Audit
 	return &store.AuditEntry{
 		UserID: userID, InstanceID: instanceID, Action: action,
 		Detail: store.AuditDetail(detail), IP: clientIP(ctx),
+	}
+}
+
+// panelAudit is the entry of a panel-wide change: panel.settings, with op naming what changed and
+// extra adding fields to the detail.
+func panelAudit(ctx context.Context, userID string, op store.AuditOperation, extra map[string]any) *store.AuditEntry {
+	detail := map[string]any{"operation": op}
+	maps.Copy(detail, extra)
+	return &store.AuditEntry{
+		UserID: userID, Action: store.AuditPanelSettings, Detail: store.AuditDetail(detail), IP: clientIP(ctx),
 	}
 }
 

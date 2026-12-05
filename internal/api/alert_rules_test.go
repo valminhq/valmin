@@ -74,9 +74,9 @@ func TestAlertRuleChangesAreAudited(t *testing.T) {
 
 	got := ruleAudits(t, db)
 	want := []string{
-		`{"operation":"alert_rule_create","alert_rule_id":"` + rule.ID + `"}`,
-		`{"operation":"alert_rule_update","alert_rule_id":"` + rule.ID + `"}`,
-		`{"operation":"alert_rule_delete","alert_rule_id":"` + rule.ID + `"}`,
+		`{"alert_rule_id":"` + rule.ID + `","operation":"alert_rule_create"}`,
+		`{"alert_rule_id":"` + rule.ID + `","operation":"alert_rule_update"}`,
+		`{"alert_rule_id":"` + rule.ID + `","operation":"alert_rule_delete"}`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("audit rows = %q, want %q", got, want)

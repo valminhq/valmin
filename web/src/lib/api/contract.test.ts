@@ -19,7 +19,7 @@ import {
 	type WorldOnDisk
 } from '#lib/api/instances.js';
 import { errorCodes } from '#lib/api/errors.js';
-import { LABELS, PHRASES } from '#lib/audit.js';
+import { LABELS, NOTIFY_OPERATIONS, PANEL_OPERATIONS, PHRASES } from '#lib/audit.js';
 import { KIND_NAMES, nextActions } from '#lib/job-history.js';
 import { LAYOUTS } from '#lib/message.js';
 import { NOTIFY_EVENTS } from '#lib/notification-events.js';
@@ -227,6 +227,14 @@ describe('closed sets the daemon owns', () => {
 
 	it('phrases only audit actions the daemon writes', () => {
 		expect(notInDaemon(Object.keys(PHRASES), audit.actions)).toEqual([]);
+	});
+
+	it('says every audit operation the daemon writes and no other', () => {
+		expect(Object.keys(PANEL_OPERATIONS).sort()).toEqual(audit.operations);
+	});
+
+	it('says notification changes only as operations the daemon writes', () => {
+		expect(notInDaemon(Object.keys(NOTIFY_OPERATIONS), audit.operations)).toEqual([]);
 	});
 
 	it('knows every instance state and no other', () => {

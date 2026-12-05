@@ -113,11 +113,9 @@ func (h *Discord) put(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	audit := &store.AuditEntry{
-		UserID: u.ID, Action: store.AuditPanelSettings, IP: clientIP(r.Context()),
-		Detail: fmt.Sprintf(`{"operation":"discord_update","enabled":%t,"links":%d,"token_changed":%t}`,
-			body.Enabled, len(links), newToken),
-	}
+	audit := panelAudit(r.Context(), u.ID, store.AuditOpDiscordUpdate, map[string]any{
+		"enabled": body.Enabled, "links": len(links), "token_changed": newToken,
+	})
 	if err := h.DB.SaveDiscordBot(r.Context(), bot, links, u.ID, audit); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -206,10 +204,7 @@ func (h *Discord) remove(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	audit := &store.AuditEntry{
-		UserID: u.ID, Action: store.AuditPanelSettings, IP: clientIP(r.Context()),
-		Detail: `{"operation":"discord_delete"}`,
-	}
+	audit := panelAudit(r.Context(), u.ID, store.AuditOpDiscordDelete, nil)
 	if err := h.DB.DeleteDiscordBot(r.Context(), audit); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return

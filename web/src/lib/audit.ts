@@ -225,7 +225,7 @@ type Phrase = (d: Detail, server: string, on: string, who: (id: unknown) => stri
 
 /** Channel and rule changes, audited as notifications.manage for one server and as
  * panel.settings for the shared ones. */
-const NOTIFY_OPERATIONS: Record<string, string> = {
+export const NOTIFY_OPERATIONS: Record<string, string> = {
 	alert_rule_create: 'added a notification rule',
 	alert_rule_update: 'changed a notification rule',
 	alert_rule_delete: 'deleted a notification rule',
@@ -237,7 +237,7 @@ const NOTIFY_OPERATIONS: Record<string, string> = {
 };
 
 /** The panel operations audited under panel.settings that read as a sentence. */
-const PANEL_OPERATIONS: Record<string, Phrase> = {
+export const PANEL_OPERATIONS: Record<string, Phrase> = {
 	deep_checks: () => 'ran the deep checks',
 	cache_prune: () => 'pruned the unused cache',
 	discord_update: () => 'changed the Discord bot settings',

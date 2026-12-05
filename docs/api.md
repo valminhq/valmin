@@ -1820,6 +1820,9 @@ stored. Older entries may hold plain text.
 is defined in [`internal/store/audit_action.go`](../internal/store/audit_action.go) and listed in
 [`web/src/lib/api/contract/audit.json`](../web/src/lib/api/contract/audit.json). Names are stable:
 one that is written today is never renamed, so a filter on it keeps matching old entries.
+A panel-wide change is entered as `panel.settings`, and a change to one server's notification
+channels or rules as `notifications.manage`; for both, `detail.operation` names what changed,
+such as `key_rotate` or `webhook_create`, from the `operations` list in the same file.
 Runs the schedule clock starts and jobs the panel resumes after a restart are not entered,
 because nobody requested them.
 

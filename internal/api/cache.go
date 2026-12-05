@@ -141,14 +141,11 @@ func (h *Caches) prune(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	ip := clientIP(r.Context())
+	audit := panelAudit(r.Context(), u.ID, store.AuditOpCachePrune, nil)
 	job, err := h.Pruner.Submit(r.Context(), &jobs.Spec{
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
-			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: u.ID, Action: store.AuditPanelSettings,
-				Detail: `{"operation":"cache_prune"}`, IP: ip,
-			}); err != nil {
+			if err := store.TxWriteAuditLog(ctx, tx, audit); err != nil {
 				return fmt.Errorf("audit cache prune: %w", err)
 			}
 			return nil

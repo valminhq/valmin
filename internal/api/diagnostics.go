@@ -104,11 +104,8 @@ func (d *Diagnostics) runDeep(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := deep.Submit(r.Context(), &deep.Submission{
 		Engine: d.Instances.Engine, Cfg: d.Instances.Cfg, Runtime: d.Instances.Runtime,
-		RequestedBy: caller.ID,
-		Audit: &store.AuditEntry{
-			UserID: caller.ID, Action: store.AuditPanelSettings,
-			Detail: `{"operation":"deep_checks"}`, IP: clientIP(r.Context()),
-		},
+		RequestedBy:   caller.ID,
+		Audit:         panelAudit(r.Context(), caller.ID, store.AuditOpDeepChecks, nil),
 		AnnounceBuild: d.Instances.ctl.UpdateChecker.NewBuildNotification,
 	})
 	if err != nil {
@@ -125,11 +122,8 @@ func (d *Diagnostics) runDeep(w http.ResponseWriter, r *http.Request) {
 
 // audit records who took a copy of the panel's state.
 func (d *Diagnostics) audit(r *http.Request, userID, name string) {
-	if err := d.Instances.DB.WriteAuditLog(r.Context(), &store.AuditEntry{
-		UserID: userID, Action: store.AuditPanelSettings,
-		Detail: fmt.Sprintf(`{"operation":"support_bundle","file":%q}`, name),
-		IP:     clientIP(r.Context()),
-	}); err != nil {
+	audit := panelAudit(r.Context(), userID, store.AuditOpSupportBundle, map[string]any{"file": name})
+	if err := d.Instances.DB.WriteAuditLog(r.Context(), audit); err != nil {
 		slog.ErrorContext(r.Context(), "audit support bundle", slog.Any("error", err))
 	}
 }

@@ -38,17 +38,14 @@ func (h *Keys) rotate(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	ip := clientIP(r.Context())
+	audit := panelAudit(r.Context(), u.ID, store.AuditOpKeyRotate, nil)
 	job, err := h.Engine.Submit(r.Context(), &jobs.Spec{
 		Kind:        jobs.KindKeyRotate,
 		LockKey:     jobs.GlobalLockKey(jobs.KindKeyRotate),
 		Payload:     struct{}{},
 		RequestedBy: u.ID,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
-			if err := store.TxWriteAuditLog(ctx, tx, &store.AuditEntry{
-				UserID: u.ID, Action: store.AuditPanelSettings,
-				Detail: `{"operation":"key_rotate"}`, IP: ip,
-			}); err != nil {
+			if err := store.TxWriteAuditLog(ctx, tx, audit); err != nil {
 				return fmt.Errorf("audit key rotation: %w", err)
 			}
 			return nil
