@@ -255,6 +255,10 @@ func (s *Sender) attempt(ctx context.Context, method, raw string, body Body) ([]
 	}
 	req.Header.Set("Content-Type", body.ContentType)
 	req.Header.Set("User-Agent", "valmin")
+	if body.Authorization != "" {
+		req.Header.Set("Authorization", body.Authorization)
+		req.Header.Set("User-Agent", DiscordBotUserAgent)
+	}
 
 	resp, err := s.client(target).Do(req)
 	if err != nil {

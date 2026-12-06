@@ -247,10 +247,11 @@ func (e *Event) bounded() []Field {
 // ContentType is what every rendered payload is sent as.
 const ContentType = "application/json"
 
-// Body is a rendered payload, ready to POST.
+// Body is a rendered payload, ready to POST. Authorization, when set, is sent as that header.
 type Body struct {
-	ContentType string
-	Bytes       []byte
+	ContentType   string
+	Bytes         []byte
+	Authorization string
 }
 
 // Render builds the payload one destination kind expects.

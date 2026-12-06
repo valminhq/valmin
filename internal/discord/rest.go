@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/notify"
 )
 
 // restAttempts bounds how often one call is retried after Discord rate-limits it.
@@ -207,7 +208,7 @@ func (b *Bot) send(
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "DiscordBot (https://github.com/valminhq/valmin, 1)")
+	req.Header.Set("User-Agent", notify.DiscordBotUserAgent)
 	if token != "" {
 		req.Header.Set("Authorization", "Bot "+token)
 	}

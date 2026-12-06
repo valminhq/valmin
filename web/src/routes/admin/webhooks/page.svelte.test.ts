@@ -2,6 +2,7 @@ import { formatInstant } from '#lib/format.js';
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlertRule, Delivery, DeliveryPage, Webhook } from '#lib/api/notifications.js';
+import type { DiscordSettings } from '#lib/api/admin.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { envelope, instance, permissions } from '#lib/testing/daemon.js';
@@ -18,6 +19,8 @@ function webhook(overrides: Partial<Webhook> = {}): Webhook {
 		id: 'wh-1',
 		name: 'Ops channel',
 		kind: 'discord',
+		transport: 'webhook',
+		channel_id: null,
 		enabled: true,
 		instance_id: null,
 		created_at: '2026-09-01T00:00:00Z',
@@ -68,8 +71,19 @@ async function open(
 	global: string[],
 	deliveries: Deliveries = [],
 	rules: AlertRule[] = [],
-	channels: Webhook[] = [ops]
+	channels: Webhook[] = [ops],
+	bot = false
 ) {
+	daemon.on('GET', '/admin/discord', () =>
+		Response.json({
+			configured: bot,
+			enabled: bot,
+			links: [],
+			admin_ids: [],
+			timezone: 'UTC',
+			status: { state: bot ? 'connected' : 'disabled' }
+		} satisfies DiscordSettings)
+	);
 	daemon.on('GET', '/admin/webhooks', () => Response.json({ items: channels, next_cursor: null }));
 	daemon.on('GET', '/admin/webhooks/deliveries', ({ query }) =>
 		Response.json(
@@ -561,5 +575,103 @@ describe('the deliveries', () => {
 		await click(within(banner).getByRole('button', { name: 'Clear rule filter' }));
 		await vi.waitFor(() => expect(lastDeliveryQuery().has('rule_id')).toBe(false));
 		expect(screen.queryByTestId('delivery-rule-filter')).toBeNull();
+	});
+});
+
+// The Discord bot is a receiver for a shared channel, and two channels posting in one Discord
+// channel are pointed out, since a rule naming both sends every message there twice.
+describe('the Discord bot as a channel', () => {
+	const channelId = '123456789012345678';
+
+	it('adds a bot channel by its channel ID alone', async () => {
+		await open([actions.panelSettings], [], [], [ops], true);
+		daemon.on('POST', '/admin/webhooks', () =>
+			Response.json(webhook({ id: 'wh-2', transport: 'bot', channel_id: channelId }), {
+				status: 201
+			})
+		);
+		await screen.findAllByText('Ops channel');
+		await choose(screen.getByLabelText('Receiver'), 'Discord bot');
+		expect(screen.queryByLabelText('URL'), 'a bot channel has no URL').toBeNull();
+		await type('Name', 'Admins');
+		await type('Channel ID', '#admins');
+		const add = screen.getByRole('button', { name: 'Add channel' }) as HTMLButtonElement;
+		expect(add.disabled, 'a channel ID is a number').toBe(true);
+
+		await type('Channel ID', ` ${channelId} `);
+		await click(add);
+
+		await vi.waitFor(() => expect(daemon.requests('POST', '/admin/webhooks')).toHaveLength(1));
+		expect(daemon.requests('POST', '/admin/webhooks')[0].body).toEqual({
+			name: 'Admins',
+			kind: 'discord',
+			transport: 'bot',
+			channel_id: channelId
+		});
+	});
+
+	it('points to the bot settings until the bot is set up', async () => {
+		await open([actions.panelSettings]);
+		await screen.findAllByText('Ops channel');
+		expect(text(document.body)).toContain('To post through the Discord bot instead of a webhook');
+		await fireEvent.pointerDown(screen.getByLabelText('Receiver'), {
+			button: 0,
+			pointerType: 'mouse'
+		});
+		await screen.findByRole('option', { name: 'Discord webhook' });
+		expect(screen.queryByRole('option', { name: 'Discord bot' })).toBeNull();
+	});
+
+	it('names each channel by what reaches it', async () => {
+		await open(
+			[actions.panelSettings],
+			[],
+			[],
+			[
+				ops,
+				webhook({ id: 'wh-2', name: 'Admins', transport: 'bot', channel_id: '7' }),
+				webhook({ id: 'wh-3', name: 'Relay', kind: 'generic' })
+			],
+			true
+		);
+		await screen.findAllByText('Ops channel');
+		expect(text(screen.getByTestId('channel-wh-1'))).toContain('Discord');
+		expect(text(screen.getByTestId('channel-wh-2'))).toContain('Discord bot');
+		expect(text(screen.getByTestId('channel-wh-3'))).toContain('Generic JSON');
+	});
+
+	it('warns on both channels that post in one Discord channel', async () => {
+		const hook = webhook({ channel_id: channelId });
+		const bot = webhook({ id: 'wh-2', name: 'Admins', transport: 'bot', channel_id: channelId });
+		const elsewhere = webhook({ id: 'wh-3', name: 'Elsewhere', channel_id: '7' });
+		await open([actions.panelSettings], [], [], [hook, bot, elsewhere], true);
+		await screen.findAllByText('Ops channel');
+
+		expect(text(screen.getByTestId('same-channel-wh-1'))).toContain(
+			'Posts in the same Discord channel as Admins'
+		);
+		expect(text(screen.getByTestId('same-channel-wh-2'))).toContain('as Ops channel');
+		expect(screen.queryByTestId('same-channel-wh-3')).toBeNull();
+	});
+
+	it('warns in the rule editor when two chosen channels post in one Discord channel', async () => {
+		const hook = webhook({ channel_id: channelId });
+		const bot = webhook({ id: 'wh-2', name: 'Admins', transport: 'bot', channel_id: channelId });
+		await open([actions.panelSettings], [], [], [hook, bot], true);
+		await screen.findAllByText('Ops channel');
+		await click(screen.getByRole('button', { name: 'Add rule' }));
+		const dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByTestId('pick-crash_loop'));
+		const box = (name: string) =>
+			within(dialog).getByRole('checkbox', { name }) as HTMLInputElement;
+		if (box('Admins').checked) await click(box('Admins'));
+		if (!box('Ops channel').checked) await click(box('Ops channel'));
+		expect(within(dialog).queryByTestId('rule-same-channel')).toBeNull();
+
+		await click(box('Admins'));
+
+		expect(text(within(dialog).getByTestId('rule-same-channel'))).toContain(
+			'Ops channel and Admins post in the same Discord channel'
+		);
 	});
 });

@@ -10,6 +10,7 @@
 	} from '#lib/api/admin.js';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { viewerZone } from '#lib/format.js';
+	import { resolve } from '$app/paths';
 	import { unsaved } from '#lib/state/dirty.svelte.js';
 	import SaveBar from '#lib/components/save-bar.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -151,7 +152,9 @@
 		<code>/join</code> and <code>/start</code>. Each link decides which servers a Discord server or
 		channel can see, and whether it may start them. Everyone in a linked channel can use these
 		commands. Bot admins can also restart, stop, back up and update the linked servers, and plan
-		power cuts for every server with <code>/shutdown</code>.
+		power cuts for every server with <code>/shutdown</code>. The bot can also post notifications:
+		add a Discord bot channel under
+		<a class="underline" href={resolve('/admin/webhooks')}>Notifications</a>.
 	</PageHeader>
 	<Problem error={failure} />
 	{#if loading}<p class="text-sm text-muted-foreground">Loading Discord settings…</p>

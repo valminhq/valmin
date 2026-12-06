@@ -52,8 +52,8 @@ func webhookNames(t *testing.T, rt *Server, u *store.User, path string) []string
 	var page Page[webhookView]
 	decodeInto(t, rec, &page)
 	names := make([]string, 0, len(page.Items))
-	for _, w := range page.Items {
-		names = append(names, w.Name)
+	for i := range page.Items {
+		names = append(names, page.Items[i].Name)
 	}
 	slices.Sort(names)
 	return names

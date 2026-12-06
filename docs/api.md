@@ -1583,7 +1583,7 @@ one they can see without it. Paths are relative to `/api/v1`, and `{scope}` is `
 | -------- | ---------------------------------- | ---------------------------------------------------------- |
 | `GET`    | `{scope}/webhooks`                 | Destinations.                                              |
 | `POST`   | `{scope}/webhooks`                 | Add a destination; returns `201`.                          |
-| `PATCH`  | `{scope}/webhooks/{wid}`           | Change `name`, `url` or `enabled`.                         |
+| `PATCH`  | `{scope}/webhooks/{wid}`           | Change `name`, `url`, `channel_id` or `enabled`.           |
 | `DELETE` | `{scope}/webhooks/{wid}`           | Delete a destination and remove it from every rule; `204`. |
 | `POST`   | `{scope}/webhooks/{wid}/test`      | Send a test notification; returns a job. Rate-limited.     |
 | `GET`    | `{scope}/webhooks/deliveries`      | Delivery records, newest first.                            |
@@ -1601,10 +1601,22 @@ and a server's prefix lists the server's rules and the rules for every server bu
 only the server's own. A rule created there is about the server; naming another
 `instance_id` is `422`. Deliveries under a server's prefix are only those about that server.
 
-A destination has `name`, `kind` (`discord` or `generic`), `url`, `enabled` and `instance_id`
-(the server it belongs to, `null` when shared), and receives only what the rules naming it
-send. A `catch_all` field in a request is accepted and ignored. `kind` and `instance_id` never
-change. A name is
+A destination has `name`, `kind` (`discord` or `generic`), `transport` (`webhook`, the
+default, or `bot`), `url`, `channel_id`, `enabled` and `instance_id` (the server it belongs to,
+`null` when shared), and receives only what the rules naming it send. A `catch_all` field in a
+request is accepted and ignored. `kind`, `transport` and `instance_id` never change.
+
+A `bot` destination posts as the panel's Discord bot with its stored token. It names a
+`channel_id` (17 to 20 digits) and no `url`, its `kind` is `discord`, and only `/admin` adds
+one. It is refused with `422` on a server's prefix, before the bot has a token, and in a
+channel another bot destination already posts in. `PATCH` changes its `channel_id`; a `url`
+there is `422`. While the bot is turned off or removed, its deliveries fail with that reason.
+For a `webhook` destination, `channel_id` is read-only: the Discord channel Discord's answer to
+its last post named, `null` until its first post and after its URL changes; sending one is
+`422`. Two destinations with the same `channel_id` post every message a rule sends to both
+into that channel twice.
+
+A name is
 unique among the shared destinations and among each server's own; a taken one is `409
 name_taken`. The URL is write-only: no response contains it, because it is the whole credential for posting to
 that channel. A URL the panel refuses, such as a private address, is `422` on `url`.

@@ -1707,8 +1707,9 @@ opens this page filtered to the server.
 
 ## Get notified
 
-Valmin posts to **channels**: Discord or generic JSON webhooks. A **rule** says which event
-to post, to which channels, and how the message reads.
+Valmin posts to **channels**: Discord or generic JSON webhooks, or a Discord channel the
+panel's [Discord bot](#use-the-discord-bot) posts in. A **rule** says which event to post, to
+which channels, and how the message reads.
 
 A channel is either **shared** or belongs to one server. Shared channels are managed by
 administrators under **Notifications** in the header's **Administration** menu, and every
@@ -1739,6 +1740,22 @@ public internet. Names are unique among the shared channels and among each serve
 **Post the usual alerts here**, on while the page has no channel of its own yet, adds a
 **Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the
 Administration page, posting to the new channel. Turn it off to add a channel with no rules.
+
+To post through the Discord bot instead of a webhook, choose **Discord bot** as the receiver
+and paste the channel's ID: in Discord, turn on **Developer Mode**, then right-click the
+channel and choose **Copy Channel ID**. The bot needs **View Channel**, **Send Messages** and
+**Embed Links** in that channel; a send it is refused says so in the delivery history. The
+receiver is offered on the Administration page once the bot has a token, because a bot
+channel is always shared: the bot posts wherever it is told, so only administrators choose
+where. A bot channel uses the same rules, message styles, quiet hours, test and pause switch
+as a webhook, and **Resolved** edits the alert's message the same way. While the bot is turned
+off or removed, its channels receive nothing and each delivery fails with that reason.
+
+A channel that posts in the same Discord channel as another is marked **Posts in the same
+Discord channel as …**, and the rule editor warns when a rule names both, because each
+message would arrive there twice. Bot channels name their Discord channel; a Discord webhook's
+is known from its first message, so send a test after adding one. Keep one of the two, or
+pause the other.
 
 A channel posts only what rules send it; a channel no enabled rule names says **No rule posts
 here yet**. While a page has no rules, **Add starter rules** under **Rules** adds a
@@ -1907,7 +1924,10 @@ back up and update the linked servers, and plan
    its token. Turn off **Public Bot** so only you can invite it.
 2. Open **Discord bot** in the header's **Administration** menu, paste the token,
    turn on **Run the bot**, and select **Save Discord settings**.
-3. Once the page shows **Connected**, use **Invite the bot to a Discord server**.
+3. Once the page shows **Connected**, use **Invite the bot to a Discord server**. The invite
+   asks for **View Channel**, **Send Messages** and **Embed Links**, which a
+   [bot channel](#add-a-channel) needs. For a bot invited before it asked for them, grant
+   them on the channel or invite it again.
 4. Turn on **Developer Mode** in Discord's advanced settings, then right-click
    your Discord server (and a channel, if you want only that channel) and copy
    its ID. Under **Links**, select **Add link**, paste the IDs, tick the
@@ -1971,8 +1991,8 @@ allows `/start`. With several linked servers, pick one from the suggestions.
 
 A reply follows its job for 14 minutes, the longest Discord lets it be edited. A job that runs
 longer finishes in the panel, where Operations on the server's overview and
-[notifications](#get-notified) report it. To keep admins informed in Discord, send
-notifications to a private admin channel: add its webhook as a shared channel under
+[notifications](#get-notified) report it. To keep admins informed in Discord, have the bot
+post notifications in a private admin channel: add it as a **Discord bot** channel under
 **Notifications** and a rule for the events you want, such as failed jobs, alerts or
 **Update test finished**.
 
