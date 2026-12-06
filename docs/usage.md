@@ -452,6 +452,11 @@ shown. It is disabled while nothing in the log is selected. Over plain HTTP the 
 refuses clipboard writes, and the button says so. The log draws only the rows in view,
 so scrolling far enough that the selected rows leave the screen drops the selection.
 
+**Download log**, at the right of the toolbar above the log, saves the server's whole
+recorded log as a text file, one line per log line with its time and stream. Docker
+keeps up to 20 MB of log per server, far more than the browser holds, so it covers the
+recent starts; older ones rotate out as the log fills.
+
 ### Send server commands
 
 The **Console** on a server's overview shows its live log. To send commands, install
@@ -1032,8 +1037,10 @@ After the server starts, the **Mods** page shows what the mod loader reported.
 If the loader says it could not load a mod, that mod's row turns red and shows the
 loader's message, such as a missing dependency or an error from the mod's own
 code. The alert at the top of the page names every mod that failed. **Not loading**
-means the loader did not mention the mod at all. Check the loader log for that
-mod's name. A mod installed after the server's last start is not judged by that start's
+means the loader did not mention the mod at all. Search the loader log for that
+mod's name: **Loader log**, on the alert's last line or on the **Everything loaded**
+card, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link shows to
+users who can read the console. A mod installed after the server's last start is not judged by that start's
 report; its row says **loads on next start** until the server starts again.
 
 ### Tell players which mods they need

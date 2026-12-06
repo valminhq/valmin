@@ -456,10 +456,15 @@ func addDependency(
 	return nil, fullName
 }
 
-// profileFileName reduces an instance name to something a browser can save. Anything outside
-// the safe set becomes a hyphen rather than being dropped, so two names cannot collapse onto
-// one another silently.
+// profileFileName is the profile archive's download name for an instance.
 func profileFileName(name string) string {
+	return safeFileName(name, "profile") + ".r2z"
+}
+
+// safeFileName reduces an instance name to something a browser can save, or fallback when
+// nothing is left. Anything outside the safe set becomes a hyphen rather than being dropped, so
+// two names cannot collapse onto one another silently.
+func safeFileName(name, fallback string) string {
 	safe := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
@@ -470,7 +475,7 @@ func profileFileName(name string) string {
 	}, name)
 	safe = strings.Trim(safe, "-")
 	if safe == "" {
-		safe = "profile"
+		return fallback
 	}
-	return safe + ".r2z"
+	return safe
 }

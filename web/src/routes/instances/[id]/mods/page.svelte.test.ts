@@ -139,6 +139,32 @@ describe('the mod screen', () => {
 		expect(screen.getByText('failed to load')).toBeTruthy();
 	});
 
+	it('links the loader log beside a failure, for a user who can read the console', async () => {
+		const mods = [installed({ load_status: 'failed', load_error: 'TypeLoadException' })];
+		await open([actions.modsList, actions.consoleRead], { mods });
+
+		const link = within(screen.getByRole('alert')).getByRole('link', { name: 'Loader log' });
+		expect(link.getAttribute('href')).toBe('/api/v1/instances/inst-a/loader-log');
+		expect(link.hasAttribute('download')).toBe(true);
+	});
+
+	it('leaves the loader log out for a user who cannot read the console', async () => {
+		await open([actions.modsList], {
+			mods: [installed({ load_status: 'failed', load_error: 'TypeLoadException' })]
+		});
+
+		expect(screen.queryByRole('link', { name: 'Loader log' })).toBeNull();
+	});
+
+	it('links the loader log when everything loaded', async () => {
+		await open([actions.modsList, actions.consoleRead], {
+			mods: [installed({ load_status: 'loaded' })]
+		});
+
+		expect(screen.getByText('Everything loaded')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Loader log' })).toBeTruthy();
+	});
+
 	it('keeps a mod that was never seen loading apart from one that failed', async () => {
 		await open([actions.modsList], {
 			mods: [installed({ load_status: 'not_seen' }), installed({ full_name: 'Author-Other' })]

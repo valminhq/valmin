@@ -328,7 +328,8 @@ func modDetail(kind string, d map[string]string) (fields []notify.Field, next st
 		return []notify.Field{
 			{Key: "mods", Name: "Mods", Value: d[alerts.DetailMods]},
 			{Key: "reason", Name: "Reason", Value: d[alerts.DetailReason]},
-		}, "Open the server's Mods page, update or disable the named mods, then restart the server."
+		}, "Open the server's Mods page, where the loader log says why. Update or disable the named mods, " +
+			"then restart the server."
 	}
 	return []notify.Field{
 		{Key: "count", Name: "Updates", Value: d[alerts.DetailCount]},

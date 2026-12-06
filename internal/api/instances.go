@@ -159,6 +159,7 @@ func instanceRoutes(rt *routeTable, h *Instances) {
 	h.configRoutes(rt)
 	h.setupRoutes(rt)
 	h.worldRoutes(rt)
+	h.logRoutes(rt)
 	// Stream for the same reason in the other direction: a world archive over a slow link
 	// outlasts the request timeout, and a severed download is a corrupt file the operator
 	// only discovers when they try to restore from it.

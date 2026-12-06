@@ -164,6 +164,7 @@
 	const allowed = $derived(session.allowed(id));
 	const canManage = $derived(allowed.includes(actions.modsManage));
 	const canReadConfig = $derived(allowed.includes(actions.configRead));
+	const canReadConsole = $derived(allowed.includes(actions.consoleRead));
 	const canEditConfig = $derived(allowed.includes(actions.configEdit));
 	const canSyncCatalogue = $derived(session.allowedGlobally().includes(actions.panelSettings));
 
@@ -703,7 +704,11 @@
 				{#if boot?.discrepancy}
 					<span>{boot.discrepancy}.</span>
 				{/if}
-				<span class="text-xs">Checked {when(boot?.observed_at ?? null)}</span>
+				<span class="text-xs">
+					Checked {when(boot?.observed_at ?? null)}{#if canReadConsole}
+						·
+						{@render loaderLogLink('underline underline-offset-2')}{/if}
+				</span>
 			</Alert.Description>
 		</Alert.Root>
 	{:else if boot}
@@ -722,6 +727,20 @@
 					)}
 				</span>
 			</div>
+			{#if canReadConsole}
+				<!-- A download from the API, not a page of the app. -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<Button
+					variant="ghost"
+					size="sm"
+					class="ml-auto"
+					href={instances.loaderLogUrl(id)}
+					download
+				>
+					<Download /> Loader log
+				</Button>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			{/if}
 		</div>
 	{:else}
 		<div class="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
@@ -1132,6 +1151,15 @@
 		</Tabs.Content>
 	</Tabs.Root>
 </div>
+
+<!-- The BepInEx log as a download from the API, not a page of the app. -->
+{#snippet loaderLogLink(className: string)}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -->
+	<a class="inline-flex items-center gap-1 {className}" href={instances.loaderLogUrl(id)} download>
+		<Download class="size-3" />Loader log
+	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{/snippet}
 
 <!-- Holds an absent row action's place, so each action stays at one x down the table. -->
 {#snippet spacer()}

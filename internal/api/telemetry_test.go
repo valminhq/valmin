@@ -412,3 +412,105 @@ func TestTheAlarmFollowsTheServersOwnReportedFloor(t *testing.T) {
 		})
 	}
 }
+
+// Asserts the console download carries the container's whole log, one timestamped line per line
+// with its stream, as an attachment named after the server.
+func TestConsoleLogDownloadStreamsTheWholeLog(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	fake := rt.instances.Runtime.(*runtime.Fake)
+	containerID, err := fake.Create(t.Context(), &runtime.ContainerSpec{
+		Name: "dl", Image: "test", User: "10000:10000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.Get(containerID).Stdout("2026-12-06T10:00:00Z Game server connected\n")
+	fake.Get(containerID).Stderr("2026-12-06T10:00:01.5Z Fallback handler\n")
+	seed(t, db, `UPDATE instances SET container_id = ? WHERE id = 'inst-a'`, containerID)
+
+	rec := as(rt, admin, httptest.NewRequest(
+		http.MethodGet, "/api/v1/instances/inst-a/logs/download", http.NoBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	want := "2026-12-06T10:00:00Z stdout Game server connected\n" +
+		"2026-12-06T10:00:01.5Z stderr Fallback handler\n"
+	if got := rec.Body.String(); got != want {
+		t.Errorf("body = %q, want %q", got, want)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment;") ||
+		!strings.HasSuffix(cd, `-console.log"`) {
+		t.Errorf("Content-Disposition = %q, want a -console.log attachment", cd)
+	}
+}
+
+// Asserts a server that never had a container downloads an empty console log, not an error.
+func TestConsoleLogDownloadOfANeverProvisionedInstanceIsEmpty(t *testing.T) {
+	t.Parallel()
+	rt, _, admin, _ := world(t)
+
+	rec := as(rt, admin, httptest.NewRequest(
+		http.MethodGet, "/api/v1/instances/inst-a/logs/download", http.NoBody))
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("status = %d, body = %q; want 200 and empty", rec.Code, rec.Body)
+	}
+}
+
+// Asserts the loader log download is the file as the game wrote it, and that a server without
+// one downloads an empty file.
+func TestLoaderLogDownloadServesTheFileVerbatim(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	dataDir := t.TempDir()
+	seed(t, db, `UPDATE instances SET data_dir = ? WHERE id = 'inst-a'`, dataDir)
+
+	get := func() *httptest.ResponseRecorder {
+		return as(rt, admin, httptest.NewRequest(
+			http.MethodGet, "/api/v1/instances/inst-a/loader-log", http.NoBody))
+	}
+	if rec := get(); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("no log: status = %d, body = %q; want 200 and empty", rec.Code, rec.Body)
+	}
+
+	content := "[Info   :   BepInEx] 1 plugin to load\r\n[Error  :Jotunn] boom\r\n"
+	logPath := filepath.Join(dataDir, "server", "BepInEx", "LogOutput.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := get()
+	if rec.Code != http.StatusOK || rec.Body.String() != content {
+		t.Errorf("status = %d, body = %q; want 200 and %q", rec.Code, rec.Body, content)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasSuffix(cd, `-LogOutput.log"`) {
+		t.Errorf("Content-Disposition = %q, want a -LogOutput.log attachment", cd)
+	}
+}
+
+// Asserts a loader log that is a symlink out of the instance is refused, never followed.
+func TestLoaderLogDownloadRefusesASymlink(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	dataDir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(outside, []byte("not yours"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(dataDir, "server", "BepInEx", "LogOutput.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, logPath); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, db, `UPDATE instances SET data_dir = ? WHERE id = 'inst-a'`, dataDir)
+
+	rec := as(rt, admin, httptest.NewRequest(
+		http.MethodGet, "/api/v1/instances/inst-a/loader-log", http.NoBody))
+	if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "not yours") {
+		t.Errorf("status = %d, body = %q; want the symlink refused", rec.Code, rec.Body)
+	}
+}

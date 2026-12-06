@@ -194,7 +194,7 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 			['mods', 'Jotunn, EpicLoot (skipped)'],
 			['reason', 'Error loading [Jotunn 2.20.1]: missing dependency']
 		],
-		'Open the server’s Mods page, update or disable the named mods, then restart the server.'
+		'Open the server’s Mods page, where the loader log says why. Update or disable the named mods, then restart the server.'
 	),
 	condition(
 		'job_stuck',

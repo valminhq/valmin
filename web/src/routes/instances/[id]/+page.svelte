@@ -409,6 +409,7 @@
 						commandPackage={capabilities?.packages.rcon}
 						canSend={canSendCommands}
 						running={inst.state === 'running'}
+						downloadUrl={instances.logDownloadUrl(inst.id)}
 					/>
 				{:else}
 					<p class="text-sm text-muted-foreground">Not available to you.</p>

@@ -72,6 +72,8 @@ var instanceRouteAccess = map[string]string{
 	"DELETE /api/v1/instances/{id}/grants/{user_id}":              accessHidden,
 	"GET /api/v1/instances/{id}/jobs":                             accessView,
 	"GET /api/v1/instances/{id}/logs":                             accessView,
+	"GET /api/v1/instances/{id}/logs/download":                    accessView,
+	"GET /api/v1/instances/{id}/loader-log":                       accessView,
 	"GET /api/v1/instances/{id}/manifest":                         "instance.settings+config.edit",
 	"GET /api/v1/instances/{id}/manifest/code":                    "instance.settings+config.edit",
 	"GET /api/v1/instances/{id}/manifest/files":                   "instance.settings+config.edit",

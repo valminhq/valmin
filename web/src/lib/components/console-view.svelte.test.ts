@@ -56,7 +56,13 @@ function deliver(message: Record<string, unknown>) {
 async function open(lines: string[]) {
 	const buffer = new ConsoleBuffer('i1');
 	buffer.open();
-	render(ConsoleView, { buffer, commandChannel: 'none', canSend: false, running: false });
+	render(ConsoleView, {
+		buffer,
+		commandChannel: 'none',
+		canSend: false,
+		running: false,
+		downloadUrl: '/api/v1/instances/i1/logs/download'
+	});
 	lines.forEach((line, index) =>
 		deliver({
 			type: 'console',
@@ -274,5 +280,14 @@ describe('copying the selected text', () => {
 		await click(screen.getByRole('button', { name: COPY }));
 		expect(await screen.findByText(/Select the text and copy it by hand\./)).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+	});
+});
+
+describe('download', () => {
+	it('links the whole recorded log as a download', async () => {
+		await open(['one']);
+		const link = screen.getByRole('link', { name: 'Download log' });
+		expect(link.getAttribute('href')).toBe('/api/v1/instances/i1/logs/download');
+		expect(link.hasAttribute('download')).toBe(true);
 	});
 });

@@ -1,4 +1,4 @@
-import { api } from './client';
+import { api, apiUrl } from './client';
 import type { ModSource } from './mods';
 import type { AroundStop, Job, Page, PlayerWait } from './types';
 
@@ -493,6 +493,9 @@ export const instances = {
 	options: () => api.get<GameOptions>('/game/options'),
 	logs: (id: string, tail = 500) =>
 		api.get<Page<LogLine>>(`/instances/${id}/logs?tail=${tail}`).then((p) => p.items),
+	/** Plain hrefs: the browser downloads them with the session cookie it already has. */
+	logDownloadUrl: (id: string) => apiUrl(`/instances/${id}/logs/download`),
+	loaderLogUrl: (id: string) => apiUrl(`/instances/${id}/loader-log`),
 	diagnosis: (id: string) => api.get<Diagnosis>(`/instances/${id}/diagnosis`),
 	stats: (id: string) => api.get<StatsReading>(`/instances/${id}/stats`),
 	capabilities: (id: string) => api.get<CommandCapabilities>(`/instances/${id}/capabilities`),
