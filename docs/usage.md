@@ -447,6 +447,12 @@ search. Stepping to a match pauses auto-scroll; choose **Follow latest** to resu
 Search matches log lines only, never the panel's own notices about dropped lines, a
 rotated buffer, or a recorded log.
 
+To look further back, choose **Search whole log** beside the counter. The panel searches
+the server's whole recorded log for the same text and shows the matching lines in place
+of the live console, at most the last 2,000. A strip above the log says how many matched;
+**Back to live** returns to the live console, which kept running meanwhile. The search
+runs only when you choose the button, never while you type.
+
 **Copy selected text** copies the text you selected in the log, with the timestamps as
 shown. It is disabled while nothing in the log is selected. Over plain HTTP the browser
 refuses clipboard writes, and the button says so. The log draws only the rows in view,

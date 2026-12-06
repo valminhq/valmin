@@ -14,6 +14,9 @@ export type Row =
  */
 const MAX_ROWS = 5000;
 
+/** How many matching lines a whole-log search answers: the server's own maximum. */
+export const SEARCH_LIMIT = 2000;
+
 /**
  * The pinned prefix, matching the server's own `StartupLines`. G8: those rows are never
  * trimmed. They explain a failed boot and they are the first the server's ring drops.
@@ -204,6 +207,22 @@ export class ConsoleBuffer {
 	private publish(): void {
 		this.trim();
 		this.rows = this.pending.slice();
+	}
+
+	/**
+	 * Searches the server's whole recorded log for `query`, one request per call, and answers
+	 * the last `SEARCH_LIMIT` matching lines as rows. They come from Docker, like the recorded
+	 * log, and are never laid into the live sequence.
+	 */
+	async searchRecorded(query: string): Promise<Row[]> {
+		const lines = await api.logs(this.instanceId, SEARCH_LIMIT, query);
+		return lines.map((l): Row => ({
+			kind: 'line',
+			seq: 0,
+			ts: l.ts,
+			stream: l.stream,
+			text: l.line
+		}));
 	}
 
 	/**

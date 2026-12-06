@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -512,5 +514,45 @@ func TestLoaderLogDownloadRefusesASymlink(t *testing.T) {
 		http.MethodGet, "/api/v1/instances/inst-a/loader-log", http.NoBody))
 	if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "not yours") {
 		t.Errorf("status = %d, body = %q; want the symlink refused", rec.Code, rec.Body)
+	}
+}
+
+// Asserts a log search reads past the tail, ignores case, and answers only the last tail matches.
+func TestLogSearchKeepsTheLastMatchesOfTheWholeLog(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	fake := rt.instances.Runtime.(*runtime.Fake)
+	containerID, err := fake.Create(t.Context(), &runtime.ContainerSpec{
+		Name: "search", Image: "test", User: "10000:10000",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := fake.Get(containerID)
+	for i := range 7 {
+		c.Stdout(fmt.Sprintf("2026-12-06T10:00:0%dZ Loading [Jotunn %d]\n", i, i))
+		c.Stdout(fmt.Sprintf("2026-12-06T10:00:0%dZ unrelated %d\n", i, i))
+	}
+	seed(t, db, `UPDATE instances SET container_id = ? WHERE id = 'inst-a'`, containerID)
+
+	rec := as(rt, admin, httptest.NewRequest(
+		http.MethodGet, "/api/v1/instances/inst-a/logs?q=JOTUNN&tail=3", http.NoBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body)
+	}
+	page := readLogPage(t, rec)
+	got := make([]string, 0, len(page))
+	for _, l := range page {
+		got = append(got, l.Line)
+	}
+	want := []string{"Loading [Jotunn 4]", "Loading [Jotunn 5]", "Loading [Jotunn 6]"}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+
+	long := strings.Repeat("x", maxLogQuery+1)
+	if rec := as(rt, admin, httptest.NewRequest(
+		http.MethodGet, "/api/v1/instances/inst-a/logs?q="+long, http.NoBody)); rec.Code != http.StatusBadRequest {
+		t.Errorf("an over-long q = %d, want 400", rec.Code)
 	}
 }

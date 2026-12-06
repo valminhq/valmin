@@ -491,8 +491,13 @@ export const instances = {
 	list: () => api.get<Page<Instance>>('/instances').then((p) => p.items),
 	get: (id: string) => api.get<Instance>(`/instances/${id}`),
 	options: () => api.get<GameOptions>('/game/options'),
-	logs: (id: string, tail = 500) =>
-		api.get<Page<LogLine>>(`/instances/${id}/logs?tail=${tail}`).then((p) => p.items),
+	/** The last `tail` recorded lines, or with `q` the last `tail` lines of the whole log that
+	 * contain it, ignoring case. */
+	logs: (id: string, tail = 500, q = '') => {
+		const params = new URLSearchParams({ tail: String(tail) });
+		if (q !== '') params.set('q', q);
+		return api.get<Page<LogLine>>(`/instances/${id}/logs?${params}`).then((p) => p.items);
+	},
 	/** Plain hrefs: the browser downloads them with the session cookie it already has. */
 	logDownloadUrl: (id: string) => apiUrl(`/instances/${id}/logs/download`),
 	loaderLogUrl: (id: string) => apiUrl(`/instances/${id}/loader-log`),

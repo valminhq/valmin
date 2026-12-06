@@ -291,3 +291,91 @@ describe('download', () => {
 		expect(link.hasAttribute('download')).toBe(true);
 	});
 });
+
+describe('searching the whole recorded log', () => {
+	const old = (text: string) => ({
+		kind: 'line' as const,
+		seq: 0,
+		ts: '2026-08-30T10:00:00Z',
+		stream: 'stdout' as const,
+		text
+	});
+
+	/** Whether a rendered row holds `text`; highlighting splits a line across marks. */
+	const shown = (text: string) => rows().some((row) => row.textContent?.includes(text));
+
+	it('asks the server once per click, never while typing or stepping', async () => {
+		const buffer = await open(sixty);
+		const searchRecorded = vi
+			.spyOn(buffer, 'searchRecorded')
+			.mockResolvedValue([old('Jotunn failed long ago'), old('Jotunn again')]);
+
+		await search('jot');
+		await search('jotunn');
+		await press('Enter');
+		await press('Enter', { shiftKey: true });
+		expect(searchRecorded).not.toHaveBeenCalled();
+
+		await click(screen.getByRole('button', { name: 'Search whole log' }));
+		expect(searchRecorded).toHaveBeenCalledTimes(1);
+		expect(searchRecorded).toHaveBeenCalledWith('jotunn');
+		expect(
+			await screen.findByText(/2 matches for “jotunn” in the whole recorded log/)
+		).toBeTruthy();
+		expect(shown('Jotunn failed long ago')).toBe(true);
+		expect(shown('line 4')).toBe(false);
+		expect(screen.getByText('2 of 2')).toBeTruthy();
+		expect(activeRow()?.textContent).toContain('Jotunn again');
+		// The results answer this query, so asking again would repeat the same request.
+		expect(screen.queryByRole('button', { name: 'Search whole log' })).toBeNull();
+		await press('Enter');
+		expect(searchRecorded).toHaveBeenCalledTimes(1);
+	});
+
+	it('will not send a search longer than the server takes', async () => {
+		const buffer = await open(sixty);
+		const searchRecorded = vi.spyOn(buffer, 'searchRecorded');
+		await search('é'.repeat(101));
+
+		expect(disabled('Search whole log')).toBe(true);
+		expect(searchRecorded).not.toHaveBeenCalled();
+	});
+
+	it('returns to the live console, which kept its lines', async () => {
+		const buffer = await open(sixty);
+		vi.spyOn(buffer, 'searchRecorded').mockResolvedValue([old('Jotunn failed long ago')]);
+		await search('jotunn');
+		await click(screen.getByRole('button', { name: 'Search whole log' }));
+		await vi.waitFor(() => expect(shown('Jotunn failed long ago')).toBe(true));
+
+		await click(screen.getByRole('button', { name: 'Back to live' }));
+		expect(shown('Jotunn failed long ago')).toBe(false);
+		expect(screen.queryByText(/in the whole recorded log/)).toBeNull();
+		await vi.waitFor(() => expect(shown('line 59')).toBe(true));
+	});
+
+	it('drops an answer that arrives after Back to live', async () => {
+		const buffer = await open(sixty);
+		let answer: (rows: ReturnType<typeof old>[]) => void = () => {};
+		vi.spyOn(buffer, 'searchRecorded')
+			.mockResolvedValueOnce([old('Jotunn failed long ago')])
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					answer = resolve;
+				})
+			);
+		await search('jotunn');
+		await click(screen.getByRole('button', { name: 'Search whole log' }));
+		await vi.waitFor(() => expect(shown('Jotunn failed long ago')).toBe(true));
+
+		await search('valheim');
+		await click(screen.getByRole('button', { name: 'Search whole log' }));
+		expect(disabled('Searching…')).toBe(true);
+		await click(screen.getByRole('button', { name: 'Back to live' }));
+
+		answer([old('valheim from before')]);
+		await flush();
+		expect(shown('valheim from before')).toBe(false);
+		expect(screen.queryByText(/in the whole recorded log/)).toBeNull();
+	});
+});
