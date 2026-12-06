@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,18 +14,28 @@ import (
 // address: it is a bearer credential, so nothing outside a delivery ever decrypts it and no
 // response, job payload or log line carries it (10 §3, 11 §9).
 //
-// InstanceID is the server the webhook belongs to, nil for a shared one.
+// InstanceID is the server the webhook belongs to, nil for a shared one. Transport is how it is
+// reached; a TransportBot row has no URL and posts as the panel's Discord bot in ChannelID. For a
+// Discord webhook, ChannelID is the channel Discord last said it posts in, nil until then.
 type Webhook struct {
 	ID         string
 	Name       string
 	Kind       string
+	Transport  string
 	URL        string
+	ChannelID  *string
 	Enabled    bool
 	InstanceID *string
 	CreatedBy  *string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
+
+// Destination transports, as stored in webhooks.transport.
+const (
+	TransportWebhook = "webhook"
+	TransportBot     = "bot"
+)
 
 // Serves reports whether w may carry an event about instanceID, "" for one about no server. A
 // shared webhook carries every event; a server's own carries only that server's.
@@ -35,16 +46,34 @@ func (w *Webhook) Serves(instanceID string) bool {
 // ErrWebhookNameTaken reports a destination name collision.
 var ErrWebhookNameTaken = errors.New("webhook name already exists")
 
-const webhookColumns = `id, name, kind, url, enabled, instance_id, created_by, created_at, updated_at`
+// ErrBotChannelTaken reports a bot destination for a channel another bot destination posts in.
+var ErrBotChannelTaken = errors.New("the bot already posts in that channel")
 
-// CreateWebhook inserts a destination whose URL the caller has already sealed.
+// webhookConflict is the collision a failed webhook write reports, or err itself when it is none.
+func webhookConflict(err error) error {
+	switch {
+	case !isUniqueViolation(err):
+		return err
+	case strings.Contains(err.Error(), "webhooks.channel_id"):
+		return ErrBotChannelTaken
+	default:
+		return ErrWebhookNameTaken
+	}
+}
+
+const webhookColumns = `id, name, kind, transport, url, channel_id, enabled, instance_id, created_by,
+	created_at, updated_at`
+
+// CreateWebhook inserts a destination whose URL the caller has already sealed. An empty
+// Transport is TransportWebhook.
 func (db *DB) CreateWebhook(ctx context.Context, w *Webhook) error {
 	now := Now()
 	_, err := db.Writer.ExecContext(ctx, `
-		INSERT INTO webhooks (`+webhookColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		w.ID, w.Name, w.Kind, w.URL, w.Enabled, w.InstanceID, w.CreatedBy, now, now)
-	if isUniqueViolation(err) {
-		return ErrWebhookNameTaken
+		INSERT INTO webhooks (`+webhookColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		w.ID, w.Name, w.Kind, cmp.Or(w.Transport, TransportWebhook), w.URL, w.ChannelID, w.Enabled,
+		w.InstanceID, w.CreatedBy, now, now)
+	if err = webhookConflict(err); errors.Is(err, ErrWebhookNameTaken) || errors.Is(err, ErrBotChannelTaken) {
+		return err
 	}
 	if err != nil {
 		return fmt.Errorf("create webhook %s: %w", w.ID, err)
@@ -55,27 +84,57 @@ func (db *DB) CreateWebhook(ctx context.Context, w *Webhook) error {
 // WebhookPatch is the fields an update sets. A nil field is untouched, so a rename cannot
 // silently clear the stored URL.
 type WebhookPatch struct {
-	Name    *string
-	URL     *string
-	Enabled *bool
+	Name      *string
+	URL       *string
+	ChannelID *string
+	Enabled   *bool
 }
 
-// UpdateWebhook applies p to the webhook id. Its kind and its server never change.
+// UpdateWebhook applies p to the webhook id. Its kind, transport and server never change. A new
+// URL forgets the channel the old one posted in.
 func (db *DB) UpdateWebhook(ctx context.Context, id string, p WebhookPatch) error {
 	_, err := db.Writer.ExecContext(ctx, `
 		UPDATE webhooks SET
 			name = COALESCE(?, name),
 			url = COALESCE(?, url),
+			channel_id = CASE WHEN ? IS NOT NULL THEN ? WHEN ? IS NOT NULL THEN NULL ELSE channel_id END,
 			enabled = COALESCE(?, enabled),
 			updated_at = ?
-		WHERE id = ?`, p.Name, p.URL, p.Enabled, Now(), id)
-	if isUniqueViolation(err) {
-		return ErrWebhookNameTaken
+		WHERE id = ?`, p.Name, p.URL, p.ChannelID, p.ChannelID, p.URL, p.Enabled, Now(), id)
+	if err = webhookConflict(err); errors.Is(err, ErrWebhookNameTaken) || errors.Is(err, ErrBotChannelTaken) {
+		return err
 	}
 	if err != nil {
 		return fmt.Errorf("update webhook %s: %w", id, err)
 	}
 	return nil
+}
+
+// SetWebhookChannel records channelID as the channel the Discord webhook id posts in, when it
+// differs from the one recorded and the webhook still has the sealed URL that posted there.
+func (db *DB) SetWebhookChannel(ctx context.Context, id, url, channelID string) error {
+	if _, err := db.Writer.ExecContext(ctx, `
+		UPDATE webhooks SET channel_id = ?
+		WHERE id = ? AND url = ? AND transport = ? AND channel_id IS NOT ?`,
+		channelID, id, url, TransportWebhook, channelID); err != nil {
+		return fmt.Errorf("record channel of webhook %s: %w", id, err)
+	}
+	return nil
+}
+
+// BotWebhookInChannel reads the bot destination other than exceptID that posts in channelID, nil
+// when there is none.
+func (db *DB) BotWebhookInChannel(ctx context.Context, channelID, exceptID string) (*Webhook, error) {
+	w, err := scanWebhook(db.Reader.QueryRowContext(ctx,
+		`SELECT `+webhookColumns+` FROM webhooks WHERE transport = ? AND channel_id = ? AND id != ? LIMIT 1`,
+		TransportBot, channelID, exceptID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &w, nil
 }
 
 // DeleteWebhook removes a destination. Its deliveries go with it.
@@ -139,13 +198,16 @@ func (db *DB) EnabledWebhooks(ctx context.Context) ([]Webhook, error) {
 
 func scanWebhook(s scanner) (Webhook, error) {
 	var w Webhook
-	var instanceID, createdBy sql.NullString
+	var channelID, instanceID, createdBy sql.NullString
 	var created, updated string
 	if err := s.Scan(
-		&w.ID, &w.Name, &w.Kind, &w.URL, &w.Enabled, &instanceID, &createdBy,
+		&w.ID, &w.Name, &w.Kind, &w.Transport, &w.URL, &channelID, &w.Enabled, &instanceID, &createdBy,
 		&created, &updated,
 	); err != nil {
 		return Webhook{}, fmt.Errorf("scan webhook row: %w", err)
+	}
+	if channelID.Valid {
+		w.ChannelID = &channelID.String
 	}
 	if instanceID.Valid {
 		w.InstanceID = &instanceID.String

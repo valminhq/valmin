@@ -1,6 +1,8 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -169,10 +171,14 @@ func (s notifyScope) audit(r *http.Request, op store.AuditOperation, idField, id
 // response, under any role: the URL is the whole authentication for posting to that channel,
 // and a value that never leaves the panel cannot be read out of a screenshot or a bug report
 // (11 §9). instance_id is the server the webhook belongs to, null when it is shared.
+// channel_id is the Discord channel it posts in: chosen for a bot destination, read from Discord
+// for a webhook, null while unknown.
 type webhookView struct {
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	Kind       string    `json:"kind"`
+	Transport  string    `json:"transport"`
+	ChannelID  *string   `json:"channel_id"`
 	Enabled    bool      `json:"enabled"`
 	InstanceID *string   `json:"instance_id"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -181,7 +187,8 @@ type webhookView struct {
 
 func toWebhookView(w *store.Webhook) webhookView {
 	return webhookView{
-		ID: w.ID, Name: w.Name, Kind: w.Kind, Enabled: w.Enabled, InstanceID: w.InstanceID,
+		ID: w.ID, Name: w.Name, Kind: w.Kind, Transport: w.Transport, ChannelID: w.ChannelID,
+		Enabled: w.Enabled, InstanceID: w.InstanceID,
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 }
@@ -230,14 +237,17 @@ func writeSeen[R, V any](
 	JSON(w, r, http.StatusOK, NewPage(views, nil))
 }
 
-// webhookRequest is the body of a create or update. CatchAll is accepted and ignored, so a client
-// that still sends it is not refused: what a webhook receives is decided by the rules naming it.
+// webhookRequest is the body of a create or update. A bot destination names a ChannelID and no
+// URL. CatchAll is accepted and ignored, so a client that still sends it is not refused: what a
+// webhook receives is decided by the rules naming it.
 type webhookRequest struct {
-	Name     *string `json:"name"`
-	Kind     *string `json:"kind"`
-	URL      *string `json:"url"`
-	Enabled  *bool   `json:"enabled"`
-	CatchAll *bool   `json:"catch_all"`
+	Name      *string `json:"name"`
+	Kind      *string `json:"kind"`
+	Transport *string `json:"transport"`
+	URL       *string `json:"url"`
+	ChannelID *string `json:"channel_id"`
+	Enabled   *bool   `json:"enabled"`
+	CatchAll  *bool   `json:"catch_all"`
 }
 
 // create adds a webhook belonging to the scope: a shared one on the admin routes, the server's
@@ -253,45 +263,141 @@ func (h *Webhooks) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var v apierr.Validation
-	name := deref(body.Name)
-	kind := deref(body.Kind)
-	validateWebhookName(&v, name)
-	if !slices.Contains(notify.DestinationKinds, kind) {
+	row := &store.Webhook{
+		ID: store.NewID(), Name: deref(body.Name), Kind: deref(body.Kind),
+		Transport: cmp.Or(deref(body.Transport), store.TransportWebhook), ChannelID: body.ChannelID,
+		Enabled: body.Enabled == nil || *body.Enabled, InstanceID: s.owner(), CreatedBy: &s.user.ID,
+	}
+	validateWebhookName(&v, row.Name)
+	if !slices.Contains(notify.DestinationKinds, row.Kind) {
 		v.Add("kind", apierr.FieldNotAnOption, "kind must be discord or generic.")
 	}
-	if body.URL == nil || *body.URL == "" {
-		v.Add("url", apierr.FieldRequired, "A destination URL is required.")
+	if err := h.validateTransport(r.Context(), &v, s, &body, row.Transport); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
 	}
 	if err := v.Err(); err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
-	// Resolved here rather than only at send time, so an operator learns a destination is
-	// unreachable while they are looking at the form. The send resolves again regardless:
-	// a name that answered publicly once is not a promise about the next answer.
-	if _, err := h.Sender.Resolve(r.Context(), *body.URL); err != nil {
-		writeAddressError(w, r, err)
-		return
-	}
-
-	id := store.NewID()
-	envelope, err := h.Keeper.Encrypt(
-		crypto.PurposeWebhookURL, crypto.WebhookURLLocation(id), []byte(*body.URL))
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	row := &store.Webhook{
-		ID: id, Name: name, Kind: kind, URL: envelope,
-		Enabled: body.Enabled == nil || *body.Enabled, InstanceID: s.owner(),
-		CreatedBy: &s.user.ID,
+	if row.Transport == store.TransportWebhook {
+		sealed, ok := h.sealURL(w, r, row.ID, *body.URL)
+		if !ok {
+			return
+		}
+		row.URL = sealed
 	}
 	if err := h.DB.CreateWebhook(r.Context(), row); err != nil {
 		writeWebhookSaveError(w, r, err)
 		return
 	}
-	s.audit(r, store.AuditOpWebhookCreate, "webhook_id", id)
-	h.respond(w, r, http.StatusCreated, id)
+	s.audit(r, store.AuditOpWebhookCreate, "webhook_id", row.ID)
+	h.respond(w, r, http.StatusCreated, row.ID)
+}
+
+// validateTransport checks the fields a new destination reached by transport needs.
+func (h *Webhooks) validateTransport(
+	ctx context.Context, v *apierr.Validation, s notifyScope, body *webhookRequest, transport string,
+) error {
+	switch transport {
+	case store.TransportBot:
+		return h.validateNewBot(ctx, v, s, body)
+	case store.TransportWebhook:
+		refuseChannelID(v, body.ChannelID)
+		if body.URL == nil || *body.URL == "" {
+			v.Add("url", apierr.FieldRequired, "A destination URL is required.")
+		}
+	default:
+		v.Add("transport", apierr.FieldNotAnOption, "transport must be webhook or bot.")
+	}
+	return nil
+}
+
+// validateNewBot checks a new bot destination: a Discord one, shared, naming a channel the bot
+// does not post in yet and no URL, on a panel whose bot has a token.
+func (h *Webhooks) validateNewBot(
+	ctx context.Context, v *apierr.Validation, s notifyScope, body *webhookRequest,
+) error {
+	if deref(body.Kind) != notify.KindDiscord {
+		v.Add("kind", apierr.FieldInvalid, "The Discord bot posts only Discord messages.")
+	}
+	if s.instanceID != "" {
+		v.Add("transport", apierr.FieldInvalid,
+			"Bot channels are shared. Add one under Administration › Notifications.")
+		return nil
+	}
+	if body.URL != nil {
+		v.Add("url", apierr.FieldInvalid, "A bot channel has no URL. Give its channel ID instead.")
+	}
+	bot, err := h.DB.DiscordBot(ctx)
+	if err != nil {
+		return fmt.Errorf("read discord bot settings: %w", err)
+	}
+	if bot == nil || bot.Token == "" {
+		v.Add("transport", apierr.FieldInvalid, "Set up the Discord bot first, under Administration › Discord bot.")
+	}
+	return h.validateBotChannel(ctx, v, deref(body.ChannelID), "")
+}
+
+// validateBotChannel checks the channel a bot destination posts in: a Discord id that no bot
+// destination other than exceptID posts in already.
+func (h *Webhooks) validateBotChannel(ctx context.Context, v *apierr.Validation, channelID, exceptID string) error {
+	if !snowflake.MatchString(channelID) {
+		v.Add("channel_id", apierr.FieldInvalid, "Paste the channel ID: a number of 17 to 20 digits.")
+		return nil
+	}
+	taken, err := h.DB.BotWebhookInChannel(ctx, channelID, exceptID)
+	if err != nil {
+		return err
+	}
+	if taken != nil {
+		v.Add("channel_id", apierr.FieldInvalid,
+			fmt.Sprintf("The bot already posts in this channel as %s.", taken.Name))
+	}
+	return nil
+}
+
+// validateAddress checks a change to where existing posts: a channel ID for a bot destination, a
+// URL for a webhook.
+func (h *Webhooks) validateAddress(
+	ctx context.Context, v *apierr.Validation, existing *store.Webhook, body *webhookRequest,
+) error {
+	if existing.Transport != store.TransportBot {
+		refuseChannelID(v, body.ChannelID)
+		return nil
+	}
+	if body.URL != nil {
+		v.Add("url", apierr.FieldInvalid, "A bot channel has no URL. Change its channel ID instead.")
+	}
+	if body.ChannelID == nil {
+		return nil
+	}
+	return h.validateBotChannel(ctx, v, *body.ChannelID, existing.ID)
+}
+
+// refuseChannelID refuses a channel ID sent for a webhook, whose channel is read from Discord.
+func refuseChannelID(v *apierr.Validation, channelID *string) {
+	if channelID != nil {
+		v.Add("channel_id", apierr.FieldInvalid,
+			"A webhook's channel is read from Discord, not set. Change its URL instead.")
+	}
+}
+
+// sealURL checks raw against the address policy and seals it for the webhook id, answering the
+// request itself when it cannot. The address is resolved here rather than only at send time, so
+// an operator learns a destination is unreachable while looking at the form; the send resolves
+// again regardless, since a name that answered publicly once is no promise about the next answer.
+func (h *Webhooks) sealURL(w http.ResponseWriter, r *http.Request, id, raw string) (string, bool) {
+	if _, err := h.Sender.Resolve(r.Context(), raw); err != nil {
+		writeAddressError(w, r, err)
+		return "", false
+	}
+	sealed, err := h.Keeper.Encrypt(crypto.PurposeWebhookURL, crypto.WebhookURLLocation(id), []byte(raw))
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return "", false
+	}
+	return sealed, true
 }
 
 func (h *Webhooks) update(w http.ResponseWriter, r *http.Request) {
@@ -315,8 +421,15 @@ func (h *Webhooks) update(w http.ResponseWriter, r *http.Request) {
 		// destination rather than an edit.
 		v.Add("kind", apierr.FieldInvalid, "A destination's kind cannot be changed.")
 	}
+	if body.Transport != nil {
+		v.Add("transport", apierr.FieldInvalid, "A destination's transport cannot be changed.")
+	}
 	if body.Name != nil {
 		validateWebhookName(&v, *body.Name)
+	}
+	if err := h.validateAddress(r.Context(), &v, existing, &body); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
 	}
 	if err := v.Err(); err != nil {
 		apierr.Write(w, r, err)
@@ -325,19 +438,13 @@ func (h *Webhooks) update(w http.ResponseWriter, r *http.Request) {
 
 	var envelope *string
 	if body.URL != nil {
-		if _, err := h.Sender.Resolve(r.Context(), *body.URL); err != nil {
-			writeAddressError(w, r, err)
-			return
-		}
-		sealed, err := h.Keeper.Encrypt(
-			crypto.PurposeWebhookURL, crypto.WebhookURLLocation(existing.ID), []byte(*body.URL))
-		if err != nil {
-			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		sealed, ok := h.sealURL(w, r, existing.ID, *body.URL)
+		if !ok {
 			return
 		}
 		envelope = &sealed
 	}
-	patch := store.WebhookPatch{Name: body.Name, URL: envelope, Enabled: body.Enabled}
+	patch := store.WebhookPatch{Name: body.Name, URL: envelope, ChannelID: body.ChannelID, Enabled: body.Enabled}
 	if err := h.DB.UpdateWebhook(r.Context(), existing.ID, patch); err != nil {
 		writeWebhookSaveError(w, r, err)
 		return
@@ -360,6 +467,12 @@ func (h *Webhooks) respond(w http.ResponseWriter, r *http.Request, status int, i
 func writeWebhookSaveError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrWebhookNameTaken) {
 		apierr.Write(w, r, apierr.New(errcode.NameTaken).With("field", "name"))
+		return
+	}
+	if errors.Is(err, store.ErrBotChannelTaken) {
+		var v apierr.Validation
+		v.Add("channel_id", apierr.FieldInvalid, "The bot already posts in this channel.")
+		apierr.Write(w, r, v.Err())
 		return
 	}
 	apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

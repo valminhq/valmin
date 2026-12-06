@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
@@ -28,6 +29,10 @@ func discordRoutes(rt *routeTable, h *Discord) {
 	rt.Handle("PUT /api/v1/admin/discord", http.HandlerFunc(h.put))
 	rt.Handle("DELETE /api/v1/admin/discord", http.HandlerFunc(h.remove))
 }
+
+// invitePermissions are what the invite asks for in a Discord server: View Channel, Send
+// Messages and Embed Links, so the bot can post notifications in a channel.
+const invitePermissions = 1<<10 | 1<<11 | 1<<14
 
 // snowflake is a Discord id.
 var snowflake = regexp.MustCompile(`^\d{17,20}$`)
@@ -230,7 +235,7 @@ func (h *Discord) view(ctx context.Context) (*discordView, error) {
 	}
 	if id := view.Status.ApplicationID; id != "" {
 		view.InviteURL = "https://discord.com/oauth2/authorize?client_id=" + url.QueryEscape(id) +
-			"&scope=bot+applications.commands&permissions=0"
+			"&scope=bot+applications.commands&permissions=" + strconv.Itoa(invitePermissions)
 	}
 	return view, nil
 }

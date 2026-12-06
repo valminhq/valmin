@@ -35,17 +35,40 @@ func DiscordEditURL(raw, messageID string) (string, error) {
 	return u.String(), nil
 }
 
-// DiscordMessageID is the id of the message Discord's answer describes, or "" when the answer
-// carries none. An id is a snowflake, so anything but digits is refused rather than put in a path.
-func DiscordMessageID(reply []byte) string {
+// DiscordAPI is the Discord REST API the bot calls.
+const DiscordAPI = "https://discord.com/api/v10"
+
+// DiscordBotUserAgent is the User-Agent Discord asks a bot's requests to carry.
+const DiscordBotUserAgent = "DiscordBot (https://github.com/valminhq/valmin, 1)"
+
+// ErrBotOff reports a Discord bot that is turned off or has no token stored, so nothing can be
+// posted as it.
+var ErrBotOff = errors.New("the Discord bot is turned off or has no token")
+
+// DiscordChannelURL is the address the bot posts a message to in channelID. A message it posted
+// is edited at this address followed by "/" and the message's id.
+func DiscordChannelURL(channelID string) string {
+	return DiscordAPI + "/channels/" + url.PathEscape(channelID) + "/messages"
+}
+
+// DiscordMessage is the message id and channel id Discord's answer describes, each "" when the
+// answer carries none. Both are snowflakes, so anything but digits is refused rather than put in
+// a path.
+func DiscordMessage(reply []byte) (id, channelID string) {
 	var message struct {
-		ID string `json:"id"`
+		ID        string `json:"id"`
+		ChannelID string `json:"channel_id"`
 	}
-	if json.Unmarshal(reply, &message) != nil || message.ID == "" {
+	if json.Unmarshal(reply, &message) != nil {
+		return "", ""
+	}
+	return snowflake(message.ID), snowflake(message.ChannelID)
+}
+
+// snowflake is s when it is a Discord id, all digits, and "" otherwise.
+func snowflake(s string) string {
+	if s == "" || strings.Trim(s, "0123456789") != "" {
 		return ""
 	}
-	if strings.Trim(message.ID, "0123456789") != "" {
-		return ""
-	}
-	return message.ID
+	return s
 }

@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { instances, type Instance } from '#lib/api/instances.js';
 	import { notifications, type AlertRule, type Webhook } from '#lib/api/notifications.js';
+	import { discordAdmin } from '#lib/api/admin.js';
 	import { starterKinds } from '#lib/notification-events.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -22,6 +23,8 @@
 	let channels = $state<Webhook[]>([]);
 	let rules = $state<AlertRule[]>([]);
 	let servers = $state<Instance[]>([]);
+	/** Whether the Discord bot has a token, so a shared channel can post through it. */
+	let bot = $state(false);
 	let loading = $state(true);
 	let busy = $state(false);
 	let failure = $state<unknown>(null);
@@ -45,10 +48,15 @@
 
 	async function load() {
 		try {
-			[channels, rules, servers] = await Promise.all([
+			[channels, rules, servers, bot] = await Promise.all([
 				api.webhooks.list(),
 				api.rules.list(),
-				instances.list()
+				instances.list(),
+				// A bot whose settings cannot be read is not offered; the page works without it.
+				discordAdmin.get().then(
+					(d) => d.configured,
+					() => false
+				)
 			]);
 			failure = null;
 		} catch (err) {
@@ -129,7 +137,7 @@
 				</Card.Description>
 			</Card.Header>
 			<Card.Content>
-				<ChannelList {api} channels={shared} {rules} onchange={refresh} />
+				<ChannelList {api} channels={shared} {rules} {bot} onchange={refresh} />
 			</Card.Content>
 		</Card.Root>
 

@@ -6,6 +6,7 @@ package discord
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/crypto"
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/notify"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -27,7 +29,6 @@ const (
 
 const (
 	defaultGatewayURL = "wss://gateway.discord.gg/?v=10&encoding=json"
-	defaultAPIBase    = "https://discord.com/api/v10"
 	minBackoff        = time.Second
 	// followLimit is how long a reply keeps following its job: inside the 15 minutes an
 	// interaction token can edit its reply.
@@ -119,7 +120,7 @@ type Bot struct {
 func New(db *store.DB, keeper *crypto.Keeper, s starter, players func(string) *int) *Bot {
 	return &Bot{
 		DB: db, Keeper: keeper, Starter: s, Players: players,
-		gatewayURL: defaultGatewayURL, apiBase: defaultAPIBase,
+		gatewayURL: defaultGatewayURL, apiBase: notify.DiscordAPI,
 		client:    &http.Client{Timeout: 15 * time.Second},
 		followFor: followLimit, followTick: 5 * time.Second,
 		status: Status{State: StateDisabled},
@@ -217,22 +218,40 @@ func (b *Bot) sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-// token reads and opens the stored token. An empty token comes with the status explaining why.
-func (b *Bot) token(ctx context.Context) (string, Status) {
-	bot, err := b.DB.DiscordBot(ctx)
+// errTokenUnreadable reports a stored token the keeper cannot open.
+var errTokenUnreadable = errors.New("the stored bot token cannot be read")
+
+// Token reads and opens the stored bot token, notify.ErrBotOff while the bot is off or has none.
+func Token(ctx context.Context, db *store.DB, keeper *crypto.Keeper) (string, error) {
+	bot, err := db.DiscordBot(ctx)
 	if err != nil {
+		return "", fmt.Errorf("read discord bot settings: %w", err)
+	}
+	if bot == nil || bot.Token == "" || !bot.Enabled {
+		return "", notify.ErrBotOff
+	}
+	plain, err := keeper.Decrypt(crypto.PurposeDiscordToken, crypto.DiscordTokenLocation(bot.ID), bot.Token)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errTokenUnreadable, err)
+	}
+	return string(plain), nil
+}
+
+// token is Token for the connection loop. An empty token comes with the status explaining why.
+func (b *Bot) token(ctx context.Context) (string, Status) {
+	token, err := Token(ctx, b.DB, b.Keeper)
+	switch {
+	case err == nil:
+		return token, Status{}
+	case errors.Is(err, notify.ErrBotOff):
+		return "", Status{State: StateDisabled}
+	case errors.Is(err, errTokenUnreadable):
+		slog.WarnContext(ctx, "open discord bot token", slog.Any("error", err))
+		return "", Status{State: StateFailed, Error: "The stored bot token cannot be read. Paste it again."}
+	default:
 		slog.WarnContext(ctx, "read discord bot settings", slog.Any("error", err))
 		return "", Status{State: StateFailed, Error: "The bot settings could not be read."}
 	}
-	if bot == nil || bot.Token == "" || !bot.Enabled {
-		return "", Status{State: StateDisabled}
-	}
-	plain, err := b.Keeper.Decrypt(crypto.PurposeDiscordToken, crypto.DiscordTokenLocation(bot.ID), bot.Token)
-	if err != nil {
-		slog.WarnContext(ctx, "open discord bot token", slog.Any("error", err))
-		return "", Status{State: StateFailed, Error: "The stored bot token cannot be read. Paste it again."}
-	}
-	return string(plain), Status{}
 }
 
 func errorText(err error) string {

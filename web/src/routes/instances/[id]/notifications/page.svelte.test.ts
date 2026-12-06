@@ -23,6 +23,8 @@ function webhook(id: string, name: string, owner: string | null): Webhook {
 		id,
 		name,
 		kind: 'discord',
+		transport: 'webhook',
+		channel_id: null,
 		enabled: true,
 		instance_id: owner,
 		created_at: '2026-09-01T00:00:00Z',

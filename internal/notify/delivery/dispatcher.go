@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/valminhq/valmin/internal/crypto"
@@ -27,6 +28,8 @@ type Dispatcher struct {
 	Engine *jobs.Engine
 	Keeper *crypto.Keeper
 	Sender func() *notify.Sender
+	// BotToken opens the Discord bot's token for a bot destination, failing while the bot is off.
+	BotToken func(ctx context.Context) (string, error)
 }
 
 // Dispatch records one delivery intent and submits its send job. The job is filed under the
@@ -118,8 +121,9 @@ func Spec(
 }
 
 // RunDelivery posts one payload, unless its destination was removed or paused since the row was
-// written, which fails the delivery instead. The URL is decrypted here, inside the job, and is never
-// held by the job row, the handler's response or a log line.
+// written, or is reached through a bot that is off, which fails the delivery instead. The URL and
+// the bot token are opened here, inside the job, and never held by the job row, the handler's
+// response or a log line.
 func (h *Dispatcher) RunDelivery(deliveryID, webhookID string) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		fail := func(code errcode.Code, err error) jobs.Outcome {
@@ -141,15 +145,15 @@ func (h *Dispatcher) RunDelivery(deliveryID, webhookID string) jobs.Runner {
 		if !destination.Enabled {
 			return fail(errcode.InvalidState, errors.New("the destination was paused before the send"))
 		}
-		url, err := h.Keeper.Decrypt(
-			crypto.PurposeWebhookURL, crypto.WebhookURLLocation(destination.ID), destination.URL)
+		r, code, err := h.route(ctx, destination)
 		if err != nil {
-			return fail(errcode.Internal, fmt.Errorf("read destination URL: %w", err))
+			return fail(code, err)
 		}
 
 		jh.Progress(ctx, 10, "Sending to "+destination.Name)
-		attempts, sendErr := h.deliver(ctx, delivery, destination.Kind, string(url))
+		attempts, sendErr := h.deliver(ctx, delivery, destination, r)
 		if sendErr != nil {
+			sendErr = explainRefusal(destination, sendErr)
 			// Sanitized by the sender: nothing here quotes the URL it could not reach.
 			message := fmt.Sprintf("%v (%d attempts)", sendErr, attempts)
 			if err := h.DB.FinishDelivery(
@@ -169,13 +173,72 @@ func (h *Dispatcher) RunDelivery(deliveryID, webhookID string) jobs.Runner {
 	}
 }
 
-// deliver sends one delivery's payload to raw. To Discord, a delivery that edits another edits
-// that message while its id is known and Discord still has it; anything else is a new message,
-// whose id is recorded so a later delivery can edit it.
-func (h *Dispatcher) deliver(ctx context.Context, d *store.Delivery, kind, raw string) (int, error) {
-	body := notify.Body{ContentType: notify.ContentType, Bytes: []byte(d.Payload)}
+// route is where one destination's messages go: post creates a message, edit is the address of
+// a Discord message post created, nil for a generic receiver, and auth is the Authorization
+// header, "" for a webhook.
+type route struct {
+	post string
+	edit func(messageID string) (string, error)
+	auth string
+}
+
+// webhookRoute is the route of a destination of kind reached at the webhook URL raw.
+func webhookRoute(kind, raw string) (route, error) {
 	if kind != notify.KindDiscord {
-		attempts, _, err := h.Sender().Send(ctx, http.MethodPost, raw, body)
+		return route{post: raw}, nil
+	}
+	post, err := notify.DiscordPostURL(raw)
+	if err != nil {
+		return route{}, err
+	}
+	return route{post: post, edit: func(id string) (string, error) { return notify.DiscordEditURL(raw, id) }}, nil
+}
+
+// botRoute is the route of the bot posting in channelID with token.
+func botRoute(channelID, token string) route {
+	post := notify.DiscordChannelURL(channelID)
+	return route{
+		post: post,
+		edit: func(id string) (string, error) { return post + "/" + url.PathEscape(id), nil },
+		auth: "Bot " + token,
+	}
+}
+
+// route opens w's URL, or the bot's token for a bot destination, and returns where its messages
+// go. A failure comes with the error code the job reports.
+func (h *Dispatcher) route(ctx context.Context, w *store.Webhook) (route, errcode.Code, error) {
+	if w.Transport == store.TransportBot {
+		if w.ChannelID == nil {
+			return route{}, errcode.Internal, errors.New("the bot destination names no channel")
+		}
+		token, err := h.BotToken(ctx)
+		if errors.Is(err, notify.ErrBotOff) {
+			return route{}, errcode.InvalidState, err
+		}
+		if err != nil {
+			return route{}, errcode.Internal, fmt.Errorf("open the bot token: %w", err)
+		}
+		return botRoute(*w.ChannelID, token), errcode.Code{}, nil
+	}
+	raw, err := h.Keeper.Decrypt(crypto.PurposeWebhookURL, crypto.WebhookURLLocation(w.ID), w.URL)
+	if err != nil {
+		return route{}, errcode.Internal, fmt.Errorf("read destination URL: %w", err)
+	}
+	r, err := webhookRoute(w.Kind, string(raw))
+	if err != nil {
+		return route{}, errcode.Internal, fmt.Errorf("read destination URL: %w", err)
+	}
+	return r, errcode.Code{}, nil
+}
+
+// deliver sends one delivery's payload to w along r. To Discord, a delivery that edits another
+// edits that message while its id is known and Discord still has it; anything else is a new
+// message, whose id is recorded so a later delivery can edit it, and whose channel is recorded
+// as the one a Discord webhook posts in.
+func (h *Dispatcher) deliver(ctx context.Context, d *store.Delivery, w *store.Webhook, r route) (int, error) {
+	body := notify.Body{ContentType: notify.ContentType, Bytes: []byte(d.Payload), Authorization: r.auth}
+	if r.edit == nil {
+		attempts, _, err := h.Sender().Send(ctx, http.MethodPost, r.post, body)
 		if err != nil {
 			return attempts, fmt.Errorf("send: %w", err)
 		}
@@ -183,7 +246,7 @@ func (h *Dispatcher) deliver(ctx context.Context, d *store.Delivery, kind, raw s
 	}
 	spent := 0
 	if messageID := h.editedMessage(ctx, d); messageID != "" {
-		edit, err := notify.DiscordEditURL(raw, messageID)
+		edit, err := r.edit(messageID)
 		if err != nil {
 			return 0, fmt.Errorf("edit the message: %w", err)
 		}
@@ -198,21 +261,41 @@ func (h *Dispatcher) deliver(ctx context.Context, d *store.Delivery, kind, raw s
 		// Discord no longer has the message, so the edit is posted as a new one.
 		spent = attempts
 	}
-	post, err := notify.DiscordPostURL(raw)
-	if err != nil {
-		return spent, fmt.Errorf("post the message: %w", err)
-	}
-	attempts, reply, err := h.Sender().Send(ctx, http.MethodPost, post, body)
+	attempts, reply, err := h.Sender().Send(ctx, http.MethodPost, r.post, body)
 	if err != nil {
 		return spent + attempts, fmt.Errorf("post the message: %w", err)
 	}
-	if id := notify.DiscordMessageID(reply); id != "" {
+	id, channelID := notify.DiscordMessage(reply)
+	if id != "" {
 		if err := h.DB.RecordRemoteID(ctx, d.ID, id); err != nil {
 			slog.WarnContext(ctx, "record a delivered message's id",
 				slog.String("delivery_id", d.ID), slog.Any("error", err))
 		}
 	}
+	if channelID != "" && deref(w.ChannelID) != channelID {
+		if err := h.DB.SetWebhookChannel(ctx, w.ID, w.URL, channelID); err != nil {
+			slog.WarnContext(ctx, "record the channel a webhook posts in",
+				slog.String("webhook_id", w.ID), slog.Any("error", err))
+		}
+	}
 	return spent + attempts, nil
+}
+
+// explainRefusal adds what to do to a bot destination's send that Discord refused: for lack of
+// permission, or for a channel it does not know.
+func explainRefusal(w *store.Webhook, err error) error {
+	var status *notify.StatusError
+	if w.Transport != store.TransportBot || !errors.As(err, &status) {
+		return err
+	}
+	switch status.Code {
+	case http.StatusForbidden:
+		return fmt.Errorf("%w: the bot cannot post in that channel; give it View Channel, Send Messages "+
+			"and Embed Links there", err)
+	case http.StatusNotFound:
+		return fmt.Errorf("%w: Discord has no such channel; check the channel ID", err)
+	}
+	return err
 }
 
 // editedMessage is the Discord message id of the delivery d edits, "" when d edits none or that

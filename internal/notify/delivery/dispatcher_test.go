@@ -26,7 +26,11 @@ import (
 type fakeDiscord struct {
 	mu       sync.Mutex
 	requests []string
+	auth     []string
+	agents   []string
 	messages map[string]bool
+	// status, when set, answers every request.
+	status int
 }
 
 func (f *fakeDiscord) sender() *notify.Sender {
@@ -42,8 +46,12 @@ func (f *fakeDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+	f.auth = append(f.auth, r.Header.Get("Authorization"))
+	f.agents = append(f.agents, r.Header.Get("User-Agent"))
 	status, body := http.StatusOK, ""
 	switch {
+	case f.status != 0:
+		status = f.status
 	case r.Method == http.MethodPost:
 		id := strconv.Itoa(1000 + len(f.messages))
 		f.messages[id] = true
@@ -85,9 +93,13 @@ func TestAResolutionEditsTheMessageOfTheAlertItResolves(t *testing.T) {
 		}
 		return d
 	}
+	r, err := webhookRoute(notify.KindDiscord, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deliver := func(d *store.Delivery) int {
 		t.Helper()
-		attempts, err := h.deliver(ctx, d, notify.KindDiscord, raw)
+		attempts, err := h.deliver(ctx, d, hook, r)
 		if err != nil {
 			t.Fatalf("deliver: %v", err)
 		}
@@ -183,9 +195,7 @@ func TestAFinishedDeliveryIsNeverSentAgain(t *testing.T) {
 	if err := db.FinishDelivery(ctx, d.ID, store.DeliveryDelivered, 1, ""); err != nil {
 		t.Fatal(err)
 	}
-	engine := jobs.New(db, "test:"+store.NewID(), jobs.Config{
-		LeaseTTL: time.Minute, ProgressInterval: time.Second, LogCap: 64 << 10, RetentionDays: 30,
-	})
+	engine := testEngine(db)
 	discord := &fakeDiscord{messages: map[string]bool{}}
 	h := &Dispatcher{DB: db, Engine: engine, Keeper: keeper, Sender: discord.sender}
 
@@ -199,4 +209,172 @@ func TestAFinishedDeliveryIsNeverSentAgain(t *testing.T) {
 	if err != nil || stored.Status != store.DeliveryDelivered {
 		t.Errorf("delivery = %+v, %v, want it left delivered", stored, err)
 	}
+}
+
+// botWorld is a database holding one bot destination posting in channel 42, a dispatcher whose
+// bot token is tok unless off, and the fake Discord it sends to.
+func botWorld(t *testing.T, off bool) (*store.DB, *store.Webhook, *Dispatcher, *fakeDiscord) {
+	t.Helper()
+	db := storetest.Open(t)
+	channel := "42"
+	hook := &store.Webhook{
+		ID: store.NewID(), Name: "admins", Kind: notify.KindDiscord, Transport: store.TransportBot,
+		ChannelID: &channel, Enabled: true,
+	}
+	if err := db.CreateWebhook(t.Context(), hook); err != nil {
+		t.Fatal(err)
+	}
+	discord := &fakeDiscord{messages: map[string]bool{}}
+	h := &Dispatcher{DB: db, Sender: discord.sender, BotToken: func(context.Context) (string, error) {
+		if off {
+			return "", notify.ErrBotOff
+		}
+		return "tok", nil
+	}}
+	return db, hook, h, discord
+}
+
+// recordDelivery writes a pending delivery to hook, editing the delivery edits when set.
+func recordDelivery(t *testing.T, db *store.DB, hook *store.Webhook, edits *store.Delivery) *store.Delivery {
+	t.Helper()
+	d := &store.Delivery{
+		ID: store.NewID(), WebhookID: hook.ID, EventID: store.NewID(), EventKind: "alert_opened",
+		Payload: `{"embeds":[]}`,
+	}
+	if edits != nil {
+		d.EditsID = &edits.ID
+	}
+	if err := db.CreateDelivery(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// TestABotDestinationPostsAndEditsAsTheBot asserts a bot destination posts in its channel with
+// the bot's token, and that a resolution edits that message there, posting anew once it is gone.
+func TestABotDestinationPostsAndEditsAsTheBot(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, hook, h, discord := botWorld(t, false)
+
+	opened := recordDelivery(t, db, hook, nil)
+	run := func(d *store.Delivery) {
+		t.Helper()
+		if out := runDelivery(t, db, h, d); out.Status != jobs.StatusSucceeded {
+			t.Fatalf("outcome = %+v, want succeeded", out)
+		}
+	}
+	run(opened)
+	run(recordDelivery(t, db, hook, opened))
+	delete(discord.messages, "1000")
+	run(recordDelivery(t, db, hook, opened))
+
+	want := []string{
+		"POST /api/v10/channels/42/messages?",
+		"PATCH /api/v10/channels/42/messages/1000?",
+		"PATCH /api/v10/channels/42/messages/1000?",
+		"POST /api/v10/channels/42/messages?",
+	}
+	if !slices.Equal(discord.requests, want) {
+		t.Errorf("requests = %q, want %q", discord.requests, want)
+	}
+	for i, auth := range discord.auth {
+		if auth != "Bot tok" || discord.agents[i] != notify.DiscordBotUserAgent {
+			t.Errorf("request %d Authorization = %q, User-Agent = %q, want the bot's", i, auth, discord.agents[i])
+		}
+	}
+	stored, err := db.WebhookByID(ctx, hook.ID)
+	if err != nil || deref(stored.ChannelID) != "42" {
+		t.Errorf("bot destination = %+v, %v, want its chosen channel kept", stored, err)
+	}
+}
+
+// TestABotDestinationFailsWithAReason asserts a bot that is off sends nothing, and that a channel
+// the bot may not post in is reported with the permissions it needs.
+func TestABotDestinationFailsWithAReason(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		off      bool
+		status   int
+		requests int
+		want     string
+	}{
+		{"bot off", true, 0, 0, "turned off"},
+		{"no permission", false, http.StatusForbidden, 1, "give it View Channel, Send Messages and Embed Links"},
+		{"no such channel", false, http.StatusNotFound, 1, "check the channel ID"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, hook, h, discord := botWorld(t, tt.off)
+			discord.status = tt.status
+			d := recordDelivery(t, db, hook, nil)
+
+			if out := runDelivery(t, db, h, d); out.Status != jobs.StatusFailed {
+				t.Errorf("outcome = %+v, want failed", out)
+			}
+			stored, err := db.DeliveryByID(ctx, d.ID)
+			if err != nil || stored.LastError == nil || !strings.Contains(*stored.LastError, tt.want) {
+				t.Errorf("delivery = %+v, %v, want an error saying %q", stored, err, tt.want)
+			}
+			if len(discord.requests) != tt.requests {
+				t.Errorf("requests = %q, want %d", discord.requests, tt.requests)
+			}
+		})
+	}
+}
+
+// TestAWebhookLearnsTheChannelItPostsIn asserts a Discord webhook records the channel Discord's
+// answer names, and that a generic receiver records nothing.
+func TestAWebhookLearnsTheChannelItPostsIn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := storetest.Open(t)
+	discord := &fakeDiscord{messages: map[string]bool{}}
+	h := &Dispatcher{DB: db, Sender: discord.sender}
+	for _, kind := range []string{notify.KindDiscord, notify.KindGeneric} {
+		hook := &store.Webhook{ID: store.NewID(), Name: kind, Kind: kind, URL: "sealed", Enabled: true}
+		if err := db.CreateWebhook(ctx, hook); err != nil {
+			t.Fatal(err)
+		}
+		r, err := webhookRoute(kind, "https://discord.com/api/webhooks/1/tok")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.deliver(ctx, recordDelivery(t, db, hook, nil), hook, r); err != nil {
+			t.Fatalf("deliver to %s: %v", kind, err)
+		}
+		stored, err := db.WebhookByID(ctx, hook.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]string{notify.KindDiscord: "5"}[kind]; deref(stored.ChannelID) != want {
+			t.Errorf("%s channel = %q, want %q", kind, deref(stored.ChannelID), want)
+		}
+	}
+}
+
+// testEngine is a job engine over db; the caller shuts it down.
+func testEngine(db *store.DB) *jobs.Engine {
+	return jobs.New(db, "test:"+store.NewID(), jobs.Config{
+		LeaseTTL: time.Minute, ProgressInterval: time.Second, LogCap: 64 << 10, RetentionDays: 30,
+	})
+}
+
+// runDelivery runs h's send of d as a job, waits for it, and returns its outcome.
+func runDelivery(t *testing.T, db *store.DB, h *Dispatcher, d *store.Delivery) jobs.Outcome {
+	t.Helper()
+	engine := testEngine(db)
+	run := h.RunDelivery(d.ID, d.WebhookID)
+	var out jobs.Outcome
+	if _, err := engine.Submit(t.Context(), Spec(d, "", nil), func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+		out = run(ctx, jh)
+		return out
+	}); err != nil {
+		t.Fatal(err)
+	}
+	engine.Shutdown(context.Background())
+	return out
 }

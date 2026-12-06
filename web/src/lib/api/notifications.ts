@@ -6,29 +6,35 @@ interface Page<T> {
 	items: T[];
 }
 
+/** How a destination is reached: by POSTing to its URL, or as the panel's Discord bot. */
+export type WebhookTransport = 'webhook' | 'bot';
+
 /** A notification destination. The URL is never returned: it is a bearer credential, so the
  * panel takes one and reports only what it is called. `instance_id` is the server it belongs to,
- * null when it is shared with every server. A destination receives what the rules naming it
- * send. */
+ * null when it is shared with every server. `channel_id` is the Discord channel it posts in:
+ * chosen for a bot destination, read from Discord for a webhook, null while unknown. A
+ * destination receives what the rules naming it send. */
 export interface Webhook {
 	id: string;
 	name: string;
 	kind: 'discord' | 'generic';
+	transport: WebhookTransport;
+	channel_id: string | null;
 	enabled: boolean;
 	instance_id: string | null;
 	created_at: string;
 	updated_at: string;
 }
 
-export interface CreateWebhook {
-	name: string;
-	kind: 'discord' | 'generic';
-	url: string;
-}
+/** A new destination: a webhook names its `url`, a bot destination its `channel_id`. */
+export type CreateWebhook =
+	| { name: string; kind: 'discord' | 'generic'; transport?: 'webhook'; url: string }
+	| { name: string; kind: 'discord'; transport: 'bot'; channel_id: string };
 
 export interface UpdateWebhook {
 	name?: string;
 	url?: string;
+	channel_id?: string;
 	enabled?: boolean;
 }
 

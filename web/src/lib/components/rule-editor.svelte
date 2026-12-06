@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AlertRule, NotificationsApi, RuleKind, Webhook } from '#lib/api/notifications.js';
 	import { expand } from '#lib/message.js';
+	import { doubledChannel } from '#lib/notification-channels.js';
 	import { GROUPS, NOTIFY_EVENTS, TIMED, eventOf } from '#lib/notification-events.js';
 	import {
 		DEFAULT_CRASH_COUNT,
@@ -35,6 +36,7 @@
 	import QuietHoursFields from '#lib/components/quiet-hours-fields.svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Send from '@lucide/svelte/icons/send';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	/**
 	 * Adds, edits and duplicates an alert rule in a dialog: first the event, then where it posts,
@@ -76,6 +78,8 @@
 	const dirty = $derived(open && JSON.stringify(draft) !== baseline);
 	const problem = $derived(event ? ruleProblem(draft, event) : '');
 	const previewServer = $derived(event && isHostWide(event.kind) ? '' : server || 'Your server');
+	/** Two chosen channels posting in the same Discord channel, which would get every message twice. */
+	const doubled = $derived(doubledChannel(draft.channels, channels));
 
 	unsaved(() => dirty);
 
@@ -242,6 +246,15 @@
 								</label>
 							{/each}
 						</div>
+						{#if doubled}
+							<p class="flex gap-1.5 text-sm" data-testid="rule-same-channel">
+								<TriangleAlert class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+								<span>
+									{doubled[0].name} and {doubled[1].name} post in the same Discord channel, so this rule
+									would send each message there twice.
+								</span>
+							</p>
+						{/if}
 					{/if}
 				</div>
 

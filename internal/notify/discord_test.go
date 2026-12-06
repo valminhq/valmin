@@ -33,17 +33,17 @@ func TestDiscordURLsKeepTheThreadAndAddTheirOwnParts(t *testing.T) {
 	}
 }
 
-func TestDiscordMessageIDTakesOnlyASnowflake(t *testing.T) {
-	tests := []struct{ reply, want string }{
-		{`{"id":"1291234567890123456","channel_id":"5"}`, "1291234567890123456"},
-		{`{"id":"../../x"}`, ""},
-		{`{"channel_id":"5"}`, ""},
-		{`not json`, ""},
-		{``, ""},
+func TestDiscordMessageTakesOnlySnowflakes(t *testing.T) {
+	tests := []struct{ reply, id, channel string }{
+		{`{"id":"1291234567890123456","channel_id":"5"}`, "1291234567890123456", "5"},
+		{`{"id":"../../x","channel_id":"5/../6"}`, "", ""},
+		{`{"channel_id":"5"}`, "", "5"},
+		{`not json`, "", ""},
+		{``, "", ""},
 	}
 	for _, tt := range tests {
-		if got := DiscordMessageID([]byte(tt.reply)); got != tt.want {
-			t.Errorf("DiscordMessageID(%s) = %q, want %q", tt.reply, got, tt.want)
+		if id, channel := DiscordMessage([]byte(tt.reply)); id != tt.id || channel != tt.channel {
+			t.Errorf("DiscordMessage(%s) = %q, %q, want %q, %q", tt.reply, id, channel, tt.id, tt.channel)
 		}
 	}
 }

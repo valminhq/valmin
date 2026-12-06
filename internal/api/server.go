@@ -316,7 +316,8 @@ func (w *wiring) notifications(sender *notify.Sender) (*Webhooks, *delivery.Noti
 	}
 	webhooks.dispatcher = &delivery.Dispatcher{
 		DB: w.db, Engine: w.engine, Keeper: w.keeper,
-		Sender: func() *notify.Sender { return webhooks.Sender },
+		Sender:   func() *notify.Sender { return webhooks.Sender },
+		BotToken: func(ctx context.Context) (string, error) { return discord.Token(ctx, w.db, w.keeper) },
 	}
 	webhookRoutes(w.routes, webhooks)
 	return webhooks, &delivery.Notifier{
