@@ -49,17 +49,20 @@ func (h *Dispatcher) Dispatch(
 	return job, nil
 }
 
-// Send submits the delivery job for rows already written. A row whose job cannot be submitted
-// stays pending and is picked up by the next dispatcher pass, so nothing is lost by failing
-// here.
+// Send submits the delivery job for rows already written. The claim requires the row to be
+// still pending, so a row whose send finished after the caller read it is not sent twice. A row
+// whose job cannot be submitted stays pending and is picked up by the next dispatcher pass.
 func (h *Dispatcher) Send(ctx context.Context, deliveries []*store.Delivery) {
 	for _, d := range deliveries {
+		pending := func(ctx context.Context, tx *sql.Tx) error {
+			return store.TxDeliveryPending(ctx, tx, d.ID)
+		}
 		if _, err := h.Engine.Submit(
-			ctx, Spec(d, "", nil), h.RunDelivery(d.ID, d.WebhookID),
+			ctx, Spec(d, "", pending), h.RunDelivery(d.ID, d.WebhookID),
 		); err != nil {
 			var conflict *store.JobConflict
-			if errors.As(err, &conflict) {
-				// Its send is already running. Not an error: the lock is the dedupe.
+			if errors.As(err, &conflict) || errors.Is(err, store.ErrDeliveryNotPending) {
+				// Its send is running or done. Not an error: the lock and the status are the dedupe.
 				continue
 			}
 			slog.WarnContext(ctx, "submit delivery",
