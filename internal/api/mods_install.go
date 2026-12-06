@@ -161,7 +161,25 @@ type installedModView struct {
 	// LoadError is the loader's own line naming the failure when LoadStatus is LoadFailed, and
 	// null otherwise.
 	LoadError *string `json:"load_error"`
+	// LogErrors are the first maxModLogErrors distinct errors in the loader log's last run that
+	// name this mod, matched by name, so a likely link rather than a certain one. LogErrorCount
+	// is how many distinct errors named it, among the run's first 200 distinct ones. Both are
+	// empty for a disabled mod or one installed after that run.
+	LogErrors     []loaderErrorView `json:"log_errors"`
+	LogErrorCount int               `json:"log_error_count"`
 }
+
+// loaderErrorView is one error from the loader log: the line that opened it, the lines that
+// followed, such as its stack trace, and how often it repeated.
+type loaderErrorView struct {
+	Line   string   `json:"line"`
+	Detail []string `json:"detail"`
+	// Count is how many times the run logged this error, the same line and stack.
+	Count int `json:"count"`
+}
+
+// maxModLogErrors bounds the errors one mod row carries.
+const maxModLogErrors = 5
 
 // Load statuses on installedModView. "failed" is a plugin the chainloader said it could not
 // load (Q38); "not_seen" is a plugin it said nothing about, which stays the superset for a failure
@@ -233,7 +251,12 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 			slog.String("instance_id", id), slog.Any("error", err))
 	}
 
-	leftovers := leftoverConfigs(r.Context(), inst, mods)
+	manifests := make(map[string][]string, len(mods))
+	for i := range mods {
+		manifests[mods[i].FullName] = instance.ManifestPaths(mods[i].FileManifest)
+	}
+	leftovers := leftoverConfigs(r.Context(), inst, manifests)
+	logErrors := load.ErrorsByMod(manifests)
 
 	views := make([]installedModView, 0, len(mods))
 	for i := range mods {
@@ -251,6 +274,7 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 		view := toInstalledModView(&mods[i].InstanceMod, pkg, load)
 		withPack(&view, &mods[i].InstanceMod, members)
 		view.LeftoverConfigs = leftovers[mods[i].FullName]
+		withLogErrors(&view, logErrors[mods[i].FullName])
 		if _, enabled := m.Clients[mods[i].Source]; !enabled {
 			view.UpdateVersion = ""
 		}
@@ -266,11 +290,7 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 
 // leftoverConfigs maps each installed package to the config files that belong to it alone. Like
 // the log, an unreadable config directory costs these and nothing else.
-func leftoverConfigs(ctx context.Context, inst *store.Instance, mods []store.CataloguedMod) map[string][]string {
-	manifests := make(map[string][]string, len(mods))
-	for i := range mods {
-		manifests[mods[i].FullName] = instance.ManifestPaths(mods[i].FileManifest)
-	}
+func leftoverConfigs(ctx context.Context, inst *store.Instance, manifests map[string][]string) map[string][]string {
 	plugins, err := instance.ConfigPlugins(inst.DataDir)
 	if err != nil {
 		slog.WarnContext(ctx, "could not read the config directory to match configs to mods",
@@ -314,7 +334,19 @@ func toInstalledModView(m *store.InstanceMod, pkg *store.ModPackage, load *insta
 		Version: m.Version, UpdateVersion: manager.ModUpdateVersion(m, pkg), InstalledAs: m.InstalledAs,
 		Side: m.Side, Enabled: m.Enabled, Locked: m.Locked, IsPack: manager.IsPack(pkg), InstalledAt: m.InstalledAt,
 		FileCount: len(manifest), ConfigFileCount: configs, ConfigFiles: configFiles,
-		LoadStatus: status, LoadError: loadErr,
+		LoadStatus: status, LoadError: loadErr, LogErrors: []loaderErrorView{},
+	}
+}
+
+// withLogErrors fills a view's loader log errors, leaving them empty unless the mod was meant
+// to load in the run they come from: it is enabled and was installed before that run.
+func withLogErrors(view *installedModView, errs []instance.LoaderError) {
+	if view.LoadStatus == nil || *view.LoadStatus == loadPending {
+		return
+	}
+	view.LogErrorCount = len(errs)
+	for _, e := range errs[:min(len(errs), maxModLogErrors)] {
+		view.LogErrors = append(view.LogErrors, loaderErrorView{Line: e.Line, Detail: e.Detail, Count: e.Count})
 	}
 }
 

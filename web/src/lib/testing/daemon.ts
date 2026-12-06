@@ -305,6 +305,8 @@ export function installedMod(overrides: Partial<InstalledMod> = {}): InstalledMo
 		config_files: [],
 		load_status: 'loaded',
 		load_error: null,
+		log_errors: [],
+		log_error_count: 0,
 		...overrides
 	};
 }

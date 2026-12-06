@@ -154,6 +154,21 @@ export interface InstalledMod {
 	/** The loader's own line naming the failure, set only when `load_status` is `failed`.
 	 * Rendered as sent: the wording is the loader's, not the panel's. */
 	load_error: string | null;
+	/** The first few distinct errors in the loader log's last run that name this mod. They are
+	 * matched by name, so a likely link, not a certain one; empty for a disabled mod or one
+	 * installed after that run. */
+	log_errors: LoaderError[];
+	/** How many distinct errors named this mod; `log_errors` holds at most the first five. */
+	log_error_count: number;
+}
+
+/** One error from the loader log: the line that opened it, the lines after it, such as its
+ * stack trace, and how often it repeated. Rendered as sent. */
+export interface LoaderError {
+	line: string;
+	detail: string[];
+	/** How many times the run logged this error, the same line and stack. */
+	count: number;
 }
 
 /** The longest text every name starts with, or an empty string when they share none. As a

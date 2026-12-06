@@ -53,6 +53,7 @@
 	import { latestCall } from '#lib/latest.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { warningText } from '#lib/tone.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -1152,6 +1153,48 @@
 	</Tabs.Root>
 </div>
 
+<!-- The loader log errors that name a mod. Native disclosures: opening one sends no request. -->
+{#snippet logErrors(mod: InstalledMod)}
+	<details class="group text-sm">
+		<!-- The summary keeps the browser's own disclosure marker, so it reads as something to open. -->
+		<summary class="cursor-pointer {warningText}">
+			{mod.log_error_count}
+			{mod.log_error_count === 1 ? 'error' : 'errors'} in the loader log name this mod
+			<span class="block truncate font-mono text-xs text-muted-foreground group-open:hidden">
+				{mod.log_errors[0]?.line}
+			</span>
+		</summary>
+		<ul class="mt-2 grid gap-2">
+			{#each mod.log_errors as error, index (index)}
+				<li class="grid gap-1">
+					<p class="font-mono text-xs wrap-anywhere">
+						{error.line}{#if error.count > 1}
+							<span class="ml-1 font-sans text-muted-foreground">×{error.count}</span>{/if}
+					</p>
+					{#if error.detail.length > 0}
+						<details>
+							<summary class="cursor-pointer text-xs text-muted-foreground">Stack trace</summary>
+							<pre
+								class="mt-1 max-h-48 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs">{error.detail.join(
+									'\n'
+								)}</pre>
+						</details>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+		<p class="mt-2 text-xs text-muted-foreground">
+			{#if mod.log_error_count > mod.log_errors.length}
+				Showing {mod.log_errors.length} of {mod.log_error_count}.
+			{/if}
+			Matched by the mod's name, so an error may come from another mod that calls it.
+			{#if canReadConsole}
+				{@render loaderLogLink('underline underline-offset-2')}
+			{/if}
+		</p>
+	</details>
+{/snippet}
+
 <!-- The BepInEx log as a download from the API, not a page of the app. -->
 {#snippet loaderLogLink(className: string)}
 	<!-- eslint-disable svelte/no-navigation-without-resolve -->
@@ -1168,7 +1211,11 @@
 
 {#snippet installedRow(mod: InstalledMod, dependency = false)}
 	{@const newer = installedUpdateTarget(mod)}
-	{@const notes = (mod.load_status === 'failed' && mod.load_error) || mod.not_indexed || mod.pack}
+	{@const notes =
+		(mod.load_status === 'failed' && mod.load_error) ||
+		mod.log_error_count > 0 ||
+		mod.not_indexed ||
+		mod.pack}
 	<Table.Row class={dependency ? 'bg-muted/30' : ''}>
 		<Table.Cell class="min-w-48">
 			<div class="flex flex-wrap items-baseline gap-x-2">
@@ -1237,6 +1284,14 @@
 					<Badge variant="destructive">not loading</Badge>
 				{:else if mod.load_status === 'pending'}
 					<span class="text-xs text-muted-foreground">loads on next start</span>
+				{/if}
+				{#if mod.log_error_count > 0}
+					<!-- Amber, not red: the mod may well have loaded; these are errors its name
+					     appears in. -->
+					<Badge variant="warning-outline">
+						{mod.log_error_count}
+						{mod.log_error_count === 1 ? 'error' : 'errors'}
+					</Badge>
 				{/if}
 				{#if mod.is_deprecated}
 					<Badge variant="destructive">deprecated</Badge>
@@ -1358,6 +1413,9 @@
 					<!-- The loader's own line, verbatim: it names the missing dependency or the
 					     exception, which is the next thing the operator has to go and look up. -->
 					<p class="text-sm wrap-anywhere text-destructive">{mod.load_error}</p>
+				{/if}
+				{#if mod.log_error_count > 0}
+					{@render logErrors(mod)}
 				{/if}
 				{#if mod.not_indexed}
 					<p class="text-sm text-muted-foreground">

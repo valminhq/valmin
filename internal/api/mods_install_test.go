@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -980,6 +981,54 @@ func TestLoadStatusWaitsForTheRunAfterAnInstall(t *testing.T) {
 			got := toInstalledModView(row, nil, load).LoadStatus
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("load_status = %q, want %q", deref(got), deref(tc.want))
+			}
+		})
+	}
+}
+
+// Asserts a row carries at most the first few loader errors naming it, with the full count, and
+// none at all when the mod was disabled or installed after the run they come from.
+func TestLogErrorsComeOnlyFromARunTheModWasIn(t *testing.T) {
+	run := time.Date(2026, 11, 20, 2, 48, 0, 0, time.UTC)
+	load := &instance.PluginLoad{Declared: 0, ObservedAt: run}
+	manifest, err := json.Marshal([]installer.ManifestEntry{
+		{Path: "BepInEx/plugins/Advize-PlantEverything/PlantEverything.dll", SHA256: "0"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := make([]instance.LoaderError, maxModLogErrors+2)
+	for i := range errs {
+		errs[i] = instance.LoaderError{Line: fmt.Sprintf("error %d", i), Detail: []string{}}
+	}
+	cases := []struct {
+		name        string
+		enabled     bool
+		installedAt time.Time
+		wantCount   int
+		wantLines   int
+	}{
+		{"enabled and in the run", true, run.Add(-time.Hour), len(errs), maxModLogErrors},
+		{"installed after the run", true, run.Add(time.Minute), 0, 0},
+		{"disabled", false, run.Add(-time.Hour), 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			row := &store.InstanceMod{
+				FullName: "Advize-PlantEverything", FileManifest: string(manifest), Enabled: tc.enabled,
+				InstalledAt: store.FormatTime(tc.installedAt),
+			}
+			view := toInstalledModView(row, nil, load)
+			withLogErrors(&view, errs)
+			if view.LogErrorCount != tc.wantCount || len(view.LogErrors) != tc.wantLines {
+				t.Errorf("log errors = %d listed of %d, want %d of %d",
+					len(view.LogErrors), view.LogErrorCount, tc.wantLines, tc.wantCount)
+			}
+			if view.LogErrors == nil {
+				t.Error("log_errors is null, want an empty list")
+			}
+			if tc.wantLines > 0 && view.LogErrors[0].Line != "error 0" {
+				t.Errorf("first listed = %q, want the first in log order", view.LogErrors[0].Line)
 			}
 		})
 	}
