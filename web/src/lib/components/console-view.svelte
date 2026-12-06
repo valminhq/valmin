@@ -12,13 +12,15 @@
 	import ArrowDownToLine from '@lucide/svelte/icons/arrow-down-to-line';
 	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Download from '@lucide/svelte/icons/download';
 
 	let {
 		buffer,
 		commandChannel,
 		commandPackage,
 		canSend,
-		running
+		running,
+		downloadUrl
 	}: {
 		buffer: ConsoleBuffer;
 		commandChannel: 'rcon' | 'none';
@@ -26,6 +28,8 @@
 		commandPackage?: string;
 		canSend: boolean;
 		running: boolean;
+		/** Where the whole recorded log downloads from. */
+		downloadUrl: string;
 	} = $props();
 
 	let command = $state('');
@@ -230,6 +234,12 @@
 		{#if !following}
 			<span class="text-xs text-muted-foreground">Auto-scroll paused</span>
 		{/if}
+		<!-- A download from the API, not a page of the app. -->
+		<!-- eslint-disable svelte/no-navigation-without-resolve -->
+		<Button variant="outline" size="sm" class="ml-auto" href={downloadUrl} download>
+			<Download /> Download log
+		</Button>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
 	</div>
 
 	<div class="flex flex-wrap items-center gap-2">

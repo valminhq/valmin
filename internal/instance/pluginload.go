@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"regexp"
@@ -77,27 +78,35 @@ var bepinexPrefix = regexp.MustCompile(`^\[[^\]]*\]\s*`)
 // so it is opened through an os.Root and must be a regular file: a symlink out of the instance
 // or a named pipe in its place is an error, never read.
 func ReadPluginLoad(dataDir string, patterns PatternSet) (*PluginLoad, error) {
-	root, err := os.OpenRoot(dataDir)
+	f, info, err := OpenPluginLog(dataDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open instance: %w", err)
-	}
-	defer func() { _ = root.Close() }()
-
-	f, info, err := fsutil.OpenRegularIn(root, bepinexLog)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read plugin log: %w", err)
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 
 	load := parsePluginLoad(f, patterns)
 	load.ObservedAt = info.ModTime()
 	return &load, nil
+}
+
+// OpenPluginLog opens an instance's BepInEx log for reading. The game writes it, so it is
+// opened through an os.Root and must be a regular file. An error wrapping os.ErrNotExist is a
+// server with no log yet. The caller closes the file.
+func OpenPluginLog(dataDir string) (*os.File, fs.FileInfo, error) {
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open instance: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	f, info, err := fsutil.OpenRegularIn(root, bepinexLog)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read plugin log: %w", err)
+	}
+	return f, info, nil
 }
 
 // ClearPluginLog removes an instance's BepInEx log, so what ReadPluginLoad reads next comes

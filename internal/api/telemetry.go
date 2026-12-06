@@ -1,11 +1,14 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,8 +50,8 @@ func (h *Instances) logs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Two checks, two codes: an instance the caller cannot see is 404, since a 403 is an existence
-	// oracle (D2, ADR-038); one they can see without console.read is 403.
+	// Two checks, two codes: an instance the caller cannot see is 404, since a 403 would confirm
+	// it exists; one they can see without console.read is 403.
 	id := strings.TrimSpace(r.PathValue("id"))
 	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
@@ -89,6 +92,126 @@ func (h *Instances) logs(w http.ResponseWriter, r *http.Request) {
 	JSON(w, r, http.StatusOK, NewPage(lines, nil))
 }
 
+// logRoutes registers the log downloads. They stream: a whole log over a slow link can outlast
+// the request timeout.
+func (h *Instances) logRoutes(rt *routeTable) {
+	rt.Stream("GET /api/v1/instances/{id}/logs/download", http.HandlerFunc(h.downloadLogs))
+	rt.Stream("GET /api/v1/instances/{id}/loader-log", http.HandlerFunc(h.loaderLog))
+}
+
+// downloadLogs is GET /instances/{id}/logs/download: the container's whole log as text, one
+// "<RFC3339 time> <stream> <line>" per line, streamed as Docker yields it. An instance with no
+// container answers an empty file, as /logs answers an empty page.
+func (h *Instances) downloadLogs(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	// Two checks, two codes: an instance the caller cannot see is 404, since a 403 would confirm
+	// it exists; one they can see without console.read is 403.
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.ConsoleRead, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	inst, ok := h.loadVisible(w, r)
+	if !ok {
+		return
+	}
+	var rc io.ReadCloser
+	if inst.ContainerID != nil {
+		var err error
+		if rc, err = h.Runtime.Logs(r.Context(), *inst.ContainerID,
+			runtime.LogOptions{Timestamps: true}); err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+		defer func() { _ = rc.Close() }()
+	}
+
+	textAttachment(w, safeFileName(inst.Name, "server")+"-console.log")
+	if rc == nil {
+		return
+	}
+	body := &trackedWriter{w: w}
+	bw := bufio.NewWriter(body)
+	err := instance.DemuxLines(rc, func(l instance.Line) {
+		_, _ = fmt.Fprintf(bw, "%s %s %s\n", l.TS.UTC().Format(time.RFC3339Nano), l.Stream, l.Text)
+	})
+	if err != nil && !body.wrote {
+		// Nothing has reached the client, so the status can still say the read failed.
+		w.Header().Del("Content-Disposition")
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	if flushErr := bw.Flush(); err == nil {
+		err = flushErr
+	}
+	if err != nil {
+		slog.WarnContext(r.Context(), "stream the console log download",
+			slog.String("instance_id", inst.ID), slog.Any("error", err))
+	}
+}
+
+// trackedWriter records whether anything was written through it.
+type trackedWriter struct {
+	w     io.Writer
+	wrote bool
+}
+
+func (t *trackedWriter) Write(p []byte) (int, error) {
+	t.wrote = true
+	//nolint:wrapcheck // io.Writer: the error is the underlying writer's, passed through unchanged.
+	return t.w.Write(p)
+}
+
+// loaderLog is GET /instances/{id}/loader-log: the BepInEx log as the game wrote it. A server
+// with no log yet answers an empty file.
+func (h *Instances) loaderLog(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	// Two checks, two codes: an instance the caller cannot see is 404, since a 403 would confirm
+	// it exists; one they can see without console.read is 403.
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.ConsoleRead, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	inst, ok := h.loadVisible(w, r)
+	if !ok {
+		return
+	}
+	name := safeFileName(inst.Name, "server") + "-LogOutput.log"
+	f, info, err := instance.OpenPluginLog(inst.DataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		textAttachment(w, name)
+		return
+	}
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	defer func() { _ = f.Close() }()
+	textAttachment(w, name)
+	http.ServeContent(w, r, name, info.ModTime(), f)
+}
+
+// textAttachment sets the headers of a plain-text download saved as name.
+func textAttachment(w http.ResponseWriter, name string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+}
+
 // diagnosisView is why the current boot failed or is degraded, most actionable finding first.
 type diagnosisView struct {
 	Findings  []instance.Finding `json:"findings"`
@@ -102,6 +225,8 @@ func (h *Instances) diagnosis(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Two checks, two codes: an instance the caller cannot see is 404, since a 403 would confirm
+	// it exists; one they can see without console.read is 403.
 	id := strings.TrimSpace(r.PathValue("id"))
 	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))

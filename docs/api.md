@@ -523,6 +523,8 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/update-test`             | Copy the server and try updates on the copy; returns a job.           |
 | `POST`   | `/instances/{id}/update-test/apply`       | Install the tested updates on the server; returns a job.              |
 | `GET`    | `/instances/{id}/logs`                    | Recent game logs.                                                     |
+| `GET`    | `/instances/{id}/logs/download`           | The whole container log as a `text/plain` attachment, one `<RFC3339 time> <stream> <line>` per line; needs `console.read`. Empty for a server with no container. |
+| `GET`    | `/instances/{id}/loader-log`              | The BepInEx log (`BepInEx/LogOutput.log`) as the game wrote it, as a `text/plain` attachment; needs `console.read`. Empty for a server with no log yet. |
 | `GET`    | `/instances/{id}/diagnosis`               | Why the current start failed or is degraded; needs `console.read`.    |
 | `GET`    | `/instances/{id}/stats`                   | Current resource sample. Unknown values can be null; see [stats samples](#stats-samples). |
 | `GET`    | `/instances/{id}/disk`                    | Disk use by category and free space; needs `stats.read`.              |

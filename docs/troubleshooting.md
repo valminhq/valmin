@@ -471,7 +471,9 @@ lists what to do, and links to the screen where you fix it. It covers:
 - A modded server started without its mod loader running.
 
 Anything else shows up only in the console itself. The same explanation is available from
-`GET /api/v1/instances/{id}/diagnosis`.
+`GET /api/v1/instances/{id}/diagnosis`. For the full story, **Download log** on the console
+saves the server's whole recorded log, and **Loader log** on the **Mods** page saves the mod
+loader's own log; see [when a mod does not load](usage.md#when-a-mod-does-not-load).
 
 A start that fails with Docker's "port is already allocated" names the UDP port another
 program holds. When choosing ports for a new server, the panel skips ports its own servers

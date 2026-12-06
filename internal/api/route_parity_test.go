@@ -107,7 +107,9 @@ B- DELETE /api/v1/instances/{id}/grants/{user_id}
 B- GET /api/v1/instances/{id}/grants/{user_id}
 B- PUT /api/v1/instances/{id}/grants/{user_id}
 B- GET /api/v1/instances/{id}/jobs
+S- GET /api/v1/instances/{id}/loader-log
 B- GET /api/v1/instances/{id}/logs
+S- GET /api/v1/instances/{id}/logs/download
 B- GET /api/v1/instances/{id}/manifest
 B- GET /api/v1/instances/{id}/manifest/code
 B- GET /api/v1/instances/{id}/manifest/files
