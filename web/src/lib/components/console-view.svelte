@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { formatInstant } from '#lib/format.js';
 	import { untrack } from 'svelte';
-	import type { ConsoleBuffer } from '#lib/state/console.svelte.js';
+	import { SEARCH_LIMIT, type ConsoleBuffer, type Row } from '#lib/state/console.svelte.js';
 	import { VirtualList } from '#lib/virtual.svelte.js';
 	import { findMatches, splitMatches, commandReason } from '#lib/console-search.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -57,6 +57,19 @@
 		commandReason({ channel: commandChannel, modPackage: commandPackage, canSend, running })
 	);
 
+	/** A whole-log search's matches, shown in place of the live rows while set. The live
+	 * buffer keeps filling underneath. */
+	let results = $state.raw<Row[] | null>(null);
+	let resultsFor = $state('');
+	let searching = $state(false);
+	let searchError = $state<unknown>(null);
+	// Bumped by every search and by Back to live, so a late answer cannot replace a newer view.
+	let ticket = 0;
+	const rows = $derived(results ?? buffer.rows);
+
+	/** The server's limit on a whole-log search, in UTF-8 bytes. */
+	const MAX_QUERY_BYTES = 200;
+
 	/** Every row is exactly one line: `white-space: pre` with a horizontal scroller, which is
 	 * what a console does anyway. Fixed heights mean the virtualizer never has to measure a
 	 * rendered row, and the scrollbar never resizes under the pointer. */
@@ -67,7 +80,7 @@
 	// reconnect that briefly empties the buffer does not shrink the page.
 	let filled = $state(false);
 	$effect(() => {
-		if (buffer.rows.length > 0) filled = true;
+		if (rows.length > 0) filled = true;
 	});
 	let list = $state<VirtualList | null>(null);
 	let following = $state(true);
@@ -76,7 +89,7 @@
 		if (!scroller) return;
 		const l = new VirtualList(
 			scroller,
-			untrack(() => buffer.rows.length),
+			untrack(() => rows.length),
 			ROW_HEIGHT
 		);
 		const stop = l.mount();
@@ -89,7 +102,7 @@
 	});
 
 	$effect(() => {
-		const count = buffer.rows.length;
+		const count = rows.length;
 		list?.setCount(count);
 		if (following) list?.scrollToEnd();
 	});
@@ -117,7 +130,7 @@
 		query === ''
 			? []
 			: findMatches(
-					buffer.rows.map((row) => (row.kind === 'line' ? row.text : '')),
+					rows.map((row) => (row.kind === 'line' ? row.text : '')),
 					query
 				)
 	);
@@ -166,6 +179,36 @@
 		}
 	}
 
+	/** Searches the whole recorded log for the current query: one request per click. */
+	async function searchWholeLog() {
+		const q = query;
+		const mine = ++ticket;
+		searching = true;
+		searchError = null;
+		try {
+			const found = await buffer.searchRecorded(q);
+			if (mine !== ticket) return;
+			results = found;
+			resultsFor = q;
+			// The view opens on the newest matches, so the newest is the active one.
+			active = Math.max(found.length - 1, 0);
+			following = true;
+		} catch (error) {
+			if (mine === ticket) searchError = error;
+		} finally {
+			if (mine === ticket) searching = false;
+		}
+	}
+
+	/** Leaves the search results for the live console, dropping any answer still on its way. */
+	function backToLive() {
+		ticket++;
+		results = null;
+		searching = false;
+		searchError = null;
+		following = true;
+	}
+
 	let selected = $state('');
 
 	/** Tracks the text selected inside the log; a selection reaching outside it does not count. */
@@ -180,7 +223,7 @@
 
 	const day = (ts: string | undefined) => (ts ? formatInstant(ts, { dateStyle: 'medium' }) : '');
 	const tsAt = (index: number) => {
-		const row = buffer.rows[index];
+		const row = rows[index];
 		return row?.kind === 'line' ? row.ts : undefined;
 	};
 
@@ -224,14 +267,14 @@
 			the only thing that explains a boot that failed, so it gets a control of its own
 			rather than being something an operator has to scroll for and hope survived.
 		-->
-		<Button variant="outline" size="sm" onclick={toStart} disabled={buffer.rows.length === 0}>
+		<Button variant="outline" size="sm" onclick={toStart} disabled={rows.length === 0}>
 			<ArrowUpToLine />
 			First log entry
 		</Button>
-		<Button variant="outline" size="sm" onclick={toEnd} disabled={following}>
+		<Button variant="outline" size="sm" onclick={toEnd} disabled={following || results !== null}>
 			<ArrowDownToLine /> Follow latest
 		</Button>
-		{#if !following}
+		{#if !following && results === null}
 			<span class="text-xs text-muted-foreground">Auto-scroll paused</span>
 		{/if}
 		<!-- A download from the API, not a page of the app. -->
@@ -275,12 +318,43 @@
 		<span aria-live="polite" class="min-w-16 text-xs text-muted-foreground tabular-nums">
 			{counter}
 		</span>
+		{#if query !== '' && !(results !== null && resultsFor === query)}
+			{@const tooLong = new TextEncoder().encode(query).length > MAX_QUERY_BYTES}
+			<!-- Searches the server's whole log. Only this click asks the server; typing and
+			     stepping stay in the browser. -->
+			<Button
+				variant="outline"
+				size="sm"
+				onclick={searchWholeLog}
+				disabled={searching || tooLong}
+				title={tooLong ? 'Shorten the search to look through the whole log' : undefined}
+			>
+				{searching ? 'Searching…' : 'Search whole log'}
+			</Button>
+		{/if}
 		<!-- Disabled while nothing in the log is selected. -->
 		<fieldset disabled={selected === ''}>
 			<CopyButton value={selected} label="Copy selected text" size="sm" />
 		</fieldset>
 	</div>
 
+	{#if searchError}
+		<Problem error={searchError} />
+	{/if}
+	{#if results !== null}
+		<div
+			class="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-1.5 text-xs"
+		>
+			<span>
+				{results.length}
+				{results.length === 1 ? 'match' : 'matches'} for “{resultsFor}” in the whole recorded log{results.length >=
+				SEARCH_LIMIT
+					? `, the last ${SEARCH_LIMIT.toLocaleString()}`
+					: ''}
+			</span>
+			<Button variant="outline" size="sm" class="ml-auto" onclick={backToLive}>Back to live</Button>
+		</div>
+	{/if}
 	{#if buffer.error}
 		<p class="rounded-md border p-3 text-sm text-muted-foreground">
 			The console could not be loaded. Check your connection and access to this server.
@@ -296,14 +370,16 @@
 			role="log"
 			aria-label="Server console"
 		>
-			{#if buffer.rows.length === 0}
+			{#if rows.length === 0}
 				<p class="p-3 font-sans text-sm text-muted-foreground">
-					No output yet. The server log shows here once it starts.
+					{results !== null
+						? `No line in the recorded log contains “${resultsFor}”.`
+						: 'No output yet. The server log shows here once it starts.'}
 				</p>
 			{/if}
 			<div class="relative w-max min-w-full" style="height: {list?.total ?? 0}px">
 				{#each list?.items ?? [] as item (item.key)}
-					{@const row = buffer.rows[item.index]}
+					{@const row = rows[item.index]}
 					{#if row}
 						<div
 							class="absolute inset-x-0 flex h-5 items-center leading-5 {item.index === activeRow

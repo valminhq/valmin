@@ -31,6 +31,8 @@ import (
 const (
 	defaultLogTail = 500
 	maxLogTail     = 2000
+	// maxLogQuery bounds the q parameter of a log search, in bytes.
+	maxLogQuery = 200
 )
 
 // logLine is one line as this endpoint reports it. There is no `seq`: those are minted by the
@@ -42,8 +44,9 @@ type logLine struct {
 	Line   string    `json:"line"`
 }
 
-// logs is GET /instances/{id}/logs?tail=500. It reads Docker rather than the ring buffer, which
-// 14 §8 empties on a daemon restart: a server that died before the panel last restarted has no
+// logs is GET /instances/{id}/logs?tail=500&q=text. With q it searches the whole log and
+// answers the last tail matching lines. It reads Docker rather than the panel's ring buffer,
+// which a daemon restart empties: a server that died before the panel last restarted has no
 // in-memory console left.
 func (h *Instances) logs(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
@@ -75,6 +78,11 @@ func (h *Instances) logs(w http.ResponseWriter, r *http.Request) {
 		}
 		tail = min(max(n, 1), maxLogTail)
 	}
+	query := r.URL.Query().Get("q")
+	if len(query) > maxLogQuery {
+		apierr.Write(w, r, apierr.New(errcode.InvalidParameter).With("parameter", "q"))
+		return
+	}
 
 	// An instance that was never provisioned has no container and therefore no log. That is
 	// an empty answer, not an error: the caller asked what the server said, and it has not
@@ -84,7 +92,13 @@ func (h *Instances) logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lines, err := readContainerLog(r.Context(), h.Runtime, *inst.ContainerID, tail)
+	var lines []logLine
+	var err error
+	if query == "" {
+		lines, err = readContainerLog(r.Context(), h.Runtime, *inst.ContainerID, tail)
+	} else {
+		lines, err = searchContainerLog(r.Context(), h.Runtime, *inst.ContainerID, query, tail)
+	}
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -321,6 +335,37 @@ func readContainerLog(
 		return nil, err
 	}
 	return lines, nil
+}
+
+// searchContainerLog reads the container's whole log and returns the last limit lines that
+// contain query, ignoring case. Only the matches are held, never the whole log.
+func searchContainerLog(
+	ctx context.Context, rt runtime.Runtime, containerID, query string, limit int,
+) ([]logLine, error) {
+	rc, err := rt.Logs(ctx, containerID, runtime.LogOptions{Timestamps: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+
+	needle := strings.ToLower(query)
+	matches := []logLine{}
+	if err := instance.DemuxLines(rc, func(l instance.Line) {
+		if !strings.Contains(strings.ToLower(l.Text), needle) {
+			return
+		}
+		matches = append(matches, logLine{TS: l.TS, Stream: l.Stream, Line: l.Text})
+		// Trimmed in batches, so keeping the last limit costs one copy per limit matches.
+		if len(matches) >= 2*limit {
+			matches = append(matches[:0], matches[len(matches)-limit:]...)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if len(matches) > limit {
+		matches = matches[len(matches)-limit:]
+	}
+	return matches, nil
 }
 
 // statsView is one resource reading. Every number is nullable, and that is deliberate: a
