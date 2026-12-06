@@ -221,6 +221,23 @@ func createDelivery(ctx context.Context, execer execer, d *Delivery) error {
 	return nil
 }
 
+// ErrDeliveryNotPending reports a delivery that reached a terminal status or no longer exists.
+var ErrDeliveryNotPending = errors.New("the delivery is no longer pending")
+
+// TxDeliveryPending returns ErrDeliveryNotPending unless delivery id is still pending, read in
+// tx so the answer holds for the job that tx claims.
+func TxDeliveryPending(ctx context.Context, tx *sql.Tx, id string) error {
+	var status string
+	err := tx.QueryRowContext(ctx, `SELECT status FROM webhook_deliveries WHERE id = ?`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && status != DeliveryPending) {
+		return ErrDeliveryNotPending
+	}
+	if err != nil {
+		return fmt.Errorf("read status of delivery %s: %w", id, err)
+	}
+	return nil
+}
+
 // FinishDelivery records the terminal outcome of one delivery. lastError is the sanitized
 // failure: it never carries the destination URL (11 §9).
 func (db *DB) FinishDelivery(ctx context.Context, id, status string, attempts int, lastError string) error {

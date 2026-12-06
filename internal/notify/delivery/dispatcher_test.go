@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -11,7 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/valminhq/valmin/internal/crypto"
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/notify"
 	"github.com/valminhq/valmin/internal/store"
@@ -146,5 +149,54 @@ func TestAPausedDestinationReceivesNothingQueued(t *testing.T) {
 	}
 	if len(discord.requests) != 0 {
 		t.Errorf("requests = %q, want none", discord.requests)
+	}
+}
+
+// TestAFinishedDeliveryIsNeverSentAgain asserts a row whose send already finished starts no
+// second send when it is handed to Send again, as the dispatcher pass does with a row it listed
+// as pending just before that row's own job finished.
+func TestAFinishedDeliveryIsNeverSentAgain(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := storetest.Open(t)
+	keeper, err := crypto.NewKeeper(bytes.Repeat([]byte{7}, crypto.MasterKeyLen), []byte("salt"), "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := store.NewID()
+	sealed, err := keeper.Encrypt(crypto.PurposeWebhookURL, crypto.WebhookURLLocation(id),
+		[]byte("https://discord.com/api/webhooks/1/tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := &store.Webhook{ID: id, Name: "ops", Kind: notify.KindDiscord, URL: sealed, Enabled: true}
+	if err := db.CreateWebhook(ctx, hook); err != nil {
+		t.Fatal(err)
+	}
+	d := &store.Delivery{
+		ID: store.NewID(), WebhookID: hook.ID, EventID: store.NewID(), EventKind: "test",
+		Payload: `{"embeds":[]}`,
+	}
+	if err := db.CreateDelivery(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishDelivery(ctx, d.ID, store.DeliveryDelivered, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	engine := jobs.New(db, "test:"+store.NewID(), jobs.Config{
+		LeaseTTL: time.Minute, ProgressInterval: time.Second, LogCap: 64 << 10, RetentionDays: 30,
+	})
+	discord := &fakeDiscord{messages: map[string]bool{}}
+	h := &Dispatcher{DB: db, Engine: engine, Keeper: keeper, Sender: discord.sender}
+
+	h.Send(ctx, []*store.Delivery{d})
+	engine.Shutdown(context.Background())
+
+	if len(discord.requests) != 0 {
+		t.Errorf("requests = %q, want none for a delivery already delivered", discord.requests)
+	}
+	stored, err := db.DeliveryByID(ctx, d.ID)
+	if err != nil || stored.Status != store.DeliveryDelivered {
+		t.Errorf("delivery = %+v, %v, want it left delivered", stored, err)
 	}
 }
