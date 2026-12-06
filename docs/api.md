@@ -892,7 +892,15 @@ registry the mod was installed from**. Installing the same mod from a second reg
 into one server is not possible; uninstall it first. Each row also has `enabled`, and a
 `load_status` of `loaded`, `not_seen`, `failed`, `pending`, or `null`. `pending` is a plugin
 installed after the server's last mod loader run, which could not have loaded it. When the status is `failed`,
-`load_error` carries the mod loader's own message. `not_indexed` is `true` for a mod its
+`load_error` carries the mod loader's own message. `log_errors` lists, as `{line, detail, count}`,
+the first five distinct errors in that run's loader log that name the mod, `count` being how
+many times the run logged it, with the same line and stack. `log_error_count` is how many distinct errors
+named the mod. The panel keeps the first 200 distinct errors of a run and goes on counting
+repeats of those. An error names a mod through, in order, the
+logger that wrote it, the first stack frame belonging to a mod, a plugin folder or assembly it
+mentions, or a dotted name in its message, matched against the mod's name and the `.dll` files
+it placed; it is a likely link, not a certain one. Both are empty for a disabled mod or one
+installed after the run. `not_indexed` is `true` for a mod its
 registry no longer lists: the last complete refresh of that registry's catalogue did not
 include it. Such a row has an empty `update_version` and is left out of **Update all**.
 It stays `false` until the registry has completed at least one refresh. `file_count` counts

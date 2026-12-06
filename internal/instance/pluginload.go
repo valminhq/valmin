@@ -49,6 +49,9 @@ type PluginLoad struct {
 	// Complete is whether the chainloader logged that it finished. Until it does, plugins after
 	// the last named one may still load or fail.
 	Complete bool
+	// Errors is every distinct error the run logged, in log order, up to maxLoaderErrors, each
+	// with how often it repeated. Plugin failures are in Failed instead.
+	Errors []LoaderError
 	// ObservedAt is when BepInEx last wrote to the log, which is the run these results come
 	// from. The lines themselves carry no timestamp (03 §5.3's captures), so this is the
 	// file's own — near enough to say which boot, and not presented as more than that.
@@ -128,11 +131,14 @@ func ClearPluginLog(dataDir string) error {
 // literal is minted here.
 func parsePluginLoad(r io.Reader, patterns PatternSet) PluginLoad {
 	load := PluginLoad{Declared: -1}
+	var errs errorCollector
 	br := bufio.NewReader(r)
 	for {
 		line, err := readBoundedLine(br)
+		var ev LogEvent
+		matched := false
 		if line != "" {
-			ev, matched := patterns.Match(line)
+			ev, matched = patterns.Match(line)
 			switch {
 			case !matched:
 			case ev.Kind == EventPluginCount:
@@ -160,7 +166,9 @@ func parsePluginLoad(r io.Reader, patterns PatternSet) PluginLoad {
 				load.FirstError = failureReason(ev.Line)
 			}
 		}
+		errs.observe(line, ev, matched)
 		if err != nil {
+			load.Errors = errs.result()
 			return load
 		}
 	}

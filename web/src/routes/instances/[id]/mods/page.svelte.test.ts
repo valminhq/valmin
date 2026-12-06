@@ -165,6 +165,41 @@ describe('the mod screen', () => {
 		expect(screen.getByRole('link', { name: 'Loader log' })).toBeTruthy();
 	});
 
+	it('counts the loader errors that name a mod and lists them with their stacks', async () => {
+		const log_errors = [
+			{
+				line: '[Error  : Unity Log] NullReferenceException: Object reference not set',
+				detail: ['Stack trace:', 'Sailing.Plugin.Awake () (at <e341>:0)'],
+				count: 1
+			},
+			{ line: '[Error  :Sailing] Could not read config', detail: [], count: 40 }
+		];
+		await open([actions.modsList, actions.consoleRead], {
+			mods: [installed({ log_errors, log_error_count: 7 })]
+		});
+
+		// The mod loaded, so the row stays out of the failure alert and says it in amber.
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.getByText('7 errors')).toBeTruthy();
+		const list = screen.getByText(/7 errors in the loader log name this mod/).closest('details');
+		expect(list).toBeTruthy();
+		const inside = within(list as HTMLElement);
+		expect(inside.getByText(/:Sailing\] Could not read config/)).toBeTruthy();
+		expect(inside.getByText(/Sailing\.Plugin\.Awake/)).toBeTruthy();
+		expect(inside.getAllByText('Stack trace')).toHaveLength(1);
+		expect(inside.getByText('×40')).toBeTruthy();
+		expect(inside.queryByText('×1')).toBeNull();
+		expect(inside.getByText(/Showing 2 of 7\./)).toBeTruthy();
+		expect(inside.getByRole('link', { name: 'Loader log' })).toBeTruthy();
+	});
+
+	it('shows no error count on a mod no error names', async () => {
+		await open([actions.modsList], { mods: [installed()] });
+
+		expect(screen.queryByText(/errors? in the loader log/)).toBeNull();
+		expect(screen.queryByText(/^\d+ errors?$/)).toBeNull();
+	});
+
 	it('keeps a mod that was never seen loading apart from one that failed', async () => {
 		await open([actions.modsList], {
 			mods: [installed({ load_status: 'not_seen' }), installed({ full_name: 'Author-Other' })]

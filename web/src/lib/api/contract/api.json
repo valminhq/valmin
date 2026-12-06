@@ -397,7 +397,17 @@
           "x"
         ],
         "load_status": "x",
-        "load_error": "x"
+        "load_error": "x",
+        "log_errors": [
+          {
+            "line": "x",
+            "detail": [
+              "x"
+            ],
+            "count": 1
+          }
+        ],
+        "log_error_count": 1
       },
       "zero": {
         "full_name": "",
@@ -421,7 +431,9 @@
         "config_file_count": 0,
         "config_files": [],
         "load_status": null,
-        "load_error": null
+        "load_error": null,
+        "log_errors": [],
+        "log_error_count": 0
       }
     },
     "instance": {

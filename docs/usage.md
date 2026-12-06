@@ -1049,6 +1049,15 @@ card, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link sho
 users who can read the console. A mod installed after the server's last start is not judged by that start's
 report; its row says **loads on next start** until the server starts again.
 
+A mod can load and still fail later. When errors in the loader log name a mod, its row
+shows an amber count of distinct errors, and below the row a fold-out lists the first five
+with their stack traces. An error the server logged many times is listed once, with how
+often it repeated (×40). An error is matched to a mod by name: the plugin that logged it,
+the first line of its stack trace that belongs to a mod, a plugin folder or assembly it
+mentions, or a name in its message. The match is a strong hint, not proof; a mod that calls into
+another, such as a library, can be named by the other's errors. Errors that name no mod are
+in the loader log only.
+
 ### Tell players which mods they need
 
 Mods that also run on players' computers have to match the server's versions. On the

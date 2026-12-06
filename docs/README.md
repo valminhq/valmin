@@ -33,6 +33,8 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Update a server unattended, tested on a copy     | [Update the game on a schedule](operations.md#update-the-game-on-a-schedule)                        |
 | Delete a server                                  | [Delete a server](usage.md#delete-a-server)                                                         |
 | Read the console or send commands                | [Send server commands](usage.md#send-server-commands)                                               |
+| Search or download a server's whole log          | [Search and copy the console log](usage.md#search-and-copy-the-console-log)                         |
+| Find out why a mod did not load or keeps failing | [When a mod does not load](usage.md#when-a-mod-does-not-load)                                       |
 | Install, update, lock or downgrade mods          | [Manage mods](usage.md#manage-mods)                                                                 |
 | Reach the panel from the internet by name        | [Public domain](installation.md#public-domain), [on another router port](installation.md#public-domain-on-another-router-port) |
 | Choose or change the panel's address             | [Choose the panel address](installation.md#choose-the-panel-address), [Change the address later](installation.md#change-the-address-later) |

@@ -1,0 +1,65 @@
+[Message:   BepInEx] BepInEx 5.4.23.3 - valheim_server
+[Error  :   BepInEx] Preloader error before the run, belongs to no run
+[Info   :   BepInEx] 6 plugins to load
+[Info   :   BepInEx] Loading [Jotunn 2.30.2]
+[Info   :Jotunn.Main] Initializing GUIManager
+[Error  :Jotunn.Managers.GUIManager] System.NullReferenceException: Object reference not set to an instance of an object.
+  at UnityEngine.Bindings.ThrowHelper.ThrowNullReferenceException (System.Object obj) [0x00018] in <ae1a76aaedb941e4918d03433c7d36d1>:0
+  at Jotunn.Managers.GUIManager.InitializeAssets () [0x0033c] in <8a1d2c0ffee>:0
+[Info   :   BepInEx] Loading [AtosArrows 0.1.2]
+[Error  : Unity Log] Unable to open archive file: /home/steam/valheim/BepInEx/plugins/AtosArrows/atoarrows
+[Error  : Unity Log] NullReferenceException: Object reference not set to an instance of an object
+Stack trace:
+AtosArrows.AtosArrows.Awake () (at <e341b733e981497c95aa2048ee52d542>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+
+[Info   :   BepInEx] Loading [VChat 2.1.0]
+[Warning:  HarmonyX] AccessTools.DeclaredMethod: Could not find method for type Chat and name AddString
+[Error  : Unity Log] ArgumentException: Undefined target method for patch method static bool VChat.Patches.ChatPatchAddStringFormatting::Prefix(Chat& __instance, String& user, String& text, Talker+Type& type)
+Stack trace:
+HarmonyLib.PatchClassProcessor.PatchWithAttributes (System.Reflection.MethodBase& lastOriginal) (at <474744d65d8e460fa08cd5fd82b5d65f>:0)
+Rethrow as HarmonyException: Patching exception in method null
+HarmonyLib.PatchClassProcessor.ReportException (System.Exception exception, System.Reflection.MethodBase original) (at <474744d65d8e460fa08cd5fd82b5d65f>:0)
+[Info   :   BepInEx] Loading [EpicLoot 0.10.3]
+[Info   :   BepInEx] Loading [BuildableBossStone 1.1.2]
+[Info   :   BepInEx] Loading [AzuCraftyBoxes 1.5.0]
+[Message:   BepInEx] Chainloader startup complete
+UnloadTime: 1.557530 ms
+09/08/2026 08:26:12: Set background loading budget to Low
+TypeLoadException: Could not load type 'EpicLoot_UnityLib.InventoryManagement' from assembly 'EpicLoot-UnityLib'.
+  at (wrapper managed-to-native) System.RuntimeTypeHandle.internal_from_name(string,System.Threading.StackCrawlMark&,System.Reflection.Assembly,bool,bool,bool)
+  at System.RuntimeTypeHandle.GetTypeByName (System.String typeName, System.Boolean throwOnError, System.Boolean ignoreCase, System.Boolean reflectionOnly, System.Threading.StackCrawlMark& stackMark, System.Boolean loadTypeFromPartialName) [0x0008d] in <ce82c21794d24b3ea8ddff17c59cca21>:0
+  at System.RuntimeType.GetType (System.String typeName, System.Boolean throwOnError, System.Boolean ignoreCase, System.Boolean reflectionOnly, System.Threading.StackCrawlMark& stackMark) [0x0000e] in <ce82c21794d24b3ea8ddff17c59cca21>:0
+  at System.Type.GetType (System.String typeName, System.Boolean throwOnError) [0x00002] in <ce82c21794d24b3ea8ddff17c59cca21>:0
+  at HarmonyLib.HarmonyMethod.GetDeclaringType () [0x00010] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at HarmonyLib.AttributePatch.<Create>g__IsComplete|4_4 (HarmonyLib.HarmonyMethod m, System.Boolean collectIncomplete) [0x00003] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at HarmonyLib.AttributePatch+<>c__DisplayClass4_0.<Create>b__5 (HarmonyLib.HarmonyMethod m) [0x00000] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at System.Linq.Lookup`2[TKey,TElement].Create (System.Collections.Generic.IEnumerable`1[T] source, System.Func`2[T,TResult] keySelector, System.Collections.Generic.IEqualityComparer`1[T] comparer) [0x00017] in <5c80081007ea441cb6cff338dd57b0c2>:0
+  at System.Linq.Enumerable.ToLookup[TSource,TKey] (System.Collections.Generic.IEnumerable`1[T] source, System.Func`2[T,TResult] keySelector, System.Collections.Generic.IEqualityComparer`1[T] comparer) [0x0001c] in <5c80081007ea441cb6cff338dd57b0c2>:0
+  at System.Linq.Enumerable.ToLookup[TSource,TKey] (System.Collections.Generic.IEnumerable`1[T] source, System.Func`2[T,TResult] keySelector) [0x00000] in <5c80081007ea441cb6cff338dd57b0c2>:0
+  at HarmonyLib.AttributePatch.Create (System.Reflection.MethodInfo patch, System.Boolean collectIncomplete) [0x00107] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at HarmonyLib.PatchTools+<>c__DisplayClass4_0.<GetPatchMethods>b__0 (System.Reflection.MethodInfo m) [0x00000] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at System.Linq.Enumerable+SelectManySingleSelectorIterator`2[TSource,TResult].MoveNext () [0x00051] in <5c80081007ea441cb6cff338dd57b0c2>:0
+  at System.Linq.Enumerable+WhereEnumerableIterator`1[TSource].ToList () [0x00030] in <5c80081007ea441cb6cff338dd57b0c2>:0
+  at System.Linq.Enumerable.ToList[TSource] (System.Collections.Generic.IEnumerable`1[T] source) [0x0001f] in <5c80081007ea441cb6cff338dd57b0c2>:0
+  at HarmonyLib.PatchTools.GetPatchMethods (System.Type type, System.Boolean collectIncomplete) [0x00048] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at HarmonyLib.PatchClassProcessor..ctor (HarmonyLib.Harmony instance, System.Type type, System.Boolean allowUnannotatedType) [0x000e8] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at HarmonyLib.Harmony.CreateClassProcessor (System.Type type, System.Boolean allowUnannotatedType) [0x00000] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at HarmonyLib.Harmony.PatchAll (System.Type type) [0x00000] in <474744d65d8e460fa08cd5fd82b5d65f>:0
+  at AzuCraftyBoxes.Compatibility.EpicLoot.EpicLoot.Init (BepInEx.PluginInfo pluginInfo) [0x00028] in <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0
+  at AzuCraftyBoxes.AzuCraftyBoxesPlugin.Start () [0x00048] in <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0
+
+[Info   : Unity Log] 02/04/2026 11:59:41: Loaded localization file #0 - 'localization' language: 'English'
+[Error  : Unity Log] NullReferenceException: Object reference not set to an instance of an object
+Stack trace:
+PlatformPrefs.TryGetPreferencesProvider (Splatform.IPreferencesProvider& preferencesProvider) (at <4cba033070444d388264593479692798>:0)
+Localization.SetStartupLanguage () (at <f9c1e10e233e4d07bcb7e2919c8ed6a6>:0)
+[Info   : Unity Log] 02/04/2026 12:00:02: Game server connected
+[Error  : Unity Log] NullReferenceException: Object reference not set to an instance of an object
+Stack trace:
+ZDOMan.AddIfPortal (ZDO zdo, System.Int32 prefabHash)
+(wrapper dynamic-method) ZDOMan.DMD<ZDOMan::CreateNewZDO>(ZDOMan,ZDOID,UnityEngine.Vector3,int)
+UnityEngine.Object:Instantiate(GameObject)
+PieceManager.BuildPiece:SnapshotPiece(GameObject, Single, Nullable`1)
+[Error  : Unity Log] HarmonyException: Patching exception in method static System.Void Player::Awake()
