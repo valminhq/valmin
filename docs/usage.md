@@ -717,7 +717,9 @@ Administrators choose the server's Steam branch under **Game version** on the
 **Settings** page, in the same way as when creating a server. Saving changes no files;
 the overview then shows the branch's build, and **Update the game** installs it, backing
 up the world first. Switching works in both directions, to an older build or back to
-`public`, and installed mods and their configuration are put back as in any update.
+`public`, and installed mods and their configuration are put back as in any update. When the
+branch's build is older than the installed one, the overview and the update's confirmation say
+so, and **Update available** is not raised for it.
 
 > **An older build may not load a world that a newer build has saved. It may then start a new,
 > empty world, while the server looks healthy.** This has been reported for the game but not tested
@@ -726,8 +728,9 @@ up the world first. Switching works in both directions, to an older build or bac
 > and [restore the backup](operations.md#back-up-or-restore-a-world) the update took.
 
 Steam does not publish the builds of a password branch, so the overview cannot say whether
-a newer one exists. **Update the game** downloads the branch's latest build every time, and
-no update alert fires for it.
+a newer one exists, or whether its build is older than the installed one; the confirmation says
+so. **Update the game** downloads the branch's latest build every time, and no update alert fires
+for it.
 
 ## Manage worlds
 

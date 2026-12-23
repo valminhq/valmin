@@ -119,9 +119,13 @@ func perInstance(s *Snapshot, params func(Kind, string) Params) []Condition {
 	return out
 }
 
+// updateAvailable is the condition of a server whose branch has a newer build than it runs. An
+// older one, after a change of branch, is a choice to make on the server's page and not an update.
 func updateAvailable(s *Snapshot, inst *store.Instance) (Condition, bool) {
 	installed, available := s.InstalledBuilds[inst.ID], s.BranchBuilds[inst.GameBranch]
-	if !knownBuild(installed) || !knownBuild(available) || installed == available {
+	from, okFrom := buildNumber(installed)
+	to, okTo := buildNumber(available)
+	if !okFrom || !okTo || to <= from {
 		return Condition{}, false
 	}
 	return Condition{Kind: KindUpdateAvailable, InstanceID: inst.ID, Detail: map[string]string{
@@ -296,12 +300,11 @@ func stuckJobs(s *Snapshot, params func(Kind, string) Params) []Condition {
 // evaluator depends on no package that talks to Docker.
 const stateError = "error"
 
-// knownBuild reports whether a build id is a real Steam build number. Legacy rows carry a cache
-// alias rather than a version, and comparing one of those against a build id would report an
-// update that does not exist.
-func knownBuild(id string) bool {
+// buildNumber reads a build id as Steam's growing build number. It is not known for a legacy row,
+// which carries a cache alias instead.
+func buildNumber(id string) (n uint64, known bool) {
 	n, err := strconv.ParseUint(id, 10, 64)
-	return err == nil && n > 0
+	return n, err == nil && n > 0
 }
 
 func deref(s *string) string {

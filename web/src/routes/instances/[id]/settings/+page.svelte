@@ -783,8 +783,8 @@
 							{/if}
 						{/if}
 						<p class="text-sm text-muted-foreground">
-							An older build may not load a world a newer one saved. The update archives the world
-							first, so it can be restored.
+							An older build may not load a world a newer one saved, and may start a new, empty one.
+							The update archives the world first, so it can be restored.
 						</p>
 						{#if savedBranch !== null && savedBranch === form.branch.trim() && form.branchPassword === ''}
 							<a class="text-sm underline" href={resolve('/instances/[id]#update', { id })}

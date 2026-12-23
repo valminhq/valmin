@@ -18,6 +18,7 @@
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import PatchNotes from '#lib/components/patch-notes.svelte';
 	import Problem from '#lib/components/problem.svelte';
+	import { warningBox } from '#lib/tone.js';
 	import ArrowUpCircle from '@lucide/svelte/icons/arrow-up-circle';
 
 	let {
@@ -62,6 +63,9 @@
 	 * whether a newer one exists. */
 	const unlisted = $derived(!unchecked && !head);
 	const installed = $derived(status?.installed_build_id ?? null);
+	const older = $derived(status?.older_build === true);
+	/** Another branch whose build cannot be compared, so it may be an older one. */
+	const maybeOlder = $derived(branch !== 'public' && (status?.older_build ?? null) === null);
 	/** A notice is for something an operator has to decide. Being on the current build is a
 	 * fact about the server, so it renders as one rather than as a standing alert. */
 	const newsworthy = $derived(available || unchecked);
@@ -140,6 +144,8 @@
 			<ArrowUpCircle class="size-4" aria-hidden="true" />
 			{#if !available}
 				Game update
+			{:else if older}
+				Branch {branch} has an older game build
 			{:else if branch === 'public'}
 				A newer game build is available
 			{:else}
@@ -152,7 +158,7 @@
 					This server runs build <span class="font-mono">{installed ?? 'unknown'}</span>; the
 					{branch} branch is on <span class="font-mono">{head}</span>.
 				</p>
-				<PatchNotes />
+				{#if !older}<PatchNotes />{/if}
 			{:else}
 				<p>
 					No update check has completed yet. Updating fetches the current build of the {branch}
@@ -160,9 +166,12 @@
 				</p>
 			{/if}
 			{#if branch !== 'public'}
+				<p>Players need the same branch: in Steam, open Valheim's Properties, then Betas.</p>
+			{/if}
+			{#if older || maybeOlder}
 				<p>
-					Players need the same branch: in Steam, open Valheim's Properties, then Betas. An older
-					build may not load a world a newer one saved; the archive taken first restores it.
+					An older build may not load a world a newer one saved, and may start a new, empty one. The
+					archive taken first restores it.
 				</p>
 			{/if}
 			{#if instance.modded}
@@ -243,6 +252,14 @@
 		confirmLabel={confirmStops ? `Stop and ${verb.toLowerCase()}` : verb}
 		onconfirm={update}
 	>
+		{#if older || maybeOlder}
+			<p class={['rounded-md border p-3 text-sm', warningBox]} data-testid="older-build">
+				{older
+					? 'This build is older than the one installed. It may'
+					: 'Valmin cannot tell whether this build is older than the one installed. An older one may'}
+				not load the current world and may start a new, empty one. The world is backed up first.
+			</p>
+		{/if}
 		{#if preview}
 			<AddedFiles {preview} />
 		{:else if previewFailed}

@@ -517,7 +517,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
-| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch.             |
+| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. |
 | `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
 | `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |

@@ -98,6 +98,9 @@ func TestUpdateAvailableComparesKnownBuildsOnly(t *testing.T) {
 		{"never provisioned", "public", "", "200", false},
 		{"on an older branch at its head", "default_old", "150", "200", false},
 		{"behind an older branch", "default_old", "100", "200", true},
+		{"newer than the older branch it was moved to", "default_old", "200", "200", false},
+		{"newer than the public branch it was moved back to", "public", "300", "200", false},
+		{"build ids of different lengths", "public", "99", "200", true},
 		{"password branch is never observed", "public-test", "100", "200", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

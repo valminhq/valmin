@@ -16,6 +16,9 @@ type BuildStatus struct {
 	Head string
 	// Available is whether Head would replace Installed, nil when either is unknown.
 	Available *bool
+	// Older is whether Head would replace Installed with an older build, nil when either is
+	// unknown. An older build may not load the world the installed one saved.
+	Older *bool
 }
 
 // ObserveBuild compares the build inst runs with observed, the last successful update check,
@@ -46,6 +49,8 @@ func ObserveBuild(inst *store.Instance, observed *PublicBuild) BuildStatus {
 		if s.Installed != "" {
 			available := updateAvailable(s.Installed, head, sameBranch)
 			s.Available = &available
+			older := available && buildLess(head, s.Installed)
+			s.Older = &older
 		}
 	}
 	return s
@@ -57,9 +62,15 @@ func updateAvailable(installed, head string, sameBranch bool) bool {
 	if !sameBranch {
 		return installed != head
 	}
-	i, _ := strconv.ParseUint(installed, 10, 64)
-	h, _ := strconv.ParseUint(head, 10, 64)
-	return i < h
+	return buildLess(installed, head)
+}
+
+// buildLess reports whether a is an older build than b. Steam's build ids are numbers that grow,
+// and both must be known ones.
+func buildLess(a, b string) bool {
+	x, _ := strconv.ParseUint(a, 10, 64)
+	y, _ := strconv.ParseUint(b, 10, 64)
+	return x < y
 }
 
 // KnownBuildID reports whether id is a real Steam build id rather than a placeholder or alias.

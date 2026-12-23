@@ -102,12 +102,59 @@ describe('the update notice', () => {
 	it("compares with the server's own branch and tells players to match it", async () => {
 		await open(
 			[actions.view, actions.gameUpdate],
-			updateStatus({ branch: 'default_old', branch_build_id: '20460518' }),
+			updateStatus({ branch: 'default_old', branch_build_id: '20460518', older_build: true }),
 			instance({ game_branch: 'default_old' })
 		);
 		const alert = await screen.findByRole('region');
 		expect(text(alert)).toContain('the default_old branch is on 20460518');
 		expect(text(alert)).toContain('Players need the same branch');
+		expect(text(alert)).toContain('may start a new, empty one');
+	});
+
+	/** Opens the update confirmation of a stopped server and returns it. */
+	async function confirmation(button: string) {
+		await click(await screen.findByRole('button', { name: button }));
+		return await screen.findByRole('dialog');
+	}
+
+	// Going back from a test branch to public is an older build too, so the branch name says
+	// nothing about it.
+	it('warns before an older build is installed, on the public branch as well', async () => {
+		await open(
+			[actions.view, actions.gameUpdate],
+			updateStatus({ branch_build_id: '20460518', older_build: true })
+		);
+		expect(await screen.findByText('Branch public has an older game build')).toBeTruthy();
+		expect(screen.queryByText('Recent game patch notes')).toBeNull();
+		expect(screen.queryByText('A newer game build is available')).toBeNull();
+		const dialog = await confirmation('Update the game');
+		expect(text(within(dialog).getByTestId('older-build'))).toContain(
+			'This build is older than the one installed. It may not load the current world'
+		);
+	});
+
+	it.each(['public', 'default_old'])('gives no warning before a newer %s build', async (branch) => {
+		await open([actions.view, actions.gameUpdate], updateStatus({ branch }));
+		expect(await screen.findByText('Recent game patch notes')).toBeTruthy();
+		const dialog = await confirmation('Update the game');
+		expect(within(dialog).queryByTestId('older-build')).toBeNull();
+	});
+
+	it('warns that a password branch may hold an older build', async () => {
+		await open(
+			[actions.view, actions.gameUpdate],
+			updateStatus({
+				branch: 'public-test',
+				branch_build_id: null,
+				update_available: null,
+				older_build: null
+			}),
+			instance({ game_branch: 'public-test' })
+		);
+		const dialog = await confirmation('Update');
+		expect(text(within(dialog).getByTestId('older-build'))).toContain(
+			'Valmin cannot tell whether this build is older'
+		);
 	});
 
 	it('offers an update for a password branch whose builds Steam does not list', async () => {

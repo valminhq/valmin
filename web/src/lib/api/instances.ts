@@ -403,6 +403,9 @@ export interface UpdateStatus {
 	branch_build_id: string | null;
 	observed_at: string | null;
 	update_available: boolean | null;
+	/** Updating would install an older build, which may not load the world. Null when either
+	 * build is unknown. */
+	older_build: boolean | null;
 }
 
 /** One of the game's recent patch posts, `GET /game/patch-notes`. `text` is plain lines. */
