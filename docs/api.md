@@ -501,6 +501,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `PATCH`  | `/me`                                     | Change your own preferences; returns the account.                     |
 | `GET`    | `/game/options`                           | Launch options and validation limits; any signed-in account.          |
 | `GET`    | `/game/patch-notes`                       | The game's recent patch posts from Steam; any signed-in account.      |
+| `GET`    | `/release`                                | Whether a newer Valmin is out; administrators only.                   |
 | `GET`    | `/instances`                              | Visible servers.                                                      |
 | `GET`    | `/instances/inbox`                        | Open alert conditions on visible servers and the host.                |
 | `POST`   | `/instances`                              | Provision a server; returns a job.                                    |
@@ -744,6 +745,19 @@ and backups. A failed step ends the job and leaves the copy; a server that was s
 it stays stopped. The job can be cancelled until it starts changing the server; after that
 a cancel answers `409 job_not_cancellable`. A server without a copy answers `404`; a copy
 that is not `applicable` answers `409 invalid_state`.
+
+`GET /api/v1/release` answers the version the panel runs and the latest release when that is newer:
+
+```json
+{
+  "running": "1.12.1",
+  "newer": { "version": "1.13.0", "url": "https://github.com/valminhq/valmin/releases/tag/v1.13.0" }
+}
+```
+
+`newer` is `null` when the panel is up to date, and also when it does not know: the check is
+[turned off](configuration.md#check-for-a-newer-valmin), GitHub could not be reached, or the panel is
+not a release build. It needs `panel.settings`; other accounts get `404`.
 
 `GET /api/v1/game/patch-notes` answers `{"notes": [...]}`, at most five patch posts from
 Steam's news for the game, newest first. Each has `title`, `url`, `published_at` and `text`

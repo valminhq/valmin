@@ -37,10 +37,12 @@ import (
 	"github.com/valminhq/valmin/internal/notify"
 	"github.com/valminhq/valmin/internal/notify/delivery"
 	"github.com/valminhq/valmin/internal/reachability"
+	"github.com/valminhq/valmin/internal/release"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 	"github.com/valminhq/valmin/internal/templaterepo"
+	"github.com/valminhq/valmin/internal/version"
 	"github.com/valminhq/valmin/internal/ws"
 	"github.com/valminhq/valmin/web"
 )
@@ -385,6 +387,18 @@ func (w *wiring) remoteBackups() *RemoteBackups {
 	return h
 }
 
+// releaseHTTPTimeout bounds one request for the latest release.
+const releaseHTTPTimeout = 15 * time.Second
+
+// releaseChecker asks through client whether a release newer than running is out, and never asks
+// when the check is turned off. running is the link-time version, empty for any other build.
+func releaseChecker(cfg *config.Config, client *http.Client, running string) *release.Checker {
+	if !cfg.Server.ReleaseCheck {
+		running = ""
+	}
+	return release.New(client, running)
+}
+
 // patchNotesHTTPTimeout bounds one request to Steam's news feed.
 const patchNotesHTTPTimeout = 15 * time.Second
 
@@ -481,6 +495,10 @@ func (w *wiring) diagnostics(instances *Instances, mods *Mods) *Diagnostics {
 	}
 	d := &Diagnostics{Instances: instances, Clients: clients, StartedAt: time.Now().UTC()}
 	diagnosticRoutes(w.routes, d)
+	releaseRoutes(w.routes, &Releases{
+		Authz:   w.az,
+		Checker: releaseChecker(w.cfg, &http.Client{Timeout: releaseHTTPTimeout}, version.Version),
+	})
 	cacheRoutes(w.routes, &Caches{Authz: w.az, Pruner: instances.ctl.CachePruner})
 	leftoverRoutes(w.routes, instances)
 	return d

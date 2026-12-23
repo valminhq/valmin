@@ -6,7 +6,7 @@ import type { MyPermissions } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { envelope, instance } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
-import { click, text } from '#lib/testing/interact.js';
+import { click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
@@ -431,5 +431,40 @@ describe('the unclaimed containers', () => {
 				'Unclaimed containers could not be scanned, so this list does not say whether any exist.'
 			)
 		).toBeTruthy();
+	});
+});
+
+describe('a newer Valmin', () => {
+	const release = (newer: { version: string; url: string } | null) =>
+		daemon.on('GET', '/release', () => Response.json({ running: '1.12.1', newer }));
+	const page = 'https://github.com/valminhq/valmin/releases/tag/v1.13.0';
+
+	it('is announced to an administrator, with what changed and how to upgrade', async () => {
+		release({ version: '1.13.0', url: page });
+		await open(grants([actions.panelSettings]));
+
+		const line = (await screen.findByText('Valmin 1.13.0 is available')).closest('p');
+		expect(text(line)).toContain('Valmin 1.13.0 is available, you run 1.12.1.');
+		const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+		expect(href('Release notes')).toBe(page);
+		expect(href('How to upgrade')).toContain('operations.md#update-the-panel-or-game');
+	});
+
+	it('is not looked for by a user who cannot upgrade', async () => {
+		release({ version: '1.13.0', url: page });
+		await open(grants([actions.create]));
+		expect(daemon.requests('GET', '/release')).toHaveLength(0);
+	});
+
+	it.each([
+		['the panel is up to date', () => release(null)],
+		['the check fails', () => daemon.on('GET', '/release', () => envelope(500, 'internal', 'No.'))]
+	])('shows nothing when %s', async (_, answer) => {
+		answer();
+		await open(grants([actions.panelSettings]));
+		await vi.waitFor(() => expect(daemon.requests('GET', '/release')).toHaveLength(1));
+		await flush();
+		expect(screen.queryByText(/is available/)).toBeNull();
+		expect(screen.queryByText('No.')).toBeNull();
 	});
 });

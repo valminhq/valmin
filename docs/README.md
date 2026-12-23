@@ -85,6 +85,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | See who changed what                             | [Read the audit log](usage.md#read-the-audit-log)                                                   |
 | Check the panel's health or report a bug         | [Check the diagnostics page](troubleshooting.md#check-the-diagnostics-page)                         |
 | Back up the whole panel or upgrade it            | [Back up the whole installation](operations.md#back-up-the-whole-installation)                      |
+| Know when a newer Valmin is out                  | [Update the panel or game](operations.md#update-the-panel-or-game)                                  |
 | Move the panel to a new host                     | [Move to a new host](operations.md#move-to-a-new-host)                                              |
 | Free disk space taken by old builds and mods     | [Reclaim cache space](operations.md#reclaim-cache-space)                                            |
 | Free disk space a deleted server left behind     | [Delete what a deleted server left](operations.md#delete-what-a-deleted-server-left)                |

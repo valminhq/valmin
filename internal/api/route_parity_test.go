@@ -191,6 +191,7 @@ B- DELETE /api/v1/orphans/{container_id}
 B- GET /api/v1/orphans/{container_id}
 B- POST /api/v1/orphans/{container_id}
 B- GET /api/v1/players
+B- GET /api/v1/release
 B- GET /api/v1/schedules
 B- POST /api/v1/schedules
 B- DELETE /api/v1/schedules/{id}

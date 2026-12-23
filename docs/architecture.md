@@ -214,6 +214,7 @@ reset ends every session of the account.
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | `cmd/valmind`                                    | Startup gate, shutdown, healthcheck, diagnose and key-recovery commands.                                                         |
 | `internal/config`                                | Settings precedence, validation and the host data path check.                                                                    |
+| `internal/release`                               | The check for a newer Valmin release on GitHub.                                                                                  |
 | `internal/version`                               | The build version reported by the daemon and the release artefacts.                                                              |
 | `internal/api`                                   | HTTP handlers and server assembly: authorize, load, pre-check, call the owning package.                                          |
 | `internal/api/errors`, `internal/api/middleware` | The error envelope and the request middleware chain.                                                                             |

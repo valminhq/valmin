@@ -860,6 +860,10 @@ installer again with the same options and it starts the restore over.
 
 ## Update the panel or game
 
+The server list tells administrators when a newer Valmin is out, with links to its release notes
+and to this section. The panel never upgrades itself. To turn the check off, see
+[check for a newer Valmin](configuration.md#check-for-a-newer-valmin).
+
 Before a panel upgrade, [take a full backup](#back-up-the-whole-installation).
 
 For an installation from the install script, run it again with `--upgrade`:

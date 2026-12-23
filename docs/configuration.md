@@ -41,6 +41,7 @@ mounts, ports, and the browser address.
 | `VALMIN_SOCKET_PROXY_IMAGE` | Defaults to `tecnativa/docker-socket-proxy:v0.5.0`, pinned by digest.                              |
 | `VALMIN_PROXY_AUTH_HEADER`  | Turns on [reverse proxy sign-in](#sign-in-through-a-reverse-proxy) with this header; unset (off).  |
 | `VALMIN_PROXY_LOGOUT_URL`   | The SSO gateway's logout page, opened on sign-out; unset.                                          |
+| `VALMIN_RELEASE_CHECK`      | `false` stops the [check for a newer Valmin](#check-for-a-newer-valmin); defaults to `true`.       |
 | `VALMIN_CADDY_IMAGE`        | Defaults to `caddy:2-alpine`, pinned by digest. A Caddy built with a DNS provider for `VALMIN_ACME_DNS`. |
 | `VALMIN_HTTP_PORT`          | Host TCP port for HTTP redirects; defaults to `80`.                                                |
 | `VALMIN_HTTPS_PORT`         | Host TCP and UDP port for HTTPS; defaults to `443`. When changed, also set `VALMIN_EXTERNAL_URL`.  |
@@ -62,6 +63,7 @@ override from a registry should name a digest too; an image built on the host ha
 | `VALMIN_SERVER_TRUSTED_PROXIES`             | Trusted proxy CIDRs; empty by default. Compose sets Caddy's address.               |
 | `VALMIN_SERVER_PROXY_AUTH_HEADER`           | Header a trusted proxy sets to the signed-in username; empty (off). See [reverse proxy sign-in](#sign-in-through-a-reverse-proxy). |
 | `VALMIN_SERVER_PROXY_LOGOUT_URL`            | Absolute URL that sign-out opens when the proxy owns sign-in; empty.               |
+| `VALMIN_SERVER_RELEASE_CHECK`               | Whether the panel asks GitHub for a [newer Valmin](#check-for-a-newer-valmin); `true`. |
 | `VALMIN_DATA_ROOT`                          | Data path visible to the daemon; `/srv/valmin`.                                    |
 | `VALMIN_DATA_HOST_ROOT`                     | Required absolute path to that same directory on the Docker host.                  |
 | `VALMIN_DATA_FREE_SPACE_FLOOR_BYTES`        | Free space below which disk-heavy jobs are refused; `2147483648` (2 GiB).          |
@@ -136,6 +138,16 @@ variable, which Compose passes to the daemon only through `deploy/compose.overri
 file passed with `--config`: an empty environment variable is ignored, so it cannot switch the
 lookup off. The check then reports the address as unknown, except for crossplay servers, which
 need no address.
+
+## Check for a newer Valmin
+
+When an administrator opens the server list, the panel asks GitHub (`api.github.com`) for the latest
+Valmin release and says so if it is newer than the one running. It asks at most once a day, or an hour
+after a check that failed. GitHub learns the host's address from the request; nothing about the
+panel or its servers is sent. A panel you built yourself without a release version never asks.
+
+To turn the check off, set `VALMIN_RELEASE_CHECK=false` in `.env`, or `release_check: false` under
+`server` in a config file.
 
 ## Apply configuration changes
 

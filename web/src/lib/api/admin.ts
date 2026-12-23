@@ -338,3 +338,13 @@ export const shutdowns = {
 		api.post<PlannedShutdown>('/admin/shutdowns', { local_time, timezone }),
 	remove: (id: string) => api.del<void>(`/admin/shutdowns/${encodeURIComponent(id)}`)
 };
+
+/** The Valmin version the panel runs, and the newest release when that is newer. */
+export interface ReleaseStatus {
+	running: string;
+	/** Null when there is no newer release, and when the panel does not know. */
+	newer: { version: string; url: string } | null;
+}
+
+/** Needs `panel.settings`. */
+export const releaseStatus = () => api.get<ReleaseStatus>('/release');
