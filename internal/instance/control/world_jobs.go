@@ -49,7 +49,7 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 		finish := snapshot
 		if world.Name == inst.WorldName {
 			msg += "; the server will generate a new world on its next start"
-			finish = chainFinish(snapshot, h.installedWorldMods(ctx, inst.ID))
+			finish = chainFinish(snapshot, h.unplayedWorld(ctx, inst.ID))
 		}
 		jh.Progress(ctx, 100, msg)
 		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: finish}
@@ -101,21 +101,21 @@ func (h *Worlds) RunWorldImport(
 		jh.Progress(ctx, 100, msg)
 		return jobs.Outcome{
 			Status:   jobs.StatusSucceeded,
-			OnFinish: chainFinish(snapshot, h.installedWorldMods(ctx, inst.ID)),
+			OnFinish: chainFinish(snapshot, h.unplayedWorld(ctx, inst.ID)),
 		}
 	}
 }
 
-// installedWorldMods returns the finish step recording instanceID's installed mods as those its
-// world was played with, for a world the panel did not see played: it will be played with them.
-// They are recorded as unknown when they cannot be read.
-func (h *Worlds) installedWorldMods(ctx context.Context, instanceID string) func(context.Context, *sql.Tx) error {
+// unplayedWorld returns the finish step for a world the panel did not see played: it records
+// instanceID's installed mods, which the world will be played with, or none when they cannot be
+// read, and no game build.
+func (h *Worlds) unplayedWorld(ctx context.Context, instanceID string) func(context.Context, *sql.Tx) error {
 	fingerprint, err := (&SetupState{DB: h.DB}).ModsFingerprint(ctx, instanceID)
 	if err != nil {
 		fingerprint = ""
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
-		return store.TxSetWorldMods(ctx, tx, instanceID, fingerprint)
+		return store.TxSetWorldPlayed(ctx, tx, instanceID, store.WorldPlayed{ModsFingerprint: fingerprint})
 	}
 }
 

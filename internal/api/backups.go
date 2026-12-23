@@ -42,6 +42,10 @@ type backupView struct {
 	WorldBytes *int64 `json:"world_bytes"`
 	// WorldAttention is what the world check asks the operator to look at, empty when nothing.
 	WorldAttention []backup.Attention `json:"world_attention"`
+	// WorldCheck is what the world check says about the archive, and WorldUnchecked why it did not
+	// read the world files, null when it did.
+	WorldCheck     backup.CheckResult `json:"world_check"`
+	WorldUnchecked *string            `json:"world_unchecked"`
 	// KeptForSetup is true while a saved setup links the archive, which keeps it out of
 	// retention and blocks deleting it.
 	KeptForSetup bool `json:"kept_for_setup"`
@@ -80,7 +84,10 @@ func toBackupView(b *store.Backup) backupView {
 		ID: b.ID, InstanceID: b.InstanceID, SizeBytes: b.SizeBytes, SHA256: b.SHA256,
 		WorldName: b.WorldName, Trigger: b.Trigger, Consistent: b.Consistent,
 		CreatedAt: b.CreatedAt, ConfirmedAt: b.ConfirmedAt, Filename: filepath.Base(b.Path),
-		WorldBytes: b.WorldBytes, WorldAttention: b.WorldAttention,
+		WorldBytes: b.WorldBytes, WorldAttention: b.WorldAttention, WorldCheck: b.WorldCheck(),
+	}
+	if b.WorldUnchecked != "" {
+		v.WorldUnchecked = &b.WorldUnchecked
 	}
 	if v.WorldAttention == nil {
 		v.WorldAttention = []backup.Attention{}

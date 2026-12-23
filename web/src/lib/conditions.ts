@@ -32,7 +32,7 @@ export const CONDITION_SENTENCE: Record<InboxKind, string> = {
 	instance_error: 'A server is in an error state',
 	crash_loop: 'A server is crashing repeatedly',
 	job_stuck: 'A job has been running unusually long',
-	backup_attention: 'The newest backup’s world needs a look before it is relied on',
+	backup_attention: 'A backup’s world needs a look before it is relied on',
 	mods_failed: 'Mods failed to load when the server last started',
 	mod_updates: 'Newer versions of installed mods are available'
 };

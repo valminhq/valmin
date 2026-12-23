@@ -3,6 +3,7 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -167,5 +168,38 @@ func TestPruneMovesProtectionToAnAcknowledgedArchive(t *testing.T) {
 	want := []string{"c1", "c2"}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("pruned %v, want %v: the unflagged newest archive is the last good one", got, want)
+	}
+}
+
+// Asserts a run of archives nothing could check cannot push out the last archive whose world
+// passed, in either class.
+func TestPruneKeepsTheLastPassedArchivePastUncheckedOnes(t *testing.T) {
+	for _, classes := range []string{"ccccc", "hhhhh"} {
+		entries := catalogue(classes)
+		for i := range 3 {
+			entries[i].Unchecked = true
+		}
+
+		got := doomedIDs(Prune(entries, Policy{KeepCold: 1, KeepHot: 1}))
+		want := []string{classes[:1] + "1", classes[:1] + "2", classes[:1] + "4"}
+		if !slices.Equal(got, want) {
+			t.Errorf("pruned %v, want %v: the fourth archive is the last that passed", got, want)
+		}
+	}
+}
+
+// Asserts that when no world can be checked, a world that broke and keeps being archived cannot
+// push out the newest archive without a warning, nor the last that passed before it.
+func TestPruneKeepsTheLastUnwarnedArchiveAndTheLastPassedOne(t *testing.T) {
+	entries := catalogue("cccccc")
+	for i := range 5 {
+		entries[i].Unchecked = true
+		entries[i].Flagged = i < 3
+	}
+
+	got := doomedIDs(Prune(entries, Policy{KeepCold: 1, KeepHot: 1}))
+	want := []string{"c1", "c2", "c4"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pruned %v, want %v: c3 is the newest without a warning and c5 the last that passed", got, want)
 	}
 }

@@ -184,7 +184,7 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 				'the world is 4.0 MiB, under half of the 17.2 MiB in the archive of 2026-10-21 19:24 UTC'
 			]
 		],
-		'Check the server log around the time of that backup. If the world is damaged, restore the newest backup without a warning; if the change was intended, acknowledge the warning on the Backups page.'
+		'Check the server log around the time of that backup. If the world is damaged, restore the newest backup without a warning from before the warnings began; if the change was intended, acknowledge the warning on the Backups page.'
 	),
 	condition(
 		'mods_failed',

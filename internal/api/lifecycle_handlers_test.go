@@ -220,6 +220,7 @@ func TestStartGoesToErrorWhenTheContainerExits(t *testing.T) {
 	rt, db, fake, admin, _ := lifecycleWorld(t)
 	seedInstance(t, rt, db, fake, "stopped")
 	fake.OnStart = func(c *runtime.FakeContainer) { c.Exit(1) }
+	installBuild(t, db, "200")
 
 	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/start", http.NoBody))
 	var stub jobView
@@ -227,6 +228,9 @@ func TestStartGoesToErrorWhenTheContainerExits(t *testing.T) {
 	final := waitJob(t, rt, admin, stub.JobID)
 	if final.Status != "failed" {
 		t.Fatalf("job status = %q, want failed", final.Status)
+	}
+	if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.GameBuild != "200" {
+		t.Errorf("the world's build = %q, %v, want 200, which may have loaded it", got.GameBuild, err)
 	}
 
 	var state string

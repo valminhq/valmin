@@ -27,7 +27,7 @@
 		warningBox
 	]}
 >
-	<span class="font-medium">Attention required</span>
+	<span class="font-medium">Needs a look</span>
 	<ul class="list-disc pl-5">
 		{#each archive.world_attention as finding (finding.code)}
 			<li>{finding.message}</li>

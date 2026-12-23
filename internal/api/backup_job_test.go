@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -843,5 +844,186 @@ func TestListBackupsNamesWhatTheNextBackupRemoves(t *testing.T) {
 	}
 	if len(page.BestEffort) != 1 || page.BestEffort[0].ID != "c-old" {
 		t.Errorf("next best-effort backup removes %v, want only c-old (hot has no limit)", page.BestEffort)
+	}
+}
+
+// installBuild makes build the game build the seeded server's installation holds.
+func installBuild(t *testing.T, db *store.DB, build string) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(worldsDirOf(t, db)), "server", "steamapps")
+	if err := os.MkdirAll(dir, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	manifest := fmt.Sprintf(`"AppState" { "appid" "896660" "buildid" %q }`, build)
+	if err := os.WriteFile(filepath.Join(dir, "appmanifest_896660.acf"), []byte(manifest), 0o664); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestABackupRecordsTheBuildTheWorldWasPlayedWith asserts a backup records the build the server
+// last ran, not one installed since, and that a restore brings back its archive's build.
+func TestABackupRecordsTheBuildTheWorldWasPlayedWith(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	rt, db, admin := w.rt, w.db, w.admin
+	savesOnStop(w.fake)
+	run := func() {
+		t.Helper()
+		for _, action := range []string{"start", "stop"} {
+			rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/"+action, http.NoBody))
+			var accepted jobView
+			decodeInto(t, rec, &accepted)
+			if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
+				t.Fatalf("%s job = %+v, want succeeded", action, job)
+			}
+		}
+	}
+	backUp := func(save string) (id, build string) {
+		t.Helper()
+		playWorld(t, db, save)
+		if job := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID); job.Status != "succeeded" {
+			t.Fatalf("backup job = %+v", job)
+		}
+		b, err := db.BackupByID(t.Context(), "inst-a", newestBackupID(t, db))
+		if err != nil || b == nil {
+			t.Fatalf("BackupByID = %+v, %v", b, err)
+		}
+		return b.ID, b.GameBuild
+	}
+
+	installBuild(t, db, "100")
+	run()
+	installBuild(t, db, "200")
+	first, build := backUp("updated, not started")
+	if build != "100" {
+		t.Errorf("a backup before the updated server started records build %q, want 100", build)
+	}
+	run()
+	if _, build = backUp("played on the update"); build != "200" {
+		t.Errorf("a backup after the updated server ran records build %q, want 200", build)
+	}
+	if job := runRestoreJob(t, rt, admin, first); job.Status != "succeeded" {
+		t.Fatalf("restore job = %+v", job)
+	}
+	if _, build = backUp("restored"); build != "100" {
+		t.Errorf("a backup of the restored world records build %q, want its archive's 100", build)
+	}
+}
+
+// TestAStartOnAnUnreadableBuildForgetsTheWorldsBuild asserts a start whose installed build is not
+// a build number records it as unknown instead of keeping the one before.
+func TestAStartOnAnUnreadableBuildForgetsTheWorldsBuild(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = ?`, seededInstanceID)
+	installBuild(t, w.db, "public-test")
+
+	rec := as(w.rt, w.admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/start", http.NoBody))
+	var accepted jobView
+	decodeInto(t, rec, &accepted)
+	if job := waitJob(t, w.rt, w.admin, accepted.JobID); job.Status != "succeeded" {
+		t.Fatalf("start job = %+v", job)
+	}
+	if got, err := w.db.WorldPlayed(t.Context(), seededInstanceID); err != nil || got.GameBuild != "" {
+		t.Errorf("the world's build = %q, %v, want unknown", got.GameBuild, err)
+	}
+}
+
+// TestABackupOfAnUnknownWorldVersionIsListedAsUnchecked asserts a world in a save format nothing
+// measured is still archived, and is listed as unchecked with that format as the reason.
+func TestABackupOfAnUnknownWorldVersionIsListedAsUnchecked(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	dir := filepath.Join(worldsDirOf(t, db), "worlds_local", seededWorldName)
+	writeWorldDir(t, dir, 7, "a later save format")
+	if err := os.WriteFile(filepath.Join(dir, "_main.7.ok"), []byte{43, 0, 0, 0}, 0o664); err != nil {
+		t.Fatal(err)
+	}
+
+	takeBackup(t, rt, admin)
+
+	item := listBackupsAs(t, rt, admin, "").Items[0]
+	reason, _ := item["world_unchecked"].(string)
+	if item["world_check"] != "unchecked" || !strings.Contains(reason, "43") {
+		t.Errorf("world_check = %v with reason %q, want unchecked naming version 43", item["world_check"], reason)
+	}
+}
+
+// TestSafetyCopiesAreListedAsUnchecked asserts the copy a restore takes first is listed as
+// unchecked with a reason, while a backup of a sound world is listed as passed.
+func TestSafetyCopiesAreListedAsUnchecked(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	id := takeBackup(t, w.rt, w.admin)
+	corruptTheWorld(t, w.db)
+	if job := runRestoreJob(t, w.rt, w.admin, id); job.Status != "succeeded" {
+		t.Fatalf("restore job = %+v", job)
+	}
+
+	want := map[string]string{store.TriggerManual: "passed", store.TriggerPreRestore: "unchecked"}
+	items := listBackupsAs(t, w.rt, w.admin, "").Items
+	if len(items) != len(want) {
+		t.Fatalf("catalogue holds %d archives, want %d", len(items), len(want))
+	}
+	for _, item := range items {
+		trigger, _ := item["trigger"].(string)
+		if item["world_check"] != want[trigger] {
+			t.Errorf("%s world_check = %v, want %s", trigger, item["world_check"], want[trigger])
+		}
+		if _, given := item["world_unchecked"].(string); given != (want[trigger] == "unchecked") {
+			t.Errorf("%s world_unchecked = %v", trigger, item["world_unchecked"])
+		}
+	}
+}
+
+// TestListBackupsExpectsAnUncheckedBackupToRemoveNoCheckedOne asserts that while backups of a kind
+// go unchecked, the list does not announce the removal of the last one whose world passed, which
+// the next backup would keep. A safety copy and the other kind say nothing about the next backup.
+func TestListBackupsExpectsAnUncheckedBackupToRemoveNoCheckedOne(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		consistent bool
+		unchecked  string
+		want       []string
+	}{
+		{"consistent backups go unchecked", true, "b-new", []string{"b-new"}},
+		{"best-effort backups go unchecked", false, "b-new", []string{"b-new"}},
+		{"only the safety copy is unchecked", true, "s-new", []string{"b-new", "b-passed"}},
+		{"only the other kind is unchecked", true, "other", []string{"b-new", "b-passed"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, root, admin, _ := backupsWorld(t)
+			seed(t, db, `UPDATE instances SET backup_keep_cold = 1, backup_keep_hot = 1 WHERE id = ?`, seededInstanceID)
+			now := time.Now().UTC()
+			seedArchive(t, db, root, "s-new", store.TriggerPreUpdate, true, now)
+			seedArchive(t, db, root, "other", store.TriggerManual, !tc.consistent, now.Add(-time.Hour))
+			seedArchive(t, db, root, "b-new", store.TriggerManual, tc.consistent, now.Add(-2*time.Hour))
+			seedArchive(t, db, root, "b-passed", store.TriggerManual, tc.consistent, now.Add(-3*time.Hour))
+			seed(t, db, `UPDATE backups SET world_unchecked = 'Version 43.' WHERE id = ?`, tc.unchecked)
+
+			rec := as(rt, admin, httptest.NewRequest(http.MethodGet, backupsPath, http.NoBody))
+			type removal struct {
+				ID string `json:"id"`
+			}
+			var page struct {
+				Consistent []removal `json:"removed_by_next_consistent"`
+				BestEffort []removal `json:"removed_by_next_best_effort"`
+			}
+			decodeInto(t, rec, &page)
+			removed := page.BestEffort
+			if tc.consistent {
+				removed = page.Consistent
+			}
+			got := make([]string, 0, len(removed))
+			for _, a := range removed {
+				got = append(got, a.ID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the next backup is said to remove %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

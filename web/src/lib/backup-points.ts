@@ -1,4 +1,4 @@
-import type { Backup, BackupRemoval } from '#lib/api/backups.js';
+import type { Backup, BackupRemoval, WorldCheck } from '#lib/api/backups.js';
 import { formatInstant } from '#lib/format.js';
 
 /** The archives an operator would recover from. Either is null when the list holds none. */
@@ -28,6 +28,20 @@ export function recoveryPoints(list: Backup[]): RecoveryPoints {
 		}
 	}
 	return { newest, newestConsistent };
+}
+
+const CHECK_LABEL: Record<WorldCheck, string> = {
+	passed: 'Checked',
+	attention: 'Needs a look',
+	unchecked: 'Not checked'
+};
+
+/** What the world check says about an archive, with why when nobody read its world. */
+export function worldCheckNote(archive: Pick<Backup, 'world_check' | 'world_unchecked'>): string {
+	const label = CHECK_LABEL[archive.world_check];
+	return archive.world_check === 'unchecked' && archive.world_unchecked
+		? `${label}: ${archive.world_unchecked}`
+		: label;
 }
 
 const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [

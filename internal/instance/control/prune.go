@@ -134,14 +134,26 @@ func (h *Pruner) Preview(ctx context.Context, inst *store.Instance) (*Retention,
 		return nil, err
 	}
 	policy := policyOf(inst)
-	with := func(fresh backup.Entry) []backup.Entry {
-		return backup.Prune(append([]backup.Entry{fresh}, catalogue...), policy)
+	after := func(consistent bool) []backup.Entry {
+		next := backup.Entry{Consistent: consistent, Unchecked: newestUnchecked(catalogue, consistent)}
+		return backup.Prune(append([]backup.Entry{next}, catalogue...), policy)
 	}
 	return &Retention{
 		Now:             backup.Prune(catalogue, policy),
-		AfterConsistent: with(backup.Entry{Consistent: true}),
-		AfterBestEffort: with(backup.Entry{}),
+		AfterConsistent: after(true),
+		AfterBestEffort: after(false),
 	}, nil
+}
+
+// newestUnchecked reports whether the newest backup of a kind in catalogue went unchecked, which is
+// what to expect of the next one. Snapshots are never checked and say nothing about it.
+func newestUnchecked(catalogue []backup.Entry, consistent bool) bool {
+	for _, e := range catalogue {
+		if !e.Snapshot && e.Consistent == consistent {
+			return e.Unchecked
+		}
+	}
+	return false
 }
 
 // policyOf is the retention policy stored on inst.
@@ -189,7 +201,7 @@ func pruneEntry(b *store.Backup) backup.Entry {
 	e := backup.Entry{
 		ID: b.ID, Path: b.Path, Consistent: b.Consistent,
 		Snapshot: store.SnapshotTrigger(b.Trigger),
-		Flagged:  len(b.WorldAttention) > 0,
+		Flagged:  len(b.WorldAttention) > 0, Unchecked: b.WorldUnchecked != "",
 	}
 	if b.ConfirmedAt != nil {
 		e.Confirmed = store.FormatTime(*b.ConfirmedAt)

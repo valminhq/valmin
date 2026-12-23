@@ -192,8 +192,9 @@ func TestRollbackRestoresAChosenWorldBackup(t *testing.T) {
 		t.Errorf("the replaced world records mods %q, want those recorded for it, the setup's %q",
 			replaced, saved.ModsFingerprint)
 	}
-	if got, err := db.WorldModsFingerprint(t.Context(), "inst-a"); err != nil || got != "other" {
-		t.Errorf("world mods after the rollback = %q, %v, want the restored backup's \"other\"", got, err)
+	if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.ModsFingerprint != "other" {
+		t.Errorf("world mods after the rollback = %q, %v, want the restored backup's \"other\"",
+			got.ModsFingerprint, err)
 	}
 }
 
@@ -258,8 +259,9 @@ func TestRollbackStopsARunningServerAndStartsItAgain(t *testing.T) {
 	if got := instAState(t, db); got != "running" {
 		t.Errorf("state = %q, want running", got)
 	}
-	if got, err := db.WorldModsFingerprint(t.Context(), "inst-a"); err != nil || got != saved.ModsFingerprint {
-		t.Errorf("world mods after the start = %q, %v, want the restored setup's %q", got, err, saved.ModsFingerprint)
+	if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.ModsFingerprint != saved.ModsFingerprint {
+		t.Errorf("world mods after the start = %q, %v, want the restored setup's %q",
+			got.ModsFingerprint, err, saved.ModsFingerprint)
 	}
 	var stops int
 	err := db.Reader.QueryRowContext(t.Context(),

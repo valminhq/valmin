@@ -133,7 +133,7 @@ func (r *Restorer) Run(inst *store.Instance, b *store.Backup) jobs.Runner {
 		jh.Progress(ctx, 100, "world restored")
 		return jobs.Outcome{
 			Status:   jobs.StatusSucceeded,
-			OnFinish: chainFinish(snapshot, finishRestore(inst.ID, r.restoredWorldMods(ctx, inst, b))),
+			OnFinish: chainFinish(snapshot, finishRestore(inst.ID, r.restoredWorld(ctx, inst, b))),
 		}
 	}
 }
@@ -163,24 +163,23 @@ func stageRestore(b *store.Backup, staged string) error {
 	return nil
 }
 
-// restoredWorldMods is the fingerprint of the mods b's world was played with, or of inst's
-// installed mods, which it will be played with, when b recorded none.
-func (r *Restorer) restoredWorldMods(ctx context.Context, inst *store.Instance, b *store.Backup) string {
-	if b.ModsFingerprint != "" {
-		return b.ModsFingerprint
+// restoredWorld is what b's world was last played with. Mods b did not record are taken to be
+// inst's installed ones, which the world will be played with.
+func (r *Restorer) restoredWorld(ctx context.Context, inst *store.Instance, b *store.Backup) store.WorldPlayed {
+	played := store.WorldPlayed{ModsFingerprint: b.ModsFingerprint, GameBuild: b.GameBuild}
+	if played.ModsFingerprint != "" {
+		return played
 	}
-	fingerprint, err := (&SetupState{DB: r.Worlds.DB}).ModsFingerprint(ctx, inst.ID)
-	if err != nil {
-		return ""
+	if fingerprint, err := (&SetupState{DB: r.Worlds.DB}).ModsFingerprint(ctx, inst.ID); err == nil {
+		played.ModsFingerprint = fingerprint
 	}
-	return fingerprint
+	return played
 }
 
-// finishRestore is the successful exit: `restoring` back to `stopped`, recording worldMods, the
-// restored archive's mods fingerprint, as the mods the world was last played with. The server is
-// not started, on this path or any other — the operator restarts it once they have looked at the
-// world that came back (12 §9.3).
-func finishRestore(instanceID, worldMods string) func(context.Context, *sql.Tx) error {
+// finishRestore is the successful exit: `restoring` back to `stopped`, recording played as what the
+// world that came back was last played with. The server is not started: the operator starts it once
+// they have looked at that world.
+func finishRestore(instanceID string, played store.WorldPlayed) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		ok, err := instance.SetStateTx(ctx, tx, instanceID, instance.StateRestoring, instance.StateStopped)
 		if err != nil {
@@ -189,7 +188,7 @@ func finishRestore(instanceID, worldMods string) func(context.Context, *sql.Tx) 
 		if !ok {
 			return fmt.Errorf("finish restore for instance %s: not in restoring state", instanceID)
 		}
-		return store.TxSetWorldMods(ctx, tx, instanceID, worldMods)
+		return store.TxSetWorldPlayed(ctx, tx, instanceID, played)
 	}
 }
 

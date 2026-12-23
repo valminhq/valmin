@@ -432,15 +432,16 @@ setups and servers still work, so delete what you no longer need from the panel.
 nothing uses are often the largest thing on the disk. The refusal lifts as soon as enough
 space is free, without a restart.
 
-## A backup says attention required
+## A backup needs a look
 
 The [world check](operations.md#world-check) found something in the world when the backup was
 made. The backup is kept either way. Read what the box on **Backups** lists, then open the
 server's console and look at the log around the time of the backup:
 
 - A crash, an out-of-memory kill or a disk-full warning near the last save means the world
-  was probably written short. Stop the server and restore the newest backup without the
-  warning, which retention has kept for you.
+  was probably written short. Stop the server and restore the newest backup without a warning
+  from before the warnings began. A later one without a warning may be an unchecked safety copy
+  of the damaged world.
 - A mod or console command that deleted or reset zones, or a world swapped by hand, explains a
   smaller world. Choose **Acknowledge** on the backup so later backups compare against it.
 

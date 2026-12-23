@@ -534,7 +534,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/operation/resume`        | Continue an interrupted operation; returns a job.                     |
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
 | `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
-| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes` and `world_attention`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
+| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes`, `world_attention` and `world_check`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
 | `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. A stopped server with no world on disk is `409 invalid_state`. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
@@ -1859,12 +1859,17 @@ only for servers an enabled `mod_updates` rule covers, so without a rule it neve
 
 `backup_attention` opens when a server's newest archive other than a snapshot, counting an
 archive from its `confirmed_at`, was flagged by the [world check](operations.md#world-check),
-and resolves when a newer archive passes, an archive that passed is found still holding the
-world, or the flagged one is acknowledged. In the backup catalog, `world_bytes` is the size of the world
+and resolves when a newer archive has no findings, an archive without findings is found still
+holding the world, or the flagged one is acknowledged or gone. A newer archive that is `unchecked`
+does not resolve it for a flagged one that was checked, so the flagged archive need not be the
+newest. In the backup catalog, `world_bytes` is the size of the world
 inside the archive (`null` when never measured) and `world_attention` is a list of
 `{code, message}` findings, empty when there are none. The codes are `world_shrunk`,
 `db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing` and
 `db2_damaged`; `message` is written for people. A finding never refuses an archive.
+`world_check` sums it up: `attention` while there are findings, `unchecked` when the world's files
+were not read, otherwise `passed`. `world_unchecked` says in a few words why they were not read
+and is `null` when they were; it stays set beside findings of an archive that has both.
 `kept_for_setup` is `true` while a saved setup links the archive, which keeps it out of
 retention and makes deleting it `409 invalid_state`; `linked_setups` lists those setups as
 `{id, name}` for a caller with `setups.manage` and is absent otherwise.
@@ -1878,8 +1883,9 @@ this archive's files, by name and content, and kept this archive instead of reco
 one; `null` until one did. Such a job writes no catalog entry and removes its own file; a
 backup job's `message` says the world is unchanged since that backup. Only a consistent archive
 is kept, only in place of a consistent one, and only while its file still matches its `sha256`;
-a backup the world check checks keeps only an archive that was checked, and a snapshot keeps any
-consistent one.
+a backup keeps only an archive whose `world_bytes` was measured, and a snapshot keeps any
+consistent one. When the kept archive was `unchecked` and the new one was checked, the kept one
+takes the new result.
 
 Each rule sends its own message: a destination named by rules of different kinds, such as
 `job_failed` and `backup_failed`, gets one from each. A destination named by several rules of

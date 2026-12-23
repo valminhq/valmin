@@ -19,8 +19,10 @@ type Entry struct {
 	Snapshot bool
 	// Pinned archives are linked to saved setups. Retention neither counts nor removes them.
 	Pinned bool
-	// Flagged archives hold a world the world check asked the operator to look at.
-	Flagged bool
+	// Flagged archives hold a world the world check asked the operator to look at. Unchecked ones
+	// hold a world whose files it did not read. An archive can be both.
+	Flagged   bool
+	Unchecked bool
 	// Confirmed is when a later archive last found this one still holding its world, as the
 	// catalogue read it, "" for never. A deletion applies only while the catalogue still says so.
 	Confirmed string
@@ -41,7 +43,7 @@ type Policy struct {
 // cheap hot copies, or the snapshots restores and updates take, evict the quiesced archives
 // the operator chose to keep.
 //
-// The newest unflagged cold and hot archive is kept even past its class's limit: a world that
+// Each of the cold and hot classes also keeps its LastGood archives past its limit: a world that
 // broke and keeps being archived must not push out the last archive whose world passed.
 func Prune(archives []Entry, policy Policy) []Entry {
 	var doomed []Entry
@@ -57,10 +59,7 @@ func Prune(archives []Entry, policy Policy) []Entry {
 		case !a.Consistent:
 			class, limit = &hot, policy.KeepHot
 		}
-		lastGood := !a.Snapshot && !a.Flagged && !class.sawUnflagged
-		if lastGood {
-			class.sawUnflagged = true
-		}
+		lastGood := !a.Snapshot && class.good.Keeps(ResultOf(a.Flagged, a.Unchecked))
 		if limit <= 0 {
 			continue
 		}
@@ -77,8 +76,28 @@ func Prune(archives []Entry, policy Policy) []Entry {
 
 // classCount is one retention class's tally during a Prune walk.
 type classCount struct {
-	kept         int
-	sawUnflagged bool
+	kept int
+	good LastGood
+}
+
+// LastGood finds the archives of one retention class worth keeping past its limit: the newest one
+// without a warning, and the newest whose world passed, which outlasts a run of archives nothing
+// could check. The zero value is ready to use.
+type LastGood struct {
+	sawUnflagged, sawPassed bool
+}
+
+// Keeps reports whether the next archive, whose world check says result, is one of them. Archives
+// are given newest first.
+func (g *LastGood) Keeps(result CheckResult) bool {
+	if result == CheckAttention {
+		return false
+	}
+	passed := result == CheckPassed
+	keeps := !g.sawUnflagged || passed && !g.sawPassed
+	g.sawUnflagged = true
+	g.sawPassed = g.sawPassed || passed
+	return keeps
 }
 
 // Remove unlinks one pruned archive. An already-absent file is not an error: the row is what

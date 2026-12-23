@@ -136,6 +136,8 @@
             "message": "x"
           }
         ],
+        "world_check": "x",
+        "world_unchecked": "x",
         "kept_for_setup": true,
         "linked_setups": [
           {
@@ -165,6 +167,8 @@
         "prunes_next": false,
         "world_bytes": null,
         "world_attention": [],
+        "world_check": "passed",
+        "world_unchecked": null,
         "kept_for_setup": false,
         "mods_match_current": null
       }

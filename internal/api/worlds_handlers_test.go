@@ -888,6 +888,36 @@ func writeWorldDir(t *testing.T, dir string, gen int, data string) {
 	}
 }
 
+// TestAnUnplayedWorldHasNoGameBuild asserts that importing over the server's world and deleting it
+// each forget the build it was played with, since no build the panel knows played the next one.
+func TestAnUnplayedWorldHasNoGameBuild(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	seedExistingWorld(t, db)
+	for _, step := range []struct {
+		name string
+		req  *http.Request
+	}{
+		{"import", uploadRequest(t, importPath, map[string][]byte{
+			"Uploaded.db":  dbBytes(),
+			"Uploaded.fwl": fwlBytes(37, "Uploaded"),
+		})},
+		{"delete", httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a/worlds/World", http.NoBody)},
+	} {
+		seed(t, db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+		rec := as(rt, admin, step.req)
+		var accepted jobView
+		decodeInto(t, rec, &accepted)
+		if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
+			t.Fatalf("%s job = %+v", step.name, job)
+		}
+		if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.GameBuild != "" {
+			t.Errorf("after the %s the world's build = %q, %v, want unknown", step.name, got.GameBuild, err)
+		}
+	}
+}
+
 // TestWorldJobsWriteAnAuditEntryNamingTheWorld asserts that an import, a restore from disk and a
 // delete each record the world they were about, linked to the job they started.
 func TestWorldJobsWriteAnAuditEntryNamingTheWorld(t *testing.T) {

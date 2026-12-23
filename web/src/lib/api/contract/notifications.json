@@ -14,7 +14,7 @@
   "rule_kinds": {
     "backup_attention": {
       "template": "**Backup:** {backup}\n**Found:** {findings}\n**What to do:** {what_to_do}",
-      "headline": "The newest backup's world needs a look",
+      "headline": "A backup's world needs a look",
       "accent": "#D83C3E",
       "condition": true,
       "host_wide": false

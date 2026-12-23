@@ -207,7 +207,7 @@ var sentences = map[alerts.Kind]string{
 	alerts.KindUpdateAvailable: "A game update is available",
 	alerts.KindInstanceError:   "The server needs a check after a failure",
 	alerts.KindCrashLoop:       "The server keeps crashing",
-	alerts.KindBackupAttention: "The newest backup's world needs a look",
+	alerts.KindBackupAttention: "A backup's world needs a look",
 	alerts.KindModsFailed:      "Mods failed to load",
 	alerts.KindModUpdates:      "Mod updates are available",
 }
@@ -295,8 +295,8 @@ func conditionDetail(c *store.AlertCondition, edge string, loc *time.Location) [
 			{Key: "findings", Name: "Found", Value: d[alerts.DetailReason]},
 		}
 		next = "Check the server log around the time of that backup. If the world is damaged, " +
-			"restore the newest backup without a warning; if the change was intended, " +
-			"acknowledge the warning on the Backups page."
+			"restore the newest backup without a warning from before the warnings began; " +
+			"if the change was intended, acknowledge the warning on the Backups page."
 	case alerts.KindModsFailed.String(), alerts.KindModUpdates.String():
 		fields, next = modDetail(c.Kind, d)
 	}

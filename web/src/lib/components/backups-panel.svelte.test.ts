@@ -501,6 +501,24 @@ describe('the backups panel', () => {
 			await vi.waitFor(() => expect(points.textContent).toContain('5 hours ago'));
 		});
 
+		// The consistent one it recommends may be the one whose world needs a look.
+		it('says what the world check found on each recovery point', async () => {
+			await open([actions.backupsList], {
+				archives: [
+					backup({ id: 'hot', consistent: false }),
+					backup({
+						id: 'cold',
+						created_at: '2026-09-19T12:00:00Z',
+						world_attention: [{ code: 'chunk_missing', message: 'a chunk' }]
+					})
+				]
+			});
+
+			const points = screen.getByTestId('recovery-points');
+			expect(points.textContent).toContain('copied while running · Checked');
+			expect(points.textContent).toContain('Consistent · Needs a look');
+		});
+
 		// The first row says the same, so a summary would repeat it.
 		it('shows no summary when the newest backup is consistent', async () => {
 			await open([actions.backupsList], {
@@ -607,7 +625,7 @@ describe('the backups panel', () => {
 			() => new Response(null, { status: 204 })
 		);
 
-		expect(screen.getAllByText('Attention required')).toHaveLength(1);
+		expect(screen.getAllByText('Needs a look')).toHaveLength(1);
 		expect(screen.getByText(/under half of the 17\.2 MiB/)).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Open the console' }).getAttribute('href')).toContain(
 			'#console'
@@ -620,12 +638,28 @@ describe('the backups panel', () => {
 		);
 	});
 
+	it('says on each row whether the world was checked, and why not', async () => {
+		await open([actions.backupsList], {
+			archives: [
+				backup({ id: 'passed' }),
+				backup({ id: 'copy', world_check: 'unchecked', world_unchecked: 'safety copy' }),
+				backup({ id: 'flagged', world_attention: [{ code: 'chunk_missing', message: 'a chunk' }] })
+			]
+		});
+
+		expect(screen.getAllByTestId('world-check').map((el) => el.textContent)).toEqual([
+			'Checked',
+			'Not checked: safety copy'
+		]);
+		expect(screen.getAllByText('Needs a look')).toHaveLength(1);
+	});
+
 	it('leaves acknowledging to whoever may restore', async () => {
 		await open([actions.backupsList], {
 			archives: [backup({ world_attention: [{ code: 'chunk_missing', message: 'a chunk' }] })]
 		});
 
-		expect(screen.getByText('Attention required')).toBeTruthy();
+		expect(screen.getByText('Needs a look')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
 	});
 

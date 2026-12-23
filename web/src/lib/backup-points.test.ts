@@ -5,7 +5,8 @@ import {
 	missingRestore,
 	pickTwo,
 	recoveryPoints,
-	removalNote
+	removalNote,
+	worldCheckNote
 } from '#lib/backup-points.js';
 import { formatInstant } from '#lib/format.js';
 import { backup } from '#lib/testing/daemon.js';
@@ -23,6 +24,17 @@ function archive(id: string, createdAt: string, consistent: boolean): Backup {
 		world_bytes: null
 	});
 }
+
+describe('worldCheckNote', () => {
+	it.each([
+		['passed', null, 'Checked'],
+		['attention', 'safety copy', 'Needs a look'],
+		['unchecked', 'safety copy', 'Not checked: safety copy'],
+		['unchecked', null, 'Not checked']
+	] as const)('reads %s because %s as %s', (world_check, world_unchecked, want) => {
+		expect(worldCheckNote({ world_check, world_unchecked })).toBe(want);
+	});
+});
 
 describe('recoveryPoints', () => {
 	const cases: {

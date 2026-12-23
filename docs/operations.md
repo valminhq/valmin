@@ -25,7 +25,8 @@ mod history version keeps is marked **Kept with a version**; for those who may s
 history it links to the version, or to Mod history when several keep it. Which mods the world
 was played with is told when you restore it.
 Below the archive size is the size of the world inside it, and an archive whose world needs
-a look carries an **Attention required** box (see [World check](#world-check)). Each row has
+a look carries a **Needs a look** box. Under **Consistent** or **Best-effort**, every other row
+says **Checked** or **Not checked** with the reason (see [World check](#world-check)). Each row has
 **Restore**, then icon buttons for the rest, each named on hover and to a screen reader.
 **Download** saves an archive to your computer, and **Delete** (the bin) removes it after you
 type the server's name; a backup a mod history version keeps says so on its row, and its
@@ -43,8 +44,8 @@ a scheduled backup of a stopped server, a backup after a stop that already backe
 snapshot before a mod update with no play since the last backup, or a second restore without
 playing in between usually find. Only a consistent backup is kept in place of a new one, and
 only by a consistent one: **Back up without stopping** always records its own copy. The
-buttons above, schedules and stops keep only an earlier backup whose world was checked the
-same way, never a snapshot; a snapshot may keep any consistent backup. The earlier backup's
+buttons above, schedules and stops keep only an earlier backup made by one of them, never a
+snapshot; a snapshot may keep any consistent backup. The earlier backup's
 archive is read first, and if it is missing or no longer matches what was recorded, the new
 archive is recorded instead. The kept backup
 records the mods its world was saved with; when they differ from the server's, restoring it,
@@ -53,7 +54,7 @@ are never matched.
 
 When the freshest backup, counting one found still holding the world, is consistent and heads
 the history, its row says everything. Otherwise **Newest backup** and **Newest consistent
-backup** above the buttons give the time and age of each, so you can see what you could rely on. A backup found still holding the world counts from that moment and
+backup** above the buttons give the time, age and world check of each, so you can see what you could rely on. A backup found still holding the world counts from that moment and
 says when. When none of the loaded backups is consistent, an amber warning says so. While older
 backups remain unloaded it reads **None among the backups loaded so far**, so use **Load older
 backups** to look further.
@@ -102,9 +103,18 @@ another machine.
 
 A world is usually lost when the server dies or the disk fills while it is saving, and the
 world is left cut short. A schedule then keeps archiving the broken world, and retention would
-push the good archives out. To catch this, every backup is checked when it is made. A check
-never refuses or deletes a backup: it marks it **Attention required**, lists what it found,
-writes the same to the job log, and raises the **Backup needs a look** alert
+push the good archives out. To catch this, Valmin opens every backup it makes, apart from
+safety copies, and checks the world inside. The result shows on the backup's row:
+
+| Result | Meaning |
+|---|---|
+| **Checked** | The world's files were read and nothing looked wrong, or you acknowledged the warning. |
+| **Needs a look** | Something looked wrong; the box says what. |
+| **Not checked** | The world's files were not read, for the reason given: a safety copy, a backup made without a check (a clone's first one, or one older than the check), or a world version this Valmin does not know. |
+
+**Checked** is not a promise that nothing is missing: a check cannot tell that one house is gone.
+A check never refuses or deletes a backup. When it finds something it marks the backup, writes
+the same to the job log, and raises the **Backup needs a look** alert
 ([notifications](usage.md#get-notified)). Check the server log around that time, then decide.
 
 What the check looks for:
@@ -118,8 +128,12 @@ What the check looks for:
 - For Valheim 1.0 worlds: the newest save is missing one of its `_main.<n>` files, those files
   disagree on the world version, a chunk the save's index lists is missing, empty or not the
   one indexed, or the compressed world data in `_main.<n>.db2` is cut short or corrupt. These
-  checks run for the world versions whose layout has been measured, 41 and 42; for any other
-  version the job log says the files were not checked.
+  checks run for the world versions whose layout has been measured, 41 and 42. A game update that
+  brings another version leaves new backups **Not checked** until you run a Valmin that knows it;
+  their size is still compared. Backups made before that stay **Not checked**, unless a later
+  backup finds the world unchanged and keeps one of them, which then takes the new result.
+  A backup made before this result was shown reads **Checked** unless nothing was measured, so
+  one of a newer version made back then reads so too.
 
 Restoring, importing, updating mods and running a world tool each take a snapshot first, and
 the size comparison starts again after a snapshot, even one that kept an earlier backup of the
@@ -127,15 +141,23 @@ same world in its place, so these deliberate changes are not flagged. Snapshots 
 not checked. An earlier backup a later one found still holding the world counts as the newest
 for the comparison and for the alert, from that moment.
 
-While archives are flagged, retention keeps the newest **consistent** and the newest
-**best-effort** backup that passed the check, even past the counts, so a broken world archived
-every day cannot push out the last backup worth restoring. The same applies to
-[off-host copies](remote-backups.md).
+For each kind, **consistent** and **best-effort**, retention keeps the newest backup without a
+warning and the newest that is **Checked**, even past the counts. They are usually the same one.
+So neither a broken world archived every day nor a run of backups nothing could check can push
+out the last backup worth restoring. The same applies to [off-host copies](remote-backups.md).
 
-If the world is damaged, restore the newest backup without the warning. If the change was
-intended, choose **Acknowledge** on the flagged backup (needs `backups.restore`): its warning
-clears, later backups are compared against it, and the older backup is no longer kept past the
-count.
+If the world is damaged, restore the newest backup without a warning from before the warnings
+began. A later one without a warning may hold the same damage: every mod update takes a safety
+copy, and those are not checked.
+
+If the change was intended, choose **Acknowledge** on the flagged backup (needs
+`backups.restore`): its warning clears and later backups are compared against it. If it then reads **Checked**, the older backup
+is no longer kept past the count.
+
+The alert closes when a later backup without a warning is made, when you acknowledge the flagged
+one, or when that one is deleted. A backup that is **Not checked** does not close it for one that
+was checked, so the alert can name a backup that is no longer the newest. Retention can still
+remove the flagged backup after enough newer ones, which closes the alert too.
 
 ### Compare two backups
 
@@ -294,8 +316,8 @@ files leaves it waiting. The update's job log names each setup it links.
 
 You can also link a consistent backup from the same server, or, on a stopped server, choose
 **Back up the world now** to take one while the setup is saved and link it. That backup is consistent, since the server is
-stopped, and is checked like **Stop and back up**: its world size and any **Attention required**
-findings show on **Backups**. If the archive fails its check, or the data root is below its
+stopped, and is checked like **Stop and back up**: its world size and what the check found
+show on **Backups**. If the archive fails its check, or the data root is below its
 free-space floor, the save fails and keeps nothing; save again without the backup if you need
 the setup anyway. A server whose world was never saved gets no backup, and the save job
 says so when it finishes. Linked backups do not count toward retention and cannot be

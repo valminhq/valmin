@@ -75,10 +75,10 @@ func (c *Cloner) executeClone(ctx context.Context, jh *jobs.Handle, run *CloneRu
 	if out != nil {
 		return *out
 	}
-	worldMods := ""
+	var played store.WorldPlayed
 	if worldPresent {
 		var err error
-		if worldMods, err = c.DB.WorldModsFingerprint(ctx, run.Source.ID); err != nil {
+		if played, err = c.DB.WorldPlayed(ctx, run.Source.ID); err != nil {
 			return cloneFailed(run.Destination.ID, err)
 		}
 	}
@@ -93,7 +93,7 @@ func (c *Cloner) executeClone(ctx context.Context, jh *jobs.Handle, run *CloneRu
 	jh.Progress(ctx, 100, "clone ready")
 	return jobs.Outcome{
 		Status:   jobs.StatusSucceeded,
-		OnFinish: finishClone(run, mods, archiveResult, worldPresent, worldMods, containerID, buildID),
+		OnFinish: finishClone(run, mods, archiveResult, worldPresent, played, containerID, buildID),
 	}
 }
 
@@ -219,7 +219,7 @@ func (c *Cloner) createCloneContainer(
 
 func finishClone(
 	run *CloneRun, mods []store.InstanceMod, archiveResult backup.Result, worldPresent bool,
-	worldMods, containerID, buildID string,
+	played store.WorldPlayed, containerID, buildID string,
 ) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if err := instance.FinishProvisioningTx(ctx, tx, run.Destination.ID,
@@ -242,7 +242,7 @@ func finishClone(
 		if !worldPresent {
 			return nil
 		}
-		if err := store.TxSetWorldMods(ctx, tx, run.Destination.ID, worldMods); err != nil {
+		if err := store.TxSetWorldPlayed(ctx, tx, run.Destination.ID, played); err != nil {
 			return err
 		}
 		if err := store.TxCreateBackup(ctx, tx, &store.Backup{

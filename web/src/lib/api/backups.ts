@@ -30,6 +30,9 @@ export interface Backup {
 	/** What the world check asks the operator to look at; empty when nothing. The daemon writes
 	 * the messages, so the SPA holds no knowledge of world files. */
 	world_attention: WorldAttention[];
+	world_check: WorldCheck;
+	/** Why nobody read the world files, in a few words; null when they were read. */
+	world_unchecked: string | null;
 	/** True while a saved setup links the archive, which keeps it out of retention and blocks
 	 * deleting it. */
 	kept_for_setup: boolean;
@@ -54,6 +57,10 @@ export interface BackupList extends Page<Backup> {
 	removed_by_next_consistent: BackupRemoval[];
 	removed_by_next_best_effort: BackupRemoval[];
 }
+
+/** What the world check says about an archive: nothing to look at, findings nobody acknowledged
+ * yet, or world files nobody read. */
+export type WorldCheck = 'passed' | 'attention' | 'unchecked';
 
 /** One finding of the world check. A finding flags an archive; it never refuses one. */
 export interface WorldAttention {

@@ -42,6 +42,31 @@ type Attention struct {
 	Message string        `json:"message"`
 }
 
+// CheckResult is what the world check says about one archive. Results are published in the API, so
+// one is never renamed.
+type CheckResult string
+
+const (
+	// CheckPassed is an archive whose world files were read and raised nothing.
+	CheckPassed CheckResult = "passed"
+	// CheckAttention is an archive with findings the operator has not acknowledged.
+	CheckAttention CheckResult = "attention"
+	// CheckUnchecked is an archive whose world files were not read.
+	CheckUnchecked CheckResult = "unchecked"
+)
+
+// ResultOf is the check result of an archive that has findings when flagged is set and whose world
+// files were not read when unchecked is. Findings outrank files nobody read.
+func ResultOf(flagged, unchecked bool) CheckResult {
+	switch {
+	case flagged:
+		return CheckAttention
+	case unchecked:
+		return CheckUnchecked
+	}
+	return CheckPassed
+}
+
 // checkedVersions are the 1.0 world versions whose file layouts were measured. Content checks
 // run only for these, since a later version may lay its files out differently.
 var checkedVersions = []uint32{41, 42}
@@ -252,7 +277,7 @@ func (d *worldDir) attention() (found []Attention, unchecked string) {
 
 	version, ok := gen.version()
 	if ok && !slices.Contains(checkedVersions, version) {
-		return nil, fmt.Sprintf("world version %d has not been measured, so the save's files were not checked", version)
+		return nil, fmt.Sprintf("this Valmin does not know world version %d", version)
 	}
 
 	var missing []string

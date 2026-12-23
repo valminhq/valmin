@@ -48,6 +48,8 @@ every server gets its own copy.
   game's own rolling saves, or reset a world.
 - Make consistent or best-effort backups, on demand, on every restart or on a
   schedule, with separate retention for each kind.
+- See on each backup whether the world inside was checked for damage. The last backup that
+  passed is kept however many damaged ones follow.
 - Restore, download and delete backups, and copy them off the host over WebDAV or
   rclone (Google Drive, S3, OneDrive and others).
 - Save a named setup of mods, configuration and settings, and roll back to it later.

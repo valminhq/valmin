@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -167,8 +168,8 @@ func TestTxRecordArchiveKeepsTheBackupHoldingTheWorld(t *testing.T) {
 }
 
 // TestTxRecordArchiveKeptBySnapshotRestartsTheWorldCheck asserts a snapshot that keeps an
-// existing backup fills in its unknown mods and restarts the world comparison, leaving that
-// backup out of it, while a later backup that keeps it again brings it back as the baseline.
+// existing backup fills in its unknown mods and game build and restarts the world comparison,
+// leaving that backup out of it, while a later backup that keeps it again brings it back as the baseline.
 func TestTxRecordArchiveKeptBySnapshotRestartsTheWorldCheck(t *testing.T) {
 	t.Parallel()
 	db := open(t)
@@ -176,7 +177,8 @@ func TestTxRecordArchiveKeptBySnapshotRestartsTheWorldCheck(t *testing.T) {
 	if err := db.CreateBackup(t.Context(), heldArchive("old", TriggerManual, false)); err != nil {
 		t.Fatal(err)
 	}
-	exec(t, db.Writer, `UPDATE instances SET world_mods_fingerprint = 'played' WHERE id = 'i1'`)
+	exec(t, db.Writer, `UPDATE instances SET world_mods_fingerprint = 'played', world_game_build = '100'
+		WHERE id = 'i1'`)
 	if _, _, ok, err := db.WorldBaseline(t.Context(), "i1", "Builders"); err != nil || !ok {
 		t.Fatalf("WorldBaseline before the snapshot = %v, %v, want the existing backup", ok, err)
 	}
@@ -192,11 +194,18 @@ func TestTxRecordArchiveKeptBySnapshotRestartsTheWorldCheck(t *testing.T) {
 	if old.ModsFingerprint != "played" {
 		t.Errorf("kept backup records mods %q, want the world's \"played\"", old.ModsFingerprint)
 	}
+	if old.GameBuild != "100" {
+		t.Errorf("kept backup records build %q, want the world's 100", old.GameBuild)
+	}
 	if _, _, ok, err := db.WorldBaseline(t.Context(), "i1", "Builders"); err != nil || ok {
 		t.Errorf("WorldBaseline after the snapshot = %v, %v, want none", ok, err)
 	}
+	exec(t, db.Writer, `UPDATE instances SET world_game_build = '200' WHERE id = 'i1'`)
 	if got := recordArchive(t, db, heldArchive("next", TriggerScheduled, false)); got != "old" {
 		t.Fatalf("TxRecordArchive kept %q, want old", got)
+	}
+	if old, err = db.BackupByID(t.Context(), "i1", "old"); err != nil || old.GameBuild != "100" {
+		t.Errorf("a backup kept again = %+v, %v, want the build it recorded, 100", old, err)
 	}
 	if _, _, ok, err := db.WorldBaseline(t.Context(), "i1", "Builders"); err != nil || !ok {
 		t.Errorf("WorldBaseline once a backup found the world current again = %v, %v, want old", ok, err)
@@ -476,6 +485,220 @@ func TestCreateBackupRecordsTheWorldsMods(t *testing.T) {
 		}
 		if b.ModsFingerprint != want {
 			t.Errorf("backup %s records mods %q, want %q", id, b.ModsFingerprint, want)
+		}
+	}
+}
+
+// TestCreateBackupSaysWhyAWorldWasNotChecked asserts an archive nothing measured is recorded as
+// unchecked with a reason whatever its trigger, and a measured one as what its check found.
+func TestCreateBackupSaysWhyAWorldWasNotChecked(t *testing.T) {
+	t.Parallel()
+	size := int64(1000)
+	for _, tc := range []struct {
+		name       string
+		trigger    string
+		worldBytes *int64
+		unchecked  string
+		attention  []backup.Attention
+		want       backup.CheckResult
+		reason     string
+	}{
+		{"a pre-restore copy", TriggerPreRestore, nil, "", nil, backup.CheckUnchecked, "safety copy"},
+		{"a pre-update copy", TriggerPreUpdate, nil, "", nil, backup.CheckUnchecked, "safety copy"},
+		{"a pre-import copy", TriggerPreImport, nil, "", nil, backup.CheckUnchecked, "safety copy"},
+		{"a clone's first backup", TriggerManual, nil, "", nil, backup.CheckUnchecked, "made without a check"},
+		{"an unknown format", TriggerScheduled, &size, "Version 43.", nil, backup.CheckUnchecked, "Version 43."},
+		{"a checked world", TriggerScheduled, &size, "", nil, backup.CheckPassed, ""},
+		{
+			"a finding in an unknown format", TriggerScheduled, &size, "Version 43.",
+			[]backup.Attention{damaged},
+			backup.CheckAttention, "Version 43.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "i1", 2456)
+			b := heldArchive("b1", tc.trigger, true)
+			b.WorldBytes, b.WorldUnchecked, b.WorldAttention = tc.worldBytes, tc.unchecked, tc.attention
+			if err := db.CreateBackup(t.Context(), b); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := db.BackupByID(t.Context(), "i1", "b1")
+			if err != nil || got == nil {
+				t.Fatalf("BackupByID = %+v, %v", got, err)
+			}
+			if got.WorldCheck() != tc.want || got.WorldUnchecked != tc.reason {
+				t.Errorf("read back as %s because %q, want %s because %q",
+					got.WorldCheck(), got.WorldUnchecked, tc.want, tc.reason)
+			}
+		})
+	}
+}
+
+// TestTxRecordArchiveGivesTheKeptBackupItsCheck asserts a checked archive of an unchanged world
+// hands its result to the unchecked backup kept in its place, and to that backup's remote copy.
+// A finding the kept backup already carries stays, and any other kept backup keeps the result it
+// has, so an acknowledged finding does not return.
+func TestTxRecordArchiveGivesTheKeptBackupItsCheck(t *testing.T) {
+	t.Parallel()
+	const reason = "Version 43."
+	for _, tc := range []struct {
+		name               string
+		held, fresh        string
+		heldAttention      []backup.Attention
+		freshAttention     []backup.Attention
+		want               backup.CheckResult
+		flagged, unchecked bool
+	}{
+		{"a pass", reason, "", nil, nil, backup.CheckPassed, false, false},
+		{"a finding", reason, "", nil, []backup.Attention{damaged}, backup.CheckAttention, true, false},
+		{
+			"a pass on a backup with a finding", reason, "",
+			[]backup.Attention{damaged},
+			nil, backup.CheckAttention, true, false,
+		},
+		{"another unchecked archive", reason, "Version 44.", nil, nil, backup.CheckUnchecked, false, true},
+		{
+			"a finding on a backup already checked", "", "",
+			nil,
+			[]backup.Attention{damaged},
+			backup.CheckPassed, false, false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, instanceID := remoteBackupFixture(t)
+			held := heldArchive("old", TriggerScheduled, false)
+			held.InstanceID, held.WorldUnchecked, held.WorldAttention = instanceID, tc.held, tc.heldAttention
+			if err := db.CreateBackup(t.Context(), held); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.QueueRemoteCopy(t.Context(), instanceID, "old", nil); err != nil {
+				t.Fatal(err)
+			}
+			fresh := heldArchive("new", TriggerScheduled, false)
+			fresh.InstanceID, fresh.WorldUnchecked, fresh.WorldAttention = instanceID, tc.fresh, tc.freshAttention
+
+			if got := recordArchive(t, db, fresh); got != "old" {
+				t.Fatalf("TxRecordArchive kept %q, want old", got)
+			}
+			got, err := db.BackupByID(t.Context(), instanceID, "old")
+			if err != nil || got == nil {
+				t.Fatalf("BackupByID = %+v, %v", got, err)
+			}
+			if got.WorldCheck() != tc.want {
+				t.Errorf("the kept backup reads %s, want %s", got.WorldCheck(), tc.want)
+			}
+			copies, err := db.ListRemoteCopies(t.Context(), instanceID, "", "", 10)
+			if err != nil || len(copies) != 1 {
+				t.Fatalf("remote copies = %+v, %v, want one", copies, err)
+			}
+			if c := copies[0]; c.WorldFlagged != tc.flagged || c.WorldUnchecked != tc.unchecked {
+				t.Errorf("the copy reads flagged %v unchecked %v, want %v and %v",
+					c.WorldFlagged, c.WorldUnchecked, tc.flagged, tc.unchecked)
+			}
+		})
+	}
+}
+
+// TestFlaggedLatestIsNotClearedByAnUncheckedArchive asserts a later archive clears a flagged one
+// only when its own check says at least as much, and that the newest flagged one is reported.
+func TestFlaggedLatestIsNotClearedByAnUncheckedArchive(t *testing.T) {
+	t.Parallel()
+	type archive struct{ flagged, unchecked bool }
+	flagged, unread, passed := archive{flagged: true}, archive{unchecked: true}, archive{}
+	flaggedUnread := archive{flagged: true, unchecked: true}
+	for _, tc := range []struct {
+		name     string
+		archives []archive
+		want     string
+	}{
+		{"an unchecked archive leaves it", []archive{flagged, unread}, "b0"},
+		{"several unchecked archives leave it", []archive{flagged, unread, unread}, "b0"},
+		{"a passing archive clears it", []archive{flagged, unread, passed}, ""},
+		{"an unchecked archive clears an unchecked one", []archive{flaggedUnread, unread}, ""},
+		{"the newest of two is reported", []archive{flagged, flagged, unread}, "b1"},
+		{"the checked one outlasts the unchecked one", []archive{flagged, flaggedUnread, unread}, "b0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "i1", 2456)
+			for i, a := range tc.archives {
+				var found []backup.Attention
+				if a.flagged {
+					found = []backup.Attention{damaged}
+				}
+				id := "b" + strconv.Itoa(i)
+				seedArchive(t, db, id, TriggerScheduled, i, 1000, found...)
+				if a.unchecked {
+					exec(t, db.Writer, `UPDATE backups SET world_unchecked = 'Version 43.' WHERE id = ?`, id)
+				}
+			}
+
+			got, err := db.FlaggedLatest(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got["i1"].ID != tc.want {
+				t.Errorf("FlaggedLatest reports %q, want %q", got["i1"].ID, tc.want)
+			}
+		})
+	}
+}
+
+// TestCreateBackupRecordsTheWorldsGameBuild asserts a backup records the build its instance's world
+// was last played with, not the one now installed, and nothing while that is unknown.
+func TestCreateBackupRecordsTheWorldsGameBuild(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedInstance(t, db, "i1", 2456)
+	exec(t, db.Writer, `UPDATE instances SET game_build_id = '200' WHERE id = 'i1'`)
+	seedArchive(t, db, "unknown", TriggerManual, 0, 1000)
+	exec(t, db.Writer, `UPDATE instances SET world_game_build = '100' WHERE id = 'i1'`)
+	seedArchive(t, db, "played", TriggerManual, 1, 1000)
+
+	for id, want := range map[string]string{"unknown": "", "played": "100"} {
+		b, err := db.BackupByID(t.Context(), "i1", id)
+		if err != nil || b == nil {
+			t.Fatalf("BackupByID(%s) = %+v, %v", id, b, err)
+		}
+		if b.GameBuild != want {
+			t.Errorf("backup %s records build %q, want %q", id, b.GameBuild, want)
+		}
+	}
+}
+
+// TestMigrationSaysWhichOldBackupsWereNotChecked asserts the upgrade gives a reason to every
+// backup that was never measured and none to one that was.
+func TestMigrationSaysWhichOldBackupsWereNotChecked(t *testing.T) {
+	t.Parallel()
+	db := migrateTo(t, 62)
+	seedInstance(t, db, "i1", 2456)
+	for id, b := range map[string]struct {
+		trigger string
+		bytes   any
+	}{
+		"snapshot": {TriggerPreUpdate, nil}, "old": {TriggerManual, nil}, "checked": {TriggerScheduled, 1000},
+	} {
+		exec(t, db.Writer, `INSERT INTO backups (id, instance_id, path, size_bytes, sha256, world_name,
+			trigger, consistent, world_bytes, created_at) VALUES (?, 'i1', ?, 1, 'abc', 'Builders', ?, TRUE, ?, ?)`,
+			id, "/srv/"+id, b.trigger, b.bytes, Now())
+	}
+
+	applyVersion(t, db, 63)
+
+	for id, want := range map[string]string{
+		"snapshot": "safety copy", "old": "made without a check", "checked": "",
+	} {
+		b, err := db.BackupByID(t.Context(), "i1", id)
+		if err != nil || b == nil {
+			t.Fatalf("BackupByID(%s) = %+v, %v", id, b, err)
+		}
+		if b.WorldUnchecked != want {
+			t.Errorf("backup %s reads unchecked because %q, want %q", id, b.WorldUnchecked, want)
 		}
 	}
 }

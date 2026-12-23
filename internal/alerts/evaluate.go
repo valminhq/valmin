@@ -25,8 +25,8 @@ type Snapshot struct {
 	BackupSchedules []BackupSchedule
 	// LastBackups is each instance's newest consistent archive.
 	LastBackups map[string]time.Time
-	// FlaggedBackups is each instance's newest archive, other than a snapshot, when the world
-	// check flagged it.
+	// FlaggedBackups is each instance's flagged archive that no later one clears, as
+	// store.FlaggedLatest finds it.
 	FlaggedBackups map[string]store.Backup
 	// Incidents is each instance's observed stops on its own, newest first.
 	Incidents map[string][]store.Incident
@@ -212,7 +212,7 @@ func staleBackups(s *Snapshot, params func(Kind, string) Params) []Condition {
 	return out
 }
 
-// flaggedBackups reports each server whose newest archive needs a look, with what was found.
+// flaggedBackups reports each server with a backup that needs a look, with what was found.
 func flaggedBackups(s *Snapshot) []Condition {
 	out := make([]Condition, 0, len(s.FlaggedBackups))
 	for instanceID := range s.FlaggedBackups {

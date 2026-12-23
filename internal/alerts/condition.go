@@ -46,8 +46,8 @@ var (
 	// KindJobStuck is a job running longer than its threshold. It reports only; the lease is
 	// the engine's business (12 §6).
 	KindJobStuck = Kind{"job_stuck"}
-	// KindBackupAttention is a server whose newest archive the world check flagged. It clears
-	// once a newer archive passes or the operator acknowledges the flagged one.
+	// KindBackupAttention is a server with an archive the world check flagged and no later one
+	// cleared, as store.FlaggedLatest decides. Acknowledging or deleting that archive clears it too.
 	KindBackupAttention = Kind{"backup_attention"}
 	// KindModsFailed is a server whose latest boot could not load some of its mods. It clears on
 	// the next boot that loads them all.

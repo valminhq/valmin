@@ -240,12 +240,12 @@ func (b *Backupper) archiveAndVerify(
 		attention = append(attention, shrunk)
 	}
 	if found.Unchecked != "" {
-		jh.Log(found.Unchecked)
+		jh.Log("the world's files were not checked: " + found.Unchecked)
 	}
 	for _, a := range attention {
 		jh.Log("attention required, check the server log around this save: " + a.Message)
 	}
-	row.WorldBytes, row.WorldAttention = &found.WorldBytes, attention
+	row.WorldBytes, row.WorldAttention, row.WorldUnchecked = &found.WorldBytes, attention, found.Unchecked
 	return row, nil
 }
 

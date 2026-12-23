@@ -7,7 +7,13 @@
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { followWait } from '#lib/state/player-waits.svelte.js';
 	import { backups, type Backup, type BackupMode, type BackupRemoval } from '#lib/api/backups.js';
-	import { missingRestore, pickTwo, recoveryPoints, removalNote } from '#lib/backup-points.js';
+	import {
+		missingRestore,
+		pickTwo,
+		recoveryPoints,
+		removalNote,
+		worldCheckNote
+	} from '#lib/backup-points.js';
 	import { backupBusy, restoreBlocked as whyNoRestore } from '#lib/blocked.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -496,6 +502,12 @@
 											<Badge variant="warning-outline">Best-effort</Badge>
 										{:else}
 											<Badge variant="outline">Consistent</Badge>
+										{/if}
+										<!-- Findings have a box of their own below the row. -->
+										{#if archive.world_check !== 'attention'}
+											<span class="text-xs text-muted-foreground" data-testid="world-check"
+												>{worldCheckNote(archive)}</span
+											>
 										{/if}
 									</div>
 									<div class="grid justify-items-start gap-0.5">

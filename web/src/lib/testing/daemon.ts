@@ -204,6 +204,8 @@ export function backup(overrides: Partial<Backup> = {}): Backup {
 		prunes_next: false,
 		world_bytes: 2 * 1024 * 1024,
 		world_attention: [],
+		world_check: overrides.world_attention?.length ? 'attention' : 'passed',
+		world_unchecked: null,
 		kept_for_setup: false,
 		mods_match_current: null,
 		...overrides
