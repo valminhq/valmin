@@ -210,6 +210,7 @@ var sentences = map[alerts.Kind]string{
 	alerts.KindBackupAttention: "A backup's world needs a look",
 	alerts.KindModsFailed:      "Mods failed to load",
 	alerts.KindModUpdates:      "Mod updates are available",
+	alerts.KindSaveOverdue:     "No finished world save seen for too long",
 }
 
 // summarize is the headline of one alert edge. The server is named beside the headline rather
@@ -289,14 +290,8 @@ func conditionDetail(c *store.AlertCondition, edge string, loc *time.Location) [
 	case alerts.KindJobStuck.String():
 		fields = []notify.Field{{Key: "running", Name: "Running for", Value: formatDuration(d[alerts.DetailRunning])}}
 		next = "Check the job's progress in Valmin, and cancel it if it is not moving."
-	case alerts.KindBackupAttention.String():
-		fields = []notify.Field{
-			{Key: "backup", Name: "Backup", Value: formatTime(d[alerts.DetailBackup], loc)},
-			{Key: "findings", Name: "Found", Value: d[alerts.DetailReason]},
-		}
-		next = "Check the server log around the time of that backup. If the world is damaged, " +
-			"restore the newest backup without a warning from before the warnings began; " +
-			"if the change was intended, acknowledge the warning on the Backups page."
+	case alerts.KindBackupAttention.String(), alerts.KindSaveOverdue.String():
+		fields, next = worldDetail(c.Kind, d, loc)
 	case alerts.KindModsFailed.String(), alerts.KindModUpdates.String():
 		fields, next = modDetail(c.Kind, d)
 	}
@@ -319,6 +314,26 @@ func errorDetail(d map[string]string) (fields []notify.Field, next string) {
 		return fields, memoryAdvice(limit)
 	}
 	return fields, "Open the server in Valmin and choose Check this server."
+}
+
+// worldDetail is the fields and next step of a condition that puts a world at risk: a backup the
+// world check flagged, or a server that stopped saving.
+func worldDetail(kind string, d map[string]string, loc *time.Location) (fields []notify.Field, next string) {
+	if kind == alerts.KindBackupAttention.String() {
+		return []notify.Field{
+			{Key: "backup", Name: "Backup", Value: formatTime(d[alerts.DetailBackup], loc)},
+			{Key: "findings", Name: "Found", Value: d[alerts.DetailReason]},
+		}, "Check the server log around the time of that backup. If the world is damaged, " +
+			"restore the newest backup without a warning from before the warnings began; " +
+			"if the change was intended, acknowledge the warning on the Backups page."
+	}
+	last := "None since the server started, " + formatTime(d[alerts.DetailStarted], loc)
+	if d[alerts.DetailLast] != "" {
+		last = formatTime(d[alerts.DetailLast], loc)
+	}
+	return []notify.Field{{Key: "last_save", Name: "Last finished save", Value: last}},
+		"Stopping the server now may lose everything since then. " +
+			"Check free disk space and the console first."
 }
 
 // modDetail is the fields and next step of a mod condition: mods that failed to load, or mod

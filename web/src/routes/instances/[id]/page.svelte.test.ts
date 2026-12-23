@@ -42,7 +42,8 @@ async function open(
 		channel = 'rcon' as 'rcon' | 'none',
 		usage = disk(),
 		operation = null as Operation | null,
-		late = false
+		late = false,
+		sampled = true
 	} = {}
 ) {
 	daemon.on('GET', '/instances/inst-a', () => Response.json(row));
@@ -66,13 +67,14 @@ async function open(
 	);
 	daemon.on('GET', '/instances/inst-a/stats', () =>
 		Response.json({
-			available: true,
-			ts: '2026-09-24T12:00:00Z',
+			available: sampled,
+			ts: sampled ? '2026-09-24T12:00:00Z' : null,
 			cpu_pct: 12,
 			mem_bytes: 1024 ** 3,
 			mem_limit: 4 * 1024 ** 3,
 			mem_pct: 25,
 			players: null,
+			last_saved_at: null,
 			rx_bytes_per_second: 2048,
 			tx_bytes_per_second: 512
 		})
@@ -307,10 +309,45 @@ describe('the server page', () => {
 			mem_limit: 4 * 1024 ** 3,
 			mem_pct: 25,
 			players: 3,
+			last_saved_at: null,
 			rx_bytes_per_second: 2048,
 			tx_bytes_per_second: 512
 		});
 		await vi.waitFor(() => expect(text(players).trim()).toBe('3'));
+	});
+
+	it('says how long ago the world was saved, and a dash while nothing is sampled', async () => {
+		await open([actions.view, actions.statsRead], { row: instance({ state: 'running' }) });
+		const saved = (await screen.findByText('Last saved')).nextElementSibling;
+		await vi.waitFor(() => expect(text(saved).trim()).toBe('No save since it started'));
+
+		const sample = {
+			type: 'stats',
+			instance: 'inst-a',
+			ts: '2026-09-24T12:12:30Z',
+			cpu_pct: 10,
+			mem_bytes: 1024 ** 3,
+			mem_limit: 4 * 1024 ** 3,
+			mem_pct: 25,
+			players: 3,
+			last_saved_at: '2026-09-24T12:00:00Z',
+			rx_bytes_per_second: 2048,
+			tx_bytes_per_second: 512
+		} as const;
+		socket.push(sample);
+		await vi.waitFor(() => expect(text(saved).trim()).toBe('12 minutes ago'));
+	});
+
+	it('shows a dash for the last save while the server has no sample', async () => {
+		await open([actions.view, actions.statsRead], {
+			row: instance({ state: 'running' }),
+			sampled: false
+		});
+		const saved = (await screen.findByText('Last saved')).nextElementSibling;
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/stats')).toHaveLength(1)
+		);
+		expect(text(saved).trim()).toBe('—');
 	});
 
 	// The rates come from the seed read, and a sample that cannot tell (the first after a
@@ -332,6 +369,7 @@ describe('the server page', () => {
 			mem_limit: 4 * 1024 ** 3,
 			mem_pct: 25,
 			players: null,
+			last_saved_at: null,
 			rx_bytes_per_second: null,
 			tx_bytes_per_second: null
 		});

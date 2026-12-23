@@ -392,6 +392,8 @@ count while the server runs. **Network** shows the traffic the server received a
 per second, summed over its network interfaces; it reads **unknown** on the first sample
 and after a restart. Steady upload while nobody plays can mean a mod is sending data
 somewhere; [see where a game server sends traffic](advanced-network-setup.md#see-where-a-game-server-sends-traffic).
+**Last saved** is how long ago the server finished saving its world, read from its log; an alert
+can [tell you when saves stop](operations.md#notice-a-world-that-is-not-saved).
 Disk use is always shown, split into world, server files
 and backups, with the free space left on the host. When free space drops below the
 alarm level, the card says so in red: the game stops saving the world when the disk
@@ -1852,8 +1854,8 @@ panel stores it encrypted and never shows it again. It must be an `https://` add
 public internet. Names are unique among the shared channels and among each server's own.
 
 **Post the usual alerts here**, on while the page has no channel of its own yet, adds a rule for
-each of **Stopped unexpectedly**, **Backup failed**, **Mods failed to load** and **Backup needs a
-look**, plus **Low disk** and **New game build** on the Administration page, posting to the new
+each of **Stopped unexpectedly**, **Backup failed**, **Mods failed to load**, **Backup needs a
+look** and **Save overdue**, plus **Low disk** and **New game build** on the Administration page, posting to the new
 channel. Turn it off to add a channel with no rules.
 
 To post through the Discord bot instead of a webhook, choose **Discord bot** as the receiver
@@ -1903,6 +1905,7 @@ Select **Add rule** and choose the event:
 | Problems               | **Crash loop**                        | A server is crashing repeatedly.                                                                                                                                                                       |
 | Problems               | **Server error**                      | A server is in an error state and needs a check.                                                                                                                                                       |
 | Problems               | **Unclean stop**                      | A server stopped before its world finished saving.                                                                                                                                                     |
+| Problems               | **Save overdue**                      | A running server has [stopped saving its world](operations.md#notice-a-world-that-is-not-saved).                                                                                                       |
 | Problems               | **Job failed**                        | A job failed and nothing has retried it.                                                                                                                                                               |
 | Problems               | **Job stuck**                         | A job has been running unusually long.                                                                                                                                                                 |
 | Problems               | **Backup needs a look**               | The [world check](operations.md#world-check) flagged a backup, and no later one has cleared it.                                                                                                        |

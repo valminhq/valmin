@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { withLive } from '#lib/state/instances.svelte.js';
+	import { backupAge } from '#lib/backup-points.js';
 	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -181,6 +182,13 @@
 		return rx === null || tx === null ? null : `↓ ${rx}/s ↑ ${tx}/s`;
 	}
 
+	/** How long ago the server finished a world save, or a dash while nothing is sampled. */
+	function lastSaved(r: StatsReading | null): string {
+		if (!r?.ts) return '—';
+		if (!r.last_saved_at) return 'No save since it started';
+		return backupAge(r.last_saved_at, Date.parse(r.ts));
+	}
+
 	function pct(n: number | null | undefined): string | null {
 		return n === null || n === undefined ? null : `${n.toFixed(1)}%`;
 	}
@@ -324,6 +332,12 @@
 										'text-lg tabular-nums',
 										stats.latest?.players == null ? 'text-muted-foreground' : 'font-semibold'
 									]}>{stats.latest?.players ?? '—'}</span
+								>
+							</div>
+							<div class="flex items-baseline justify-between">
+								<span class="text-xs text-muted-foreground">Last saved</span>
+								<span class={['text-sm', !stats.latest?.last_saved_at && 'text-muted-foreground']}
+									>{lastSaved(stats.latest)}</span
 								>
 							</div>
 						{/if}

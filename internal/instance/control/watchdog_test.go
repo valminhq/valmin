@@ -37,7 +37,7 @@ func TestHangWatchSilence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var h hangWatch
-			if _, got := h.silent("a", tt.pulse, tt.now); got != tt.want {
+			if _, got := h.silent("a", &tt.pulse, tt.now); got != tt.want {
 				t.Errorf("silent = %v, want %v", got, tt.want)
 			}
 		})
@@ -54,10 +54,10 @@ func TestHangWatchCountsSilenceFromWhenTheLogWasReadable(t *testing.T) {
 	pulse := instance.Pulse{Boot: t0, Beat: beat, Open: reopened}
 
 	var h hangWatch
-	if _, ok := h.silent("a", pulse, beat.Add(20*time.Minute)); ok {
+	if _, ok := h.silent("a", &pulse, beat.Add(20*time.Minute)); ok {
 		t.Error("silence from before the log was readable again was counted")
 	}
-	if _, ok := h.silent("a", pulse, reopened.Add(15*time.Minute)); !ok {
+	if _, ok := h.silent("a", &pulse, reopened.Add(15*time.Minute)); !ok {
 		t.Error("silence after the log was readable again was not counted")
 	}
 }
@@ -70,27 +70,27 @@ func TestHangWatchReportsOncePerEpisode(t *testing.T) {
 
 	beat := t0.Add(10 * time.Minute)
 	now := beat.Add(16 * time.Minute)
-	anchor, ok := h.silent("a", instance.Pulse{Boot: t0, Beat: beat}, now)
+	anchor, ok := h.silent("a", &instance.Pulse{Boot: t0, Beat: beat}, now)
 	if !ok {
 		t.Fatal("a silence past the limit was not reported")
 	}
 	h.markReported("a", anchor)
-	if _, ok := h.silent("a", instance.Pulse{Boot: t0, Beat: beat}, now.Add(time.Minute)); ok {
+	if _, ok := h.silent("a", &instance.Pulse{Boot: t0, Beat: beat}, now.Add(time.Minute)); ok {
 		t.Error("the same silence was reported twice")
 	}
 
 	next := now.Add(time.Minute)
-	later, ok := h.silent("a", instance.Pulse{Boot: t0, Beat: next.Add(-16 * time.Minute)}, next)
+	later, ok := h.silent("a", &instance.Pulse{Boot: t0, Beat: next.Add(-16 * time.Minute)}, next)
 	if !ok {
 		t.Error("a silence after a newer status line was not a new episode")
 	}
 	h.markReported("a", later)
 
 	rebooted := next.Add(time.Hour)
-	if _, ok := h.silent("a", instance.Pulse{Boot: rebooted.Add(-26 * time.Minute)}, rebooted); !ok {
+	if _, ok := h.silent("a", &instance.Pulse{Boot: rebooted.Add(-26 * time.Minute)}, rebooted); !ok {
 		t.Error("a silence after a new boot was not a new episode")
 	}
-	if _, ok := h.silent("b", instance.Pulse{Boot: t0, Beat: beat}, now); !ok {
+	if _, ok := h.silent("b", &instance.Pulse{Boot: t0, Beat: beat}, now); !ok {
 		t.Error("another server's report was held back by the first")
 	}
 }
@@ -110,10 +110,10 @@ func TestHangWatchIgnoresASuspend(t *testing.T) {
 		t.Errorf("the pass after a suspend reported a gap of %v, want about two hours", gap)
 	}
 	pulse := instance.Pulse{Boot: t0, Beat: t0}
-	if _, ok := h.silent("a", pulse, woke.Add(10*time.Minute)); ok {
+	if _, ok := h.silent("a", &pulse, woke.Add(10*time.Minute)); ok {
 		t.Error("silence was counted across the suspend")
 	}
-	if _, ok := h.silent("a", pulse, woke.Add(15*time.Minute)); !ok {
+	if _, ok := h.silent("a", &pulse, woke.Add(15*time.Minute)); !ok {
 		t.Error("silence after the suspend was not counted")
 	}
 }
@@ -136,10 +136,10 @@ func TestHangWatchStartsEveryServerFromTheFirstPass(t *testing.T) {
 	stale := instance.Pulse{Boot: t0.Add(-time.Hour), Beat: t0.Add(-time.Hour)}
 	var h hangWatch
 	h.tick(t0)
-	if _, ok := h.silent("a", stale, t0.Add(10*time.Minute)); ok {
+	if _, ok := h.silent("a", &stale, t0.Add(10*time.Minute)); ok {
 		t.Error("silence from before the daemon started was counted")
 	}
-	if _, ok := h.silent("a", stale, t0.Add(15*time.Minute)); !ok {
+	if _, ok := h.silent("a", &stale, t0.Add(15*time.Minute)); !ok {
 		t.Error("silence after the first pass was not counted")
 	}
 }
@@ -151,7 +151,7 @@ func TestHangWatchDoesNotRepeatAReportAfterARearm(t *testing.T) {
 	pulse := instance.Pulse{Boot: t0, Beat: t0}
 	var h hangWatch
 	h.tick(t0)
-	anchor, ok := h.silent("a", pulse, t0.Add(16*time.Minute))
+	anchor, ok := h.silent("a", &pulse, t0.Add(16*time.Minute))
 	if !ok {
 		t.Fatal("a silence past the limit was not reported")
 	}
@@ -159,7 +159,7 @@ func TestHangWatchDoesNotRepeatAReportAfterARearm(t *testing.T) {
 
 	late := t0.Add(2 * time.Hour)
 	h.tick(late)
-	if _, ok := h.silent("a", pulse, late.Add(time.Hour)); ok {
+	if _, ok := h.silent("a", &pulse, late.Add(time.Hour)); ok {
 		t.Error("a rearm made a new episode of a silence already reported")
 	}
 }
@@ -203,22 +203,22 @@ func TestHangWatchStillOwesARestartTheCooldownHeldBack(t *testing.T) {
 	h.markRestarted("a", t0)
 
 	hungAt := t0.Add(30 * time.Minute)
-	anchor, ok := h.silent("a", pulse, hungAt)
+	anchor, ok := h.silent("a", &pulse, hungAt)
 	if !ok {
 		t.Fatal("the second hang was not reported")
 	}
 	h.markReported("a", anchor)
 	h.markOwed("a", anchor)
 
-	if _, ok := h.silent("a", pulse, hungAt.Add(10*time.Minute)); ok {
+	if _, ok := h.silent("a", &pulse, hungAt.Add(10*time.Minute)); ok {
 		t.Error("the restart was tried again before the hour was up")
 	}
 	again := t0.Add(61 * time.Minute)
-	if _, ok := h.silent("a", pulse, again); !ok {
+	if _, ok := h.silent("a", &pulse, again); !ok {
 		t.Error("the restart the cooldown held back was never tried once the hour was up")
 	}
 	h.markRestarted("a", again)
-	if _, ok := h.silent("a", pulse, again.Add(time.Minute)); ok {
+	if _, ok := h.silent("a", &pulse, again.Add(time.Minute)); ok {
 		t.Error("the owed restart was still owed after it was made")
 	}
 }

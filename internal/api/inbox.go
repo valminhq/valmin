@@ -29,7 +29,8 @@ var severe = map[string]bool{
 	alerts.KindUncleanStop.String(): true,
 	alerts.KindCrashLoop.String():   true,
 	// A world saved without its mods loses what they added.
-	alerts.KindModsFailed.String(): true,
+	alerts.KindModsFailed.String():  true,
+	alerts.KindSaveOverdue.String(): true,
 }
 
 // inbox is GET /instances/inbox: every open condition across the instances the caller can see.

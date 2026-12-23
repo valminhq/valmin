@@ -151,7 +151,8 @@ describe("a server's notifications", () => {
 				{ condition_kind: 'instance_down', webhook_ids: ['wh-own'] },
 				{ condition_kind: 'backup_failed', webhook_ids: ['wh-own'] },
 				{ condition_kind: 'mods_failed', webhook_ids: ['wh-own'] },
-				{ condition_kind: 'backup_attention', webhook_ids: ['wh-own'] }
+				{ condition_kind: 'backup_attention', webhook_ids: ['wh-own'] },
+				{ condition_kind: 'save_overdue', webhook_ids: ['wh-own'] }
 			])
 		);
 	});

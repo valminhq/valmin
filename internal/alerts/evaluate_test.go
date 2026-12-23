@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -352,6 +353,25 @@ func TestBackupAttentionCarriesWhatWasFound(t *testing.T) {
 	}
 	if _, ok := has(t, got, KindBackupAttention, "i2"); ok {
 		t.Error("a server with no flagged archive raised the condition")
+	}
+}
+
+// TestSaveOverdueNamesTheLastSaveOrTheStart asserts a server whose saves are overdue opens the
+// condition with its last save, and with only its start when it has made none.
+func TestSaveOverdueNamesTheLastSaveOrTheStart(t *testing.T) {
+	t.Parallel()
+	started, saved := now.Add(-3*time.Hour), now.Add(-70*time.Minute)
+	s := base()
+	s.OverdueSaves = map[string]OverdueSaves{"saved": {Last: saved, Started: started}, "never": {Started: started}}
+	got := Evaluate(&s, nil)
+
+	for id, want := range map[string]map[string]string{
+		"saved": {DetailLast: saved.Format(time.RFC3339), DetailStarted: started.Format(time.RFC3339)},
+		"never": {DetailStarted: started.Format(time.RFC3339)},
+	} {
+		if c, ok := has(t, got, KindSaveOverdue, id); !ok || !maps.Equal(c.Detail, want) {
+			t.Errorf("condition of %s = %+v, %v, want detail %v", id, c, ok, want)
+		}
 	}
 }
 

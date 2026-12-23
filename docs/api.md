@@ -1730,7 +1730,7 @@ must be shared or belong to the rule's server, so a rule for every server names 
 ones; any other is `422` on `webhook_ids`, worded as if it did not exist. The condition kinds are
 `job_failed`, `job_stuck`, `crash_loop`, `unclean_stop`, `instance_error`,
 `restart_required`, `update_available`, `stale_backup`, `backup_attention`, `mods_failed`,
-`mod_updates` and `low_disk`, plus the one-off events `server_started`, `server_stopped`,
+`mod_updates`, `save_overdue` and `low_disk`, plus the one-off events `server_started`, `server_stopped`,
 `instance_down`, `backup_failed`, `game_updated`, `new_game_build`, `update_test_finished`,
 `power_cut` and `sign_ins_blocked`, and the game events below.
 
@@ -1810,6 +1810,7 @@ kept. The names each kind fills:
 | `backup_attention` | `backup`, `findings`, `what_to_do`                            |
 | `mods_failed`      | `mods`, `reason`, `what_to_do`                                |
 | `mod_updates`      | `count`, `mods`, `what_to_do`                                 |
+| `save_overdue`     | `last_save`, `what_to_do`                                     |
 | `server_started`   | `server_name`, `world`, `join_code`, `port`, `time`           |
 | `server_stopped`   | `reason`, `server_name`, `world`, `time`                      |
 | `instance_down`    | `status`, `reason`, `what_to_do`, `time`                      |
@@ -1856,6 +1857,12 @@ follows either way. It is
 `mod_updates` opens when the mod catalogue has newer versions of a server's mods, with
 `Count` and `Mods` (`Name 1.2.0 → 1.3.0`), and resolves once none are pending. It is evaluated
 only for servers an enabled `mod_updates` rule covers, so without a rule it never appears.
+
+`save_overdue` opens for a `running` server when its log shows no finished world save while the
+game wrote as many of its 10-minute status lines as two saves should span, plus one. `Last` is
+the last finished save, absent when there was none since the start, and `Started` when the server
+started. It resolves on the next finished save, or when the server stops or starts again, and is
+`critical` in the inbox. See [how it is counted](operations.md#notice-a-world-that-is-not-saved).
 
 `backup_attention` opens when a server's newest archive other than a snapshot, counting an
 archive from its `confirmed_at`, was flagged by the [world check](operations.md#world-check),
@@ -2124,6 +2131,7 @@ and every 30 seconds otherwise, so the HTTP read can be up to 30 seconds old:
 | `mem_bytes`, `mem_limit`, `mem_pct` | Memory in use, the container's limit, and their ratio; `mem_pct` is null without a limit. |
 | `rx_bytes_per_second`, `tx_bytes_per_second` | Network traffic received and sent since the previous sample, over every interface; null on the first sample and after a restart resets the counters. |
 | `players` | Current player count, or null when the panel cannot tell. |
+| `last_saved_at` | When the server last finished saving its world since it started, or null when its log has shown no finished save. |
 
 The HTTP read adds `available`, false with every other field null while nothing is
 sampled; the socket message adds `type` `stats` and `instance`.

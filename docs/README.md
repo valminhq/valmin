@@ -76,6 +76,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Test a schedule without waiting for its time     | [Schedule maintenance](operations.md#schedule-maintenance)                                          |
 | Stop servers nobody is playing on                | [Stop a server when nobody plays](operations.md#stop-a-server-when-nobody-plays)                    |
 | Be told about, or restart, a hung server         | [Restart a hung server](operations.md#restart-a-hung-server)                                        |
+| Be told when a server stops saving its world     | [Notice a world that is not saved](operations.md#notice-a-world-that-is-not-saved)                  |
 | Reset or upgrade the world with mods             | [Reset or upgrade the world with mods](operations.md#reset-or-upgrade-the-world-with-mods)          |
 | Shut everything down before a power outage       | [Stop every server before a power cut](operations.md#stop-every-server-before-a-power-cut)          |
 | Get alerts in Discord or elsewhere               | [Get notified](usage.md#get-notified)                                                               |

@@ -282,8 +282,8 @@
 				<Label for="webhook-usual">Post the usual alerts here</Label>
 				<p class="text-sm text-muted-foreground">
 					Adds rules for <strong>Stopped unexpectedly</strong>, <strong>Backup failed</strong>,
-					<strong>Mods failed to load</strong> and
-					<strong>Backup needs a look</strong>{#if !server}, and for <strong>Low disk</strong> and
+					<strong>Mods failed to load</strong>, <strong>Backup needs a look</strong> and
+					<strong>Save overdue</strong>{#if !server}, and for <strong>Low disk</strong> and
 						<strong>New game build</strong>{/if}, posting to this channel.
 				</p>
 			</div>

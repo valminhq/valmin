@@ -131,6 +131,7 @@
       "mem_limit": 1,
       "mem_pct": 1.5,
       "players": 1,
+      "last_saved_at": "0001-01-01T00:00:00Z",
       "rx_bytes_per_second": 1.5,
       "tx_bytes_per_second": 1.5
     },
@@ -143,6 +144,7 @@
       "mem_limit": 0,
       "mem_pct": null,
       "players": null,
+      "last_saved_at": null,
       "rx_bytes_per_second": null,
       "tx_bytes_per_second": null
     }

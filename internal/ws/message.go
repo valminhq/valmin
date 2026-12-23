@@ -36,6 +36,8 @@ type StatsMsg struct {
 	MemLimit uint64    `json:"mem_limit"`
 	MemPct   *float64  `json:"mem_pct"`
 	Players  *int      `json:"players"`
+	// LastSavedAt is when the server last finished saving its world since it started.
+	LastSavedAt *time.Time `json:"last_saved_at"`
 
 	RxBytesPerSecond *float64 `json:"rx_bytes_per_second"`
 	TxBytesPerSecond *float64 `json:"tx_bytes_per_second"`

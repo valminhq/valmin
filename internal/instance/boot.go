@@ -19,8 +19,14 @@ type bootLatch struct {
 	boot time.Time
 	// beat is the receive time of the newest periodic status line this boot logged, and open is
 	// when the stream the reader now follows was opened, zero while none is.
-	beat   time.Time
-	open   time.Time
+	beat time.Time
+	open time.Time
+	// saved is the receive time of the newest finished world save this boot logged, beatsSinceSave
+	// how many status lines came after it, and saveInterval how often this boot is set to save.
+	saved          time.Time
+	beatsSinceSave int
+	saveInterval   time.Duration
+
 	seen   map[EventKind]chan struct{}
 	fired  map[EventKind]bool
 	exited chan struct{}
@@ -64,14 +70,32 @@ func (b *bootLatch) note(kind EventKind) {
 	close(b.channelLocked(kind))
 }
 
-// heartbeat records the receive time of a periodic status line. An older time than the one held
-// is ignored, so a re-read of history cannot move the record backwards.
+// heartbeat records the receive time of a periodic status line. A time no newer than the one held
+// is ignored, so a re-read of history neither moves the record backwards nor counts a line twice.
 func (b *bootLatch) heartbeat(at time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if at.After(b.beat) {
 		b.beat = at
+		b.beatsSinceSave++
 	}
+}
+
+// worldSaved records the receive time of a finished world save. A re-read save is ignored, as a
+// re-read status line is.
+func (b *bootLatch) worldSaved(at time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if at.After(b.saved) {
+		b.saved, b.beatsSinceSave = at, 0
+	}
+}
+
+// setSaveInterval records how often this boot is set to save its world.
+func (b *bootLatch) setSaveInterval(every time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.saveInterval = every
 }
 
 // streamOpened records that the log stream of this boot was opened at at.
@@ -88,12 +112,14 @@ func (b *bootLatch) streamClosed() {
 	b.open = time.Time{}
 }
 
-// pulse is when this boot began, the receive time of the newest periodic status line it logged,
-// and when its log stream was opened, read together. Each is zero while unknown.
+// pulse is everything the latch knows about the server's liveness, read together.
 func (b *bootLatch) pulse() Pulse {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Pulse{Boot: b.boot, Beat: b.beat, Open: b.open}
+	return Pulse{
+		Boot: b.boot, Beat: b.beat, Open: b.open,
+		Saved: b.saved, BeatsSinceSave: b.beatsSinceSave, SaveInterval: b.saveInterval,
+	}
 }
 
 // setBoot records when the boot this latch describes began.

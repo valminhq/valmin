@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -169,6 +171,47 @@ func TestStatsAreForwardedWithTheirNulls(t *testing.T) {
 		}
 	case <-time.After(instance.SampleInterval * 4):
 		t.Fatal("no sample arrived")
+	}
+}
+
+// TestAFinishedSaveReachesTheStatsAndTheAlertScan asserts the save a running server logged is in the
+// socket's samples and the one-shot read, and that the alert scan reads the same log.
+func TestAFinishedSaveReachesTheStatsAndTheAlertScan(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	id := seedInstance(t, rt, db, fake, "running")
+	if p := rt.instances.alerts.Pulse("inst-a"); p != (instance.Pulse{}) {
+		t.Fatalf("Pulse of a server nothing reads = %+v, want zero", p)
+	}
+	fake.Get(id).Stdout("World save writing finished\n")
+	reader := rt.instances.Streams.Open("inst-a", id)
+	waitForRing(t, reader, 1)
+
+	send, live := collect()
+	_, cancel := (&sockets{streams: rt.instances.Streams}).stats("inst-a", send)
+	defer cancel()
+	deadline := time.After(instance.SampleInterval * 4)
+	for saved := false; !saved; {
+		select {
+		case m := <-live:
+			saved = m.Payload.(ws.StatsMsg).LastSavedAt != nil
+		case <-deadline:
+			t.Fatal("no sample carried the finished save")
+		}
+	}
+
+	var got statsView
+	decodeInto(
+		t,
+		as(rt, admin, httptest.NewRequest(http.MethodGet, "/api/v1/instances/inst-a/stats", http.NoBody)),
+		&got,
+	)
+	want := reader.LastSaved()
+	if want == nil || got.LastSavedAt == nil || !got.LastSavedAt.Equal(*want) {
+		t.Errorf("last_saved_at = %v, want the logged save, %v", got.LastSavedAt, want)
+	}
+	if p := rt.instances.alerts.Pulse("inst-a"); !p.Saved.Equal(*want) {
+		t.Errorf("the alert scan reads a last save of %v, want %v", p.Saved, want)
 	}
 }
 

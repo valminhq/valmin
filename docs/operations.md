@@ -651,6 +651,37 @@ Valmin does not use a query to the game's port for this. In a test, a server ans
 while public listing was on and crossplay was off, and it kept answering with the game's main
 loop stopped for several minutes, so it cannot tell a stuck game from a healthy one.
 
+## Notice a world that is not saved
+
+A running server saves its world every 30 minutes by default. If the saves stop, for example
+because the disk is full, everything since the last one may be lost at the next stop. The
+overview's **Resources** card shows **Last saved**, and the **Save overdue** alert
+([notifications](usage.md#get-notified)) opens after about two missed saves.
+
+Valmin counts the status lines the game writes to its log every 10 minutes. With the default
+interval, seven of them without a finished save open the alert, so 60 to 75 minutes after the
+last one. A `-saveinterval` among the server's **Extra arguments** moves that point. Counting the
+game's own lines means a suspended host raises no false alarm. Just after Valmin starts it needs
+about a minute to read the log; an alert that is open stays open meanwhile.
+
+When it opens, do not stop the server first: that may lose everything since the last save. Check
+the free disk space and the console. The alert clears on the next finished save, and also when the
+server stops or starts again.
+
+What it cannot tell:
+
+- A mod that makes the game save less often can raise it on a healthy server.
+- A game update that rewords the save line, or a mod that hides it, raises it on every such server.
+  Set the new line under [log patterns](configuration.md#override-log-patterns).
+- Only the default interval was measured with a real server, not a custom `-saveinterval`.
+- It does not open for a hung server, or for one whose log never shows the status line, for
+  example because a mod filters the log. The [watchdog](#restart-a-hung-server) covers a hung
+  server.
+- It reads **Resolved** after a crash too, though the progress since the last save is lost.
+- Docker keeps only the last 10 to 20 MB of a server's log. If a mod fills that before Valmin
+  restarts, Valmin counts from what is left: an open alert can clear and open again later, and
+  **Last saved** can read **No save since it started**.
+
 ## Reset or upgrade the world with mods
 
 **World tools** on **Maintenance** runs two world-maintenance mods from the panel:

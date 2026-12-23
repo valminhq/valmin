@@ -141,6 +141,24 @@ func TestAnAlertEdgeReadsAsASentenceWithNextSteps(t *testing.T) {
 			advice: true,
 		},
 		{
+			name: "overdue save names the last one",
+			condition: store.AlertCondition{Kind: "save_overdue", InstanceID: &instanceID, Detail: map[string]string{
+				"Last": "2026-10-17T14:02:00Z", "Started": "2026-10-17T09:00:00Z",
+			}},
+			edge: store.EdgeOpened, headline: "No finished world save seen for too long",
+			fields: map[string]string{"Last finished save": "17 Oct 2026, 14:02 UTC"},
+			advice: true,
+		},
+		{
+			name: "overdue save on a server that never saved names its start",
+			condition: store.AlertCondition{Kind: "save_overdue", InstanceID: &instanceID, Detail: map[string]string{
+				"Started": "2026-10-17T09:00:00Z",
+			}},
+			edge: store.EdgeOpened, headline: "No finished world save seen for too long",
+			fields: map[string]string{"Last finished save": "None since the server started, 17 Oct 2026, 09:00 UTC"},
+			advice: true,
+		},
+		{
 			name:      "resolution drops the advice",
 			condition: store.AlertCondition{Kind: "crash_loop", InstanceID: &instanceID, Detail: map[string]string{"Stops": "3", "Window": "1h0m0s"}},
 			edge:      store.EdgeResolved, headline: "Resolved: The server keeps crashing",

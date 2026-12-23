@@ -23,6 +23,7 @@ export type InboxKind =
 	| 'job_stuck'
 	| 'backup_attention'
 	| 'mods_failed'
-	| 'mod_updates';
+	| 'mod_updates'
+	| 'save_overdue';
 
 export const inbox = () => api.get<Page<InboxItem>>('/instances/inbox').then((p) => p.items);

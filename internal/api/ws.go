@@ -61,7 +61,7 @@ func (s *sockets) stats(instanceID string, send func(ws.Message)) (replay []ws.M
 		send(ws.Message{Payload: ws.StatsMsg{
 			Type: "stats", Instance: instanceID, TS: sm.TS,
 			CPUPct: sm.CPUPct, MemBytes: sm.MemBytes, MemLimit: sm.MemLimit,
-			MemPct: sm.MemPct, Players: sm.Players,
+			MemPct: sm.MemPct, Players: sm.Players, LastSavedAt: sm.LastSavedAt,
 			RxBytesPerSecond: sm.RxBytesPerSecond, TxBytesPerSecond: sm.TxBytesPerSecond,
 		}})
 	})

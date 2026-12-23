@@ -28,6 +28,7 @@ const reading = {
 	mem_limit: 4096,
 	mem_pct: 25,
 	players: null,
+	last_saved_at: null,
 	rx_bytes_per_second: null,
 	tx_bytes_per_second: null
 };

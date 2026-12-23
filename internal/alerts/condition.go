@@ -55,6 +55,9 @@ var (
 	// KindModUpdates is a server with newer versions of its mods in the catalogue. It is only
 	// evaluated for servers a rule of its kind covers.
 	KindModUpdates = Kind{"mod_updates"}
+	// KindSaveOverdue is a running server that has stopped finishing world saves. It clears on the
+	// next finished save, or once the server stops or starts again.
+	KindSaveOverdue = Kind{"save_overdue"}
 )
 
 // Event kinds are one-off events a rule can route rather than conditions a scan evaluates. They
@@ -98,7 +101,7 @@ var (
 var all = []Kind{
 	KindJobFailed, KindLowDisk, KindStaleBackup, KindUncleanStop, KindRestartRequired,
 	KindUpdateAvailable, KindInstanceError, KindCrashLoop, KindJobStuck, KindBackupAttention,
-	KindModsFailed, KindModUpdates,
+	KindModsFailed, KindModUpdates, KindSaveOverdue,
 }
 
 var gameEvents = []Kind{
@@ -162,6 +165,7 @@ const (
 	DetailMods      = "Mods"
 	DetailCount     = "Count"
 	DetailMemLimit  = "MemLimitMB"
+	DetailStarted   = "Started"
 )
 
 // Params are a kind's thresholds. Zero fields read as the defaults, so a rule written before a

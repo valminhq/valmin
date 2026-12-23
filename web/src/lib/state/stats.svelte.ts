@@ -60,6 +60,7 @@ export class StatsWindow {
 			mem_limit: m.mem_limit,
 			mem_pct: m.mem_pct,
 			players: m.players,
+			last_saved_at: m.last_saved_at,
 			rx_bytes_per_second: m.rx_bytes_per_second,
 			tx_bytes_per_second: m.tx_bytes_per_second
 		};

@@ -159,6 +159,13 @@
       "condition": true,
       "host_wide": false
     },
+    "save_overdue": {
+      "template": "**Last finished save:** {last_save}\n**What to do:** {what_to_do}",
+      "headline": "No finished world save seen for too long",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
     "server_started": {
       "template": "**Server name:** {server_name}\n**World:** {world}\n**Join code:** {join_code}\n**Port:** {port}\n**Started:** {time}",
       "headline": "Server started",

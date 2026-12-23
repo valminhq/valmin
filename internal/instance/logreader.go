@@ -314,7 +314,8 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 }
 
 // noteBoot records a recognised line in the current boot's record: that its kind was logged, and
-// when, for the periodic status line. A line stamped before the boot belongs to an earlier one.
+// when, for the periodic status line and a finished save. A line stamped before the boot belongs
+// to an earlier one.
 func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
 	if r.beforeBoot(ts) {
 		return
@@ -323,14 +324,18 @@ func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
 	if ev.Kind == EventConnections {
 		r.latch().heartbeat(receivedOr(ts, time.Now()))
 	}
+	if ev.Kind == EventSaveComplete {
+		r.latch().worldSaved(receivedOr(ts, time.Now()))
+	}
 }
 
 // beforeBoot reports whether a line stamped ts belongs to an earlier boot than the one being read.
 func (r *Reader) beforeBoot(ts time.Time) bool { return !ts.IsZero() && ts.Before(r.bootAt) }
 
-// Pulse is what a reader knows about whether a server's main thread is alive. The game writes a
-// periodic status line every ten minutes from that thread, so a long silence from a running
-// server means the thread has stopped, provided the panel could read the log meanwhile. Every
+// Pulse is what a reader knows about whether a server's main thread is alive and still saves the
+// world. The game writes a periodic status line every ten minutes from that thread, so a long
+// silence from a running server means the thread has stopped, provided the panel could read the
+// log meanwhile, and status lines with no save between them mean the world is not saved. Every
 // field is zero while unknown, and all come from one reading, so they describe the same boot.
 type Pulse struct {
 	// Boot is when the container boot being read began.
@@ -340,10 +345,25 @@ type Pulse struct {
 	// Open is when the log stream now being followed was opened, zero while no stream is open: a
 	// silence that began before it, or while it was closed, is not known to be the server's.
 	Open time.Time
+	// Saved is the receive time of the newest finished world save this boot, zero when it has
+	// logged none, and BeatsSinceSave how many status lines came after it, or since the boot.
+	Saved          time.Time
+	BeatsSinceSave int
+	// SaveInterval is how often the server is set to save its world.
+	SaveInterval time.Duration
 }
 
 // Pulse reports what the reader knows about the server's liveness this boot.
 func (r *Reader) Pulse() Pulse { return r.latch().pulse() }
+
+// LastSaved is when this boot last finished saving the world, or nil when no save was seen.
+func (r *Reader) LastSaved() *time.Time {
+	at := r.Pulse().Saved
+	if at.IsZero() {
+		return nil
+	}
+	return &at
+}
 
 // streamOpened records that the reader began following a log stream at at.
 func (r *Reader) streamOpened(at time.Time) { r.latch().streamOpened(at) }
@@ -589,6 +609,7 @@ func (r *Reader) run(ctx context.Context, rt runtime.Runtime, instanceID, contai
 		}
 		r.bootAt = bootOf(&c)
 		r.syncBoot(r.bootAt)
+		r.latch().setSaveInterval(saveInterval(&c))
 		opts := runtime.LogOptions{Follow: true, Timestamps: true}
 		if r.bootAt.Equal(r.readBoot) {
 			// This boot's lines are already in the ring, so the stream only re-primes.
@@ -731,7 +752,7 @@ func (l *Streams) Attach(instanceID string) (*Reader, *Sampler) {
 	sampler := l.samplers[instanceID]
 	if sampler == nil {
 		sampler = newSampler()
-		sampler.players = r.Players
+		sampler.players, sampler.lastSaved = r.Players, r.LastSaved
 		l.samplers[instanceID] = sampler
 	}
 	return r, sampler

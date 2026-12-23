@@ -167,6 +167,13 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 		'Recent progress may be lost. Check the world before players rejoin, and restore a backup if it is damaged.'
 	),
 	condition(
+		'save_overdue',
+		'Problems',
+		'Save overdue',
+		[['last_save', '17 Oct 2026, 14:02 UTC']],
+		'Stopping the server now may lose everything since then. Check free disk space and the console first.'
+	),
+	condition(
 		'job_failed',
 		'Problems',
 		'Job failed',
@@ -297,6 +304,7 @@ export const starterKinds = (hostWide: boolean): RuleKind[] => [
 	'backup_failed',
 	'mods_failed',
 	'backup_attention',
+	'save_overdue',
 	...(hostWide ? (['low_disk', 'new_game_build'] as const) : [])
 ];
 /** Kinds whose messages show a time, so a rule can choose the zone. */
@@ -306,6 +314,7 @@ export const TIMED: RuleKind[] = [
 	'server_stopped',
 	'stale_backup',
 	'backup_attention',
+	'save_overdue',
 	'instance_down',
 	'game_updated',
 	'update_test_finished'

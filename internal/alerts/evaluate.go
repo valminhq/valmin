@@ -34,6 +34,8 @@ type Snapshot struct {
 	FailedMods map[string]FailedMods
 	// ModUpdates is, per instance, the mod updates the catalogue offers, one line each.
 	ModUpdates map[string][]string
+	// OverdueSaves is, per running instance whose world saves are overdue, what its log shows.
+	OverdueSaves map[string]OverdueSaves
 	// InstalledBuilds is the build each instance actually runs, by instance id.
 	InstalledBuilds map[string]string
 	// BranchBuilds is the last observed build of each listed Steam branch, by branch name.
@@ -49,6 +51,12 @@ type Snapshot struct {
 type FailedMods struct {
 	Names  []string
 	Reason string
+}
+
+// OverdueSaves is a server that stopped saving its world: when this boot last finished a save, zero
+// when it never did, and when the boot began.
+type OverdueSaves struct {
+	Last, Started time.Time
 }
 
 // BackupSchedule is one instance's backup cadence.
@@ -79,6 +87,7 @@ func Evaluate(s *Snapshot, resolve Resolver) []Condition {
 	out = append(out, flaggedBackups(s)...)
 	out = append(out, modsFailed(s)...)
 	out = append(out, modUpdates(s)...)
+	out = append(out, savesOverdue(s)...)
 	out = append(out, stuckJobs(s, params)...)
 	return out
 }
@@ -272,6 +281,19 @@ func modUpdates(s *Snapshot) []Condition {
 			DetailMods:  strings.Join(updates, ", "),
 			DetailCount: strconv.Itoa(len(updates)),
 		}})
+	}
+	return out
+}
+
+// savesOverdue reports each running server that has stopped saving its world.
+func savesOverdue(s *Snapshot) []Condition {
+	out := make([]Condition, 0, len(s.OverdueSaves))
+	for instanceID, o := range s.OverdueSaves {
+		detail := map[string]string{DetailStarted: o.Started.UTC().Format(time.RFC3339)}
+		if !o.Last.IsZero() {
+			detail[DetailLast] = o.Last.UTC().Format(time.RFC3339)
+		}
+		out = append(out, Condition{Kind: KindSaveOverdue, InstanceID: instanceID, Detail: detail})
 	}
 	return out
 }

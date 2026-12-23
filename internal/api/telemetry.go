@@ -412,6 +412,9 @@ type statsView struct {
 	TxBytesPerSecond *float64 `json:"tx_bytes_per_second"`
 	// Players is null whenever the panel cannot say, on this route as on the socket (E7).
 	Players *int `json:"players"`
+	// LastSavedAt is when the server last finished saving its world since it started, null when
+	// its log has shown no finished save.
+	LastSavedAt *time.Time `json:"last_saved_at"`
 }
 
 // stats is GET /instances/{id}/stats, the one-shot read behind subscribe-then-fetch for a graph
@@ -456,6 +459,7 @@ func (h *Instances) stats(w http.ResponseWriter, r *http.Request) {
 		MemPct:    latest.MemPct,
 		Players:   latest.Players,
 
+		LastSavedAt:      latest.LastSavedAt,
 		RxBytesPerSecond: latest.RxBytesPerSecond,
 		TxBytesPerSecond: latest.TxBytesPerSecond,
 	})

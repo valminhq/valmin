@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,14 +95,16 @@ func TestInboxSeverityMarksWorldDataRisks(t *testing.T) {
 	t.Parallel()
 	rt, db, ada, _ := world(t)
 	openCondition(t, db, "unclean_stop", "inst-a")
+	openCondition(t, db, "save_overdue", "inst-a")
 	openCondition(t, db, "update_available", "inst-b")
 
 	got := map[string]string{}
 	for _, item := range inboxItems(t, rt, ada) {
 		got[item.Kind] = item.Severity
 	}
-	if got["unclean_stop"] != "critical" || got["update_available"] != "warning" {
-		t.Errorf("severities = %v, want unclean_stop critical and update_available warning", got)
+	want := map[string]string{"unclean_stop": "critical", "save_overdue": "critical", "update_available": "warning"}
+	if !maps.Equal(got, want) {
+		t.Errorf("severities = %v, want %v", got, want)
 	}
 }
 

@@ -258,7 +258,7 @@ func (w *wiring) alertScanner(
 	scanner := &scan.Scanner{
 		DB: w.db, Engine: w.engine, DataRoot: w.cfg.Data.Root, Dispatcher: notifier,
 		AlarmFloor: reportedAlarmFloor(streams, w.cfg.Data.FreeSpaceFloorBytes),
-		Patterns:   streams.Patterns(), ModUpdates: mods.plan.PendingUpdates,
+		Patterns:   streams.Patterns(), ModUpdates: mods.plan.PendingUpdates, Pulse: pulseOf(streams),
 	}
 	starter.AfterStart = func(ctx context.Context) {
 		if _, err := scanner.Submit(ctx, ""); err != nil {

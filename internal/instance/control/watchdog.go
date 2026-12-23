@@ -66,7 +66,7 @@ func (h *hangWatch) tick(now time.Time) time.Duration {
 // now. A silence is counted from the latest of its start, the last rearm and the moment the log
 // became readable, so one the panel could not see is never held against the server, and a rearm
 // delays a report without making a new episode of one already made.
-func (h *hangWatch) silent(id string, p instance.Pulse, now time.Time) (anchor time.Time, ok bool) {
+func (h *hangWatch) silent(id string, p *instance.Pulse, now time.Time) (anchor time.Time, ok bool) {
 	now = now.Round(0)
 	anchor, limit := p.Boot.Round(0), hangAfterStart
 	if !p.Beat.IsZero() {
@@ -160,7 +160,7 @@ func (s *Supervisor) watchdog(ctx context.Context, now time.Time) {
 		if !ok {
 			continue
 		}
-		if anchor, hung := s.hang.silent(inst.ID, pulse, now); hung {
+		if anchor, hung := s.hang.silent(inst.ID, &pulse, now); hung {
 			s.handleHang(ctx, inst, hungServer{mode: mode, seen: !pulse.Beat.IsZero(), anchor: anchor}, now)
 		}
 	}
