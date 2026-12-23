@@ -94,6 +94,9 @@ type Instance struct {
 	// TestFailed is whether the scheduled test that made this update-test copy failed: the copy
 	// did not boot, or its mods did not load.
 	TestFailed bool `json:"-"`
+	// TestDoubt is why the test that made this update-test copy, though it ran to the end, does
+	// not prove the update works, "" when nothing speaks against it.
+	TestDoubt string `json:"-"`
 	// ContainerStartedAt is when the observer last saw this instance's container start, nil
 	// before its first look.
 	ContainerStartedAt *time.Time `json:"-"`
@@ -110,7 +113,8 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
  remote_keep_cold, remote_keep_hot, remote_keep_snapshots, status_published,
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
 	setup_versions_kept, setup_worlds_kept, test_of,
-	(test_passed_at IS NOT NULL), test_scheduled, test_failed, container_started_at, created_at, updated_at`
+	(test_passed_at IS NOT NULL), test_scheduled, test_failed, COALESCE(test_doubt, ''),
+	container_started_at, created_at, updated_at`
 
 func scanInstance(s scanner) (Instance, error) {
 	var inst Instance
@@ -161,6 +165,7 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.TestPassed,
 		&inst.TestScheduled,
 		&inst.TestFailed,
+		&inst.TestDoubt,
 		&containerStartedAt,
 		&createdAt,
 		&updatedAt,
@@ -1353,14 +1358,12 @@ func (u *InstanceUpdate) writes(ctx context.Context, ex execer, id string) []fun
 	return out
 }
 
-// MarkTestPassed records that the test which made the update-test copy id ran to the end, for a
-// test run inside a job of another kind.
-func (db *DB) MarkTestPassed(ctx context.Context, id string) error {
-	if _, err := db.Writer.ExecContext(ctx,
-		`UPDATE instances SET test_passed_at = ? WHERE id = ?`, Now(), id); err != nil {
-		return fmt.Errorf("record the passed test of instance %s: %w", id, err)
-	}
-	return nil
+// MarkTestPassed is TxMarkTestPassed in a transaction of its own, for a test run inside a job of
+// another kind.
+func (db *DB) MarkTestPassed(ctx context.Context, id, doubt string) error {
+	return db.inTx(ctx, "record a passed test", func(tx *sql.Tx) error {
+		return TxMarkTestPassed(ctx, tx, id, doubt)
+	})
 }
 
 // MarkTestFailed records that the scheduled test which made the update-test copy id failed.
@@ -1373,10 +1376,11 @@ func (db *DB) MarkTestFailed(ctx context.Context, id string) error {
 }
 
 // TxMarkTestPassed records, inside a caller's transaction, that the test which made the
-// update-test copy id ran to the end.
-func TxMarkTestPassed(ctx context.Context, tx *sql.Tx, id string) error {
+// update-test copy id ran to the end, with what gives cause to doubt it, "" for nothing.
+func TxMarkTestPassed(ctx context.Context, tx *sql.Tx, id, doubt string) error {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE instances SET test_passed_at = ? WHERE id = ?`, Now(), id); err != nil {
+		`UPDATE instances SET test_passed_at = ?, test_doubt = ? WHERE id = ?`,
+		Now(), nullIfEmpty(doubt), id); err != nil {
 		return fmt.Errorf("record the passed test of instance %s: %w", id, err)
 	}
 	return nil

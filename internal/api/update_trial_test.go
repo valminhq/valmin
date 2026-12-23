@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -221,5 +223,62 @@ func TestACopyIsApplicableOnceItsTestRanToTheEnd(t *testing.T) {
 	seed(t, w.db, `UPDATE instances SET test_passed_at = ? WHERE id = ?`, store.Now(), testCopyID)
 	if got := readCopyReport(t, w.rt, w.admin); got.Test == nil || !got.Test.Applicable {
 		t.Errorf("report of a tested copy = %+v, want it applicable", got.Test)
+	}
+}
+
+// TestTheReportSaysHowTheTestCameOut asserts the report carries the test's result with what speaks
+// against it, and none while a person's test has not run to the end.
+func TestTheReportSaysHowTheTestCameOut(t *testing.T) {
+	t.Parallel()
+	manifest := `"AppState" { "appid" "896660" "buildid" "100" }`
+	tests := []struct {
+		name, columns string
+		result        string
+		problems      int
+	}{
+		{"not finished", "test_doubt = NULL", "", 0},
+		{"stopped short by a schedule", "test_failed = TRUE", "failed", 0},
+		{"passed", "test_passed_at = '2026-01-01T00:00:00Z'", "passed", 0},
+		{"doubted", "test_passed_at = '2026-01-01T00:00:00Z', test_doubt = 'not_saved'", "needs_look", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newBackupWorld(t, "stopped")
+			seedTestCopy(t, w.db, "stopped")
+			for _, id := range []string{seededInstanceID, testCopyID} {
+				dir := t.TempDir()
+				file := filepath.Join(dir, "server", "steamapps", "appmanifest_896660.acf")
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(manifest), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				seed(t, w.db, `UPDATE instances SET data_dir = ? WHERE id = ?`, dir, id)
+			}
+			seed(t, w.db, `UPDATE instances SET `+tt.columns+` WHERE id = ?`, testCopyID)
+
+			rec := sendUpdateTest(t, w.rt, w.admin, http.MethodGet, updateTestPath(), "")
+
+			var got struct {
+				Test struct {
+					CopyBuildID string   `json:"copy_build_id"`
+					Result      *string  `json:"result"`
+					Problems    []string `json:"problems"`
+				} `json:"test"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("report = %d %s: %v", rec.Code, rec.Body, err)
+			}
+			result := ""
+			if got.Test.Result != nil {
+				result = *got.Test.Result
+			}
+			if got.Test.CopyBuildID != "100" || result != tt.result || got.Test.Problems == nil ||
+				len(got.Test.Problems) != tt.problems {
+				t.Errorf("report = %s, want result %q with %d problems", rec.Body, tt.result, tt.problems)
+			}
+		})
 	}
 }

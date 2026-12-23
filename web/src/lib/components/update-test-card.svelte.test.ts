@@ -28,6 +28,8 @@ function report(overrides: Partial<UpdateTest> = {}): UpdateTest {
 		game_newer: true,
 		applicable: true,
 		apply_blocker: null,
+		result: 'passed',
+		problems: [],
 		mod_changes: [{ full_name: 'Author-Mod', from: '1.0.0', to: '1.1.0', source: 'thunderstore' }],
 		failed: [],
 		not_seen: [],
@@ -117,7 +119,7 @@ describe('the update test card', () => {
 		await open(admin, report(vanilla), instance({ modded: false }));
 
 		const result = await screen.findByTestId('boot-result');
-		expect(text(result).trim()).toBe('No mods to check: the copy started and its world loaded.');
+		expect(text(result).trim()).toBe('No mods to check: the copy started and reported ready.');
 		expect(text(document.getElementById('update-test'))).toContain(
 			'Made by a schedule. A scheduled game update replaces it on its next run, or, after a failed test, once a newer game build or mod release is out. A scheduled update test waits until you apply or discard it.'
 		);
@@ -130,11 +132,42 @@ describe('the update test card', () => {
 				plugin_load: null,
 				modded: false,
 				applicable: false,
-				apply_blocker: 'it is starting'
+				apply_blocker: 'it is starting',
+				result: null
 			}),
 			instance({ modded: false })
 		);
 		expect(text(await screen.findByTestId('boot-result')).trim()).toBe('');
+	});
+
+	it.each([
+		['running', 'Join the copy and check its world before you apply the update.'],
+		['stopped', 'Start the copy, join it and check its world before you apply the update.']
+	] as const)('lists what an unproven test leaves open on a %s copy', async (state, advice) => {
+		await open(
+			admin,
+			report({
+				copy_state: state,
+				result: 'needs_look',
+				problems: ['the copy had not reported that it was ready when it was checked']
+			})
+		);
+
+		const result = await screen.findByTestId('boot-result');
+		expect(text(result)).toContain('This test needs a look');
+		expect(within(result).getAllByRole('listitem').map(text)).toEqual([
+			'the copy had not reported that it was ready when it was checked'
+		]);
+		expect(text(result)).toContain(advice);
+	});
+
+	it('claims nothing about a copy without mods that is not proven', async () => {
+		await open(
+			admin,
+			report({ plugin_load: null, modded: false, result: 'needs_look', problems: ['x'] }),
+			instance({ modded: false })
+		);
+		expect(text(await screen.findByTestId('boot-result'))).not.toContain('No mods to check');
 	});
 
 	it('says nothing about a schedule on a copy made by hand', async () => {

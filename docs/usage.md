@@ -642,8 +642,23 @@ Valmin then:
    the game's last save, so it can lag behind by up to the save interval, 30 minutes by
    default.
 2. Installs the new game build and the pending mod updates on the copy.
-3. Starts the copy, waits up to 3 minutes for its world to load, and reads what the mod
-   loader said.
+3. Starts the copy, waits up to 6 minutes for it to report that it is ready (twice
+   `jobs.ready_timeout`, since the copy runs on half the CPU), and reads what the mod loader said.
+
+A test then **passes**, **fails** or **needs a look**:
+
+| Result | When |
+|---|---|
+| Passed | The copy reported ready and every mod loaded |
+| Failed | The copy stopped, lost its mod framework, or did not load every mod |
+| Needs a look | Nothing failed, but the copy was still loading after the wait. The update may be fine and the host slow |
+
+A test that may apply its updates with nobody looking, as a scheduled game update does, checks
+one more thing. When nothing speaks against the test so far, Valmin stops the copy, which must
+confirm that it saved its world, and compares the size of that world with the one the copy was
+given. No confirmed save, or a world of less than half the size, also needs a look. Such an
+update is never applied on its own. A copy you test by hand keeps running and is not checked this
+way, so join it and look at the world.
 
 The copy is an ordinary server in the server list, named after the original with
 **update test** added, and a number after that when another server already has the name.
@@ -663,10 +678,9 @@ that moved to another version, with a **Changelog** under it (see
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is
 reported as not checked rather than as a success, and one whose loader had not finished
 when it was read is reported with the count so far. A copy of a server without mods has no
-loader to read: its test passes only when the copy logs that its world loaded within the
-ready timeout, 3 minutes by default, and is still running. A copy of a modded server that
-lost its mod framework in the update fails its test. The test job's last line says the same,
-and also names enabled mods the loader said nothing about.
+loader to read: its test passes when the copy reports ready and is still running. A test that
+needs a look lists why in the section, and **Apply to the server** stays available. The test
+job's last line says the same, and also names enabled mods the loader said nothing about.
 
 - **Apply to the server** stops the original with its world saved if it is running,
   backs up the world, saves the current setup when mods change (see
@@ -2001,8 +2015,8 @@ allows `/start`. With several linked servers, pick one from the suggestions.
   [Test an update on a copy](#test-an-update-on-a-copy) does. `what` chooses the game, the
   mods or both (the default). With `apply:True`, the updates are applied when every mod
   loaded and nobody is on the server. Once the test ends, the reply says what the copy runs
-  that is newer (the game build and how many mods), whether every mod loaded or which did
-  not, and when nothing is newer, that the copy can be discarded.
+  that is newer (the game build and how many mods), whether every mod loaded, which did not or why the test
+  needs a look, and when nothing is newer, that the copy can be discarded.
 - `/update apply` installs what the copy runs on the server, the same as **Apply to the
   server**.
 - `/update discard` deletes the copy with its world and backups, stopping it first if it

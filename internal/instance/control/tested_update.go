@@ -175,16 +175,16 @@ func (c *Chainer) testUpdate(
 	copyID := store.NewID()
 	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
 		CopyID: copyID, Game: true, Mods: mods,
-		RequestedBy: in.RequestedBy, ScheduleID: in.ScheduleID,
+		RequestedBy: in.RequestedBy, ScheduleID: in.ScheduleID, Unattended: true,
 		Progress: func(_ int, msg string) { jh.Log(msg) },
 	})
 	if err != nil {
 		return c.failedTrial(ctx, jh, in, src, copyID, err)
 	}
-	if err := c.DB.MarkTestPassed(ctx, copyInst.ID); err != nil {
+	if err := c.DB.MarkTestPassed(ctx, copyInst.ID, copyInst.TestDoubt); err != nil {
 		return nil, err
 	}
-	jh.Log(t.bootReport(ctx, jh, copyInst.ID))
+	jh.Log(t.bootReport(ctx, jh, copyInst))
 	res := &UpdateTestResult{Instance: src}
 	t.readResult(ctx, src, copyInst.ID, res)
 	if res.Unchanged() {
@@ -194,12 +194,24 @@ func (c *Chainer) testUpdate(
 		return &runTest{reason: "the copy runs nothing newer than the server"}, nil
 	}
 	test := &runTest{copyID: copyInst.ID, modsAtClone: atClone, result: res}
-	if test.reason = verdictProblems(res.Verdict); test.reason == "" {
-		test.passed = true
-	} else if err := c.DB.MarkTestFailed(ctx, copyInst.ID); err != nil {
+	if err := c.judge(ctx, test); err != nil {
 		return nil, err
 	}
 	return test, nil
+}
+
+// judge records in test whether its verdict passed and why not. A failed one is also recorded on
+// the copy, so later runs wait for something newer; a test that needs a look is tried again.
+func (c *Chainer) judge(ctx context.Context, test *runTest) error {
+	test.reason = strings.Join(test.result.Verdict.Problems(), "; ")
+	switch test.result.Verdict.Result() {
+	case TestPassed:
+		test.passed = true
+	case TestFailed:
+		return c.DB.MarkTestFailed(ctx, test.copyID)
+	case TestNeedsLook:
+	}
+	return nil
 }
 
 // failedTrial is the test of a trial that failed with err. A cancel or a shutdown is returned as
@@ -259,18 +271,6 @@ func (c *Chainer) nothingToTest(
 		return "", err
 	}
 	return "", nil
-}
-
-// verdictProblems is why verdict keeps a test from passing, "" when every mod loaded.
-func verdictProblems(verdict *TestVerdict) string {
-	if verdict == nil {
-		return "the copy's mods could not be checked"
-	}
-	problems := verdict.Problems()
-	if len(problems) == 0 {
-		return ""
-	}
-	return strings.Join(problems, "; ")
 }
 
 // clearLeftoverCopy makes room for a new test copy of src. A copy a person made is left alone and

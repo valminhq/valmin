@@ -67,8 +67,8 @@ type UpdateTester struct {
 	CPUs int
 	// AvailableMemoryMB reads the host's available memory.
 	AvailableMemoryMB func() (int, error)
-	// ReadyTimeout is the longest a test waits for its copy's world to load before it reads the
-	// mod loader's log.
+	// ReadyTimeout is how long a server may take to report ready. A test gives its copy, which
+	// runs on half the CPU, twice as long.
 	ReadyTimeout time.Duration
 	// Notify announces how a test ended. Nil announces nothing.
 	Notify func(context.Context, *UpdateTestResult)
@@ -191,17 +191,17 @@ func (t *UpdateTester) test(
 ) jobs.Outcome {
 	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
 		CopyID: p.CopyID, Game: p.Game, Mods: p.Mods,
-		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID,
+		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Unattended: p.Apply,
 		Progress: func(pct int, msg string) { jh.Progress(ctx, pct, msg) },
 	})
 	if err != nil {
 		return phaseFailure(ctx, err)
 	}
-	jh.Progress(ctx, 100, t.bootReport(ctx, jh, copyInst.ID))
+	jh.Progress(ctx, 100, t.bootReport(ctx, jh, copyInst))
 	return jobs.Outcome{
 		Status: jobs.StatusSucceeded,
 		OnFinish: func(ctx context.Context, tx *sql.Tx) error {
-			return store.TxMarkTestPassed(ctx, tx, copyInst.ID)
+			return store.TxMarkTestPassed(ctx, tx, copyInst.ID, copyInst.TestDoubt)
 		},
 	}
 }
@@ -215,6 +215,9 @@ type trialSpec struct {
 	RequestedBy string
 	// ScheduleID is the schedule running the trial, "" for a person's; the copy records it.
 	ScheduleID string
+	// Unattended is a test whose updates may be applied with nobody looking, which stops a copy
+	// that came out clean to confirm that it saves its world.
+	Unattended bool
 	// Progress reports each phase as it begins. It must not be nil.
 	Progress func(pct int, msg string)
 }
@@ -243,9 +246,10 @@ func phaseFailure(ctx context.Context, err error) jobs.Outcome {
 	return trialFailure(ctx, err, "run the update")
 }
 
-// trial copies src, puts the updates spec names on the copy, starts it and waits for its world to
-// load, leaving the copy running. It runs inside the caller's job; a failed phase is returned as a
-// *phaseError. The copy is returned so the caller can read its verdict.
+// trial copies src, puts the updates spec names on the copy, starts it and waits until it is ready,
+// leaving it running, or stopped after an unattended test that came out clean. It runs inside the
+// caller's job; a failed phase is returned as a *phaseError. The copy is returned with TestDoubt set
+// to what the trial found, for the caller to record and to read its verdict.
 func (t *UpdateTester) trial(
 	ctx context.Context, jh *jobs.Handle, src *store.Instance, spec *trialSpec,
 ) (*store.Instance, error) {
@@ -263,6 +267,10 @@ func (t *UpdateTester) trial(
 		return fail("copy the server", err)
 	}
 	jh.Log(fmt.Sprintf("the copy is %q, limited to %s", copyInst.Name, limitsText(copyInst)))
+	given, err := worldBytes(copyInst)
+	if err != nil {
+		return fail("measure the world of the copy", err)
+	}
 
 	if spec.Game {
 		spec.Progress(30, "installing the new game build on the copy")
@@ -282,72 +290,84 @@ func (t *UpdateTester) trial(
 	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
 		return fail("start the copy", err)
 	}
-	spec.Progress(85, "waiting for the copy's world to load")
-	if failed := t.awaitCopy(ctx, jh, copyInst.ID, modded); failed != nil {
+	spec.Progress(85, "waiting for the copy to be ready")
+	doubt, failed := t.awaitCopy(ctx, jh, copyInst.ID, modded)
+	if failed != nil {
 		return nil, failed
 	}
+	copyInst.TestDoubt = string(doubt)
+	if !spec.Unattended {
+		return copyInst, nil
+	}
+	if verdict, err := t.Verify(ctx, copyInst); err != nil || verdict.Result() != TestPassed {
+		// What is wrong is reported from the verdict; the copy is left running for a person.
+		return copyInst, nil //nolint:nilerr // a verdict that cannot be read is reported, not a failed trial
+	}
+	spec.Progress(95, "stopping the copy to check that it saves its world")
+	if doubt, err = t.confirmSave(ctx, jh, copyInst, given); err != nil {
+		return nil, &phaseError{what: "check the world the copy saved", err: err}
+	}
+	copyInst.TestDoubt = string(doubt)
 	return copyInst, nil
 }
 
-// awaitCopy waits for the started copy copyID to load its world, and fails it unless it is still
-// running. A copy of a modded server must still carry the mod framework, and its loader log is
-// judged afterwards, so a late ready line only warns. A copy of a server without mods has no
-// loader log, so its ready line is the whole test and a late one fails it.
-func (t *UpdateTester) awaitCopy(ctx context.Context, jh *jobs.Handle, copyID string, modded bool) *phaseError {
+// awaitCopy waits for the started copy copyID to report ready, and fails it unless it is still
+// running, and still carries the mod framework when the server is modded. A copy that is running
+// but late is not failed, since it may only be slow: the doubt says so.
+func (t *UpdateTester) awaitCopy(
+	ctx context.Context, jh *jobs.Handle, copyID string, modded bool,
+) (TestDoubt, *phaseError) {
 	copyInst, err := t.Chainer.fresh(ctx, copyID)
 	if err != nil {
-		return &phaseError{what: "read the copy", err: err}
+		return "", &phaseError{what: "read the copy", err: err}
+	}
+	ready, err := t.awaitReady(ctx, jh, copyInst)
+	if err != nil {
+		return "", &phaseError{what: "wait for the copy to be ready", err: err, boot: true}
+	}
+	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
+		return "", &phaseError{what: "check the copy is still running", err: err, boot: true}
 	}
 	if modded {
-		// The mod loader finishes before the world loads, so its log is whole only after this.
-		if err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, ""), &ChainStep{
-			Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
-		}); err != nil && !errors.Is(err, errStepSkipped) {
-			return &phaseError{what: "wait for the copy to load", err: err, boot: true}
-		}
-	} else if err := t.awaitReady(ctx, jh, copyInst); err != nil {
-		return &phaseError{what: "wait for the copy's world to load", err: err, boot: true}
-	}
-	// A wait skips a copy that already stopped, which must fail the test, not pass it.
-	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
-		return &phaseError{what: "check the copy is still running", err: err, boot: true}
-	}
-	if !modded {
-		return nil
-	}
-	kept, err := instance.HasDoorstop(copyInst.DataDir)
-	switch {
-	case err != nil:
-		return &phaseError{what: "check the copy is still modded", err: err}
-	case !kept:
-		return &phaseError{
-			what: "check the copy is still modded",
-			err:  errors.New("the update removed the mod framework from the copy"),
-			boot: true,
+		kept, err := instance.HasDoorstop(copyInst.DataDir)
+		switch {
+		case err != nil:
+			return "", &phaseError{what: "check the copy is still modded", err: err}
+		case !kept:
+			return "", &phaseError{
+				what: "check the copy is still modded",
+				err:  errors.New("the update removed the mod framework from the copy"),
+				boot: true,
+			}
 		}
 	}
-	return nil
+	if !ready {
+		return DoubtNotReady, nil
+	}
+	return "", nil
 }
 
-// awaitReady waits up to ReadyTimeout for copyInst to log that its world loaded, and fails when it
-// does not. A cancel request ends the wait.
-func (t *UpdateTester) awaitReady(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) error {
+// awaitReady waits up to twice ReadyTimeout for copyInst to log that it is ready, and reports
+// whether it did. A copy that exits first is an error, and a cancel request ends the wait.
+func (t *UpdateTester) awaitReady(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) (bool, error) {
 	if copyInst.ContainerID == nil {
-		return errors.New("the copy has no container")
+		return false, errors.New("the copy has no container")
 	}
+	limit := 2 * t.ReadyTimeout
 	waitCtx, release := cancelOnRequest(ctx, jh)
 	defer release()
-	ready, err := t.Streams.AwaitReady(waitCtx, *copyInst.ContainerID, t.ReadyTimeout)
+	ready, err := t.Streams.AwaitReady(waitCtx, *copyInst.ContainerID, limit)
 	switch {
 	case ctx.Err() == nil && waitCtx.Err() != nil:
-		return jobs.ErrCancelRequested
+		return false, jobs.ErrCancelRequested
 	case err != nil:
-		return err
-	case !ready:
-		return fmt.Errorf("it did not log that its world loaded within %s", t.ReadyTimeout)
+		return false, err
+	case ready:
+		jh.Log("the copy is ready")
+	default:
+		jh.Log(fmt.Sprintf("warning: the copy did not report ready within %s", limit))
 	}
-	jh.Log("the copy's world loaded")
-	return nil
+	return ready, nil
 }
 
 // finishTest runs once an update test of the server srcID started by origin has finished, with
@@ -429,12 +449,9 @@ func (t *UpdateTester) players(id string) *int {
 }
 
 // applyDecision says whether a passed test's updates may be applied unattended to a server in
-// state with players on it, and why not when they may not: every mod must have loaded on the
-// copy, and the server must be stopped or running with nobody on it.
+// state with players on it, and why not when they may not: nothing may speak against the test, and
+// the server must be stopped or running with nobody on it.
 func applyDecision(verdict *TestVerdict, state instance.State, players *int) (apply bool, why string) {
-	if verdict == nil {
-		return false, "the copy's mods could not be checked"
-	}
 	if problems := verdict.Problems(); len(problems) > 0 {
 		return false, strings.Join(problems, "; ")
 	}
@@ -602,19 +619,15 @@ func waitSeconds(d time.Duration) int {
 // bootReport logs what the copy's loader said about each plugin and returns the job's result
 // line. A copy whose loader log says nothing, or had not finished, is reported as such rather
 // than as a success.
-func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyID string) string {
-	copyInst, err := t.Chainer.fresh(ctx, copyID)
-	if err != nil {
-		return "the copy started; its mods could not be checked: " + err.Error()
-	}
+func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) string {
 	verdict, err := t.Verify(ctx, copyInst)
 	switch {
 	case err != nil:
 		return "the copy started; its mods could not be checked: " + err.Error()
-	case verdict.NoMods:
-		return "the copy started and its world loaded; it has no mods to check"
+	case verdict.Result() == TestPassed && verdict.NoMods:
+		return "the copy started and reported ready; it has no mods to check"
 	case verdict.Load == nil:
-		return "the copy started; the mod loader wrote no log, so no mod was checked"
+		return "the copy started; " + strings.Join(verdict.Problems(), "; ")
 	}
 	for _, f := range verdict.Load.Failed {
 		jh.Log(fmt.Sprintf("%s %s did not load: %s", f.Name, f.Version, f.Reason))
@@ -637,6 +650,8 @@ type TestVerdict struct {
 	Failed []FailedMod
 	// NotSeen are the enabled plugin packages the loader did not name.
 	NotSeen []string
+	// Doubt is what the test itself gives cause to doubt, whatever the loader said.
+	Doubt TestDoubt
 }
 
 // FailedMod is an installed package the mod loader could not load, with the loader's line.
@@ -644,11 +659,24 @@ type FailedMod struct {
 	FullName, Reason string
 }
 
-// Problems lists, as phrases, everything that keeps the verdict from saying every mod loaded:
-// no loader log, a loader that had not finished, failed plugins, packages it never named and a
-// count it did not keep. An unfinished run reports only itself and its failures so far, since
-// the rest are still to come. Empty means every mod loaded.
+// Problems lists, as phrases, everything that keeps the test from passing: the test's own doubt,
+// then what loadProblems finds. Empty means the test passed. Nil is a verdict that could not be
+// read.
 func (v *TestVerdict) Problems() []string {
+	if v == nil {
+		return []string{"the copy's mods could not be checked"}
+	}
+	problems := v.loadProblems()
+	if reason := v.Doubt.Reason(); reason != "" {
+		problems = append([]string{reason}, problems...)
+	}
+	return problems
+}
+
+// loadProblems lists what keeps the loader's log from saying every mod loaded: no log, a loader
+// that had not finished, failed plugins, packages it never named and a count it did not keep. An
+// unfinished run reports only itself and its failures so far, since the rest are still to come.
+func (v *TestVerdict) loadProblems() []string {
 	if v.NoMods {
 		return nil
 	}
@@ -678,21 +706,22 @@ func (v *TestVerdict) Problems() []string {
 	return problems
 }
 
-// Verify reads what testCopy's mod loader said about each of its enabled mods. A copy without the
-// mod framework has nothing to read and gets a NoMods verdict.
+// Verify reads what testCopy's mod loader said about each of its enabled mods, with the doubt its
+// test left. A copy without the mod framework has no log to read and gets a NoMods verdict.
 func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*TestVerdict, error) {
+	doubt := TestDoubt(testCopy.TestDoubt)
 	modded, err := instance.HasDoorstop(testCopy.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("check whether %s is modded: %w", testCopy.Name, err)
 	}
 	if !modded {
-		return &TestVerdict{NoMods: true}, nil
+		return &TestVerdict{NoMods: true, Doubt: doubt}, nil
 	}
 	load, err := instance.ReadPluginLoad(testCopy.DataDir, t.Streams.Patterns())
 	if err != nil {
 		return nil, fmt.Errorf("read the mod loader log of %s: %w", testCopy.Name, err)
 	}
-	verdict := &TestVerdict{Load: load}
+	verdict := &TestVerdict{Load: load, Doubt: doubt}
 	if load == nil {
 		return verdict, nil
 	}

@@ -231,7 +231,8 @@ func TestALinkPointsAtTheServerOrThePanel(t *testing.T) {
 }
 
 // TestUpdateTestStatusSaysWhatWasChecked asserts an update test's result sentence names what was
-// checked: the mods on a modded server, the world loading on a server without mods.
+// checked: the mods on a modded server, the copy being ready on a server without mods. A test that
+// proves nothing says so instead.
 func TestUpdateTestStatusSaysWhatWasChecked(t *testing.T) {
 	clean := &control.TestVerdict{Load: &instance.PluginLoad{Declared: -1, Complete: true}}
 	for _, tc := range []struct {
@@ -242,7 +243,15 @@ func TestUpdateTestStatusSaysWhatWasChecked(t *testing.T) {
 		{"mods loaded", clean, "Every mod loaded."},
 		{
 			"no mods", &control.TestVerdict{NoMods: true},
-			"The copy started and its world loaded; the server has no mods to check.",
+			"The copy started and reported ready; the server has no mods to check.",
+		},
+		{
+			"needs a look", &control.TestVerdict{Load: clean.Load, Doubt: control.DoubtNotSaved},
+			"The test needs a look: the copy did not confirm that it saved its world when it stopped.",
+		},
+		{
+			"failed", &control.TestVerdict{Load: clean.Load, NotSeen: []string{"A-Mod"}},
+			"Not every mod loaded: the loader said nothing about A-Mod.",
 		},
 	} {
 		if got := updateTestStatus(&control.UpdateTestResult{Verdict: tc.verdict}); got != tc.want {

@@ -255,7 +255,15 @@ func TestAnUpdateTestReportsHowTheModsLoaded(t *testing.T) {
 		},
 		{
 			"no mods", false, newer, &control.TestVerdict{NoMods: true},
-			" Game build 100 → 200. Its world loaded; the server has no mods to check. `/update apply` installs them.",
+			" Game build 100 → 200. The copy started and reported ready; the server has no mods to check. " +
+				"`/update apply` installs them.",
+		},
+		{
+			"needs a look", true, newer,
+			&control.TestVerdict{Load: loaded.Load, Doubt: control.DoubtNotReady},
+			" Game build 100 → 200. It needs a look: the copy had not reported that it was ready when it was " +
+				"checked. The updates were not applied. `/update apply` installs them anyway, or `/update discard` " +
+				"removes the copy.",
 		},
 		{
 			"nothing newer", false,

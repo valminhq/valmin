@@ -144,26 +144,28 @@ func (n *Notifier) NotifyUpdateTest(ctx context.Context, res *control.UpdateTest
 }
 
 // updateTestStatus is an update test's result as one sentence. Why an apply did not happen is
-// given only when the mods loaded, since otherwise the verdict already says it.
+// given only when the test passed, since otherwise the verdict already says it.
 func updateTestStatus(res *control.UpdateTestResult) string {
 	if res.Error != "" {
 		return "The test failed: " + res.Error
 	}
-	verdict, loaded := "Every mod loaded.", true
-	switch {
-	case res.Verdict != nil && res.Verdict.NoMods:
-		verdict = "The copy started and its world loaded; the server has no mods to check."
+	verdict, passed := "Every mod loaded.", true
+	switch result := res.Verdict.Result(); {
 	case res.Verdict == nil:
-		verdict, loaded = "The copy started, but its mods could not be checked.", false
-	case len(res.Verdict.Problems()) > 0:
-		verdict, loaded = "Not every mod loaded: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+		verdict, passed = "The copy started, but its mods could not be checked.", false
+	case result == control.TestNeedsLook:
+		verdict, passed = "The test needs a look: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+	case result == control.TestFailed:
+		verdict, passed = "Not every mod loaded: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+	case res.Verdict.NoMods:
+		verdict = "The copy started and reported ready; the server has no mods to check."
 	}
 	switch {
 	case res.Applying && res.Unchanged():
 		return verdict + " The copy runs nothing newer than the server, so it is being removed."
 	case res.Applying:
 		return verdict + " The updates are being applied."
-	case res.NotApplied != "" && loaded:
+	case res.NotApplied != "" && passed:
 		return verdict + " Not applied: " + res.NotApplied + "."
 	case res.NotApplied != "":
 		return verdict + " Not applied."

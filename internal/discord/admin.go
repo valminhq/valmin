@@ -228,14 +228,14 @@ func (b *Bot) testReport(ctx context.Context, s *server, apply bool) string {
 			return text + " The copy runs nothing newer than the server. `/update discard` removes it."
 		}
 	}
-	verdict, loaded := b.verdict(ctx, testCopy)
+	verdict, passed := b.verdict(ctx, testCopy)
 	text += " " + verdict
 	switch {
-	case apply && loaded:
+	case apply && passed:
 		return text + " The updates are being applied if nobody is playing; otherwise `/update apply` installs them later."
 	case apply:
 		return text + " The updates were not applied. `/update apply` installs them anyway, or `/update discard` removes the copy."
-	case loaded:
+	case passed:
 		return text + " `/update apply` installs them."
 	}
 	return text + " `/update apply` installs them anyway, or `/update discard` removes the copy."
@@ -253,17 +253,19 @@ func changeSummary(c *control.TestChanges) string {
 	return strings.Join(parts, " ")
 }
 
-// verdict describes how the mods loaded on testCopy, with each mod name in code so Discord
-// leaves it as written, and reports whether every one did. It never quotes an error, which can
-// name paths.
+// verdict describes how the test on testCopy came out, with each mod name in code so Discord
+// leaves it as written, and reports whether it passed. It never quotes an error, which can name
+// paths.
 func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bool) {
 	v, err := b.Updates.Verify(ctx, testCopy)
 	switch {
 	case err != nil:
 		return "Its mods could not be checked.", false
-	case v.NoMods:
-		return "Its world loaded; the server has no mods to check.", true
-	case len(v.Problems()) == 0:
+	case v.Result() == control.TestNeedsLook:
+		return "It needs a look: " + strings.Join(v.Problems(), "; ") + ".", false
+	case v.Result() == control.TestPassed && v.NoMods:
+		return "The copy started and reported ready; the server has no mods to check.", true
+	case v.Result() == control.TestPassed:
 		return "Every mod loaded.", true
 	case v.Load == nil:
 		return "No mod log was found, so no mod was checked.", false

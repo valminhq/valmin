@@ -184,9 +184,8 @@ run tries the game when the last update check did not find the server current, a
 when any update is pending; with neither, the run is skipped. A run on a server that still
 has a copy is skipped too, and so is one held by `wait_for_mod_release` (as for a
 `game_update`). `apply` (boolean, default `false`) applies the tested updates once
-the test ends, as `POST /instances/{id}/update-test/apply` would, but only when the copy's
-mod loader finished, named every enabled plugin package without a failure and kept its count,
-and the server is stopped or running with a player count of zero, read again when the test
+the test ends, as `POST /instances/{id}/update-test/apply` would, but only when the
+[result](#test-updates-on-a-copy) is `passed` and the server is stopped or running with a player count of zero, read again when the test
 ends. Otherwise the copy is kept. The `update_apply` job carries the schedule's id and the
 test's `requested_by`.
 Each schedule returns `apply`, `null` unless its kind is `update_test`; `apply` on any other
@@ -251,7 +250,8 @@ Otherwise it copies the server, installs the new build (and, for `update_mods`, 
 mod updates) on the copy, starts it and judges it as `POST /instances/{id}/update-test` does;
 a copy an earlier scheduled run made is deleted first. A copy that runs nothing newer than the
 server is deleted, and so is the copy of a test that failed for another reason, such as a
-download error, so the next run tries again. The `game_update` then installs what a clean copy runs: a running server is
+download error, so the next run tries again. A copy whose `result` is `needs_look` is kept and
+replaced by the next run. The `game_update` then installs what a clean copy runs: a running server is
 stopped first and started again, and a stopped one stays stopped. It is skipped when the copy
 is gone, the server's enabled mods changed after the copy was made, mod installs are queued for
 the server, or a power cut is planned within 15 minutes; the chain cannot be cancelled while
@@ -693,8 +693,10 @@ in the `stopped` or `running` state.
 `202` `update_test` job. At least one of the two must be true, or the request answers
 `422`. When neither chosen part has anything to try (the last check found the game current,
 and no mod update is pending), it answers `409 invalid_state`. The job copies the server, puts the new game build (`game`) and the pending mod
-updates (`mods`) on the copy, starts it, waits for its world to load and logs what the mod
-loader said about each plugin.
+updates (`mods`) on the copy, starts it, waits up to twice `jobs.ready_timeout` for it to report
+ready and logs what the mod loader said about each plugin. A test whose updates may be applied
+unattended (an `update_test` schedule with `apply`, or a scheduled `game_update`) then stops a copy
+that came out clean, to check that it confirms its world save.
 A running source is copied live, so the copy's world is as of the game's last save and its
 seed backup is not marked consistent. The copy is a server whose `test_of` is the source's
 id. It is not public, has crossplay off, runs with the source's `mem_limit_mb` and half its
@@ -712,15 +714,24 @@ copy, and otherwise `{"test": {...}}` with `copy_id`, `copy_name`, `copy_state`,
 `copy_mem_limit_mb`, `copy_cpu_limit`, `branch`, the `source_build_id` and `copy_build_id`,
 `game_newer` (the copy's build is newer, so an apply installs it), `applicable` (the copy is
 stopped or running and its test ran to the end), `apply_blocker` (why it is not applicable, as
-a sentence, or null), the
+a sentence, or null), `result`, `problems`, the
 `mod_changes` (`full_name`, `from`, `to`, `source`) where the copy runs a newer version,
 `modded` (whether the server runs the mod framework; a copy of a server without it has no
-load to verify, and its test passes only when its world loads), `made_by_schedule` (a schedule
+load to verify, and its test passes when it reports ready), `made_by_schedule` (a schedule
 made the copy, so its next run may replace it), `failed` (`full_name`, `load_error`) and
 `not_seen` for the copy's load verification, and `plugin_load`, which is null until the
 copy's loader has written a log. Its `complete` is
 false while the loader has not logged that it finished, and the counts are then partial.
-While the copy is being created the build ids are empty and the lists are empty. The copy has no grants of
+While the copy is being created the build ids are empty and the lists are empty.
+
+`result` is `null` while the test runs and for a test a person started that did not run to the end.
+Otherwise it is `passed`, `failed` (the mods did not all load, or a scheduled test's copy did not
+boot) or `needs_look`: nothing failed, but the copy had not reported ready in time, did not
+confirm its world save when it was stopped, or saved a world of less than half the size it was
+given. `problems` lists what speaks against the test as phrases, empty for one that passed. Only a
+`passed` test is ever applied unattended; a person may apply any `applicable` copy.
+
+The copy has no grants of
 its own, so an account that cannot see the copy, which is anyone but an administrator, gets
 `{"test": null}` even when the server has one.
 

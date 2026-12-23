@@ -874,6 +874,10 @@
         "game_newer": true,
         "applicable": true,
         "apply_blocker": "x",
+        "result": "x",
+        "problems": [
+          "x"
+        ],
         "mod_changes": [
           {
             "full_name": "x",
@@ -915,6 +919,8 @@
         "game_newer": false,
         "applicable": false,
         "apply_blocker": null,
+        "result": null,
+        "problems": [],
         "mod_changes": [],
         "modded": false,
         "made_by_schedule": false,

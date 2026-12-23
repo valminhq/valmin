@@ -481,7 +481,9 @@ The test is skipped, with nothing copied, when the server's branch has no newer 
 panel knows of, when the server has a copy a person made, which a schedule never touches, or
 when the host has too little memory for the copy. A copy an earlier scheduled run made is
 replaced, unless the copy did not boot or its mods did not load and no newer game build or mod
-release has come out since; then the run waits and the copy stays for you to look at. A test
+release has come out since; then the run waits and the copy stays for you to look at. A test that
+only [needs a look](usage.md#test-an-update-on-a-copy), because the copy was slow to load or did
+not confirm its save, applies nothing and is tried again on the next run. A test
 that fails for another reason, such as a download error, deletes its copy, so the next run
 tries again. A copy that runs nothing newer than the server is deleted. A run whose test ran sends one **Update test finished**
 notification when it ends, saying whether the update was applied and, if not, why.
@@ -541,14 +543,14 @@ for a game update schedule.
 
 Turn on **Apply when every mod loads and nobody is on** to finish the job unattended. When the
 test ends, the updates are applied as **Apply to the server** applies them, but only if the
-copy's mod loader finished, named every enabled mod and reported no failure, and the server is
-stopped or running with nobody on it. A server whose player count is unknown counts as
+copy reported ready, its mod loader finished, named every enabled mod and reported no failure,
+the copy confirmed that it saved its world when it was stopped, and the server is stopped or running with nobody on it. A server whose player count is unknown counts as
 occupied. Otherwise the copy is kept for you to look at, apply or discard. A copy that runs
 nothing newer than the server is only removed: the server is not stopped. The apply shows in
 the job history as part of the schedule.
 
 Add an alert rule for **Update test finished** to hear how each test went: whether every mod
-loaded, which ones failed, and whether the updates are being applied or why not. An apply
+loaded, which ones failed or why the test needs a look, and whether the updates are being applied or why not. An apply
 that updates the server also sends **Server updated**.
 
 **Skipped and failed runs** lists the scheduled runs, among the last 50, that did not

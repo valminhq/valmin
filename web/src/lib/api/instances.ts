@@ -429,6 +429,9 @@ export interface UpdateTestFailure {
 	load_error: string;
 }
 
+/** `needs_look` is a test that found nothing broken but could not confirm the update works. */
+export type UpdateTestResult = 'passed' | 'needs_look' | 'failed';
+
 /** What `GET /instances/{id}/update-test` reports about the copy. Build ids are empty and the
  * lists empty while the copy is still being created. */
 export interface UpdateTest {
@@ -447,6 +450,11 @@ export interface UpdateTest {
 	applicable: boolean;
 	/** Why the copy cannot be applied, null when it can. */
 	apply_blocker: string | null;
+	/** How the test came out, null while it runs and for one a person started that did not run to
+	 * the end. Only a passed test is ever applied on its own. */
+	result: UpdateTestResult | null;
+	/** What speaks against the test, as phrases; empty for one that passed. */
+	problems: string[];
 	mod_changes: UpdateTestModChange[];
 	failed: UpdateTestFailure[];
 	not_seen: string[];

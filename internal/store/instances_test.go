@@ -616,14 +616,14 @@ func TestTxMarkTestPassedIsReadBack(t *testing.T) {
 	t.Parallel()
 	db := open(t)
 	id := seedInstance(t, db, NewID(), 2456)
-	passed := func() bool {
+	read := func() (passed bool, doubt string) {
 		inst, err := db.InstanceByID(t.Context(), id)
 		if err != nil || inst == nil {
 			t.Fatalf("read instance: %v", err)
 		}
-		return inst.TestPassed
+		return inst.TestPassed, inst.TestDoubt
 	}
-	if passed() {
+	if passed, doubt := read(); passed || doubt != "" {
 		t.Fatal("a new instance reads as having a passed test")
 	}
 
@@ -632,13 +632,19 @@ func TestTxMarkTestPassedIsReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := TxMarkTestPassed(t.Context(), tx, id); err != nil {
+	if err := TxMarkTestPassed(t.Context(), tx, id, "not_ready"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if !passed() {
-		t.Error("the passed test was not recorded")
+	if passed, doubt := read(); !passed || doubt != "not_ready" {
+		t.Errorf("passed, doubt = %v, %q; want both recorded", passed, doubt)
+	}
+	if err := db.MarkTestPassed(t.Context(), id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if passed, doubt := read(); !passed || doubt != "" {
+		t.Errorf("passed, doubt = %v, %q; want a clean test", passed, doubt)
 	}
 }

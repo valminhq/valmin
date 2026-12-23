@@ -194,6 +194,11 @@ type updateTestView struct {
 	Applicable bool `json:"applicable"`
 	// ApplyBlocker says why the copy cannot be applied, null when it can.
 	ApplyBlocker *string `json:"apply_blocker"`
+	// Result is how the test came out: passed, needs_look or failed, null while it runs and for a
+	// person's test that did not run to the end.
+	Result *control.TestResult `json:"result"`
+	// Problems say, as phrases, what speaks against the test, empty for one that passed.
+	Problems []string `json:"problems"`
 	// ModChanges are the packages the copy runs at a newer version than the server.
 	ModChanges []testModChange `json:"mod_changes"`
 	// Modded is whether the server runs the mod framework. A copy of a server without it has no
@@ -244,7 +249,7 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	view := &updateTestView{
 		CopyID: testCopy.ID, CopyName: testCopy.Name, CopyState: testCopy.State, CopyPort: testCopy.BasePort,
 		CopyMemLimit: testCopy.MemLimitMB, CopyCPULimit: testCopy.CPULimit, Branch: inst.GameBranch,
-		ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+		Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
 		MadeBySchedule: testCopy.TestScheduled,
 	}
 	if modded, err := instance.HasDoorstop(inst.DataDir); err == nil {
@@ -258,6 +263,10 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	if blocker != nil {
 		reason := blocker.Error()
 		view.ApplyBlocker = &reason
+	}
+	if testCopy.TestFailed {
+		failed := control.TestFailed
+		view.Result = &failed
 	}
 	if instance.State(testCopy.State) == instance.StateProvisioning {
 		return view
@@ -279,6 +288,10 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 		)
 	}
 	verdict, err := h.ctl.UpdateTester.Verify(r.Context(), testCopy)
+	if testCopy.TestPassed {
+		result := verdict.Result()
+		view.Result, view.Problems = &result, append(view.Problems, verdict.Problems()...)
+	}
 	if err != nil {
 		slog.WarnContext(r.Context(), "could not read the update test copy's mod load",
 			slog.String("instance_id", testCopy.ID), slog.Any("error", err))

@@ -77,7 +77,9 @@ func TestContract(t *testing.T) {
 			"seen_player": {Full: contracttest.Full[seenPlayerView](), Zero: seenPlayerView{Names: nameViews(nil)}},
 			"update_test": {
 				Full: contracttest.Full[updateTestView](),
-				Zero: updateTestView{ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{}},
+				Zero: updateTestView{
+					Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+				},
 			},
 			"config_revision": {
 				Full: contracttest.Full[configRevisionView](),

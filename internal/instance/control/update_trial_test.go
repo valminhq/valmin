@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
@@ -191,6 +192,8 @@ func TestVerdictProblems(t *testing.T) {
 		},
 		{"a package not named", TestVerdict{Load: done(1), NotSeen: []string{"A-Mod"}}, 1},
 		{"count not kept", TestVerdict{Load: &instance.PluginLoad{Declared: 3, Complete: true}}, 1},
+		{"every mod loaded, but a doubt", TestVerdict{Load: done(2), Doubt: DoubtNotSaved}, 1},
+		{"no mods, but a doubt", TestVerdict{NoMods: true, Doubt: DoubtNotReady}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,6 +212,7 @@ func TestApplyDecision(t *testing.T) {
 	none, one, three := 0, 1, 3
 	clean := &TestVerdict{Load: &instance.PluginLoad{Declared: 0, Complete: true}}
 	unfinished := &TestVerdict{Load: &instance.PluginLoad{Declared: 2}}
+	doubted := &TestVerdict{Load: clean.Load, Doubt: DoubtNotReady}
 	tests := []struct {
 		name    string
 		verdict *TestVerdict
@@ -224,6 +228,7 @@ func TestApplyDecision(t *testing.T) {
 		{"server busy", clean, instance.StateStopping, &none, false},
 		{"loader not finished", unfinished, instance.StateStopped, nil, false},
 		{"mods not checked", nil, instance.StateStopped, nil, false},
+		{"needs a look", doubted, instance.StateStopped, nil, false},
 		{"no mods and stopped", &TestVerdict{NoMods: true}, instance.StateStopped, nil, true},
 		{"no mods, players on", &TestVerdict{NoMods: true}, instance.StateRunning, &one, false},
 	}
@@ -324,46 +329,46 @@ func inJob(t *testing.T, w *world, fn func(ctx context.Context, jh *jobs.Handle)
 	return <-got
 }
 
-// TestAwaitCopy asserts a copy of a server without mods fails unless it logs that its world
-// loaded, and a copy of a modded server is left to its loader verdict unless the update removed
-// its mod framework.
+// TestAwaitCopy asserts a copy that runs but is late is doubted rather than failed, with or without
+// mods, and one that stopped or lost its mod framework fails.
 func TestAwaitCopy(t *testing.T) {
+	const ready = "Game server connected\n"
 	for _, tc := range []struct {
 		name          string
-		ready         bool
+		start         func(*runtime.FakeContainer)
 		serverModded  bool
 		copyKeepsMods bool
+		doubt         TestDoubt
 		ok            bool
 	}{
-		{"no mods, ready", true, false, false, true},
-		{"no mods, never ready", false, false, false, false},
-		{"modded, never ready, framework kept", false, true, true, true},
-		{"modded, ready, framework removed", true, true, false, false},
+		{"no mods, ready", func(c *runtime.FakeContainer) { c.Stdout(ready) }, false, false, "", true},
+		{"no mods, never ready", nil, false, false, DoubtNotReady, true},
+		{"modded, ready", func(c *runtime.FakeContainer) { c.Stdout(ready) }, true, true, "", true},
+		{"modded, never ready", nil, true, true, DoubtNotReady, true},
+		{"modded, framework removed", func(c *runtime.FakeContainer) { c.Stdout(ready) }, true, false, "", false},
+		{"exited", func(c *runtime.FakeContainer) { c.Exit(1) }, false, false, "", false},
+		{"ready after more than a server's timeout", func(c *runtime.FakeContainer) {
+			time.AfterFunc(450*time.Millisecond, func() { c.Stdout(ready) })
+		}, false, false, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
-			if tc.ready {
-				w.fake.OnStart = func(c *runtime.FakeContainer) { c.Stdout("Game server connected\n") }
-			}
+			w.c.UpdateTester.ReadyTimeout = 300 * time.Millisecond
+			w.fake.OnStart = tc.start
 			seedInstance(t, w, string(instance.StateRunning))
 			if tc.copyKeepsMods {
-				doorstop := filepath.Join(instance.DataDir(w.cfg.Data.HostRoot, seededInstanceID),
-					"server", "doorstop_libs", "libdoorstop_x64.so")
-				if err := os.MkdirAll(filepath.Dir(doorstop), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(doorstop, nil, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				writeDoorstop(t, instance.DataDir(w.cfg.Data.HostRoot, seededInstanceID))
 			}
+			var doubt TestDoubt
 			err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-				if failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.serverModded); failed != nil {
+				got, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.serverModded)
+				if doubt = got; failed != nil {
 					return failed
 				}
 				return nil
 			})
-			if (err == nil) != tc.ok {
-				t.Errorf("awaitCopy = %v, want ok %v", err, tc.ok)
+			if (err == nil) != tc.ok || doubt != tc.doubt {
+				t.Errorf("awaitCopy = %q, %v; want %q, ok %v", doubt, err, tc.doubt, tc.ok)
 			}
 		})
 	}

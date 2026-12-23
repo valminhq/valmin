@@ -22,6 +22,7 @@
 	import Problem from '#lib/components/problem.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
 	import FlaskConical from '@lucide/svelte/icons/flask-conical';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
@@ -220,6 +221,24 @@
 			{/if}
 
 			<div class="grid gap-2 text-sm" data-testid="boot-result">
+				{#if test.result === 'needs_look'}
+					<Alert.Root>
+						<TriangleAlert />
+						<Alert.Title>This test needs a look</Alert.Title>
+						<Alert.Description>
+							<p>Nothing failed, but the test does not prove that the update works:</p>
+							<ul class="list-disc pl-5">
+								{#each test.problems as problem (problem)}
+									<li>{problem}</li>
+								{/each}
+							</ul>
+							<p>
+								{copyRunning ? 'Join the copy' : 'Start the copy, join it'} and check its world before
+								you apply the update.
+							</p>
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
 				{#if test.failed.length > 0}
 					<Alert.Root variant="destructive">
 						<Alert.Title>
@@ -238,8 +257,8 @@
 						</Alert.Description>
 					</Alert.Root>
 				{:else if test.plugin_load === null && !test.modded}
-					{#if test.applicable}
-						<p>No mods to check: the copy started and its world loaded.</p>
+					{#if test.result === 'passed'}
+						<p>No mods to check: the copy started and reported ready.</p>
 					{/if}
 				{:else if test.plugin_load === null}
 					<p class="text-muted-foreground">
