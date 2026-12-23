@@ -575,6 +575,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/mods/export`             | Client manifest preview, or the archive with `format=r2z`.            |
 | `GET`    | `/instances/{id}/mods/export/code`        | The stored profile code while the mods still match it.                |
 | `POST`   | `/instances/{id}/mods/export/code`        | Upload the client manifest; returns a profile code. `409` if empty.   |
+| `POST`   | `/instances/{id}/mods/sides`              | Label several mods for players at once, such as the suggested labels. |
 | `GET`    | `/instances/{id}/mods/queue`              | Mod changes waiting for the server to stop.                           |
 | `POST`   | `/instances/{id}/mods/queue`              | Queue an install, uninstall, enable or disable for the next stop or restart. |
 | `POST`   | `/instances/{id}/mods/updates/queue`      | Queue confirmed updates together, all or none; returns the queue.     |
@@ -942,6 +943,23 @@ them back. `locked` is `true` for a locked mod and
 `is_pack` for a modpack. `pack` names the installed modpack that includes the mod and
 `pack_version` the version it pins; both are empty outside a modpack. `pack_override` is
 `true` when the mod no longer follows its modpack.
+
+`suggested_side` is the label the registry's own tags point to: `client_required` for a mod
+tagged for the client and the server, `client_optional` for the client alone, `server_only` for the
+server alone. It is empty for a mod that has a label, a modpack, and a mod whose tags say nothing.
+
+`POST /instances/{id}/mods/sides` labels several unlabelled mods at once:
+
+```json
+{ "sides": [{ "full_name": "Author-Mod", "side": "client_required" }] }
+```
+
+Each label also reaches the mods that mod needs, and no label is lowered. A mod that already has a
+label is not relabelled by its own entry. The answer lists what else happened: `raised` is every other
+mod whose label changed, and every named one that got a stronger label than asked for, each with
+its new `side`; `skipped` names the mods that were labelled or removed before the request arrived.
+Either every label is written or none is: a label that changes during the request answers
+`409 mod_conflict` with `details.reason`. It works while the server runs.
 
 `PATCH /instances/{id}/mods/{full_name}` with `{"side": ...}` edits the client-requirement
 tag and answers the row. `{"locked": true}` locks the mod at its installed version and

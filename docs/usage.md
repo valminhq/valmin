@@ -1120,6 +1120,17 @@ Mods that also run on players' computers have to match the server's versions. On
 **Installed** tab, label each mod **Server only**, **Client required** or **Client
 optional** with the drop-down on its row.
 
+Many authors tag their mod in the registry as one for the client, the server or both. For an
+unlabelled mod with such tags Valmin suggests a label: **Client required** for a mod tagged for both,
+**Client optional** for the client alone, **Server only** for the server alone. The **Installed** tab
+says how many mods have a suggested label, and so does the notice about unlabelled mods on **Player
+modpack**. Choose **Review**, untick any that look wrong, and choose **Accept**. Nothing is
+labelled before that. Modpacks get no suggestion, only the mods in them.
+
+A label also reaches every mod the labelled one needs, unless that mod has a stronger label:
+**Client required** is stronger than **Client optional**, which is stronger than **Server only**.
+After **Accept**, the dialog lists each other mod whose label changed this way.
+
 The **Player modpack** tab then lists every mod labelled for clients, with the
 dependencies they need, pinned to the versions the server runs. Unlabelled mods are
 left out and named, so nothing is guessed. If a client mod needs one labelled

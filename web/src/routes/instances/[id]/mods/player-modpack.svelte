@@ -11,8 +11,13 @@
 	import Upload from '@lucide/svelte/icons/upload';
 
 	/** The mods a server's players need, as a client list to download or a profile code. Nothing
-	 * is read until the page calls refresh, once it has read the installed mods. */
-	let { instanceId }: { instanceId: string } = $props();
+	 * is read until the page calls refresh, once it has read the installed mods. suggested is how
+	 * many unlabelled mods have a suggested label, which onreview opens. */
+	let {
+		instanceId,
+		suggested,
+		onreview
+	}: { instanceId: string; suggested: number; onreview: () => void } = $props();
 
 	let clientExport = $state<ExportPreview | null>(null);
 	let exportFailure = $state<unknown>(null);
@@ -115,9 +120,16 @@
 						{untagged.length}
 						{untagged.length === 1 ? 'mod is' : 'mods are'} unlabelled and left out
 					</Alert.Title>
-					<Alert.Description>
-						{untagged.map((e) => e.full_name).join(', ')} — nobody has said whether players need these,
-						so the export leaves them out rather than guessing.
+					<Alert.Description class="grid justify-items-start gap-2">
+						<span>
+							{untagged.map((e) => e.full_name).join(', ')} — nobody has said whether players need these,
+							so the export leaves them out rather than guessing.
+						</span>
+						{#if suggested > 0}
+							<Button variant="outline" size="sm" onclick={onreview}>
+								Review {suggested} suggested {suggested === 1 ? 'label' : 'labels'}
+							</Button>
+						{/if}
 					</Alert.Description>
 				</Alert.Root>
 			{/if}

@@ -1,8 +1,10 @@
 package manager
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	modresolver "github.com/valminhq/valmin/internal/mods/resolver"
@@ -14,10 +16,38 @@ import (
 // client and another requires is required (ADR-175). Untagged is weakest, and server-only
 // outranks it because it is a statement and not an absence.
 var sideRank = map[string]int{
-	store.SideUnknown: 0,
-	"server_only":     1,
-	"client_optional": 2,
-	"client_required": 3,
+	store.SideUnknown:        0,
+	store.SideServerOnly:     1,
+	store.SideClientOptional: 2,
+	store.SideClientRequired: 3,
+}
+
+// SuggestedSide reads the label a package's catalogue tags point to, "" when they say nothing. A
+// package tagged for both sides is suggested as required on the client. A modpack gets none: a
+// label reaches everything a package depends on, so it would label every member alike.
+func SuggestedSide(pkg *store.ModPackage) string {
+	client, server := false, false
+	for _, tag := range categories(pkg) {
+		switch tag {
+		case modpackCategory, "Modpack", "Public Modpack":
+			return ""
+		case "Client-side", "Client-only":
+			client = true
+		case "Server-side", "Server-only":
+			server = true
+		case "Client & Server", "Client (& Server)":
+			client, server = true, true
+		}
+	}
+	switch {
+	case client && server:
+		return store.SideClientRequired
+	case client:
+		return store.SideClientOptional
+	case server:
+		return store.SideServerOnly
+	}
+	return ""
 }
 
 // Weaker reports whether the tag a mod carries claims less than side.
@@ -69,4 +99,51 @@ func (p *Planner) DependenciesToRaise(
 	}
 	sort.Strings(raise)
 	return raise, nil
+}
+
+// SideChanges works out what labelling several installed mods changes: labels maps full names to
+// the label each gets. Every label also reaches the mod's dependencies, and no label is lowered.
+// The weakest labels go first, each on the outcome of the ones before, so the result does not
+// depend on the order the mods are given in. A mod that is already labelled, or not installed, is
+// left as it is and returned in skipped.
+func (p *Planner) SideChanges(
+	ctx context.Context, installed []store.InstanceMod, labels map[string]string,
+) (changes []store.SideChange, skipped []string, err error) {
+	working := slices.Clone(installed)
+	index := make(map[string]int, len(working))
+	for i := range working {
+		index[working[i].FullName] = i
+	}
+	names := make([]string, 0, len(labels))
+	for name := range labels {
+		if i, ok := index[name]; !ok || installed[i].Side != store.SideUnknown {
+			skipped = append(skipped, name)
+			continue
+		}
+		names = append(names, name)
+	}
+	slices.Sort(skipped)
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(cmp.Compare(sideRank[labels[a]], sideRank[labels[b]]), cmp.Compare(a, b))
+	})
+
+	for _, name := range names {
+		side := labels[name]
+		working[index[name]].Side = side
+		raise, err := p.DependenciesToRaise(ctx, working, name, side)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, dep := range raise {
+			working[index[dep]].Side = side
+		}
+	}
+	for i := range working {
+		if working[i].Side != installed[i].Side {
+			changes = append(changes, store.SideChange{
+				FullName: working[i].FullName, From: installed[i].Side, To: working[i].Side,
+			})
+		}
+	}
+	return changes, skipped, nil
 }

@@ -131,7 +131,10 @@ type installedModView struct {
 	NotIndexed  bool   `json:"not_indexed"`
 	InstalledAs string `json:"installed_as"`
 	Side        string `json:"side"`
-	Enabled     bool   `json:"enabled"`
+	// SuggestedSide is the label the package's registry tags point to, "" once the mod is
+	// labelled or when they say nothing.
+	SuggestedSide string `json:"suggested_side"`
+	Enabled       bool   `json:"enabled"`
 	// Locked holds the mod at Version: Update all skips it and no install moves it.
 	Locked bool `json:"locked"`
 	// IsPack is a modpack: a package whose dependencies are the mods it bundles.
@@ -305,10 +308,13 @@ func toInstalledModView(m *store.InstanceMod, pkg *store.ModPackage, load *insta
 	// still listed: a mod the user can see and uninstall beats a 500 on the whole page.
 	_ = json.Unmarshal([]byte(m.FileManifest), &manifest)
 	var namespace, name string
-	deprecated := false
+	deprecated, suggested := false, ""
 	if pkg != nil {
 		namespace, name = pkg.Namespace, pkg.Name
 		deprecated = pkg.Source == m.Source && pkg.IsDeprecated
+	}
+	if m.Side == store.SideUnknown {
+		suggested = manager.SuggestedSide(pkg)
 	}
 	// A disabled mod is not meant to load, so there is nothing to verify (Q37).
 	var status, loadErr *string
@@ -329,12 +335,26 @@ func toInstalledModView(m *store.InstanceMod, pkg *store.ModPackage, load *insta
 	}
 	slices.Sort(configFiles)
 	return installedModView{
-		Source: m.Source.String(), IsDeprecated: deprecated,
-		FullName: m.FullName, Namespace: namespace, Name: name,
-		Version: m.Version, UpdateVersion: manager.ModUpdateVersion(m, pkg), InstalledAs: m.InstalledAs,
-		Side: m.Side, Enabled: m.Enabled, Locked: m.Locked, IsPack: manager.IsPack(pkg), InstalledAt: m.InstalledAt,
-		FileCount: len(manifest), ConfigFileCount: configs, ConfigFiles: configFiles,
-		LoadStatus: status, LoadError: loadErr, LogErrors: []loaderErrorView{},
+		Source:          m.Source.String(),
+		IsDeprecated:    deprecated,
+		FullName:        m.FullName,
+		Namespace:       namespace,
+		Name:            name,
+		Version:         m.Version,
+		UpdateVersion:   manager.ModUpdateVersion(m, pkg),
+		InstalledAs:     m.InstalledAs,
+		Side:            m.Side,
+		SuggestedSide:   suggested,
+		Enabled:         m.Enabled,
+		Locked:          m.Locked,
+		IsPack:          manager.IsPack(pkg),
+		InstalledAt:     m.InstalledAt,
+		FileCount:       len(manifest),
+		ConfigFileCount: configs,
+		ConfigFiles:     configFiles,
+		LoadStatus:      status,
+		LoadError:       loadErr,
+		LogErrors:       []loaderErrorView{},
 	}
 }
 

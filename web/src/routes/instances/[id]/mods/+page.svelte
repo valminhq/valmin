@@ -27,6 +27,7 @@
 	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import {
 		modSides,
+		sideLabel,
 		modSources,
 		mods,
 		sourceLabel,
@@ -61,6 +62,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import CodeDialog from './code-dialog.svelte';
+	import LabelReview from './label-review.svelte';
 	import PlayerModpack from './player-modpack.svelte';
 	import InstallDialog from './install-dialog.svelte';
 	import RemoveDialog from './remove-dialog.svelte';
@@ -162,6 +164,7 @@
 	let togglingName = $state<string | null>(null);
 
 	let modpack = $state<PlayerModpack>();
+	let labelReview = $state<LabelReview>();
 
 	const allowed = $derived(session.allowed(id));
 	const canManage = $derived(allowed.includes(actions.modsManage));
@@ -225,6 +228,8 @@
 	// three things and got fourteen, and the three are what they came to manage.
 	const chosen = $derived(installed.filter((m) => m.installed_as !== 'dependency'));
 	const dependencies = $derived(installed.filter((m) => m.installed_as === 'dependency'));
+	/** The unlabelled mods whose registry tags point to a label. */
+	const suggested = $derived(installed.filter((m) => m.suggested_side !== ''));
 	const withLogErrors = $derived(installed.filter(hasLogErrors));
 	let installedFilter = $state<InstalledFilter>('all');
 	let installedQuery = $state('');
@@ -648,10 +653,6 @@
 			: resolve('/instances/[id]/configs', { id });
 	}
 
-	function sideLabel(side: ModSide): string {
-		return modSides.find((option) => option.value === side)?.label ?? side;
-	}
-
 	const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
 
 	const when = (timestamp: string | null) => formatInstantOr(timestamp, '');
@@ -871,6 +872,27 @@
 				</div>
 				{#if canManage && instance && instance.id === id}
 					<LastModChange {instance} {installed} busy={jobRunning} onchange={() => void refresh()} />
+				{/if}
+				{#if canManage && suggested.length > 0}
+					<div
+						class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border p-3"
+					>
+						<p class="text-sm">
+							<span class="font-medium"
+								>{suggested.length}
+								{suggested.length === 1 ? 'mod has' : 'mods have'} a suggested label</span
+							>
+							<span class="block text-muted-foreground">
+								Labels tell your players which mods they need.
+							</span>
+						</p>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={!canTag}
+							onclick={() => labelReview?.review(suggested)}>Review</Button
+						>
+					</div>
 				{/if}
 				{#if Object.values(shownIcons).some(Boolean)}
 					<!-- The row actions are icons in one column, so what each means is said here once. -->
@@ -1164,7 +1186,12 @@
 			</section>
 		</Tabs.Content>
 		<Tabs.Content value="players" class="grid gap-3 data-[state=inactive]:hidden">
-			<PlayerModpack bind:this={modpack} instanceId={id} />
+			<PlayerModpack
+				bind:this={modpack}
+				instanceId={id}
+				suggested={canTag ? suggested.length : 0}
+				onreview={() => labelReview?.review(suggested)}
+			/>
 		</Tabs.Content>
 	</Tabs.Root>
 </div>
@@ -1475,6 +1502,8 @@
 	onversion={(version) => void chooseVersion(version)}
 	onconfirm={installConfirmed}
 />
+
+<LabelReview bind:this={labelReview} instanceId={id} onlabelled={() => void refresh()} />
 
 <CodeDialog
 	{id}

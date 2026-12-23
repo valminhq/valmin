@@ -67,14 +67,19 @@ type packChange struct {
 // IsPack reports whether a catalogue row is filed as a modpack. Categories that will not
 // decode are logged and read as none.
 func IsPack(pkg *store.ModPackage) bool {
+	return slices.Contains(categories(pkg), modpackCategory)
+}
+
+// categories reads a catalogue row's categories, none for a missing row.
+func categories(pkg *store.ModPackage) []string {
 	if pkg == nil {
-		return false
+		return nil
 	}
-	var categories []string
-	if err := json.Unmarshal([]byte(pkg.CategoriesJSON), &categories); err != nil {
+	var out []string
+	if err := json.Unmarshal([]byte(pkg.CategoriesJSON), &out); err != nil {
 		slog.Warn("catalogue categories do not decode", slog.String("package", pkg.FullName), slog.Any("error", err))
 	}
-	return slices.Contains(categories, modpackCategory)
+	return out
 }
 
 // pins maps a package's dependency idents to the version each names.

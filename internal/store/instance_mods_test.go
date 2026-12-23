@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -246,5 +247,66 @@ func TestLatestModReleaseReadsOnlyTheInstalledRegistrysLatestVersion(t *testing.
 	}
 	if !ok || !at.Equal(day(10)) {
 		t.Errorf("latest release = %v, ok = %v, want %v, true", at, ok, day(10))
+	}
+}
+
+// TestChangeInstanceModSidesIsAllOrNothing asserts label changes land together, and that none
+// does when one mod no longer carries the label its change starts from.
+func TestChangeInstanceModSidesIsAllOrNothing(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	row := newInstance(NewID(), 2456)
+	if err := db.CreateInstance(t.Context(), row); err != nil {
+		t.Fatal(err)
+	}
+	mods := make([]InstanceMod, 0, 2)
+	for _, name := range []string{"N-A", "N-B"} {
+		mods = append(mods, InstanceMod{
+			InstanceID: row.ID, FullName: name, Source: source.Thunderstore, Version: "1.0.0",
+			InstalledAs: InstalledExplicit, Side: SideUnknown, Enabled: true, FileManifest: "[]",
+		})
+	}
+	if err := db.inTx(t.Context(), "seed", func(tx *sql.Tx) error {
+		return TxUpsertInstanceMods(t.Context(), tx, mods)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sides := func() [2]string {
+		got, err := db.InstanceMods(t.Context(), row.ID)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("read mods: %d, %v", len(got), err)
+		}
+		return [2]string{got[0].Side, got[1].Side}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		changes []SideChange
+		ok      bool
+		want    [2]string
+	}{
+		{
+			"one label moved on", []SideChange{
+				{"N-A", SideUnknown, SideServerOnly}, {"N-B", SideClientOptional, SideClientRequired},
+			}, false, [2]string{SideUnknown, SideUnknown},
+		},
+		{
+			"one mod is gone", []SideChange{
+				{"N-A", SideUnknown, SideServerOnly}, {"N-C", SideUnknown, SideServerOnly},
+			}, false, [2]string{SideUnknown, SideUnknown},
+		},
+		{
+			"both as expected", []SideChange{
+				{"N-A", SideUnknown, SideServerOnly}, {"N-B", SideUnknown, SideClientRequired},
+			}, true, [2]string{SideServerOnly, SideClientRequired},
+		},
+	} {
+		ok, err := db.ChangeInstanceModSides(t.Context(), row.ID, tc.changes)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := sides(); ok != tc.ok || got != tc.want {
+			t.Errorf("%s: ok = %v with labels %v, want %v with %v", tc.name, ok, got, tc.ok, tc.want)
+		}
 	}
 }

@@ -294,6 +294,7 @@ export function installedMod(overrides: Partial<InstalledMod> = {}): InstalledMo
 		is_deprecated: false,
 		not_indexed: false,
 		side: 'unknown',
+		suggested_side: '',
 		enabled: true,
 		locked: false,
 		is_pack: false,

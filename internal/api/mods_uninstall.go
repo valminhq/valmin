@@ -117,7 +117,8 @@ type modPatchRequest struct {
 // sides is 04 §2's CHECK constraint, restated where the request is validated so a bad value
 // is a 422 naming the field rather than a constraint violation surfacing as a 500.
 var sides = map[string]bool{
-	"server_only": true, "client_required": true, "client_optional": true, store.SideUnknown: true,
+	store.SideServerOnly: true, store.SideClientRequired: true, store.SideClientOptional: true,
+	store.SideUnknown: true,
 }
 
 // decodeModPatch reads and validates the body. A request that sets nothing is refused
@@ -158,9 +159,8 @@ func decodeModPatch(w http.ResponseWriter, r *http.Request) (modPatchRequest, bo
 // missing one package (ADR-175). It only ever raises a tag: the strongest claim on a shared
 // dependency is the true one.
 //
-// `side` is set here and nowhere else, since Thunderstore metadata does not reliably encode
-// whether a mod is needed on the client (03 §5.6) and a guess would produce a client manifest
-// omitting a required one.
+// `side` is only ever set by an admin, here or by accepting suggestions in labelMods: the
+// registry's tags are not reliable enough to label a mod by themselves.
 //
 // `locked` holds the mod at its installed version: Update all skips it, and an install that
 // would move it is refused with a conflict instead. It changes no file, so it is a label too,

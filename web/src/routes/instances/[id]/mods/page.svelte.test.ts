@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { actions, type Instance } from '#lib/api/instances.js';
 import type {
@@ -1506,5 +1506,125 @@ describe('the mod screen', () => {
 
 			expect(screen.queryByRole('button', { name: 'Update from code' })).toBeNull();
 		});
+	});
+});
+
+describe('suggested labels', () => {
+	const suggested = [
+		installed({
+			full_name: 'Author-Sailing',
+			name: 'Sailing',
+			suggested_side: 'client_required'
+		}),
+		installed({ full_name: 'Author-Tidy', name: 'Tidy', suggested_side: 'client_optional' }),
+		installed({ full_name: 'Author-Rcon', name: 'Rcon', suggested_side: 'server_only' }),
+		installed({ full_name: 'Author-Plain', name: 'Plain' })
+	];
+	const accepted = () => daemon.requests('POST', `${base}/sides`).map((r) => r.body);
+
+	/** Opens the review from the installed list and returns the dialog. */
+	async function review(): Promise<HTMLElement> {
+		expect(screen.getByText('3 mods have a suggested label')).toBeTruthy();
+		await click(button('Review'));
+		return screen.findByRole('dialog', { name: 'Review suggested labels' });
+	}
+
+	it('sends the ticked labels and says what else changed', async () => {
+		await open(manage, { mods: suggested });
+		daemon.on('POST', `${base}/sides`, () =>
+			Response.json({
+				raised: [{ full_name: 'Author-Library', side: 'client_required' }],
+				skipped: ['Author-Library', 'Author-Tidy']
+			})
+		);
+		const dialog = await review();
+		const group = (name: string) => within(within(dialog).getByRole('group', { name }));
+		expect(group('Client required').getByLabelText('Author-Sailing')).toBeTruthy();
+		expect(group('Client optional').getByLabelText('Author-Tidy')).toBeTruthy();
+		expect(within(dialog).queryByLabelText('Author-Plain')).toBeNull();
+
+		await click(group('Server only').getByLabelText('Author-Rcon'));
+		await click(within(dialog).getByRole('button', { name: 'Accept 2 labels' }));
+
+		expect(await within(dialog).findByText('Author-Library')).toBeTruthy();
+		expect(text(dialog)).toContain('Author-Library Client required');
+		expect(text(dialog)).toContain('Not changed: Author-Tidy.');
+		expect(accepted()).toEqual([
+			{
+				sides: [
+					{ full_name: 'Author-Sailing', side: 'client_required' },
+					{ full_name: 'Author-Tidy', side: 'client_optional' }
+				]
+			}
+		]);
+		expect(daemon.requests('GET', base), 'the list is read again').toHaveLength(2);
+	});
+
+	it('closes when nothing else changed', async () => {
+		await open(manage, { mods: suggested });
+		daemon.on('POST', `${base}/sides`, () => Response.json({ raised: [], skipped: [] }));
+		await click(within(await review()).getByRole('button', { name: 'Accept 3 labels' }));
+		await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+	});
+
+	it('keeps the choices when the daemon refuses, with its reason', async () => {
+		await open(manage, { mods: suggested });
+		daemon.on('POST', `${base}/sides`, () =>
+			Response.json(
+				{
+					error: {
+						code: 'mod_conflict',
+						message: 'That conflicts.',
+						request_id: 'r',
+						details: { reason: 'The labels changed meanwhile.' }
+					}
+				},
+				{ status: 409 }
+			)
+		);
+		const dialog = await review();
+		await click(within(dialog).getByLabelText('Author-Rcon'));
+		await click(within(dialog).getByRole('button', { name: 'Accept 2 labels' }));
+		expect(await within(dialog).findByText('The labels changed meanwhile.')).toBeTruthy();
+		expect(within(dialog).getByRole('button', { name: 'Accept 2 labels' })).toBeTruthy();
+	});
+
+	it('cannot accept with nothing ticked', async () => {
+		await open(manage, { mods: suggested.slice(0, 1) });
+		expect(screen.getByText('1 mod has a suggested label')).toBeTruthy();
+		await click(button('Review'));
+		const dialog = await screen.findByRole('dialog');
+		await click(within(dialog).getByLabelText('Author-Sailing'));
+		expect(disabled(within(dialog).getByRole('button', { name: 'Accept 0 labels' }))).toBe(true);
+	});
+
+	it('offers the review beside the unlabelled mods of the player modpack', async () => {
+		await open(manage, { mods: suggested });
+		daemon.on('GET', `${base}/export`, () =>
+			Response.json({
+				profile_name: 'p',
+				mods: [],
+				excluded: suggested.map((m) => ({
+					full_name: m.full_name,
+					version: m.version,
+					source: m.source,
+					side: 'unknown',
+					reason: 'unknown'
+				})),
+				conflicts: []
+			})
+		);
+		socket.push({ type: 'mods', instance: 'inst-a' });
+		await click(screen.getByRole('tab', { name: 'Player modpack' }));
+		await click(await screen.findByRole('button', { name: 'Review 3 suggested labels' }));
+		expect(await screen.findByRole('dialog', { name: 'Review suggested labels' })).toBeTruthy();
+	});
+
+	it('offers nothing to a user who may not change mods, or with nothing suggested', async () => {
+		await open([actions.modsList], { mods: suggested });
+		expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull();
+		cleanup();
+		await open(manage, { mods: suggested.slice(3) });
+		expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull();
 	});
 });

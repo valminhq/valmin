@@ -124,6 +124,7 @@ B- GET /api/v1/instances/{id}/mods/queue
 B- POST /api/v1/instances/{id}/mods/queue
 B- DELETE /api/v1/instances/{id}/mods/queue/{full_name}
 B- POST /api/v1/instances/{id}/mods/resolve
+B- POST /api/v1/instances/{id}/mods/sides
 B- POST /api/v1/instances/{id}/mods/updates
 B- POST /api/v1/instances/{id}/mods/updates/queue
 B- POST /api/v1/instances/{id}/mods/updates/resolve

@@ -104,9 +104,14 @@ const (
 	InstalledDependency = "dependency"
 )
 
-// SideUnknown is a fresh install's side. Thunderstore metadata does not encode whether a mod
-// is server-only or client-required (03 §5.6), so an admin sets it over PATCH.
-const SideUnknown = "unknown"
+// The labels an installed mod can carry, saying whether players need it. A fresh install is
+// unknown until an admin labels it: the registry's tags only suggest a label.
+const (
+	SideUnknown        = "unknown"
+	SideServerOnly     = "server_only"
+	SideClientOptional = "client_optional"
+	SideClientRequired = "client_required"
+)
 
 const instanceModColumns = `instance_id, full_name, source, version, installed_as, side, enabled, locked, file_manifest, installed_at`
 
@@ -293,8 +298,7 @@ func (db *DB) RollbackInstanceMods(
 }
 
 // SetInstanceModSide writes the admin's own client-requirement label on an installed package
-// (04 §3); ok is false when no such mod is installed on this instance. side is never derived,
-// only set by a human (03 §5.6).
+// (04 §3); ok is false when no such mod is installed on this instance.
 func (db *DB) SetInstanceModSide(
 	ctx context.Context, instanceID, fullName, side string,
 ) (ok bool, err error) {
@@ -374,6 +378,43 @@ func (db *DB) RaiseInstanceModSides(
 		return fmt.Errorf("raise the side tag of %d mods on %s: %w", len(fullNames), instanceID, err)
 	}
 	return nil
+}
+
+// SideChange is the label of one installed mod before and after an edit.
+type SideChange struct {
+	FullName, From, To string
+}
+
+// errSideChanged rolls a set of label changes back.
+var errSideChanged = errors.New("a mod no longer carries the label a change starts from")
+
+// ChangeInstanceModSides writes several label changes together. ok is false, and nothing is
+// written, when a mod is gone or no longer carries the label its change starts from.
+func (db *DB) ChangeInstanceModSides(
+	ctx context.Context, instanceID string, changes []SideChange,
+) (ok bool, err error) {
+	err = db.inTx(ctx, "change side tags", func(tx *sql.Tx) error {
+		for _, c := range changes {
+			res, err := tx.ExecContext(ctx, `
+				UPDATE instance_mods SET side = ? WHERE instance_id = ? AND full_name = ? AND side = ?`,
+				c.To, instanceID, c.FullName, c.From)
+			if err != nil {
+				return fmt.Errorf("change the side tag of %s/%s: %w", instanceID, c.FullName, err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("change the side tag of %s/%s: %w", instanceID, c.FullName, err)
+			}
+			if n == 0 {
+				return errSideChanged
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errSideChanged) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // TxSetInstanceModSides writes side tags by package name inside the caller's transaction. A

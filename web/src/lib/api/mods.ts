@@ -104,6 +104,23 @@ export const modSides: readonly { value: ModSide; label: string }[] = [
 	{ value: 'client_optional', label: 'Client optional' }
 ];
 
+/** How a label reads on screen. */
+export const sideLabel = (side: ModSide) => modSides.find((s) => s.value === side)?.label ?? side;
+
+/** One installed mod and the label it gets, or got. */
+export interface ModLabel {
+	full_name: string;
+	side: ModSide;
+}
+
+/** What labelling several mods did beyond the labels asked for: `raised` got a label, or a
+ * stronger one, because a labelled mod needs them; `skipped` have a label already or are no
+ * longer installed. */
+export interface LabelResult {
+	raised: ModLabel[];
+	skipped: string[];
+}
+
 export interface InstalledMod {
 	full_name: string;
 	/** The registry the installed files came from. Recorded at install and never re-derived,
@@ -126,6 +143,9 @@ export interface InstalledMod {
 	 * say, and `update_version` is empty (Q39). */
 	not_indexed: boolean;
 	side: ModSide;
+	/** The label the mod's registry tags point to, empty once it is labelled or when they say
+	 * nothing. */
+	suggested_side: ModSide | '';
 	/** False once the mod is disabled: its files are moved out of the server, so it does not
 	 * load, and its load status is null (Q37). */
 	enabled: boolean;
@@ -417,6 +437,9 @@ export const mods = {
 	installed: (id: string) => api.get<InstalledMods>(`/instances/${id}/mods`),
 	setSide: (id: string, fullName: string, side: ModSide) =>
 		api.patch<InstalledMod>(`/instances/${id}/mods/${encodeURIComponent(fullName)}`, { side }),
+	/** Labels several unlabelled mods together, and the mods they need. */
+	label: (id: string, sides: ModLabel[]) =>
+		api.post<LabelResult>(`/instances/${id}/mods/sides`, { sides }),
 	/** Disabling moves the mod's files out of the server and enabling puts them back (Q37), so
 	 * it answers a job and needs a stopped server. A mod already in the asked-for state answers
 	 * its row instead. */

@@ -43,6 +43,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Read what a mod update changes                   | [Read what changed in a mod](usage.md#read-what-changed-in-a-mod)                                   |
 | Know what a mod update does to its config files  | [Config files a mod ships](usage.md#config-files-a-mod-ships)                                       |
 | Give players the mod list they need              | [Tell players which mods they need](usage.md#tell-players-which-mods-they-need)                     |
+| Label many mods for players at once              | [Tell players which mods they need](usage.md#tell-players-which-mods-they-need)                     |
 | Edit mod settings                                | [Edit mod configuration](usage.md#edit-mod-configuration)                                           |
 | Keep mod passwords and tokens from viewers       | [The settings form](usage.md#the-settings-form)                                                     |
 | Edit a mod's YAML or JSON files in subfolders    | [Edit as raw text](usage.md#edit-as-raw-text)                                                       |
