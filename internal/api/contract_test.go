@@ -5,6 +5,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/contracttest"
+	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -81,6 +82,14 @@ func TestContract(t *testing.T) {
 					Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
 					Crashed: []crashedModView{},
 				},
+			},
+			"diagnosis": {
+				Full: contracttest.Full[diagnosisView](),
+				Zero: diagnosisView{Findings: []instance.Finding{}},
+			},
+			"start_changes": {
+				Full: contracttest.Full[startChangesView](),
+				Zero: startChangesView{Jobs: []jobView{}, Configs: []configEditView{}},
 			},
 			"config_revision": {
 				Full: contracttest.Full[configRevisionView](),

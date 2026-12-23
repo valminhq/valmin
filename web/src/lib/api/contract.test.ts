@@ -14,7 +14,9 @@ import {
 	actions,
 	instanceStates,
 	type CommandCapabilities,
+	type Diagnosis,
 	type Instance,
+	type StartChanges,
 	type UpdateTest,
 	type WorldOnDisk
 } from '#lib/api/instances.js';
@@ -147,6 +149,14 @@ const _views = {
 	update_test: [v.update_test.full, v.update_test.zero, {}] satisfies Checked<
 		UpdateTest,
 		typeof v.update_test
+	>,
+	diagnosis: [v.diagnosis.full, v.diagnosis.zero, {}] satisfies Checked<
+		Diagnosis,
+		typeof v.diagnosis
+	>,
+	start_changes: [v.start_changes.full, v.start_changes.zero, {}] satisfies Checked<
+		StartChanges,
+		typeof v.start_changes
 	>,
 	config_revision: [v.config_revision.full, v.config_revision.zero, {}] satisfies Checked<
 		ConfigRevision,

@@ -1,36 +1,59 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { instances, type Finding } from '#lib/api/instances.js';
+	import {
+		actions,
+		instances,
+		type Finding,
+		type Instance,
+		type StartChanges
+	} from '#lib/api/instances.js';
+	import { latestCall } from '#lib/latest.js';
+	import { session } from '#lib/state/session.svelte.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import DisableMod from '#lib/components/disable-mod.svelte';
+	import StartChangesList from '#lib/components/start-changes.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import Info from '@lucide/svelte/icons/info';
 
-	let { instanceId, serverState }: { instanceId: string; serverState: string } = $props();
+	// Why a server's last start failed or left mods broken, what changed before it, and the ways
+	// back: disabling the mod at fault, or undoing the changes.
+	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
 	let findings = $state<Finding[]>([]);
+	let changes = $state<StartChanges | null>(null);
 	const first = $derived(findings.at(0));
 	const others = $derived(findings.slice(1));
 
 	// Derived so a replaced row with the same id and state does not refetch.
-	const id = $derived(instanceId);
-	const phase = $derived(serverState);
+	const id = $derived(instance.id);
+	const phase = $derived(instance.state);
+	const canChangeMods = $derived(session.allowed(id).includes(actions.modsManage));
+	/** Whether a change made here is running, which holds the explanation as it is. */
+	let changing = $state(false);
+	const latest = latestCall();
 
 	// Refetched on every state change, since a start that fails or recovers changes the answer.
 	$effect(() => {
 		void phase;
-		let current = true;
-		instances
-			.diagnosis(id)
-			.then((d) => {
-				if (current) findings = d.findings;
-			})
-			.catch(() => {
-				// The page stays usable without an explanation.
-				if (current) findings = [];
-			});
-		return () => (current = false);
+		void load(id);
 	});
+
+	/** Reads the diagnosis of server id, keeping only the newest reply and none while changing. */
+	async function load(id: string) {
+		const current = latest();
+		const read = await instances.diagnosis(id).catch(() => null);
+		if (!current() || changing) return;
+		// The page stays usable without an explanation.
+		findings = read?.findings ?? [];
+		changes = read?.changes ?? null;
+	}
+
+	/** Reads the diagnosis again after a change made here, and tells the page. */
+	function changed() {
+		void load(id);
+		onchange?.();
+	}
 
 	const targets = {
 		mods: { label: 'Open mods', route: '/instances/[id]/mods' },
@@ -69,11 +92,23 @@
 					</ul>
 				</details>
 			{/if}
-			{#if finding.target}
-				{@const target = targets[finding.target]}
-				<Button variant="outline" size="sm" href={resolve(target.route, { id: instanceId })}>
-					{target.label}
-				</Button>
+			{#if finding.target || finding.mod}
+				<div class="flex w-full flex-wrap items-center gap-2 text-foreground">
+					{#if finding.mod && canChangeMods}
+						<DisableMod
+							{instance}
+							fullName={finding.mod}
+							bind:running={changing}
+							onchange={changed}
+						/>
+					{/if}
+					{#if finding.target}
+						{@const target = targets[finding.target]}
+						<Button variant="outline" size="sm" href={resolve(target.route, { id })}>
+							{target.label}
+						</Button>
+					{/if}
+				</div>
 			{/if}
 		</Alert.Description>
 	</Alert.Root>
@@ -94,6 +129,9 @@
 					{/each}
 				</div>
 			</details>
+		{/if}
+		{#if changes}
+			<StartChangesList {instance} {changes} bind:rolling={changing} onchange={changed} />
 		{/if}
 	</section>
 {/if}

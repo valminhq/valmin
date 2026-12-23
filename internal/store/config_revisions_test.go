@@ -3,7 +3,9 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 )
 
 // TestConfigRevisionsDedupeBaselineAndPrune asserts unchanged bytes are not recorded twice, the
@@ -123,5 +125,46 @@ func TestConfigRevisionsCopyAndCascade(t *testing.T) {
 	exec(t, db.Writer, `DELETE FROM instances WHERE id = ?`, src)
 	if left, err := db.LatestConfigRevisions(ctx, src); err != nil || len(left) != 0 {
 		t.Errorf("revisions after the instance went = %+v, %v", left, err)
+	}
+}
+
+// TestConfigEditsSinceListsOnlyEditorSaves asserts only versions saved from the panel's editor are
+// listed, newest first, within the time and the limit asked.
+func TestConfigEditsSinceListsOnlyEditorSaves(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	ctx := t.Context()
+	id := seedInstance(t, db, "inst-a", 2456)
+	other := seedInstance(t, db, "inst-b", 2461)
+	now := time.Now().UTC()
+	user := seedUser(t, db, "u-a")
+	record := func(instance, file, user string, source ConfigSource, age time.Duration) {
+		t.Helper()
+		if err := db.RecordConfigRevisions(ctx, []ConfigRevision{{
+			InstanceID: instance, File: file, Source: source, UserID: user, Content: []byte(file),
+			CreatedAt: now.Add(-age),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(id, "old.cfg", user, ConfigEdit, 3*time.Hour)
+	record(id, "a.cfg", user, ConfigEdit, 2*time.Hour)
+	record(id, "game.cfg", user, ConfigOutside, time.Hour)
+	record(id, "imported.cfg", "", ConfigEdit, time.Hour)
+	record(id, "b.cfg", user, ConfigEdit, time.Minute)
+	record(other, "c.cfg", user, ConfigEdit, time.Minute)
+
+	for limit, want := range map[int][]string{10: {"b.cfg", "a.cfg"}, 1: {"b.cfg"}} {
+		edits, err := db.ConfigEditsSince(ctx, id, now.Add(-150*time.Minute), limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, len(edits))
+		for i := range edits {
+			got[i] = edits[i].File
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("edits with limit %d = %q, want %q", limit, got, want)
+		}
 	}
 }

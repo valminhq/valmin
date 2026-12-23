@@ -230,6 +230,9 @@ func textAttachment(w http.ResponseWriter, name string) {
 type diagnosisView struct {
 	Findings  []instance.Finding `json:"findings"`
 	CheckedAt time.Time          `json:"checked_at"`
+	// Changes is what changed before the start the findings are about, null without findings or
+	// when no change is on record.
+	Changes *startChangesView `json:"changes"`
 }
 
 // diagnosis is GET /instances/{id}/diagnosis. It is authorized like logs, since its findings
@@ -255,23 +258,38 @@ func (h *Instances) diagnosis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ev, err := h.diagnosisEvidence(r.Context(), inst)
+	history, err := h.DB.ListJobsForInstance(r.Context(), id, "", "", startHistoryRows,
+		&store.JobFilter{Kinds: instance.StartHistoryKinds()})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	findings := instance.Diagnose(ev)
-	if findings == nil {
-		findings = []instance.Finding{}
+	ev, err := h.diagnosisEvidence(r.Context(), inst, instance.StartFailed(history))
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
 	}
-	JSON(w, r, http.StatusOK, diagnosisView{Findings: findings, CheckedAt: time.Now().UTC()})
+	view := diagnosisView{Findings: instance.Diagnose(ev), CheckedAt: time.Now().UTC()}
+	if len(view.Findings) == 0 {
+		view.Findings = []instance.Finding{}
+	} else if ev.Container != nil {
+		boot := instance.BootTime(history, ev.Container.StartedAt)
+		if view.Changes, err = h.startChanges(r.Context(), u, id, history, boot); err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+	}
+	JSON(w, r, http.StatusOK, view)
 }
 
-// diagnosisEvidence gathers what Diagnose reads. The boot's log is read only in the error state,
+// diagnosisEvidence gathers what Diagnose reads. The boot's log is read only after a failed start,
 // where the boot is bounded by the readiness deadline.
-func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance) (*instance.Evidence, error) {
+func (h *Instances) diagnosisEvidence(
+	ctx context.Context, inst *store.Instance, startFailed bool,
+) (*instance.Evidence, error) {
 	ev := &instance.Evidence{
-		State: instance.State(inst.State), Modded: inst.Modded, MemLimitMB: inst.MemLimitMB,
+		State: instance.State(inst.State), StartFailed: startFailed,
+		Modded: inst.Modded, MemLimitMB: inst.MemLimitMB,
 	}
 	if inst.ContainerID != nil {
 		c, err := h.Runtime.Inspect(ctx, *inst.ContainerID)
@@ -283,7 +301,7 @@ func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance)
 			ev.Container = &c
 		}
 	}
-	if ev.Container != nil && ev.State == instance.StateError {
+	if ev.Container != nil && (ev.State == instance.StateError || ev.State == instance.StateStopped && startFailed) {
 		boot, err := instance.NewContainerLogs(h.Runtime, h.Streams.Patterns()).ScanBoot(ctx, ev.Container)
 		if err != nil {
 			return nil, fmt.Errorf("scan boot of instance %s: %w", inst.ID, err)
@@ -299,22 +317,31 @@ func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance)
 	}
 	ev.Plugins = plugins
 
-	mods, err := h.DB.InstanceModsCatalogued(ctx, inst.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list mods of instance %s: %w", inst.ID, err)
+	if ev.Mods, err = h.enabledMods(ctx, inst.ID); err != nil {
+		return nil, err
 	}
+	return ev, nil
+}
+
+// enabledMods lists the enabled packages of instance id as Diagnose reads them.
+func (h *Instances) enabledMods(ctx context.Context, id string) ([]instance.ModRef, error) {
+	mods, err := h.DB.InstanceModsCatalogued(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("list mods of instance %s: %w", id, err)
+	}
+	var enabled []instance.ModRef
 	for i := range mods {
 		m := &mods[i]
 		if !m.Enabled {
 			continue
 		}
-		ev.Mods = append(ev.Mods, instance.ModRef{
+		enabled = append(enabled, instance.ModRef{
 			FullName:      m.FullName,
 			ManifestPaths: instance.ManifestPaths(m.FileManifest),
 			Deprecated:    m.Package != nil && m.Package.Source == m.Source && m.Package.IsDeprecated,
 		})
 	}
-	return ev, nil
+	return enabled, nil
 }
 
 // readContainerLog demuxes and reassembles the container's log the same way the live reader
@@ -487,7 +514,7 @@ func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The extra row tells whether a next page exists.
-	rows, err := h.DB.ListJobsForInstance(r.Context(), id, cursor.SortKey, cursor.ID, limit+1, filter)
+	rows, err := h.DB.ListJobsForInstance(r.Context(), id, cursor.SortKey, cursor.ID, limit+1, &filter)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return

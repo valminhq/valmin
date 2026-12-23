@@ -150,7 +150,10 @@ func TestDiagnoseExplainsACrashedMod(t *testing.T) {
 	}
 	f := got[1]
 	if f.Title != "Probe-Awake crashed while loading" || f.Severity != SeverityWarning ||
-		f.Evidence != "InvalidOperationException: probe: awake" || f.Target != TargetMods {
+		f.Evidence != "InvalidOperationException: probe: awake" || f.Target != TargetMods || f.Mod != "Probe-Awake" {
 		t.Errorf("finding = %+v", f)
+	}
+	if got[2].Mod != "" {
+		t.Errorf("a plugin no installed mod placed is given to %q", got[2].Mod)
 	}
 }

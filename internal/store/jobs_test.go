@@ -421,6 +421,38 @@ func TestSweepTerminalJobsRespectsAgeCutoff(t *testing.T) {
 	}
 }
 
+// TestListJobsForInstanceKeepsTheKindsAsked asserts a filter by kind lists those kinds alone, and
+// none lists every kind.
+func TestListJobsForInstanceKeepsTheKindsAsked(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	mine := seedInstance(t, db, NewID(), 2471)
+	for i, kind := range []string{"start", "backup", "mod_install"} {
+		id := NewID()
+		exec(t, db.Writer, `
+			INSERT INTO job_runs (id, kind, status, lock_key, instance_id, instance_name, payload, created_at)
+			VALUES (?, ?, 'succeeded', ?, ?, 'test', '{}', ?)`,
+			id, kind, "instance:"+id, mine, FormatTime(time.Now().Add(time.Duration(i)*time.Second)))
+	}
+	for _, tt := range []struct{ kinds, want []string }{
+		{nil, []string{"mod_install", "backup", "start"}},
+		{[]string{"start"}, []string{"start"}},
+		{[]string{"start", "mod_install"}, []string{"mod_install", "start"}},
+	} {
+		rows, err := db.ListJobsForInstance(t.Context(), mine, "", "", 10, &JobFilter{Kinds: tt.kinds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, len(rows))
+		for i := range rows {
+			got[i] = rows[i].Kind
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("kinds %q = %q, want %q", tt.kinds, got, tt.want)
+		}
+	}
+}
+
 // TestListJobsForInstancePagesNewestFirst is the keyset walk behind GET
 // /instances/{id}/jobs (ADR-099). The page boundary has to be stable while jobs are still
 // being written, which is why the cursor carries the id as well as the timestamp — two rows
@@ -446,7 +478,7 @@ func TestListJobsForInstancePagesNewestFirst(t *testing.T) {
 		VALUES (?, 'start', 'succeeded', ?, ?, 'test', '{}', ?)`,
 		other, "instance:"+other, theirs, FormatTime(now))
 
-	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 3, JobFilter{})
+	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 3, &JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +490,7 @@ func TestListJobsForInstancePagesNewestFirst(t *testing.T) {
 	}
 
 	last := first[len(first)-1]
-	second, err := db.ListJobsForInstance(t.Context(), mine, FormatTime(last.CreatedAt), last.ID, 3, JobFilter{})
+	second, err := db.ListJobsForInstance(t.Context(), mine, FormatTime(last.CreatedAt), last.ID, 3, &JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +514,7 @@ func TestListJobsForInstancePagesNewestFirst(t *testing.T) {
 		t.Errorf("saw %d distinct jobs across both pages, want 5", len(seen))
 	}
 
-	if rows, err := db.ListJobsForInstance(t.Context(), NewID(), "", "", 10, JobFilter{}); err != nil {
+	if rows, err := db.ListJobsForInstance(t.Context(), NewID(), "", "", 10, &JobFilter{}); err != nil {
 		t.Fatal(err)
 	} else if len(rows) != 0 {
 		t.Errorf("an instance with no jobs = %d rows, want 0", len(rows))
@@ -512,7 +544,7 @@ func TestListJobsForInstanceScheduledOnly(t *testing.T) {
 			id, "instance:"+id, mine, sched, sched != nil, FormatTime(now.Add(time.Duration(i)*time.Second)))
 	}
 
-	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 2, JobFilter{ScheduledOnly: true})
+	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 2, &JobFilter{ScheduledOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +558,7 @@ func TestListJobsForInstanceScheduledOnly(t *testing.T) {
 		FormatTime(last.CreatedAt),
 		last.ID,
 		2,
-		JobFilter{ScheduledOnly: true},
+		&JobFilter{ScheduledOnly: true},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -559,7 +591,7 @@ func TestScheduledRunOutlivesItsSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := db.ListJobsForInstance(t.Context(), mine, "", "", 10, JobFilter{ScheduledOnly: true})
+	rows, err := db.ListJobsForInstance(t.Context(), mine, "", "", 10, &JobFilter{ScheduledOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +643,7 @@ func TestJobListsLeaveTheLogOut(t *testing.T) {
 		VALUES (?, 'start', 'running', ?, ?, 'test', '{}', 'gone:boot', 'line one', ?, ?)`,
 		id, "instance:"+id, instanceID, Now(), Now())
 
-	listed, err := db.ListJobsForInstance(ctx, instanceID, "", "", 10, JobFilter{})
+	listed, err := db.ListJobsForInstance(ctx, instanceID, "", "", 10, &JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

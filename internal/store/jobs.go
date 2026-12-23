@@ -561,9 +561,10 @@ func collectJobs(rows *sql.Rows, what string) ([]Job, error) {
 // JobFilter narrows an instance's job history. ScheduledOnly keeps the rows a schedule started,
 // including those of a schedule since deleted. Since is inclusive and Until exclusive, both on
 // when the job finished, or when it was created while it has not; a zero time leaves that side
-// open.
+// open. Kinds keeps the rows of those kinds; none keeps every kind.
 type JobFilter struct {
 	ScheduledOnly bool
+	Kinds         []string
 	Since         time.Time
 	Until         time.Time
 }
@@ -572,12 +573,18 @@ type JobFilter struct {
 // at a time.
 // beforeCreatedAt and beforeID are the previous page's last row; empty values start at the newest.
 func (db *DB) ListJobsForInstance(
-	ctx context.Context, instanceID string, beforeCreatedAt, beforeID string, limit int, filter JobFilter,
+	ctx context.Context, instanceID string, beforeCreatedAt, beforeID string, limit int, filter *JobFilter,
 ) ([]Job, error) {
 	where := "instance_id = ?"
 	args := []any{instanceID}
 	if filter.ScheduledOnly {
 		where += " AND scheduled = TRUE"
+	}
+	if len(filter.Kinds) > 0 {
+		where += " AND kind IN (?" + strings.Repeat(", ?", len(filter.Kinds)-1) + ")"
+		for _, kind := range filter.Kinds {
+			args = append(args, kind)
+		}
 	}
 	if !filter.Since.IsZero() {
 		where += " AND COALESCE(finished_at, created_at) >= ?"

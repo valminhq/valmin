@@ -473,6 +473,10 @@ lists what to do, and links to the screen where you fix it. It covers:
   may still be converting the world.
 - A modded server started without its mod loader running.
 
+Below the explanation, the overview lists
+[what changed before the start](usage.md#find-out-what-changed-before-a-failed-start) and offers
+to undo it, or to disable the mod at fault.
+
 Anything else shows up only in the console itself. The same explanation is available from
 `GET /api/v1/instances/{id}/diagnosis`. For the full story, **Download log** on the console
 saves the server's whole recorded log, and **Loader log** on the **Mods** page saves the mod

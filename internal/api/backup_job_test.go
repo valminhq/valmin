@@ -298,7 +298,7 @@ func TestBackupRefusesAStoppedServerWithNoWorld(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "no world on disk") {
 		t.Errorf("body = %s, want it to say the server has no world on disk", rec.Body)
 	}
-	jobs, err := w.db.ListJobsForInstance(t.Context(), seededInstanceID, "", "", 10, store.JobFilter{})
+	jobs, err := w.db.ListJobsForInstance(t.Context(), seededInstanceID, "", "", 10, &store.JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

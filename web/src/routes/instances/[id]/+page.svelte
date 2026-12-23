@@ -229,7 +229,7 @@
 		{/if}
 
 		{#if canConsole}
-			<StartupDiagnosis instanceId={inst.id} serverState={inst.state} />
+			<StartupDiagnosis instance={inst} onchange={load} />
 		{/if}
 
 		<OperationNotice

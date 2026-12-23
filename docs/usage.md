@@ -445,6 +445,40 @@ explanation stands at the top of the overview, for users who can read the consol
 is open; the others fold under a line such as **2 more start problems**. See
 [A game server does not start or mods do not load](troubleshooting.md#a-game-server-does-not-start-or-mods-do-not-load).
 
+When the explanation names a mod you may change, **Disable this mod** turns it off. A stopped
+server changes at once; a running one when it next stops or restarts.
+
+### Find out what changed before a failed start
+
+Under the explanation, **Changed before this start** lists what changed since the server last
+started successfully, newest first, with who did it and when:
+
+- Mods installed, updated, removed, enabled or disabled.
+- Game updates and setup restores.
+- Config files saved in the panel's editor, for users who can read them.
+
+It does not list server settings, worlds restored or imported, files changed on the host, or
+settings a mod wrote itself.
+Config files count for 30 days, and other changes for as long as the panel keeps its job history.
+
+**Undo these changes** rolls the server back to the version saved before these changes, as
+[Undo a mod update](#undo-a-mod-update) does. It checks the version before you confirm;
+**Compare first** opens it in **Mod history**. Launch and backup settings stay as they are unless you
+turn on **Also restore launch and backup settings**, which needs the right to manage setups.
+
+- The game build stays: undoing brings back mods and config files, not an earlier Valheim.
+- Enabling or disabling a mod, updating the game alone and saving a config file do not save a
+  version.
+  When such a change came first, undo goes back to the oldest version saved after it: changes made
+  before that version stay, and the overview says so. When no version undoes the changes, the
+  overview links to **Mod history** instead.
+- While the server needs a check, choose **Check this server** first. The explanation of a failed
+  start stays. A server that started and stopped working later loses it once checked.
+
+If the server already started once with the newest changes, the list is called **Last changes** and
+says that none of them came right before this start: the cause may lie elsewhere. After you undo or
+change something, the overview asks you to start the server to see whether it helped.
+
 ### Search and copy the console log
 
 Each console line starts with its time. The first line, and the first line of each new day,

@@ -30,11 +30,12 @@ func (i *Installer) prepareInstall(
 	if err != nil {
 		return nil, err
 	}
-	if err := mark(ctx, h, CheckpointResolved); err != nil {
-		return nil, err
-	}
+	// An install with nothing to do ends without a checkpoint, which tells it from one that did.
 	if len(pkgs) == 0 {
 		return nil, nil
+	}
+	if err := mark(ctx, h, CheckpointResolved); err != nil {
+		return nil, err
 	}
 
 	h.Progress(ctx, 20, fmt.Sprintf("downloading %d packages", len(pkgs)))

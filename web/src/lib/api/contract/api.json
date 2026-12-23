@@ -289,6 +289,77 @@
         "updated_at": "0001-01-01T00:00:00Z"
       }
     },
+    "diagnosis": {
+      "full": {
+        "findings": [
+          {
+            "code": "x",
+            "severity": "x",
+            "title": "x",
+            "detail": "x",
+            "fixes": [
+              "x"
+            ],
+            "evidence": "x",
+            "related": [
+              "x"
+            ],
+            "target": "x",
+            "mod": "x"
+          }
+        ],
+        "checked_at": "0001-01-01T00:00:00Z",
+        "changes": {
+          "jobs": [
+            {
+              "job_id": "x",
+              "kind": "x",
+              "status": "x",
+              "instance_id": "x",
+              "progress": 1,
+              "message": "x",
+              "error_code": "x",
+              "error": "x",
+              "clean": true,
+              "created_at": "x",
+              "started_at": "x",
+              "finished_at": "x",
+              "requested_by_name": "x",
+              "scheduled": true,
+              "changes": [
+                {
+                  "action": "x",
+                  "full_name": "x",
+                  "from_version": "x",
+                  "to_version": "x"
+                }
+              ],
+              "snapshot_backup_id": "x"
+            }
+          ],
+          "configs": [
+            {
+              "file": "x",
+              "saved_at": "0001-01-01T00:00:00Z",
+              "saved_by": "x"
+            }
+          ],
+          "more": 1,
+          "started_since": true,
+          "changed_after": true,
+          "undo": {
+            "setup_id": "x",
+            "name": "x",
+            "partial": true
+          }
+        }
+      },
+      "zero": {
+        "findings": [],
+        "checked_at": "0001-01-01T00:00:00Z",
+        "changes": null
+      }
+    },
     "discord": {
       "full": {
         "configured": true,
@@ -862,6 +933,60 @@
         "warn_at": "0001-01-01T00:00:00Z",
         "created_by_username": null,
         "created_by_name": ""
+      }
+    },
+    "start_changes": {
+      "full": {
+        "jobs": [
+          {
+            "job_id": "x",
+            "kind": "x",
+            "status": "x",
+            "instance_id": "x",
+            "progress": 1,
+            "message": "x",
+            "error_code": "x",
+            "error": "x",
+            "clean": true,
+            "created_at": "x",
+            "started_at": "x",
+            "finished_at": "x",
+            "requested_by_name": "x",
+            "scheduled": true,
+            "changes": [
+              {
+                "action": "x",
+                "full_name": "x",
+                "from_version": "x",
+                "to_version": "x"
+              }
+            ],
+            "snapshot_backup_id": "x"
+          }
+        ],
+        "configs": [
+          {
+            "file": "x",
+            "saved_at": "0001-01-01T00:00:00Z",
+            "saved_by": "x"
+          }
+        ],
+        "more": 1,
+        "started_since": true,
+        "changed_after": true,
+        "undo": {
+          "setup_id": "x",
+          "name": "x",
+          "partial": true
+        }
+      },
+      "zero": {
+        "jobs": [],
+        "configs": [],
+        "more": 0,
+        "started_since": false,
+        "changed_after": false,
+        "undo": null
       }
     },
     "update_test": {

@@ -87,6 +87,21 @@ func TestDiagnoseReportsWhatTheBootObserved(t *testing.T) {
 			nil,
 		},
 		{
+			"a failed start that has been checked since",
+			Evidence{State: StateStopped, StartFailed: true, Container: exited, Boot: notReady},
+			[]string{"exited_early"},
+		},
+		{
+			"a stopped server whose last start worked",
+			Evidence{State: StateStopped, Container: exited, Boot: notReady},
+			nil,
+		},
+		{
+			"a server started again after a failed start",
+			Evidence{State: StateRunning, StartFailed: true, Container: running, Boot: notReady},
+			nil,
+		},
+		{
 			"a readiness timeout",
 			Evidence{State: StateError, Container: running, Boot: notReady},
 			[]string{"not_ready"},
@@ -141,8 +156,8 @@ func TestAFailedModIsOneRootWithItsCascadeFolded(t *testing.T) {
 	if !strings.Contains(strings.Join(f.Fixes, " "), "deprecated") {
 		t.Errorf("fixes for a deprecated package = %v, want one saying so", f.Fixes)
 	}
-	if f.Target != TargetMods {
-		t.Errorf("target = %q, want %q", f.Target, TargetMods)
+	if f.Target != TargetMods || f.Mod != "ValheimModding-Jotunn" {
+		t.Errorf("target = %q, mod = %q; want %q and the package", f.Target, f.Mod, TargetMods)
 	}
 }
 

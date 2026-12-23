@@ -23,12 +23,32 @@ export interface Finding {
 	related?: string[];
 	/** Where the fix happens. */
 	target?: 'mods' | 'settings';
+	/** The installed mod at fault, by its full name, when one is known. */
+	mod?: string;
+}
+
+/** What changed on a server before the start its findings are about, newest first. */
+export interface StartChanges {
+	/** Mod changes, game updates and setup restores that succeeded. */
+	jobs: Job[];
+	/** Config files saved in the panel; empty for a user who may not read them. */
+	configs: { file: string; saved_at: string; saved_by: string }[];
+	/** How many changes both lists leave out. */
+	more: number;
+	/** Whether the server had already started once with these changes. */
+	started_since: boolean;
+	/** Whether something changed after the start, so the findings may no longer hold. */
+	changed_after: boolean;
+	/** The version saved before the changes; null when there is none to roll back to. */
+	undo: { setup_id: string; name: string; partial: boolean } | null;
 }
 
 /** `GET /instances/{id}/diagnosis`: why the current start failed, most actionable first. */
 export interface Diagnosis {
 	findings: Finding[];
 	checked_at: string;
+	/** Null without findings, or when no change is on record. */
+	changes: StartChanges | null;
 }
 
 /** `GET /instances/{id}/stats`, the one-shot read behind subscribe-then-fetch for a graph.

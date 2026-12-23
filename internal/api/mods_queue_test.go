@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/valminhq/valmin/internal/instance"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/runtime"
@@ -403,6 +404,10 @@ func TestRestartWithQueuedInstallsStopsInstallsThenStarts(t *testing.T) {
 	}
 	if got := storedState(t, db); got != "stopped" {
 		t.Fatalf("state after restart = %q, want stopped while installs are queued", got)
+	}
+	if n := countRows(t, db, `SELECT COUNT(*) FROM job_runs WHERE kind = 'restart' AND
+		checkpoint = '`+instance.RestartStoppedForMods+`'`); n != 1 {
+		t.Errorf("%d restarts marked as stopped for mods, want 1", n)
 	}
 
 	queue.Drain(t.Context())

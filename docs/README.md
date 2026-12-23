@@ -35,6 +35,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Read the console or send commands                | [Send server commands](usage.md#send-server-commands)                                               |
 | Search or download a server's whole log          | [Search and copy the console log](usage.md#search-and-copy-the-console-log)                         |
 | Find out why a mod did not load or keeps failing | [When a mod does not load](usage.md#when-a-mod-does-not-load)                                       |
+| Find out what changed before a failed start      | [What changed before a failed start](usage.md#find-out-what-changed-before-a-failed-start)          |
 | Install, update, lock or downgrade mods          | [Manage mods](usage.md#manage-mods)                                                                 |
 | Reach the panel from the internet by name        | [Public domain](installation.md#public-domain), [on another router port](installation.md#public-domain-on-another-router-port) |
 | Choose or change the panel's address             | [Choose the panel address](installation.md#choose-the-panel-address), [Change the address later](installation.md#change-the-address-later) |

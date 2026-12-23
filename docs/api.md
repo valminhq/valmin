@@ -527,7 +527,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/logs`                    | Recent game logs: the last `tail` lines (default 500, at most 2000). With `q` (at most 200 bytes), the last `tail` lines of the whole log that contain it, ignoring case. |
 | `GET`    | `/instances/{id}/logs/download`           | The whole container log as a `text/plain` attachment, one `<RFC3339 time> <stream> <line>` per line; needs `console.read`. Empty for a server with no container. |
 | `GET`    | `/instances/{id}/loader-log`              | The BepInEx log (`BepInEx/LogOutput.log`) as the game wrote it, as a `text/plain` attachment; needs `console.read`. Empty for a server with no log yet. |
-| `GET`    | `/instances/{id}/diagnosis`               | Why the current start failed or is degraded; needs `console.read`.    |
+| `GET`    | `/instances/{id}/diagnosis`               | Why the current start failed or is degraded, and [what changed before it](#why-a-start-failed); needs `console.read`. |
 | `GET`    | `/instances/{id}/stats`                   | Current resource sample. Unknown values can be null; see [stats samples](#stats-samples). |
 | `GET`    | `/instances/{id}/disk`                    | Disk use by category and free space; needs `stats.read`.              |
 | `GET`    | `/instances/{id}/operation`               | The unfinished create or import operation, or `null`.                 |
@@ -684,6 +684,34 @@ by hand), `mod` (a mod copied in by hand), `mod_files` (data of the installed pa
 groups; the last one then has an empty `name` and stands for the rest. `removed_known` is
 `false` when the game build the server runs is no longer cached: files outside `BepInEx` cannot
 then be told from the game's own, and `removed` lists none of them.
+
+### Why a start failed
+
+`GET /api/v1/instances/{id}/diagnosis` answers with `findings`, most actionable first and empty
+when nothing is wrong, `checked_at` and `changes`. A finding has `code`, `severity` (`error` or
+`warning`), `title`, `detail` and `fixes`, and, when known, `evidence` (the log line it rests on),
+`related` (mods skipped because of it), `target` (`mods` or `settings`) and `mod` (the full name of
+the installed, enabled package at fault). A failed start stays explained after
+`POST /instances/{id}/acknowledge`, until the server is started or stopped again.
+
+`changes` is what changed on the server before that start, or `null` when there are no findings or
+no change is on record:
+
+- `jobs`: the succeeded `mod_install`, `mod_uninstall`, `mod_toggle`, `game_update` and
+  `setup_restore` jobs back to the last successful start before the newest change, newest first,
+  as in the job history. An install that found nothing to do is left out.
+- `configs`: config files saved in the panel in the same period and at most 30 days before the
+  start, each once, with `file`, `saved_at` and `saved_by`. Saves of deleted accounts are left out.
+  Empty without `config.read`.
+- `more`: how many changes were left out; each list holds at most ten.
+- `started_since`: the server had already started successfully with these changes.
+- `changed_after`: something changed after the start, so the findings may be out of date.
+- `undo`: the saved setup from before these changes, as `setup_id`, `name` and `partial`, for
+  `POST /instances/{id}/setups/{sid}/rollback`. When there is none, it is the oldest one saved
+  between them and `partial` is `true`: rolling back to it keeps the changes before it. A setup older
+  than the last successful start counts only when no change is on record between the two. Null when
+  there is neither, when the newest change was a restore of that setup, or for a caller who cannot
+  list saved setups.
 
 ### Test updates on a copy
 
