@@ -119,6 +119,18 @@ func archiveFiles(t *testing.T, rt *Server) []string {
 	return archiveFilesOf(t, rt, seededInstanceID)
 }
 
+// settledArchiveFiles is archiveFiles once it holds want files, or as it stands after five seconds.
+// An archive its job did not record is removed just after that job reports success.
+func settledArchiveFiles(t *testing.T, rt *Server, want int) []string {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		files := archiveFiles(t, rt)
+		if len(files) == want || time.Now().After(deadline) {
+			return files
+		}
+	}
+}
+
 func archiveFilesOf(t *testing.T, rt *Server, instanceID string) []string {
 	t.Helper()
 	dir := filepath.Join(rt.instances.Cfg.Data.Root, "backups", instanceID)
@@ -326,7 +338,7 @@ func TestABackupOfAnUnchangedWorldKeepsTheOneHoldingIt(t *testing.T) {
 	if page := listBackupsAs(t, rt, admin, ""); len(page.Items) != 1 || page.Items[0]["id"] != first {
 		t.Fatalf("catalogue = %+v, want only the first backup", page.Items)
 	}
-	if files := archiveFiles(t, rt); len(files) != 1 {
+	if files := settledArchiveFiles(t, rt, 1); len(files) != 1 {
 		t.Errorf("backups/ holds %v, want the first archive only", files)
 	}
 	if b, err := db.BackupByID(t.Context(), "inst-a", first); err != nil || b == nil || b.ConfirmedAt == nil {

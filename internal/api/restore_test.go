@@ -204,7 +204,7 @@ func TestRestoringAgainKeepsTheBackupHoldingTheWorld(t *testing.T) {
 	if snaps := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore); len(snaps) != 0 {
 		t.Errorf("catalogue holds %d pre_restore archives, want none", len(snaps))
 	}
-	if files := archiveFiles(t, rt); len(files) != 1 {
+	if files := settledArchiveFiles(t, rt, 1); len(files) != 1 {
 		t.Errorf("backups/ holds %v, want the restored archive only", files)
 	}
 	if b, err := db.BackupByID(

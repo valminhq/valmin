@@ -230,7 +230,7 @@ func TestModUpdatesOfAnUnchangedWorldShareOneBackup(t *testing.T) {
 	if len(backups) != 1 {
 		t.Fatalf("pre_update backups = %v, want one", backups)
 	}
-	if files := archiveFiles(t, rt); len(files) != 1 {
+	if files := settledArchiveFiles(t, rt, 1); len(files) != 1 {
 		t.Errorf("backups/ holds %v, want one archive", files)
 	}
 	linked := 0
