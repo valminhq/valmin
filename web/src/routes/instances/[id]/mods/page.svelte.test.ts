@@ -193,6 +193,26 @@ describe('the mod screen', () => {
 		expect(inside.getByRole('link', { name: 'Loader log' })).toBeTruthy();
 	});
 
+	it('names the mods with logged errors instead of saying everything loaded', async () => {
+		await open([actions.modsList, actions.consoleRead], {
+			mods: [
+				installed({ log_error_count: 2 }),
+				installed({ full_name: 'Author-Biomes', name: 'Biomes', log_error_count: 1 }),
+				installed({ full_name: 'Author-Plain', name: 'Plain' })
+			]
+		});
+
+		expect(screen.getByText('2 mods reported errors')).toBeTruthy();
+		expect(screen.queryByText('Everything loaded')).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
+
+		const chips = within(screen.getByRole('group', { name: 'Show' }));
+		expect(chips.queryByRole('button', { name: /^Problems/ })).toBeNull();
+		await click(chips.getByRole('button', { name: /^Log errors\s*2$/ }));
+		expect(screen.queryByText('Plain')).toBeNull();
+		expect(screen.getByText('Biomes')).toBeTruthy();
+	});
+
 	it('shows no error count on a mod no error names', async () => {
 		await open([actions.modsList], { mods: [installed()] });
 

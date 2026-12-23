@@ -43,6 +43,25 @@ describe('the start diagnosis', () => {
 		);
 	});
 
+	it('opens the first finding and folds the others', async () => {
+		const finding = (title: string): Finding => ({
+			code: 'plugin_failed',
+			severity: 'error',
+			title,
+			detail: 'It is not active on this server.',
+			fixes: []
+		});
+		answer(['One', 'Two', 'Three'].map((name) => finding(`${name} did not load`)));
+		render(StartupDiagnosis, { instanceId: 'inst-a', serverState: 'running' });
+
+		const first = await screen.findByText('One did not load');
+		expect(first.closest('details')).toBeNull();
+		const fold = screen.getByText('2 more start problems').closest('details');
+		expect(fold?.open).toBe(false);
+		for (const title of ['Two did not load', 'Three did not load'])
+			expect(screen.getByText(title).closest('details')).toBe(fold);
+	});
+
 	it('renders nothing for a server with nothing to explain', async () => {
 		answer([]);
 		const { container } = render(StartupDiagnosis, {

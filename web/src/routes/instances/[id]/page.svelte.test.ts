@@ -226,6 +226,37 @@ describe('the server page', () => {
 		await vi.waitFor(() => expect(screen.queryByText('482913')).toBeNull());
 	});
 
+	it('explains a failed start above the page, for a user who can read the console', async () => {
+		daemon.on('GET', '/instances/inst-a/diagnosis', () =>
+			Response.json({
+				findings: [
+					{
+						code: 'plugin_failed',
+						severity: 'error',
+						title: 'Example-Thing did not load',
+						detail: 'It is not active on this server.',
+						fixes: []
+					}
+				],
+				checked_at: '2026-10-11T00:00:00Z'
+			})
+		);
+		await open([actions.view, actions.consoleRead], { row: instance({ state: 'running' }) });
+
+		const problems = await screen.findByRole('region', { name: 'Start problems' });
+		const below = (heading: string) =>
+			problems.compareDocumentPosition(screen.getByText(heading)) &
+			Node.DOCUMENT_POSITION_FOLLOWING;
+		expect(below('Join this server')).toBeTruthy();
+		expect(below('Console')).toBeTruthy();
+	});
+
+	it('asks for no diagnosis for a user who cannot read the console', async () => {
+		await open([actions.view], { row: instance({ state: 'running' }) });
+		await screen.findByText('Join this server');
+		expect(daemon.requests('GET', '/instances/inst-a/diagnosis')).toHaveLength(0);
+	});
+
 	it('refetches the notices only when the id or state they depend on changes', async () => {
 		await open([actions.view, actions.consoleRead], { row: instance({ state: 'running' }) });
 		const reads = () =>

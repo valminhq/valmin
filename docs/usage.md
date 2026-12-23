@@ -35,7 +35,8 @@ the server for a quick action.
 
 Conditions appear as chips beside the state: amber for a problem, red for a critical one,
 and neutral for a routine notice such as an available game update. Select the
-chips to read what they mean inside the card. Host-wide problems such as low disk space
+chips to read what they mean inside the card. A backup problem links to **Backups** and failed
+mods link to **Mods**, for users who have that tab. Host-wide problems such as low disk space
 appear above the list. The line above the list says when these
 conditions were last checked; **Refresh** checks again.
 
@@ -434,8 +435,13 @@ the world save finish. The world is probably intact, but the stop cannot be conf
 as clean. This alert looks only at the newest operation that reported whether the save
 finished, so an older unconfirmed stop further down the list does not raise it.
 
-The overview shows one red alert at a time: while a server needs a check, or its setup
+Of these two, the overview shows one at a time: while a server needs a check, or its setup
 did not finish, the unconfirmed-stop alert waits.
+
+When a start fails, or a running server's mods did not load, the explanation stands at the top
+of the overview, for users who can read the console. The first cause is open; the others fold
+under a line such as **2 more start problems**. See
+[A game server does not start or mods do not load](troubleshooting.md#a-game-server-does-not-start-or-mods-do-not-load).
 
 ### Search and copy the console log
 
@@ -806,9 +812,9 @@ same one.
 its version (with **Update** when a newer one exists), its status and its client requirement.
 The status names only what needs a look (disabled, failed to load, deprecated and so on); a mod
 that loaded shows none. When mods come from more than one registry, a **Source** column marks
-those not from the registry most of them use. **All**, **Updates**, **Disabled** and **Problems**
-above it show only those mods, with their counts (a count of problems in red), and **Filter by
-name** narrows it further. Icon buttons at the end of each row open the mod's config files and
+those not from the registry most of them use. **All**, **Updates**, **Disabled**, **Problems**
+and **Log errors** above it show only those mods, with their counts (problems in red, log errors
+in amber), and **Filter by name** narrows it further. Icon buttons at the end of each row open the mod's config files and
 **Lock version**, **Change version**, **Disable** or **Enable**, and **Remove** it; a line above
 the table says what each icon on the rows does, and a screen reader reads each one's name. The dependencies other mods brought in
 are listed under their own row, opened when one of them is not loading.
@@ -1088,12 +1094,15 @@ If the loader says it could not load a mod, that mod's row turns red and shows t
 loader's message, such as a missing dependency or an error from the mod's own
 code. The alert at the top of the page names every mod that failed. **Not loading**
 means the loader did not mention the mod at all. Search the loader log for that
-mod's name: **Loader log**, on the alert's last line or on the **Everything loaded**
-card, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link shows to
+mod's name: **Loader log**, on the alert's last line or on the card that says
+**Everything loaded**, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link shows to
 users who can read the console. A mod installed after the server's last start is not judged by that start's
 report; its row says **loads on next start** until the server starts again.
 
-A mod can load and still fail later. When errors in the loader log name a mod, its row
+A mod can load and still fail later. When errors in the loader log name some of the mods, the
+card at the top says how many, such as **2 mods reported errors**, instead of **Everything
+loaded**, and the **Log errors** filter lists them. Such a mod often still works, so it does not
+count as one of the **Problems**. When errors in the loader log name a mod, its row
 shows an amber count of distinct errors, and below the row a fold-out lists the first five
 with their stack traces. An error the server logged many times is listed once, with how
 often it repeated (×40). An error is matched to a mod by name: the plugin that logged it,

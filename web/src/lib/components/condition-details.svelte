@@ -1,28 +1,32 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { InboxItem } from '#lib/api/inbox.js';
+	import type { InboxItem, InboxKind } from '#lib/api/inbox.js';
 	import { CONDITION_SENTENCE, conditionAgeWords, conditionDetail } from '#lib/conditions.js';
+	import { serverSections } from '#lib/nav.js';
+	import { session } from '#lib/state/session.svelte.js';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	let { items }: { items: InboxItem[] } = $props();
 
-	/** Where a condition is acted on, for the kinds that have somewhere to go. The rest are
-	 * read on the server's own page, which the card already links to. */
+	/** The server tab a condition is acted on, for the kinds that have one. */
+	const tabs: Partial<Record<InboxKind, { segment: 'backups' | 'mods'; label: string }>> = {
+		stale_backup: { segment: 'backups', label: 'Open backups' },
+		backup_attention: { segment: 'backups', label: 'Open backups' },
+		mods_failed: { segment: 'mods', label: 'Open mods' }
+	};
+
+	/** Where a condition is acted on, or null when there is nowhere to go or the reader does not
+	 * have that tab. The rest are read on the server's own page, which the card already links to. */
 	function destination(item: InboxItem): { href: string; label: string } | null {
-		if (!item.instance_id) return null;
-		if (item.kind === 'stale_backup') {
-			return {
-				href: resolve('/instances/[id]/backups', { id: item.instance_id }),
-				label: 'Open backups'
-			};
-		}
+		const id = item.instance_id;
+		if (!id) return null;
 		if (item.kind === 'update_available') {
-			return {
-				href: resolve('/instances/[id]', { id: item.instance_id }),
-				label: 'Open the server'
-			};
+			return { href: resolve('/instances/[id]', { id }), label: 'Open the server' };
 		}
-		return null;
+		const tab = tabs[item.kind];
+		const held = serverSections(session.allowed(id));
+		if (!tab || !held.some((section) => section.segment === tab.segment)) return null;
+		return { href: resolve(`/instances/[id]/${tab.segment}`, { id }), label: tab.label };
 	}
 </script>
 

@@ -10,6 +10,7 @@
 		catalogueStatus,
 		enabledAfterQueue,
 		explainModError,
+		hasLogErrors,
 		hasProblem,
 		installedUpdateTarget,
 		listedMod,
@@ -224,6 +225,7 @@
 	// three things and got fourteen, and the three are what they came to manage.
 	const chosen = $derived(installed.filter((m) => m.installed_as !== 'dependency'));
 	const dependencies = $derived(installed.filter((m) => m.installed_as === 'dependency'));
+	const withLogErrors = $derived(installed.filter(hasLogErrors));
 	let installedFilter = $state<InstalledFilter>('all');
 	let installedQuery = $state('');
 	const installedFilters = $derived<{ value: InstalledFilter; label: string; count: number }[]>([
@@ -234,7 +236,8 @@
 			count: installed.filter((m) => installedUpdateTarget(m)).length
 		},
 		{ value: 'disabled', label: 'Disabled', count: installed.filter((m) => !m.enabled).length },
-		{ value: 'problems', label: 'Problems', count: installed.filter(hasProblem).length }
+		{ value: 'problems', label: 'Problems', count: installed.filter(hasProblem).length },
+		{ value: 'log_errors', label: 'Log errors', count: withLogErrors.length }
 	]);
 	const listedNow = (m: InstalledMod) => listedMod(m, installedFilter, installedQuery);
 	const filtering = $derived(installedFilter !== 'all' || installedQuery.trim() !== '');
@@ -714,13 +717,24 @@
 		</Alert.Root>
 	{:else if boot}
 		<div class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
-			<CircleCheck class="size-5 text-muted-foreground" />
+			{#if withLogErrors.length > 0}
+				<TriangleAlert class={['size-5', warningText]} />
+			{:else}
+				<CircleCheck class="size-5 text-muted-foreground" />
+			{/if}
 			<div class="grid gap-0.5">
 				<!-- No count in the headline. `boot.loaded` counts the plugin lines the loader
 				     printed, which is not the number of installed packages — one package can
 				     place several, and a framework or config-only package places none. The
 				     number is reported as what it is, beside the claim rather than inside it. -->
-				<span class="font-medium">Everything loaded</span>
+				{#if withLogErrors.length > 0}
+					<span class={['font-medium', warningText]}>
+						{withLogErrors.length}
+						{withLogErrors.length === 1 ? 'mod' : 'mods'} reported errors
+					</span>
+				{:else}
+					<span class="font-medium">Everything loaded</span>
+				{/if}
 				<span class="text-xs text-muted-foreground">
 					{boot.loaded}
 					{boot.loaded === 1 ? 'plugin' : 'plugins'} loaded when this server last started, {when(
@@ -898,7 +912,9 @@
 												'tabular-nums',
 												f.count > 0 && f.value === 'problems'
 													? 'text-destructive'
-													: 'text-muted-foreground'
+													: f.count > 0 && f.value === 'log_errors'
+														? warningText
+														: 'text-muted-foreground'
 											]}>{f.count}</span
 										>
 									</Button>

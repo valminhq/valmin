@@ -458,8 +458,9 @@ removed, it keeps its UDP ports.
 
 ## A game server does not start or mods do not load
 
-When a start fails, or a running server's mods did not load, the server's **Console** card
-explains what the panel observed above the log. Each explanation quotes the log line it rests on,
+When a start fails, or a running server's mods did not load, the top of the server's
+**Overview** explains what the panel observed, for users who can read the console. The first
+cause is open and the others fold under it. Each explanation quotes the log line it rests on,
 lists what to do, and links to the screen where you fix it. It covers:
 
 - The kernel stopped the server for running out of memory.

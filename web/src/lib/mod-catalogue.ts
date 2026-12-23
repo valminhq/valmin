@@ -92,23 +92,27 @@ export function explainModError(err: unknown): string | null {
 export const hasProblem = (m: InstalledMod) =>
 	m.load_status === 'failed' || m.load_status === 'not_seen' || m.is_deprecated || m.not_indexed;
 
-/** What the installed list shows: every mod, those with a newer version, disabled ones, or
- * those that need a look. */
-export type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems';
+/** Whether errors in the loader log name a mod. It may still work, so this is no problem yet. */
+export const hasLogErrors = (m: InstalledMod) => m.log_error_count > 0;
+
+/** What the installed list shows: every mod, those with a newer version, disabled ones, those
+ * that need a look, or those that errors in the loader log name. */
+export type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems' | 'log_errors';
+
+/** The mods each filter lists. */
+const filters: Record<InstalledFilter, (m: InstalledMod) => boolean> = {
+	all: () => true,
+	updates: (m) => installedUpdateTarget(m) !== null,
+	disabled: (m) => !m.enabled,
+	problems: hasProblem,
+	log_errors: hasLogErrors
+};
 
 /** Whether a mod passes filter and the query typed, matched against its name and package name,
  * which carries the author. */
 export function listedMod(m: InstalledMod, filter: InstalledFilter, query: string): boolean {
-	const passes =
-		filter === 'updates'
-			? Boolean(installedUpdateTarget(m))
-			: filter === 'disabled'
-				? !m.enabled
-				: filter === 'problems'
-					? hasProblem(m)
-					: true;
 	const q = query.trim().toLowerCase();
-	return passes && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
+	return filters[filter](m) && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
 }
 
 const keptReasons: Record<KeptMember['reason'], string> = {

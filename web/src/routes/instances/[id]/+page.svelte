@@ -228,6 +228,10 @@
 			</Alert.Root>
 		{/if}
 
+		{#if canConsole}
+			<StartupDiagnosis instanceId={inst.id} serverState={inst.state} />
+		{/if}
+
 		<OperationNotice
 			instance={inst}
 			{operation}
@@ -402,7 +406,6 @@
 			</Card.Header>
 			<Card.Content class="grid gap-4">
 				{#if canConsole}
-					<StartupDiagnosis instanceId={inst.id} serverState={inst.state} />
 					<ConsoleView
 						buffer={consoleBuffer}
 						commandChannel={capabilities?.command_channel ?? 'none'}
