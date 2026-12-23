@@ -126,6 +126,8 @@ export interface Instance {
 	/** This boot's crossplay join code, read from the server's log. Null until the session
 	 * logs one, and null again after a restart until the new session does. */
 	crossplay_join_code: string | null;
+	/** The server logged that code without an address, so players may not be able to join. */
+	crossplay_address_missing: boolean;
 	preset?: string;
 	modifiers?: string;
 	extra_args?: string;

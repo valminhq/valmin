@@ -190,8 +190,9 @@ func (n *Notifier) NotifyServerStarted(ctx context.Context, instanceID string, w
 		if !inst.Crossplay {
 			return true
 		}
-		code = n.joinCode(instanceID)
-		return code != ""
+		join := n.joinSession(instanceID)
+		code = joinCodeText(join)
+		return join.Code != ""
 	})
 	if inst == nil {
 		return
@@ -298,9 +299,18 @@ func (n *Notifier) awaitState(
 	}
 }
 
-func (n *Notifier) joinCode(instanceID string) string {
-	if n.JoinCode == nil {
-		return ""
+func (n *Notifier) joinSession(instanceID string) instance.JoinSession {
+	if n.JoinSession == nil {
+		return instance.JoinSession{}
 	}
-	return n.JoinCode(instanceID)
+	return n.JoinSession(instanceID)
+}
+
+// joinCodeText is a session's join code as a message shows it, with a note when the server
+// registered without an address.
+func joinCodeText(s instance.JoinSession) string {
+	if s.Code == "" || !s.AddressMissing {
+		return s.Code
+	}
+	return s.Code + " (may not work: if friends cannot join, restart the server)"
 }

@@ -482,6 +482,7 @@
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": "x",
+        "crossplay_address_missing": true,
         "join_address": "x",
         "steam_join_url": "x"
       },
@@ -523,6 +524,7 @@
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": null,
+        "crossplay_address_missing": false,
         "join_address": null,
         "steam_join_url": null
       }

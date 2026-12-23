@@ -22,6 +22,7 @@
 	import ConditionDetails from '#lib/components/condition-details.svelte';
 	import HostConditions from '#lib/components/host-conditions.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
+	import JoinAddressWarning from '#lib/components/join-address-warning.svelte';
 	import JoinCode from '#lib/components/join-code.svelte';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -329,6 +330,7 @@
 											<JoinCode code={instance.crossplay_join_code} />
 										{/if}
 									</span>
+									<JoinAddressWarning {instance} />
 									{#if need}
 										<span class="text-sm text-muted-foreground">{need}</span>
 									{/if}

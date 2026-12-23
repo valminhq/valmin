@@ -130,10 +130,27 @@ describe('the server list', () => {
 
 		await screen.findByRole('link', { name: 'inst-a' });
 		expect(within(card('inst-a')).getByText('111222')).toBeTruthy();
-		socket.push({ type: 'join_code', instance: 'inst-a', code: '333444' });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: '333444', address_missing: false });
 		await vi.waitFor(() => expect(within(card('inst-a')).getByText('333444')).toBeTruthy());
-		socket.push({ type: 'join_code', instance: 'inst-a', code: null });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: null, address_missing: false });
 		await vi.waitFor(() => expect(within(card('inst-a')).queryByText('333444')).toBeNull());
+	});
+
+	// The code stays the same while its address goes missing and comes back, so the warning has
+	// to follow the message and not the code.
+	it('warns about a code logged without an address, and drops the warning live', async () => {
+		await open(grants([], [actions.view, actions.restart]), {
+			servers: [instance({ state: 'running', crossplay: true, crossplay_join_code: '111222' })]
+		});
+		await screen.findByText('111222');
+		expect(screen.queryByText(/may not work/)).toBeNull();
+
+		const session = { type: 'join_code', instance: 'inst-a', code: '111222' } as const;
+		socket.push({ ...session, address_missing: true });
+		expect(await screen.findByText(/may not work/)).toBeTruthy();
+		expect(screen.getByText('111222')).toBeTruthy();
+		socket.push({ ...session, address_missing: false });
+		await vi.waitFor(() => expect(screen.queryByText(/may not work/)).toBeNull());
 	});
 });
 

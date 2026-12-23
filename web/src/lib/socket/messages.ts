@@ -49,6 +49,8 @@ export interface JoinCodeMessage {
 	type: 'join_code';
 	instance: string;
 	code: string | null;
+	/** The session was logged without an address, so players may not be able to join. */
+	address_missing: boolean;
 }
 
 /** A schedule of this instance started or stopped holding a due run. Re-read the schedules. */

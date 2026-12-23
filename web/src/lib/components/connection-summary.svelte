@@ -6,6 +6,7 @@
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import JoinAddressWarning from '#lib/components/join-address-warning.svelte';
 	import CopyableCode from '#lib/components/copyable-code.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import Eye from '@lucide/svelte/icons/eye';
@@ -200,6 +201,7 @@
 						</span>
 					{/if}
 				</div>
+				<JoinAddressWarning {instance} />
 			{:else if instance.join_address}
 				<div class="flex flex-wrap items-center gap-2">
 					<span class="text-muted-foreground">Address</span>

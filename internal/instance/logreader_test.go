@@ -206,10 +206,10 @@ func TestJoinCodeClearsWhenTheStreamCloses(t *testing.T) {
 	fake := runtime.NewFake()
 	var announced []string
 	var mu sync.Mutex
-	streams := NewStreams(fake, DefaultPatterns, StreamHooks{OnJoinCode: func(instanceID, code string) {
+	streams := NewStreams(fake, DefaultPatterns, StreamHooks{OnJoinCode: func(instanceID string, s JoinSession) {
 		mu.Lock()
 		defer mu.Unlock()
-		announced = append(announced, instanceID+"="+code)
+		announced = append(announced, instanceID+"="+s.Code)
 	}})
 	defer streams.Shutdown()
 
@@ -227,6 +227,94 @@ func TestJoinCodeClearsWhenTheStreamCloses(t *testing.T) {
 	want := []string{"inst-a=793106", "inst-a="}
 	if !slices.Equal(announced, want) {
 		t.Errorf("announced %q, want %q", announced, want)
+	}
+}
+
+// sessionLine is the measured session line with address in the place the game prints its own.
+func sessionLine(address string) string {
+	return `Session "a and IP b" with join code 793106 and IP ` + address + ` is active with 0 player(s)`
+}
+
+// TestJoinSessionReadsTheAddressTheGameRegistered asserts that a session line without a usable
+// address is told apart from one that has an address in any form it could take.
+func TestJoinSessionReadsTheAddressTheGameRegistered(t *testing.T) {
+	for _, tc := range []struct {
+		name, address string
+		missing       bool
+	}{
+		{"measured IPv4 and port", "203.0.113.10:2471", false},
+		{"IPv4 alone", "203.0.113.10", false},
+		{"IPv6 and port", "[2001:db8::1]:2456", false},
+		{"IPv6 in brackets", "[2001:db8::1]", false},
+		{"IPv6 alone", "2001:db8::1", false},
+		{"IPv6 and port without brackets", "2001:db8:0:0:0:0:0:1:24560", false},
+		{"text reported by other server owners", "<RESOLVING>", true},
+		{"blank", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newReader(DefaultPatterns)
+			r.append(line(sessionLine(tc.address)))
+			want := JoinSession{Code: "793106", AddressMissing: tc.missing}
+			if got := r.JoinSession(); got != want {
+				t.Errorf("session after address %q = %+v, want %+v", tc.address, got, want)
+			}
+		})
+	}
+}
+
+// TestAnOverriddenSessionLineWithoutAnAddressPartIsNotAWarning asserts that a line an operator's
+// own pattern matched says nothing about the address when it has no part for one.
+func TestAnOverriddenSessionLineWithoutAnAddressPartIsNotAWarning(t *testing.T) {
+	patterns, err := DefaultPatterns.WithOverrides(map[string]string{"crossplay_session": `lobby code (\d+)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newReader(patterns)
+	r.append(line("lobby code 793106"))
+	if got, want := r.JoinSession(), (JoinSession{Code: "793106"}); got != want {
+		t.Errorf("session = %+v, want %+v", got, want)
+	}
+}
+
+// TestJoinSessionFollowsTheNewestLine asserts that a later line with an address clears the
+// warning, and that the change is announced although the code stays the same.
+func TestJoinSessionFollowsTheNewestLine(t *testing.T) {
+	r := newReader(DefaultPatterns)
+	var announced []JoinSession
+	r.onJoinCode = func(s JoinSession) { announced = append(announced, s) }
+
+	r.append(line(sessionLine("<RESOLVING>")))
+	r.append(line(sessionLine("<RESOLVING>")))
+	r.append(line(sessionLine("203.0.113.10:2471")))
+
+	want := []JoinSession{{Code: "793106", AddressMissing: true}, {Code: "793106"}}
+	if !slices.Equal(announced, want) {
+		t.Errorf("announced %+v, want %+v", announced, want)
+	}
+}
+
+// TestJoinSessionEndsWithItsBoot asserts that a container Docker started again drops the session
+// of its earlier boot, and that a line of that boot read late does not bring it back.
+func TestJoinSessionEndsWithItsBoot(t *testing.T) {
+	r := newReader(DefaultPatterns)
+	first := time.Now()
+	r.bootAt = first
+	r.syncBoot(first)
+	r.append(Line{TS: first.Add(time.Second), Text: sessionLine("203.0.113.10:2471")})
+	r.syncBoot(first)
+	if got := r.JoinCode(); got != "793106" {
+		t.Fatalf("the code is %q after re-reading the same boot, want 793106", got)
+	}
+
+	next := first.Add(time.Minute)
+	r.bootAt = next
+	r.syncBoot(next)
+	if got := r.JoinSession(); got != (JoinSession{}) {
+		t.Errorf("the new boot kept the session %+v", got)
+	}
+	r.append(Line{TS: first.Add(2 * time.Second), Text: sessionLine("203.0.113.10:2471")})
+	if got := r.JoinSession(); got != (JoinSession{}) {
+		t.Errorf("a line of the earlier boot brought back the session %+v", got)
 	}
 }
 

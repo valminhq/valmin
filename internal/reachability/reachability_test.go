@@ -52,6 +52,15 @@ func TestVerdict(t *testing.T) {
 			wantDetail: "join code",
 		},
 		{
+			name: "crossplay with a code and no address",
+			facts: facts{Target: Target{
+				BasePort: 2456, Running: true, Crossplay: true, JoinCode: "111111", AddressMissing: true,
+			}},
+			want:       StatusWarn,
+			wantDetail: "without a public address",
+			wantRemedy: true,
+		},
+		{
 			name:       "public address unknown",
 			facts:      facts{Target: running},
 			want:       StatusUnknown,
@@ -107,7 +116,7 @@ func TestVerdict(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := verdict(tc.facts)
+			got := verdict(&tc.facts)
 			if got.Status != tc.want {
 				t.Errorf("status = %s, want %s", got.Status, tc.want)
 			}

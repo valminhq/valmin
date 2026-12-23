@@ -168,6 +168,9 @@ type instanceView struct {
 	// CrossplayJoinCode is this boot's code, null until the session logs one (Q25). Read from
 	// the log rather than stored, since a previous boot's code names a session that is gone.
 	CrossplayJoinCode *string `json:"crossplay_join_code"`
+	// CrossplayAddressMissing is true when the server logged that code without an address, which
+	// other server owners report as a session players cannot join.
+	CrossplayAddressMissing bool `json:"crossplay_address_missing"`
 	// JoinAddress is the join host with the game port, null when no join host is set.
 	// SteamJoinURL starts the game through Steam and connects to it, null without a join
 	// address, for an IPv6 address, or with crossplay on.
@@ -179,8 +182,8 @@ func (h *Instances) view(inst *store.Instance) instanceView {
 	addr := joinAddress(inst.JoinHost, inst.BasePort)
 	v := instanceView{Instance: inst, JoinAddress: addr, SteamJoinURL: steamJoinURL(addr, inst.Crossplay)}
 	if reader := h.Streams.Reader(inst.ID); reader != nil {
-		if code := reader.JoinCode(); code != "" {
-			v.CrossplayJoinCode = &code
+		if join := reader.JoinSession(); join.Code != "" {
+			v.CrossplayJoinCode, v.CrossplayAddressMissing = &join.Code, join.AddressMissing
 		}
 	}
 	return v

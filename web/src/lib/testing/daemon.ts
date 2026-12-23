@@ -98,6 +98,7 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
 		crossplay: false,
 		crossplay_instance_id: '',
 		crossplay_join_code: null,
+		crossplay_address_missing: false,
 		modded: false,
 		restart_required: false,
 		pending_restart: false,

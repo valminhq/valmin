@@ -267,9 +267,9 @@ func (h *Hub) PublishState(instanceID, state string, restartRequired, pendingRes
 // PublishJoinCode announces the code a running session logged, or its absence. It is read
 // from the log rather than written to a row, so it is published where it is observed rather
 // than after a transaction.
-func (h *Hub) PublishJoinCode(instanceID, code string) {
+func (h *Hub) PublishJoinCode(instanceID, code string, addressMissing bool) {
 	t := StateTopic(instanceID)
-	payload := JoinCodeMsg{Type: "join_code", Instance: instanceID}
+	payload := JoinCodeMsg{Type: "join_code", Instance: instanceID, AddressMissing: addressMissing}
 	if code != "" {
 		payload.Code = &code
 	}

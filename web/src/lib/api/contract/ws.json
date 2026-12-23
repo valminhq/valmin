@@ -67,12 +67,14 @@
     "full": {
       "type": "x",
       "instance": "x",
-      "code": "x"
+      "code": "x",
+      "address_missing": true
     },
     "zero": {
       "type": "",
       "instance": "",
-      "code": null
+      "code": null,
+      "address_missing": false
     }
   },
   "maintenance": {

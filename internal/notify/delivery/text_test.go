@@ -11,6 +11,26 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
+// TestAJoinCodeWithoutAnAddressCarriesANote asserts the note of a started server's join code
+// appears only while the server logged the code without an address.
+func TestAJoinCodeWithoutAnAddressCarriesANote(t *testing.T) {
+	for _, tc := range []struct {
+		join instance.JoinSession
+		want string
+	}{
+		{instance.JoinSession{}, ""},
+		{instance.JoinSession{Code: "111111"}, "111111"},
+		{
+			instance.JoinSession{Code: "111111", AddressMissing: true},
+			"111111 (may not work: if friends cannot join, restart the server)",
+		},
+	} {
+		if got := joinCodeText(tc.join); got != tc.want {
+			t.Errorf("joinCodeText(%+v) = %q, want %q", tc.join, got, tc.want)
+		}
+	}
+}
+
 // TestStoredValuesAreFormattedForAReader asserts the raw condition values a notification turns
 // into words, and that a value it cannot read passes through rather than vanishing.
 func TestStoredValuesAreFormattedForAReader(t *testing.T) {

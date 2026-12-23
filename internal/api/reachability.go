@@ -47,7 +47,8 @@ func (h *Instances) reachability(w http.ResponseWriter, r *http.Request) {
 		RestartPending: inst.RestartRequired,
 	}
 	if reader := h.Streams.Reader(id); reader != nil {
-		target.JoinCode = reader.JoinCode()
+		join := reader.JoinSession()
+		target.JoinCode, target.AddressMissing = join.Code, join.AddressMissing
 	}
 	JSON(w, r, http.StatusOK, h.Reachability.Check(r.Context(), target))
 }

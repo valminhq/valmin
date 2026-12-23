@@ -219,10 +219,10 @@ describe('the server page', () => {
 	it('shows the live crossplay join code, and drops it when the daemon clears it', async () => {
 		await open([actions.view], { row: instance({ state: 'running', crossplay: true }) });
 
-		socket.push({ type: 'join_code', instance: 'inst-a', code: '482913' });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: '482913', address_missing: false });
 		expect(await screen.findByText('482913')).toBeTruthy();
 
-		socket.push({ type: 'join_code', instance: 'inst-a', code: null });
+		socket.push({ type: 'join_code', instance: 'inst-a', code: null, address_missing: false });
 		await vi.waitFor(() => expect(screen.queryByText('482913')).toBeNull());
 	});
 
@@ -238,7 +238,7 @@ describe('the server page', () => {
 		await vi.waitFor(() => expect(reads()).toEqual([1, 1, 1, 1]));
 
 		for (let i = 0; i < 10; i++) {
-			socket.push({ type: 'join_code', instance: 'inst-a', code: `${i}` });
+			socket.push({ type: 'join_code', instance: 'inst-a', code: `${i}`, address_missing: false });
 		}
 		socket.push({
 			type: 'state',

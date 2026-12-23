@@ -91,7 +91,11 @@ class InstanceList {
 /** The row with what a state-topic message says about it, or the row itself when it says nothing. */
 export function withLive(row: Instance, message: ServerMessage): Instance {
 	if (message.type === 'join_code' && message.instance === row.id)
-		return { ...row, crossplay_join_code: message.code };
+		return {
+			...row,
+			crossplay_join_code: message.code,
+			crossplay_address_missing: message.address_missing
+		};
 	if (message.type === 'state' && message.instance === row.id)
 		return {
 			...row,

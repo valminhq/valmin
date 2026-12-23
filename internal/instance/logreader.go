@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -157,9 +159,9 @@ type Reader struct {
 	// onIdentity is called for every line that names an account. Set once at Attach; nil for
 	// a reader nobody records.
 	onIdentity func(PlayerIdentity)
-	// onJoinCode is called whenever the latched join code changes, including when it is
+	// onJoinCode is called whenever the latched crossplay session changes, including when it is
 	// cleared. Set once at Attach; nil for a reader nobody announces.
-	onJoinCode func(code string)
+	onJoinCode func(JoinSession)
 	// onEye is called for every ValminEye event newer than the stream's open. Set once at
 	// Attach; nil for a reader nobody announces.
 	onEye func(EyeEvent)
@@ -183,10 +185,19 @@ type Reader struct {
 
 	mu       sync.Mutex
 	subs     subscribers[Entry]
-	joinCode string
+	join     JoinSession
 	disk     *DiskThresholds
 	boot     *bootLatch
 	watchers map[chan struct{}]struct{}
+}
+
+// JoinSession is the crossplay session a server's log last named.
+type JoinSession struct {
+	// Code is the join code players type, "" while there is no session.
+	Code string
+	// AddressMissing is true when the log names no address for the session. Owners of other
+	// servers report that players cannot join then.
+	AddressMissing bool
 }
 
 // DiskThresholds is what the server said about its own disk floors. The panel reads them
@@ -220,7 +231,8 @@ func (r *Reader) latch() *bootLatch {
 
 // syncBoot records that the stream is reading the boot that began at at. When the container has
 // started again since the last call, the old record is ended and a new one starts, so a waiter
-// never mistakes the earlier boot's lines for this one's.
+// never mistakes the earlier boot's lines for this one's. The earlier boot's crossplay session
+// ends with it.
 func (r *Reader) syncBoot(at time.Time) {
 	r.mu.Lock()
 	old := r.boot
@@ -232,6 +244,7 @@ func (r *Reader) syncBoot(at time.Time) {
 	r.mu.Unlock()
 	if old != current {
 		old.end()
+		r.setJoinSession(JoinSession{})
 	}
 }
 
@@ -273,8 +286,8 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 	if ev.Kind == EventReady {
 		r.Ring.Seal()
 	}
-	if ev.Kind == EventCrossplaySession {
-		r.setJoinCode(ev.Groups[1])
+	if ev.Kind == EventCrossplaySession && !r.beforeBoot(ts) {
+		r.setJoinSession(JoinSession{Code: ev.Groups[1], AddressMissing: addressMissing(ev.Line)})
 	}
 	if ev.Kind == EventDiskThresholds {
 		r.setDisk(ev.Groups)
@@ -303,7 +316,7 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 // noteBoot records a recognised line in the current boot's record: that its kind was logged, and
 // when, for the periodic status line. A line stamped before the boot belongs to an earlier one.
 func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
-	if !ts.IsZero() && ts.Before(r.bootAt) {
+	if r.beforeBoot(ts) {
 		return
 	}
 	r.latch().note(ev.Kind)
@@ -311,6 +324,9 @@ func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
 		r.latch().heartbeat(receivedOr(ts, time.Now()))
 	}
 }
+
+// beforeBoot reports whether a line stamped ts belongs to an earlier boot than the one being read.
+func (r *Reader) beforeBoot(ts time.Time) bool { return !ts.IsZero() && ts.Before(r.bootAt) }
 
 // Pulse is what a reader knows about whether a server's main thread is alive. The game writes a
 // periodic status line every ten minutes from that thread, so a long silence from a running
@@ -460,20 +476,55 @@ func (r *Reader) WatchPlayers() (changed <-chan struct{}, stop func()) {
 func (r *Reader) JoinCode() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.joinCode
+	return r.join.Code
 }
 
-func (r *Reader) setJoinCode(code string) {
+// JoinSession is the crossplay session behind JoinCode, zero while there is none.
+func (r *Reader) JoinSession() JoinSession {
 	r.mu.Lock()
-	changed, announce := r.joinCode != code, r.onJoinCode
-	r.joinCode = code
+	defer r.mu.Unlock()
+	return r.join
+}
+
+func (r *Reader) setJoinSession(s JoinSession) {
+	r.mu.Lock()
+	changed, announce := r.join != s, r.onJoinCode
+	r.join = s
 	r.mu.Unlock()
 
 	// Outside the lock: the announcement reaches the hub, and a subscriber's queue is not
 	// somewhere to hold a reader's mutex.
 	if changed && announce != nil {
-		announce(code)
+		announce(s)
 	}
+}
+
+// addressMissing reports whether a crossplay session line names no address where the game prints
+// one. A line without that part, which only an overridden pattern matches, says nothing.
+func addressMissing(line string) bool {
+	const part = " and IP "
+	i := strings.LastIndex(line, part)
+	if i < 0 {
+		return false
+	}
+	address, _, _ := strings.Cut(line[i+len(part):], " ")
+	return !isAddress(address)
+}
+
+// isAddress reports whether s is an IP address, with or without a port or brackets.
+func isAddress(s string) bool {
+	if _, err := netip.ParseAddrPort(s); err == nil {
+		return true
+	}
+	if _, err := netip.ParseAddr(strings.Trim(s, "[]")); err == nil {
+		return true
+	}
+	i := strings.LastIndex(s, ":")
+	if i < 0 {
+		return false
+	}
+	_, err := netip.ParseAddr(s[:i])
+	return err == nil
 }
 
 // Disk is what this container's server last said about its own disk floors, or nil for "it has
@@ -617,9 +668,9 @@ type StreamHooks struct {
 	OnPlayers func(instanceID string, obs PlayerObservation)
 	// OnIdentity records an account an instance's log named.
 	OnIdentity func(instanceID string, id PlayerIdentity)
-	// OnJoinCode announces an instance's crossplay join code, and "" for the sessions that
-	// no longer have one.
-	OnJoinCode func(instanceID, code string)
+	// OnJoinCode announces an instance's crossplay session, and the zero session once it has
+	// none.
+	OnJoinCode func(instanceID string, s JoinSession)
 	// OnEye announces a ValminEye event an instance's log carried.
 	OnEye func(instanceID string, ev EyeEvent)
 }
@@ -670,7 +721,7 @@ func (l *Streams) Attach(instanceID string) (*Reader, *Sampler) {
 			r.onIdentity = func(id PlayerIdentity) { h.OnIdentity(instanceID, id) }
 		}
 		if h.OnJoinCode != nil {
-			r.onJoinCode = func(code string) { h.OnJoinCode(instanceID, code) }
+			r.onJoinCode = func(s JoinSession) { h.OnJoinCode(instanceID, s) }
 		}
 		if h.OnEye != nil {
 			r.onEye = func(ev EyeEvent) { h.OnEye(instanceID, ev) }
@@ -803,7 +854,7 @@ func (r *Reader) halt() {
 	// A code names a live crossplay session, so one nobody is reading a log for is an
 	// invitation to nothing. Cleared here rather than at the next open: a stopped server
 	// would otherwise keep showing the code of the session it no longer runs (Q25).
-	r.setJoinCode("")
+	r.setJoinSession(JoinSession{})
 	r.loop.halt()
 }
 

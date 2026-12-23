@@ -174,14 +174,16 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	players := history.New(w.db)
 	streams := instance.NewStreams(w.runtime, d.Patterns, instance.StreamHooks{
 		OnPlayers: players.Observe, OnIdentity: players.Identified, OnEye: notifier.NotifyGameEvent,
-		OnJoinCode: func(instanceID, code string) { hub.PublishJoinCode(instanceID, code) },
+		OnJoinCode: func(instanceID string, s instance.JoinSession) {
+			hub.PublishJoinCode(instanceID, s.Code, s.AddressMissing)
+		},
 	})
 	logs := instance.NewContainerLogs(w.runtime, d.Patterns)
-	notifier.JoinCode = func(id string) string {
+	notifier.JoinSession = func(id string) instance.JoinSession {
 		if r := streams.Reader(id); r != nil {
-			return r.JoinCode()
+			return r.JoinSession()
 		}
-		return ""
+		return instance.JoinSession{}
 	}
 	notifier.Ready = func(ctx context.Context, inst *store.Instance) bool {
 		if inst.ContainerID == nil {

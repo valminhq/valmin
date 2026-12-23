@@ -1343,6 +1343,10 @@ port, such as `play.example.com:2456` or `[2001:db8::1]:2456`. `steam_join_url` 
 `steam://run/` link that starts the game and connects to `join_address`; it does nothing while the
 game is already running. Both are `null` without
 a join host, and `steam_join_url` is also `null` for an IPv6 host and while crossplay is on.
+`crossplay_join_code` is the code the running server last logged, or `null`.
+`crossplay_address_missing` is `true` when the server logged that code without an address, which
+other server owners report as a session players cannot join. The `join_code` WebSocket message
+carries both, as `code` and `address_missing`, each time either changes.
 
 `backup_on_restart` makes a consistent backup after the stop of every restart, every auto-stop
 and every stop a schedule fires, including the stop step of a schedule's chain. A stop a person
@@ -1379,6 +1383,7 @@ in the body:
 
 `status` is `ok`, `warn` or `unknown`; `unknown` means the check could not measure, such as a
 stopped server, a settings change waiting for a restart, or a public IP lookup that is turned off.
+A crossplay server is `warn` while it has no join code, or has one it logged without an address.
 `public_address` is where players connect directly and is absent for a stopped server, for a
 crossplay server, which joins by code, and when the host's address is unknown. `remedy` is absent
 when `status` is `ok`. `steps` lists what was measured: `public_ip`, `steam_listing` and

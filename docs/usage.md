@@ -330,7 +330,9 @@ join, in order:
    starts the game through Steam and connects it to that address; players still type the
    password. It works only while the game is closed; with the game already running, it does
    nothing. There is no Steam link for an IPv6 address. A crossplay server shows its join code instead. Without a join address, the card
-   shows the port pair and says that no address is set.
+   shows the port pair and says that no address is set. If the server logged its code without an
+   address, members who can restart the server read here, and on the server list, that the code
+   may not work.
 3. **Enter the password**, behind **Show password**.
 
 Under the steps are the world name and, for a listed server, the name it has in the
@@ -368,7 +370,9 @@ of these:
   the address shown.
 - **Crossplay.** With a join code, players join with the code, and the check does not test the
   direct address. Without one, the server has not logged its code yet; check again in a few
-  seconds.
+  seconds. A warning that the server registered **without a public address** means its log shows
+  a code but no address for it. Owners of other servers report that friends cannot join then.
+  Try the code first, and restart the server if it does not work.
 - **A restart is pending.** A setting changed since the server started, and the running server
   may not match it, so the check measures nothing. Restart the server, then check again.
 - **Unknown.** The public IP lookup is turned off or failed; see
@@ -1879,7 +1883,8 @@ message instead. Server status events are sent each time they happen.
 
 **Server started** waits until the server has loaded its world and, on crossplay, reports
 its join code, so players can join as soon as it arrives (after 15 minutes without a code,
-it is sent anyway). A server that stops before then is not reported as started. **Server
+it is sent anyway). A code the server logged without an address is sent with a note that it may
+not work. A server that stops before then is not reported as started. **Server
 stopped** says why: who stopped it, **No players for N minutes**, or **Planned power cut**.
 A server that stops on its own, or that Docker restarted without Valmin, is reported as
 stopped unexpectedly instead.

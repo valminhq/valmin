@@ -60,6 +60,8 @@ type JoinCodeMsg struct {
 	Type     string  `json:"type"`
 	Instance string  `json:"instance"`
 	Code     *string `json:"code"`
+	// AddressMissing is true when the session was logged without an address.
+	AddressMissing bool `json:"address_missing"`
 }
 
 // MaintenanceMsg says a schedule of an instance started or stopped holding a due run. It is a
