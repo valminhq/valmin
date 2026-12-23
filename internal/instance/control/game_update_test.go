@@ -164,3 +164,79 @@ func TestAGameUpdateKeepsAddedFiles(t *testing.T) {
 		}
 	}
 }
+
+// saveWaiting saves a setup of the seeded server on oldBuild that waits for a world backup.
+func saveWaiting(t *testing.T, w *world) {
+	t.Helper()
+	if err := w.db.SaveSetup(t.Context(), &store.SavedSetup{
+		ID: "waiting", InstanceID: seededInstanceID, Name: "waiting", SnapshotJSON: "{}",
+		GameBuildID: oldBuild, WorldPending: true,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// onlySetup returns the seeded server's setup, requiring that it is the only one.
+func onlySetup(t *testing.T, w *world) store.SavedSetup {
+	t.Helper()
+	setups, err := w.db.ListSetups(t.Context(), seededInstanceID)
+	if err != nil || len(setups) != 1 {
+		t.Fatalf("setups = %+v, %v; want only the waiting one", setups, err)
+	}
+	return setups[0]
+}
+
+// TestAGameUpdateLinksItsWorldBackupToWaitingSetups asserts a waiting setup gets the backup a
+// game update takes, the world as the old game left it, and that the update saves no setup.
+func TestAGameUpdateLinksItsWorldBackupToWaitingSetups(t *testing.T) {
+	w := newWorld(t)
+	seedUpdatable(t, w)
+	seedWorldFiles(t, w)
+	saveWaiting(t, w)
+	updateSeeded(t, w)
+
+	setup := onlySetup(t, w)
+	backup, err := w.db.BackupByID(t.Context(), seededInstanceID, setup.BackupID)
+	if err != nil || backup == nil || backup.Trigger != store.TriggerPreUpdate || setup.WorldPending {
+		t.Errorf("setup = %+v, backup = %+v, %v; want it linked to the pre-update backup", setup, backup, err)
+	}
+}
+
+// TestAGameUpdateWithoutAWorldEndsTheWait asserts a setup stops waiting once its server runs
+// another game build, since a later backup holds a world that build has played.
+func TestAGameUpdateWithoutAWorldEndsTheWait(t *testing.T) {
+	w := newWorld(t)
+	seedUpdatable(t, w)
+	saveWaiting(t, w)
+	updateSeeded(t, w)
+
+	if setup := onlySetup(t, w); setup.WorldPending || setup.BackupID != "" {
+		t.Errorf("setup = %+v; want it neither waiting nor linked", setup)
+	}
+}
+
+// TestAFailedGameUpdateLinksItsWorldBackup asserts the backup taken before an update that fails
+// is recorded and linked all the same.
+func TestAFailedGameUpdateLinksItsWorldBackup(t *testing.T) {
+	w := newWorld(t)
+	seedInstance(t, w, string(instance.StateStopped))
+	putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
+	seedWorldFiles(t, w)
+	saveWaiting(t, w)
+	inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := w.c.GameUpdater.Submit(t.Context(), &GameUpdateSubmission{
+		Instance: inst, Confirmed: true, BuildID: newBuild,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusFailed {
+		t.Fatalf("update = %s; want it to fail without a mod engine", got.Status)
+	}
+	if setup := onlySetup(t, w); setup.WorldPending || setup.BackupID == "" {
+		t.Errorf("setup = %+v; want it linked to the backup", setup)
+	}
+}

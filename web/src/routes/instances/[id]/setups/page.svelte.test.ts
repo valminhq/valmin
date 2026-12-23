@@ -404,7 +404,7 @@ describe('Saved setups', () => {
 		await open();
 		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		expect(card('Versions').textContent).toContain(
-			'World backup: from the next mod update, if the mods are still the same'
+			'World backup: from the next update, if the mods are still the same'
 		);
 	});
 

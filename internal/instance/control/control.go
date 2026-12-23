@@ -138,9 +138,10 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		StopTimeout: stopTimeout, ReadMods: d.ReadMods,
 	}
 	c.Restorer = &Restorer{Worlds: d.Worlds, Engine: d.Engine}
+	c.SetupJobs = newSetupJobs(d, dataRoot, c.Backupper)
 	c.GameUpdater = &GameUpdater{
 		DB: d.DB, Keeper: d.Keeper, Engine: d.Engine, Runtime: d.Runtime, Builds: builds, Config: cfg,
-		Worlds: d.Worlds, Installer: d.Installer,
+		Setups: c.SetupJobs, Installer: d.Installer,
 	}
 	c.Chainer = &Chainer{
 		DB: d.DB, Engine: d.Engine, Commands: d.Commands, Backupper: c.Backupper, Stopper: c.Stopper,
@@ -163,7 +164,6 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	c.UpdateChecker = &UpdateChecker{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Config: cfg, Notifier: d.Notifier,
 	}
-	c.SetupJobs = newSetupJobs(d, dataRoot, c.Backupper)
 	c.SetupRollback = &SetupRollback{Engine: d.Engine, Chainer: c.Chainer, Setups: c.SetupJobs, Restorer: c.Restorer}
 	c.SetupState = &SetupState{DB: d.DB}
 	c.Supervisor = &Supervisor{

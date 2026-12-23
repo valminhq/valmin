@@ -54,7 +54,8 @@ type GameUpdater struct {
 	Runtime runtime.Runtime
 	Builds  *instance.BuildCache
 	Config  *config.Config
-	Worlds  *Worlds
+	// Setups archives the world before an update, for the setups waiting for one too.
+	Setups *SetupJobs
 	// Installer replays installed mods onto the new server. Nil refuses to update a modded
 	// instance's files rather than drop its mods.
 	Installer *manager.Installer
@@ -85,20 +86,22 @@ type gameUpdateRun struct {
 	// buildID is the build the fetch resolved, carried to the clone and to the Finish
 	// transaction that records what the instance now runs.
 	buildID string
-	// archived is the pre-update catalogue row, nil for an instance with no world yet.
+	// archived records the pre-update backup and links it to the setups waiting for one, nil for
+	// an instance with no world yet.
 	archived func(context.Context, *sql.Tx) error
 	// restoring is set for an instance unpacked from an installation export, whose server/
 	// holds only the files the export kept.
 	restoring bool
 }
 
-// takeArchive is 05 M4's pre-update backup and 12 §9.4's first checkpoint.
+// takeArchive backs up the world as the current game left it. A server with no world yet has
+// nothing to protect and updates without a backup.
 func (r *gameUpdateRun) takeArchive(ctx context.Context, jh *jobs.Handle) error {
-	archived, err := r.g.archiveBeforeUpdate(ctx, jh, r.inst)
+	world, err := r.g.Setups.archiveWorld(ctx, jh, r.inst)
 	if err != nil {
-		return err
+		return fmt.Errorf("back up the world before updating: %w", err)
 	}
-	r.archived = archived
+	r.archived = world.finish
 	return nil
 }
 
@@ -395,25 +398,6 @@ func listFiles(names []string) string {
 		return fmt.Sprintf("%s, and %d more", listed, extra)
 	}
 	return listed
-}
-
-// archiveBeforeUpdate is 05 M4's pre-update backup and 12 §9.4's first checkpoint. It returns
-// the Finish callback that records the archive, so the row lands in the job's own transaction
-// (12 §6).
-//
-// An instance with no worlds/ has nothing to protect — a freshly provisioned server that has
-// never run — and updates without an archive rather than being refused one it cannot take.
-func (g *GameUpdater) archiveBeforeUpdate(
-	ctx context.Context, jh *jobs.Handle, inst *store.Instance,
-) (func(context.Context, *sql.Tx) error, error) {
-	record, err := g.Worlds.Snapshot(ctx, jh, inst, store.TriggerPreUpdate)
-	if err != nil {
-		return nil, fmt.Errorf("back up the world before updating: %w", err)
-	}
-	if record == nil {
-		jh.Log("no pre-update archive was taken: this instance has no world yet")
-	}
-	return record, nil
 }
 
 // abandon is a cancellation before the swap. server/ was never touched and the staging tree is

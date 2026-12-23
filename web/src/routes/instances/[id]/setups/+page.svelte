@@ -39,7 +39,7 @@
 	const canBackUp = $derived(session.allowed(id).includes(actions.backupsCreate));
 	/** The world backup choice that takes a backup during the save. */
 	const backUpNow = 'now';
-	/** The world backup choice that waits for the one the next mod update takes. */
+	/** The world backup choice that waits for the one the next mod or game update takes. */
 	const linkNext = 'next';
 
 	let instance = $state<Instance | null>(null);
@@ -249,7 +249,7 @@
 	}
 
 	/** The world backup choice to send: taking one now needs a stopped server, so a running one
-	 * waits for the next mod update's instead. */
+	 * waits for the next mod or game update's instead. */
 	const worldChoice = $derived(worldBackupId === backUpNow && !stopped ? linkNext : worldBackupId);
 
 	function save() {
@@ -377,7 +377,7 @@
 												{/if}
 												{#if setup.world_pending}
 													<span class="text-sm">
-														World backup: from the next mod update, if the mods are still the same
+														World backup: from the next update, if the mods are still the same
 													</span>
 												{/if}
 												{#if setup.world_backups_count && setup.world_backups_newest_at}
@@ -494,7 +494,7 @@
 							<div class="grid max-w-lg gap-2">
 								<Label for="setup-backup">World backup to keep with this version</Label>
 								<NativeSelect id="setup-backup" bind:value={worldBackupId}>
-									<option value={linkNext}>The backup the next mod update takes</option>
+									<option value={linkNext}>The backup the next mod or game update takes</option>
 									{#if canBackUp && stopped}
 										<option value={backUpNow}>Back up the world now</option>
 									{/if}
@@ -507,7 +507,7 @@
 								</NativeSelect>
 								<p class="text-xs text-muted-foreground">
 									{worldChoice === linkNext
-										? 'The world backup the next mod update takes is linked, if the mods are still the same then. Installing a new mod, removing one or disabling one before then leaves the version without one.'
+										? 'The world backup the next mod or game update takes is linked, if the mods are still the same then. Installing a new mod, removing one or disabling one before then leaves the version without one.'
 										: 'Only consistent backups of this server taken with the mods installed now are listed.'}
 									A rollback can restore any backup of this server; the one kept here is never removed
 									by retention until the version is deleted, so it adds to disk use. Keeping a backup

@@ -284,8 +284,8 @@ choosing it warns that the world would start with mods it was not played with. O
 backup is outside retention; the others are removed by retention like any other, so set
 retention to keep as far back as you may want to go.
 
-A setup saved with **The backup the next mod update takes**, the default, waits for the
-pre-update snapshot the next mod update or setup restore takes, and is linked to it. That
+A setup saved with **The backup the next mod or game update takes**, the default, waits for the
+pre-update snapshot the next mod update, game update or setup restore takes, and is linked to it. That
 snapshot is the world just before the change, with exactly the setup's mods installed. A change
 to the installed mods that takes no snapshot first (installing a new mod, removing one, or
 disabling or enabling one, even back to the same set) ends the wait, and so does an update on a

@@ -1119,7 +1119,8 @@ saved, so has neither a `.db` or `.fwl` nor a file in its own folder, gets no ba
 final `message` says so; a failed check carries the error code
 `backup_unverifiable`, as a manual backup's does. `back_up_world` on a running server is `422`.
 `"link_next_world_backup":true` saves the setup with `world_pending` set instead: the next
-`pre_update` backup a mod update or setup restore takes is linked to it. Any other change to the
+`pre_update` backup a mod update, game update or setup restore takes is linked to it. A game update
+on a server with no world yet clears `world_pending`. Any other change to the
 installed mods before then (a package added or removed, or its registry, version or enabled state
 changed, even back again) clears `world_pending`, and the setup keeps no backup. It cannot be combined with `world_backup_id` or
 `back_up_world` (`422`). A setup's `world_backup` includes the archive's `size_bytes`.

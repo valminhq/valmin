@@ -990,10 +990,11 @@ after the change and after who made it:
 
 An update keeps both even if it fails. Disabling or enabling a mod saves nothing, and neither do
 the installs that create a server from a template or code. A game update on its own changes no
-mods, so it saves no setup either. Nothing is saved either when the newest setup, such as one
-you saved just before the change, already holds the server's setup: an install or a removal
-then needs nothing more, and an update links its world backup to that setup when it was saved
-to wait for one. The dialog before the change says what is saved.
+mods, so it saves no setup either; its world backup goes to a setup that waits for one. Nothing
+is saved either when the newest setup, such as one you saved just before the change, already
+holds the server's setup: an install or a removal then needs nothing more, and an update links
+its world backup to that setup when it was saved to wait for one. The dialog before the change
+says what is saved.
 
 To undo a change, use **Last mod change** above the installed mods. It says when and by whom
 the newest automatic version was saved, with **Undo** and **Compare first** beside it, and under
@@ -1343,9 +1344,9 @@ Open **Mod history**, on a running or stopped server, and open **Save a version 
 the list. The name field starts as **Working before update**; change it if needed, then choose
 **Save version**. Under **World backup to keep with this version**, choose one of:
 
-- **The backup the next mod update takes**, the default. The world backup the next mod update
-  or setup restore takes is linked to the setup, as long as the mods are still the ones the
-  setup holds: it is the world just before that change, with those mods installed. Installing
+- **The backup the next mod or game update takes**, the default. The world backup the next mod
+  update, game update or setup restore takes is linked to the setup, as long as the mods are still
+  the ones the setup holds: it is the world just before that change, with those mods installed. Installing
   a new mod, removing one, or disabling and enabling one before then leaves the setup without
   a backup, since none of them backs up the world. The setup says it is waiting until then.
 - **Back up the world now**, on a stopped server, to take a backup during the save and link it.

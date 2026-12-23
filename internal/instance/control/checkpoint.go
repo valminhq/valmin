@@ -46,27 +46,46 @@ func ParseSetupBeforeUpdate(s string) (SetupBeforeUpdate, bool) {
 func (s *SetupJobs) Checkpoint(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, name, requestedBy, scratch string,
 ) (func(context.Context, *sql.Tx) error, error) {
-	world, err := s.Worlds.snapshotRow(ctx, inst, store.TriggerPreUpdate)
+	world, err := s.archiveWorld(ctx, jh, inst)
 	if err != nil {
 		return nil, err
-	}
-	var record, link func(context.Context, *sql.Tx) error
-	setup := automaticSetup{name: name, createdBy: requestedBy, staging: scratch, before: "update"}
-	if world == nil {
-		jh.Log("no world archive was taken: this server has no world yet")
-	} else {
-		record, setup.world = keepArchive(ctx, jh, s.DB, inst, world), world
-		link = s.linkPending(ctx, jh, inst, world)
-		setup.linked = link != nil
 	}
 	if inst.SetupBeforeUpdate != string(SetupBeforeUpdateOff) {
 		jh.Progress(ctx, 66, "saving the current setup")
 	}
-	return joinFinish(record, link, s.saveVersion(ctx, jh, inst, &setup)), nil
+	return joinFinish(world.finish, s.saveVersion(ctx, jh, inst, &automaticSetup{
+		name: name, createdBy: requestedBy, staging: scratch, before: "update",
+		world: world.row, linked: world.linked,
+	})), nil
+}
+
+// archivedWorld is a pre-update archive of a server's world.
+type archivedWorld struct {
+	// row is the archive's catalogue row, nil for a server with no world yet.
+	row *store.Backup
+	// linked reports that finish links row to the setups waiting for a world backup.
+	linked bool
+	// finish records row and links it, nil when there is nothing to record.
+	finish func(context.Context, *sql.Tx) error
+}
+
+// archiveWorld takes a pre-update archive of inst's world, to be linked to the setups waiting for
+// one when its finish step runs.
+func (s *SetupJobs) archiveWorld(ctx context.Context, jh *jobs.Handle, inst *store.Instance) (archivedWorld, error) {
+	row, err := s.Worlds.snapshotRow(ctx, inst, store.TriggerPreUpdate)
+	if err != nil {
+		return archivedWorld{}, err
+	}
+	if row == nil {
+		jh.Log("no world archive was taken: this server has no world yet")
+		return archivedWorld{}, nil
+	}
+	record, link := keepArchive(ctx, jh, s.DB, inst, row), s.linkPending(ctx, jh, inst, row)
+	return archivedWorld{row: row, linked: link != nil, finish: joinFinish(record, link)}, nil
 }
 
 // linkPending returns the finish step that links the world backup world, being taken before
-// inst's mods change, to each of inst's setups waiting for one, naming them on jh; nil when none
+// inst's mods or game change, to each of inst's setups waiting for one, naming them on jh; nil when none
 // waits. It links world's ID as the finish steps before it leave it.
 func (s *SetupJobs) linkPending(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, world *store.Backup,

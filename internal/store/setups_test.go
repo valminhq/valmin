@@ -339,6 +339,38 @@ func TestAModChangeEndsTheWaitForAWorldBackup(t *testing.T) {
 	}
 }
 
+// TestAnotherGameBuildEndsTheWaitForAWorldBackup asserts a setup waits while its server stays on
+// the game build it was saved on, and that another server's setups are left alone.
+func TestAnotherGameBuildEndsTheWaitForAWorldBackup(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	for i, id := range []string{"server-a", "server-b"} {
+		seedInstance(t, db, id, 28000+10*i)
+		if err := db.SaveSetup(t.Context(), &SavedSetup{
+			ID: id + "-setup", InstanceID: id, Name: "waiting", SnapshotJSON: "{}",
+			GameBuildID: "100", WorldPending: true,
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		build   string
+		waiting int
+	}{{"100", 1}, {"200", 0}} {
+		if err := db.inTx(t.Context(), "set build", func(tx *sql.Tx) error {
+			return TxSetInstanceBuildID(t.Context(), tx, "server-a", step.build)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := db.PendingSetups(t.Context(), "server-a"); err != nil || len(rows) != step.waiting {
+			t.Errorf("on build %s, waiting = %+v, %v; want %d", step.build, rows, err, step.waiting)
+		}
+	}
+	if rows, err := db.PendingSetups(t.Context(), "server-b"); err != nil || len(rows) != 1 {
+		t.Errorf("the other server's waiting setups = %+v, %v; want 1", rows, err)
+	}
+}
+
 // TestARestoreWithoutSettingsKeepsThem asserts a setup restore given no settings replaces the mod
 // rows and marks the restart while every launch and backup setting stays as it was.
 func TestARestoreWithoutSettingsKeepsThem(t *testing.T) {

@@ -286,8 +286,8 @@ func (db *DB) PendingSetups(ctx context.Context, instanceID string) ([]SavedSetu
 }
 
 // TxLinkPendingSetups links backupID to the setups of the instance named in ids, which were
-// waiting for a world backup when it was taken. A setup waits only while the instance's mods are
-// the ones it holds: any change to them ends the wait.
+// waiting for a world backup when it was taken. A setup waits only while the instance's mods and
+// game build are the ones it holds: any change to them ends the wait.
 func TxLinkPendingSetups(ctx context.Context, tx *sql.Tx, instanceID, backupID string, ids []string) error {
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `UPDATE saved_setups SET backup_id = ?, world_pending = FALSE
