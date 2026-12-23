@@ -323,7 +323,9 @@ join, in order:
    [tell players which mods they need](#tell-players-which-mods-they-need)). Players install
    Gale or r2modman, create a Valheim profile, and import a profile code. The card shows the
    last code created for the server, with its date, for as long as the server's player mods
-   still match it. Otherwise **Create profile code** uploads the list and shows the new code
+   still match it. **Open in Gale** beside the code opens the import in Gale on the player's
+   computer. It needs Gale installed with Valheim selected in it; without Gale nothing happens, and
+   the code can be copied instead. Without a code, **Create profile code** uploads the list and shows the new code
    with a copy button; nothing is uploaded until someone selects it. **Create a new code**
    replaces a code a player cannot import. If the modpack has a conflict, the step links to
    the **Player modpack** tab instead. Each person can create five codes a minute.
@@ -551,7 +553,8 @@ Two switches add details that stay correct by themselves, each off until you tur
 - **Show how to join** adds the [join address](#connections) with its **Join with Steam**
   link, or the join code of a crossplay server once the server has logged it.
 - **Show the profile code** adds the last profile code created for the server, from the
-  overview or the **Player modpack** tab, while the server's player mods still match it.
+  overview or the **Player modpack** tab, while the server's player mods still match it, with
+  **Open in Gale** beside it.
   After a mod change the page shows no code until someone creates a new one; the page itself
   never uploads anything.
 

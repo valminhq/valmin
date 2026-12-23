@@ -379,6 +379,9 @@ describe('the mods step', () => {
 		await click(await screen.findByRole('button', { name: 'Create profile code' }));
 		expect(await screen.findByText('01234567-89ab-cdef-0123-456789abcdef')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Copy profile code' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Open in Gale' }).getAttribute('href')).toBe(
+			'gale://profile/import/01234567-89ab-cdef-0123-456789abcdef'
+		);
 		expect(screen.queryByText('Works in Gale only.')).toBeNull();
 		expect(uploads()).toHaveLength(1);
 	});

@@ -8,6 +8,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import JoinAddressWarning from '#lib/components/join-address-warning.svelte';
 	import CopyableCode from '#lib/components/copyable-code.svelte';
+	import OpenInGale from '#lib/components/open-in-gale.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import Eye from '@lucide/svelte/icons/eye';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
@@ -163,6 +164,7 @@
 						{#if profileCode.registry === 'hexium'}
 							<span class="text-xs text-muted-foreground">Works in Gale only.</span>
 						{/if}
+						<OpenInGale code={profileCode.code} />
 					</div>
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
 						<span>
