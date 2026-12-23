@@ -342,6 +342,27 @@ func TestCreateInstanceStoresTheBackupPolicy(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceStoresTheWatchdog asserts the watchdog a create names lands on the row, and
+// that one naming none keeps the column default.
+func TestCreateInstanceStoresTheWatchdog(t *testing.T) {
+	t.Parallel()
+	for watchdog, want := range map[string]string{"": "off", "alert": "alert"} {
+		db := open(t)
+		row := newInstance(NewID(), 2456)
+		row.Watchdog = watchdog
+		if err := db.CreateInstance(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		inst, err := db.InstanceByID(t.Context(), row.ID)
+		if err != nil || inst == nil {
+			t.Fatalf("reload: %v", err)
+		}
+		if inst.Watchdog != want {
+			t.Errorf("created with watchdog %q: row has %q, want %q", watchdog, inst.Watchdog, want)
+		}
+	}
+}
+
 // TestCreateInstanceRejectsADuplicateName is the caller's own choice, so it is reported
 // distinctly from a base_port collision (a panel-allocated value, never the caller's).
 func TestCreateInstanceRejectsADuplicateName(t *testing.T) {

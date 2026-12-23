@@ -160,6 +160,22 @@ func TestCreateInstanceTakesABackupPolicy(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceAlertsAboutAHungServer asserts a new server reports that it stopped
+// responding, without being restarted for it.
+func TestCreateInstanceAlertsAboutAHungServer(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := provisionWorld(t)
+
+	rec := as(rt, admin, httptest.NewRequest(
+		http.MethodPost, "/api/v1/instances", jsonBody(t, validCreateBody("watched"))))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	if inst := instanceNamed(t, db, "watched"); inst.Watchdog != string(instance.WatchdogAlert) {
+		t.Errorf("watchdog = %q, want %q", inst.Watchdog, instance.WatchdogAlert)
+	}
+}
+
 // TestCreateInstanceRequiresAName is the one field 03 §1.3 does not already cover: the
 // panel's own unique label, distinct from the in-game server_name.
 func TestCreateInstanceRequiresAName(t *testing.T) {

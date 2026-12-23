@@ -290,12 +290,15 @@ export const GROUPS: { name: string; note: string; game?: boolean }[] = [
 	}
 ];
 
-/** The rules Add starter rules creates: unexpected stops and failed backups, and new game builds
- * where rules may be host-wide. */
-export const starterKinds = (hostWide: boolean): RuleKind[] =>
-	hostWide
-		? ['instance_down', 'backup_failed', 'new_game_build']
-		: ['instance_down', 'backup_failed'];
+/** The rules Add starter rules creates: what an administrator has to know about a server, and low
+ * disk and new game builds where rules may be host-wide. */
+export const starterKinds = (hostWide: boolean): RuleKind[] => [
+	'instance_down',
+	'backup_failed',
+	'mods_failed',
+	'backup_attention',
+	...(hostWide ? (['low_disk', 'new_game_build'] as const) : [])
+];
 /** Kinds whose messages show a time, so a rule can choose the zone. */
 export const TIMED: RuleKind[] = [
 	'power_cut',

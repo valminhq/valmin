@@ -1312,7 +1312,7 @@ default is 4). It is a launch setting, so it sets `restart_required`.
 It is `0` (off) or 5 to 1440, needs both `instance.settings` and `instance.stop`, and takes effect immediately without
 setting `restart_required`. An unknown player count counts as occupied.
 
-`watchdog` is `off` (the default), `alert` or `restart`: what Valmin does about a running server
+`watchdog` is `off`, `alert` (a new server's value) or `restart`: what Valmin does about a running server
 whose log has shown no `Connections` status line for 15 minutes, or for 25 minutes after the
 server started. `alert` sends one `instance_down` event per silence and leaves the server running.
 `restart` also restarts it, at most once an hour per server (counted in memory), and only a server

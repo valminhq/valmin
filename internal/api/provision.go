@@ -310,7 +310,7 @@ func (h *Instances) submitProvision(
 	return h.ctl.Provisioner.Submit(ctx, run, from)
 }
 
-// createInstanceRow reserves a base port and inserts the row on it. The port is the panel's own
+// createInstanceRow reserves a base port and inserts the row on it, with the watchdog set to alert. The port is the panel's own
 // choice, so a collision is retried by the allocator rather than reported.
 func (h *Instances) createInstanceRow(
 	ctx context.Context, id, dataDir, envelope, modifiers string, memLimitMB int, body *createInstanceRequest,
@@ -328,7 +328,7 @@ func (h *Instances) createInstanceRow(
 			MemLimitMB: memLimitMB, CPULimit: body.CPULimit,
 			GameBranch: body.GameBranch, GameBranchPassword: branchEnvelope,
 			BackupKeepCold: body.BackupKeepCold, BackupKeepHot: body.BackupKeepHot,
-			BackupOnRestart: body.BackupOnRestart,
+			BackupOnRestart: body.BackupOnRestart, Watchdog: string(instance.WatchdogAlert),
 		})
 	})
 	if err != nil {

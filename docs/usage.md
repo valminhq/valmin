@@ -1791,9 +1791,10 @@ the page has a channel to post to. A Discord webhook URL is a password: the
 panel stores it encrypted and never shows it again. It must be an `https://` address on the
 public internet. Names are unique among the shared channels and among each server's own.
 
-**Post the usual alerts here**, on while the page has no channel of its own yet, adds a
-**Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the
-Administration page, posting to the new channel. Turn it off to add a channel with no rules.
+**Post the usual alerts here**, on while the page has no channel of its own yet, adds a rule for
+each of **Stopped unexpectedly**, **Backup failed**, **Mods failed to load** and **Backup needs a
+look**, plus **Low disk** and **New game build** on the Administration page, posting to the new
+channel. Turn it off to add a channel with no rules.
 
 To post through the Discord bot instead of a webhook, choose **Discord bot** as the receiver
 and paste the channel's ID: in Discord, turn on **Developer Mode**, then right-click the
@@ -1812,11 +1813,11 @@ is known from its first message, so send a test after adding one. Keep one of th
 pause the other.
 
 A channel posts only what rules send it; a channel no enabled rule names says **No rule posts
-here yet**. While a page has no rules, **Add starter rules** under **Rules** adds a
-**Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the
-Administration page, each posting to all of the page's own channels: the shared channels on
+here yet**. While a page has no rules, **Add starter rules** under **Rules** adds the same
+rules, each posting to all of the page's own channels: the shared channels on
 the Administration page, the server's own channels on its tab. A channel that had **Also post
-built-in alerts** on in an older release was given these rules when the panel was upgraded.
+built-in alerts** on in an older release was given a **Stopped unexpectedly** and a
+**Backup failed** rule, and a shared one also **New game build**, when the panel was upgraded.
 Each rule sends its own message, so a channel that a **Job failed**, **Update available**,
 **Crash loop** or **Server error** rule also posts to can get two messages about one
 incident: pause whichever you don't want.

@@ -591,8 +591,9 @@ A mod can leave the game process alive while its main loop is stuck. Docker stil
 server as running, and players cannot join. To be told, or to have Valmin restart it, open
 **Settings** and choose under **Power**, **When the server stops responding**:
 
-- **Do nothing**, the default.
-- **Alert me** sends one **Server stopped unexpectedly** notification, to the channels of a
+- **Do nothing** leaves it alone. A server made by an older release, or recovered from a
+  container, has this until you change it.
+- **Alert me**, the choice of every new server, sends one **Server stopped unexpectedly** notification, to the channels of a
   [Stopped unexpectedly rule](usage.md#add-a-rule), when the server stops responding, and
   leaves it running.
 - **Alert me and restart the server** sends the same notification and restarts the server. It

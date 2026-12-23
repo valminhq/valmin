@@ -704,6 +704,9 @@ type NewInstance struct {
 	BackupKeepCold  *int
 	BackupKeepHot   *int
 	BackupOnRestart *bool
+	// Watchdog is what the panel does when the server stops responding, "" keeping the column's
+	// default. A clone copies its source's instead.
+	Watchdog string
 	// UpdateTest makes a clone an update-test copy of its source: not public, not crossplay,
 	// running on CPULimit, stopping itself after ten idle minutes, and allowed to be made from
 	// a running source.
@@ -961,8 +964,8 @@ func (db *DB) PublishedInstanceStatus(ctx context.Context, id, lockKey string) (
 }
 
 // CreateInstance inserts a new instance row already `created`, reserving base_port and
-// crossplay_instance_id in the same statement, and applies any backup policy field n sets in
-// the same transaction. An empty Preset, Modifiers or ExtraArgs is stored as NULL.
+// crossplay_instance_id in the same statement, and applies any backup policy field and watchdog
+// n sets in the same transaction. An empty Preset, Modifiers or ExtraArgs is stored as NULL.
 func (db *DB) CreateInstance(ctx context.Context, n *NewInstance) error {
 	var preset, modifiers, extraArgs any
 	if n.Preset != "" {
@@ -988,18 +991,16 @@ func (db *DB) CreateInstance(ctx context.Context, n *NewInstance) error {
 			now, now); err != nil {
 			return fmt.Errorf("insert: %w", err)
 		}
-		if n.BackupKeepCold == nil && n.BackupKeepHot == nil && n.BackupOnRestart == nil {
-			return nil
-		}
 		// Each unset field keeps the column default the INSERT just wrote.
 		_, err := tx.ExecContext(ctx, `
 			UPDATE instances SET backup_keep_cold = COALESCE(?, backup_keep_cold),
 				backup_keep_hot = COALESCE(?, backup_keep_hot),
-				backup_on_restart = COALESCE(?, backup_on_restart)
+				backup_on_restart = COALESCE(?, backup_on_restart),
+				watchdog = COALESCE(?, watchdog)
 			WHERE id = ?`,
-			n.BackupKeepCold, n.BackupKeepHot, n.BackupOnRestart, n.ID)
+			n.BackupKeepCold, n.BackupKeepHot, n.BackupOnRestart, nullIfEmpty(n.Watchdog), n.ID)
 		if err != nil {
-			return fmt.Errorf("set backup policy: %w", err)
+			return fmt.Errorf("set backup policy and watchdog: %w", err)
 		}
 		return nil
 	})

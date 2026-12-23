@@ -281,9 +281,10 @@
 			<div class="grid gap-1">
 				<Label for="webhook-usual">Post the usual alerts here</Label>
 				<p class="text-sm text-muted-foreground">
-					Adds rules for <strong>Stopped unexpectedly</strong> and
-					<strong>Backup failed</strong>{#if !server}, and <strong>New game build</strong>{/if},
-					posting to this channel.
+					Adds rules for <strong>Stopped unexpectedly</strong>, <strong>Backup failed</strong>,
+					<strong>Mods failed to load</strong> and
+					<strong>Backup needs a look</strong>{#if !server}, and for <strong>Low disk</strong> and
+						<strong>New game build</strong>{/if}, posting to this channel.
 				</p>
 			</div>
 		</div>
