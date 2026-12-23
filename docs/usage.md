@@ -715,8 +715,11 @@ the overview then shows the branch's build, and **Update the game** installs it,
 up the world first. Switching works in both directions, to an older build or back to
 `public`, and installed mods and their configuration are put back as in any update.
 
-An older build may not load a world that a newer build has saved. If it does not, restore
-the backup the update took, or switch back.
+> **An older build may not load a world that a newer build has saved. It may then start a new,
+> empty world, while the server looks healthy.** This has been reported for the game but not tested
+> with Valmin. After a switch to an older build, join and look at the world
+> before you let others play. If it is not yours, stop the server, switch back to the newer build
+> and [restore the backup](operations.md#back-up-or-restore-a-world) the update took.
 
 Steam does not publish the builds of a password branch, so the overview cannot say whether
 a newer one exists. **Update the game** downloads the branch's latest build every time, and
@@ -1712,9 +1715,10 @@ protection, such as Firefox with resist fingerprinting, LibreWolf or Tor Browser
 **Follow my browser** clears the choice.
 
 Schedules follow daylight saving: one set to 04:00 in `Europe/Berlin` runs at 04:00 Berlin
-time all year. A run inside the hour a clock change skips is missed that day, and one inside
-the hour it repeats runs twice. The schedule editor warns when the chosen time falls in such
-an hour, which is 02:00 to 03:00 in most of Europe.
+time all year. On the days the clocks change it still runs once: a time in the skipped hour runs
+when the clocks jump, and a time in the repeated hour runs the first time the clock reaches it.
+The schedule editor says so when the chosen time falls in such an hour, which is 02:00 to 03:00
+in most of Europe.
 
 ### Choose light or dark
 

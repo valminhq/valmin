@@ -117,7 +117,9 @@ What each rule does, in order:
 
 - The panel's own traffic is exempt: it sends console commands into the game network,
   and its outbound connections may leave through that network too.
-  <!-- UNVERIFIED: which of its three networks the panel uses as its default route. If it is not valmin-games, this exemption only matters for console commands. -->
+
+  *Not tested:* which of its three networks the panel uses as its default route. If it is not
+  `valmin-games`, this exemption only matters for console commands.
 - Replies to connections someone else opened are let through: players joining from the
   LAN, and the panel's console connections.
 - Game servers may query the DNS servers you list in `DNS`; see [DNS](#dns).
@@ -156,7 +158,9 @@ also sets the `FORWARD` policy to `DROP`, so virtual machines or LXD containers 
 bridge of their own, such as `br0`, lose their network unless you allow that bridge, for
 example `sudo iptables -I FORWARD -i br0 -o br0 -j ACCEPT`. Skip this on a host that runs
 bridged virtual machines unless you know their rules.
-<!-- UNVERIFIED: that loading br_netfilter changes nothing for the panel's other networks and other Compose projects, and that the game-to-game probe then gives 124. -->
+
+*Not tested:* that loading `br_netfilter` changes nothing for the panel's other networks and for
+other Compose projects, and that the game-to-game probe below then gives 124.
 
 ### DNS
 
@@ -185,7 +189,9 @@ docker run --rm --network valmin-games --entrypoint cat <game image> /etc/resolv
   passes through `DOCKER-USER`. If it is a private address, such as the router, list it in
   `DNS`, for example `DNS="192.168.1.1"`, and run `valmin-isolate start` again. A listed
   resolver is then also reachable by a mod on port 53.
-  <!-- UNVERIFIED: which Docker versions write entries without host(...), and that such queries carry the container's address. -->
+
+  *Not tested:* which Docker versions write entries without `host(`, and that such queries carry the
+  container's address.
 
 A resolver on the host itself, such as the gateway `.15.1` or the host's LAN IP running
 dnsmasq, is listed the same way. Either way, `getent hosts` in the check below proves that
@@ -250,16 +256,20 @@ rules, which Docker rewrites on every start.
   ```
 
   Use your own prefix. The second rule goes above the first, so the panel stays allowed.
-  <!-- UNVERIFIED: whether ufw reload or ufw enable removes a jump added to INPUT by hand. -->
+
+  *Not tested:* whether `ufw reload` or `ufw enable` removes a jump added to `INPUT` by hand. Run
+  the check below after either.
 - **firewalld.** With firewalld's `iptables` backend, `firewall-cmd --reload` clears rules
   it does not manage, and Docker then recreates an empty `DOCKER-USER`. Run
   `sudo systemctl restart valmin-isolate` after each reload, once Docker has recreated its
   chains. With firewalld's default `nftables` backend its rules live apart from these, and
   a reload leaves them alone.
-  <!-- UNVERIFIED: firewalld reload behaviour with both of its backends. -->
+
+  *Not tested:* what a firewalld reload does with either backend. Run the check below after one.
 - **Docker's nftables backend.** With `"firewall-backend": "nftables"` in
   `/etc/docker/daemon.json` there is no `DOCKER-USER` chain and these rules do not apply.
-  <!-- UNVERIFIED: no DOCKER-USER chain with Docker's nftables firewall backend. -->
+
+  *Not tested:* that this backend has no `DOCKER-USER` chain.
 
 ### Check it worked
 
@@ -326,7 +336,8 @@ The **Network** line in a server's **Resources** card shows how much it sends an
 not where. To find out, run these on the host as root; Valmin calls none of them.
 Packet-capture tools such as `nethogs`, `iftop` or `tcpdump` work too, but need root on the
 host for the same reason.
-<!-- UNVERIFIED: every command and output claim in this section. Run each against a running server, and conntrack while a player is connected. -->
+
+*Not tested:* the commands and output in this section have not all been run against a live server.
 
 Find the server's container and its address on the game network:
 

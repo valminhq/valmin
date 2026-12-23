@@ -754,7 +754,8 @@ bytes once. On btrfs or XFS, a server's game files share blocks with the build t
 copied from, so freeing a build can free less than its listed size.
 
 A pruned item is downloaded again when it is needed, which costs bandwidth and, for a game
-build, a few minutes. A mod version its registry no longer lists cannot be downloaded again
+build, a few minutes. An old game build may be gone for good: Steam serves only the current build
+of each branch, so a build no branch points to any more cannot be downloaded again. A mod version its registry no longer lists cannot be downloaded again
 once its archive is gone: save a setup that keeps package files for any server you may need
 to rebuild offline.
 
@@ -842,7 +843,8 @@ registries, and has these limits:
 - A mod version that the registry no longer lists cannot be downloaded. The update of that
   server fails and names the package; the server keeps its world and configs.
 - The local backups are not carried, and the panel forgets them. Copies on a
-  [remote backup destination](remote-backups.md) stay listed and can be restored.
+  [remote backup destination](remote-backups.md) stay listed, but cannot be restored in place:
+  download one, then [import the world](usage.md#import-a-world) from the file.
 - Saved setups keep their settings and configs, but rolling back to one fails, since the
   package files it restores from are not carried.
 
