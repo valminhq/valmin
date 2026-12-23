@@ -207,7 +207,8 @@ built, explored or destroyed.
 
 To restore, stop the server, select an archive, and confirm. Restore
 replaces the server's entire `worlds_local` directory and leaves the server stopped.
-Start it after checking the job result.
+Restored files keep the dates they had in the backup. Start the server after checking the job
+result.
 
 The confirmation is a single click, because the world being replaced is backed up first. Once
 the restore finishes, its result offers **Undo**, which opens the restore of that backup.

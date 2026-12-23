@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tarEntry is one member of a hand-built archive, so a test can write a name and a type the
@@ -66,6 +67,59 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// TestExtractKeepsFileDates asserts a restored file has the date it was archived with: the game picks
+// between two copies of a world by date.
+func TestExtractKeepsFileDates(t *testing.T) {
+	t.Parallel()
+	src := t.TempDir()
+	rel := filepath.Join("worlds_local", "Midgard", "_main.7.db2")
+	saved := time.Date(2026, 12, 17, 20, 15, 42, 0, time.UTC)
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(src, rel)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, rel), []byte("world"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(src, rel), saved, saved); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive.tar.gz")
+	if _, err := Archive(src, archive); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "staged")
+	if err := Extract(archive, "worlds_local", dest); err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(dest, "Midgard", "_main.7.db2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.ModTime().Equal(saved) {
+		t.Errorf("restored file is dated %s, want %s", fi.ModTime().UTC(), saved)
+	}
+}
+
+// TestExtractDatesAnUndatedEntryNow asserts an entry that carries no date is not dated 1970, which
+// would make it the oldest copy of its world.
+func TestExtractDatesAnUndatedEntryNow(t *testing.T) {
+	t.Parallel()
+	archive := buildArchive(t, []tarEntry{{name: "worlds_local/World.db", body: "world"}})
+	dest := filepath.Join(t.TempDir(), "staged")
+	started := time.Now().Add(-time.Minute)
+	if err := Extract(archive, "worlds_local", dest); err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(dest, "World.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.ModTime().Before(started) {
+		t.Errorf("an undated entry is dated %s, want the time it was extracted", fi.ModTime().UTC())
+	}
 }
 
 // Asserts Extract takes the prefixed subtree and only that subtree, with the prefix stripped.

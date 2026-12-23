@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/valminhq/valmin/internal/mods/fsutil"
 )
@@ -102,7 +103,7 @@ func extractEntry(tr *tar.Reader, hdr *tar.Header, root, prefix string) error {
 		}
 		return nil
 	case tar.TypeReg:
-		return writeExtracted(tr, dest, hdr.Size)
+		return writeExtracted(tr, dest, hdr.Size, hdr.ModTime)
 	default:
 		return fmt.Errorf("%w: %q is neither a file nor a directory", ErrUnsafeEntry, hdr.Name)
 	}
@@ -150,8 +151,9 @@ func safeJoin(root, rel string) (string, error) {
 
 // writeExtracted writes one entry, copying exactly the size its header declared: fewer bytes is
 // a truncated stream, and the bound is what stops a hostile archive from writing more than it
-// admitted to.
-func writeExtracted(src io.Reader, dest string, size int64) error {
+// admitted to. The file is dated modified, since the game picks between two copies of a world by
+// date; an entry without a date leaves it dated now.
+func writeExtracted(src io.Reader, dest string, size int64, modified time.Time) error {
 	if err := fsutil.MkdirAllExact(filepath.Dir(dest)); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(dest), err)
 	}
@@ -167,6 +169,12 @@ func writeExtracted(src io.Reader, dest string, size int64) error {
 	}
 	if err := f.Chmod(fsutil.FileMode); err != nil {
 		return fmt.Errorf("set mode on %s: %w", dest, err)
+	}
+	// A tar header without a date reads as the Unix epoch.
+	if modified.Unix() > 0 {
+		if err := os.Chtimes(dest, modified, modified); err != nil {
+			return fmt.Errorf("date %s: %w", dest, err)
+		}
 	}
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("flush %s: %w", dest, err)
