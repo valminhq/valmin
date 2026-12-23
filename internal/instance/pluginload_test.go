@@ -2,9 +2,11 @@ package instance
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -297,6 +299,37 @@ func TestIsPluginExcludesWhatBepInExNeverLoads(t *testing.T) {
 				t.Errorf("IsPlugin(%v) = %v, want %v", tt.paths, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestReadPluginLoadNamesFailuresWithTheirIDs asserts a loader that prints each plugin's ID after
+// its name reports the same failures as one that does not, and that a plugin left out by a process
+// filter is still not one of them.
+func TestReadPluginLoadNamesFailuresWithTheirIDs(t *testing.T) {
+	body := "[Info   :   BepInEx] 5 plugins to load\n" +
+		"[Error  :   BepInEx] Could not load [Needy 1.0.0] (com.needy) because it has missing dependencies: " +
+		"com.example.gone\n" +
+		"[Warning:   BepInEx] Skipping [Downstream 2.0.0] (com.downstream) because it has a dependency that was " +
+		"not loaded. See previous errors for details.\n" +
+		"[Warning:   BepInEx] Skipping [ClientOnly 1.0.0] (com.client) because of process filters (valheim.exe)\n" +
+		"[Info   :   BepInEx] Loading [Thrower 3.1.0] (com.thrower)\n" +
+		"[Error  :   BepInEx] Error loading [Thrower 3.1.0] (com.thrower) : Object reference not set\n" +
+		"[Info   :   BepInEx] Loading [Steady 1.0.0] (com.steady)\n" +
+		"[Message:   BepInEx] Chainloader startup complete (1 loaded, 2 skipped, 2 failed)\n"
+	load, err := ReadPluginLoad(writeBepInExLog(t, body), DefaultPatterns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := make([]string, 0, len(load.Failed))
+	for _, f := range load.Failed {
+		failed = append(failed, fmt.Sprintf("%s %s %v", f.Name, f.Version, f.Skipped))
+	}
+	want := []string{"Needy 1.0.0 false", "Downstream 2.0.0 true", "Thrower 3.1.0 false"}
+	if !slices.Equal(failed, want) {
+		t.Errorf("failed = %q, want %q", failed, want)
+	}
+	if !load.Complete || load.LoadedCount() != 1 {
+		t.Errorf("complete = %v with %d loaded, want a finished run with 1", load.Complete, load.LoadedCount())
 	}
 }
 

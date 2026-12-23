@@ -154,12 +154,13 @@ var DefaultPatterns = PatternSet{
 			`Warnings are given if below: (\d+)`)},
 	// The `?` is mandatory: one plugin logs "plugin", singular (E9).
 	{EventPluginCount, regexp.MustCompile(`(\d+) plugins? to load`)},
-	// Q38's failure lines. These three are BepInEx 5.4's chainloader messages as its source
-	// writes them, not yet a capture from a failing server: a plugin whose load threw, one
-	// refused over a missing or incompatible dependency, and one skipped because a plugin it
-	// depends on was refused. `Skipping [...] because of process filters` is not among them: a
-	// client-only plugin skipped on the dedicated server is working as intended. If a capture
-	// disagrees, game.log_patterns overrides the kind until a release corrects it.
+	// The failure lines. These three are BepInEx 5.4's chainloader messages as its library holds
+	// them, not a capture from a failing server: a plugin whose load threw, one refused over a
+	// missing or incompatible dependency, and one skipped because a plugin it depends on was
+	// refused. Newer releases print the plugin's ID in parentheses after the bracket.
+	// `Skipping [...] because of process filters` is not among them: a client-only plugin skipped
+	// on the dedicated server is working as intended. If a capture disagrees, game.log_patterns
+	// overrides the kind until a release corrects it.
 	//
 	// Ahead of plugin_loading for safety, though neither literal matches the other: Match takes
 	// the first hit, and a failure must never be counted as a load.
@@ -168,7 +169,7 @@ var DefaultPatterns = PatternSet{
 	// same shape under its own name is not counted.
 	{EventPluginFailed, regexp.MustCompile(`:\s*BepInEx\] (?:Error loading|Could not load) \[([^\]]+)\]`)},
 	{EventPluginSkipped, regexp.MustCompile(
-		`:\s*BepInEx\] Skipping \[([^\]]+)\] because it has a dependency that was not loaded`)},
+		`:\s*BepInEx\] Skipping \[([^\]]+)\](?: \([^)]*\))? because it has a dependency that was not loaded`)},
 	{EventPluginLoading, regexp.MustCompile(`:\s*BepInEx\] Loading \[([^\]]+)\]`)},
 	{EventChainloaderDone, regexp.MustCompile(`:\s*BepInEx\] Chainloader startup complete`)},
 	{EventCrossplayRegistered, regexp.MustCompile(`Register PlayFab server`)},

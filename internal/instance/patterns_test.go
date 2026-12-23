@@ -88,6 +88,24 @@ func TestPatternsMatchTheMeasuredLines(t *testing.T) {
 			"[Warning:   BepInEx] Skipping [Odin 1.0] because it has a dependency that was not loaded.",
 			EventPluginSkipped, "Odin 1.0",
 		},
+		{
+			"[Warning:   BepInEx] Skipping [Odin 1.0] (com.odin.architect) because it has a dependency that was not " +
+				"loaded. See previous errors for details.",
+			EventPluginSkipped, "Odin 1.0",
+		},
+		{"[Info   :   BepInEx] Loading [Jotunn 2.29.2] (com.jotunn.jotunn)", EventPluginLoading, "Jotunn 2.29.2"},
+		{
+			"[Error  :   BepInEx] Error loading [Jotunn 2.29.2] (com.jotunn.jotunn) : boom",
+			EventPluginFailed, "Jotunn 2.29.2",
+		},
+		{
+			"[Error  :   BepInEx] Could not load [Needy 1.0] (com.needy) because it has missing dependencies: com.gone",
+			EventPluginFailed, "Needy 1.0",
+		},
+		{
+			"[Message:   BepInEx] Chainloader startup complete (3 loaded, 1 skipped, 2 failed)",
+			EventChainloaderDone, "",
+		},
 		{"[Error  : Unity Log] HarmonyException: Patching exception", EventLoaderError, ""},
 		{"[Fatal  :   BepInEx] Preloader failed", EventLoaderError, ""},
 		{
