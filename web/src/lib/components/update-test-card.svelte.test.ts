@@ -33,6 +33,7 @@ function report(overrides: Partial<UpdateTest> = {}): UpdateTest {
 		mod_changes: [{ full_name: 'Author-Mod', from: '1.0.0', to: '1.1.0', source: 'thunderstore' }],
 		failed: [],
 		not_seen: [],
+		crashed: [],
 		plugin_load: {
 			observed_at: '2026-09-24T09:00:00Z',
 			declared: 3,
@@ -66,6 +67,60 @@ beforeEach(() => {
 });
 
 describe('the update test card', () => {
+	it('names a mod the update makes crash, with its error', async () => {
+		await open(
+			admin,
+			report({
+				result: 'failed',
+				problems: ['1 newly crashed while loading: Boom'],
+				crashed: [
+					{ name: 'Boom', version: '2.0', load_error: 'BoomException: x', before: 'loaded' },
+					{ name: 'Old', version: '1.0', load_error: 'IOException: y', before: 'crashed' }
+				]
+			})
+		);
+
+		const result = within(await screen.findByTestId('boot-result'));
+		const alert = result.getByRole('alert');
+		expect(text(alert)).toContain('1 mod crashed while loading on the copy');
+		expect(text(alert)).toContain(
+			'Boom 2.0 BoomException: x It did not crash this way when inst-a last started.'
+		);
+		expect(text(alert)).not.toContain('Old');
+		expect(result.getByText(/as on inst-a now:\s+Old\./)).toBeTruthy();
+		expect(result.queryByText(/none failed/)).toBeNull();
+	});
+
+	it('does not claim a crash is new when there is no earlier start to compare', async () => {
+		await open(
+			admin,
+			report({
+				result: 'needs_look',
+				problems: ['1 crashed while loading'],
+				crashed: [{ name: 'Boom', version: '2.0', load_error: 'x', before: 'unknown' }]
+			})
+		);
+
+		const result = within(await screen.findByTestId('boot-result'));
+		expect(result.getByText('This test needs a look')).toBeTruthy();
+		expect(result.getByText(/crashed while loading on the copy/)).toBeTruthy();
+		expect(result.queryByText(/It did not crash this way/)).toBeNull();
+	});
+
+	it('passes a test whose only crash is on the server too', async () => {
+		await open(
+			admin,
+			report({
+				crashed: [{ name: 'Old', version: '1.0', load_error: 'y', before: 'crashed' }]
+			})
+		);
+
+		const result = within(await screen.findByTestId('boot-result'));
+		expect(result.queryByRole('alert')).toBeNull();
+		expect(result.getByText(/none failed/)).toBeTruthy();
+		expect(result.getByText(/Crashed while loading, as on/)).toBeTruthy();
+	});
+
 	it('offers a test of both the game build and the mods on a modded server', async () => {
 		daemon.on('POST', '/instances/inst-a/update-test', () =>
 			Response.json(job({ kind: 'update_test' }), { status: 202 })

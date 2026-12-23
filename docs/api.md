@@ -245,7 +245,7 @@ On a scheduled run, including **Run now**, a `game_update` step is tested on a c
 with or without mods. A `test_update` step, or a `game_update` with none before it, skips
 with its reason when the server's branch has no known newer build, when the server already
 has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, or
-its mods did not load) and no newer build or mod release has come out since, or when the host has too little memory for the copy.
+its mods did not load or newly crashed) and no newer build or mod release has come out since, or when the host has too little memory for the copy.
 Otherwise it copies the server, installs the new build (and, for `update_mods`, the pending
 mod updates) on the copy, starts it and judges it as `POST /instances/{id}/update-test` does;
 a copy an earlier scheduled run made is deleted first. A copy that runs nothing newer than the
@@ -721,16 +721,20 @@ a sentence, or null), `result`, `problems`, the
 `modded` (whether the server runs the mod framework; a copy of a server without it has no
 load to verify, and its test passes when it reports ready), `made_by_schedule` (a schedule
 made the copy, so its next run may replace it), `failed` (`full_name`, `load_error`) and
-`not_seen` for the copy's load verification, and `plugin_load`, which is null until the
+`not_seen` for the copy's load verification, `crashed` (`name`, `version`, `load_error`, `before`)
+for the plugins that threw while loading, and `plugin_load`, which is null until the
 copy's loader has written a log. Its `complete` is
 false while the loader has not logged that it finished, and the counts are then partial.
 While the copy is being created the build ids are empty and the lists are empty.
 
 `result` is `null` while the test runs and for a test a person started that did not run to the end.
-Otherwise it is `passed`, `failed` (the mods did not all load, or a scheduled test's copy did not
-boot) or `needs_look`: nothing failed, but the copy had not reported ready in time, did not
-confirm its world save when it was stopped, or saved a world of less than half the size it was
-given. `problems` lists what speaks against the test as phrases, empty for one that passed. Only a
+Otherwise it is `passed`, `failed` (the mods did not all load, one newly crashed while
+loading, or a scheduled test's copy did not boot) or `needs_look`: nothing failed, but the copy had
+not reported ready in time, did not confirm its world save when it was stopped, saved a world of less
+than half the size it was given, or ran a plugin that crashed with nothing to compare it with. A
+crash's `before` is what the server's mod loader log said about that plugin when the copy was made:
+`loaded` (without this crash, though it may have crashed with another exception type), `crashed`
+(with the same exception type, so it does not count against the test) or `unknown`. `problems` lists what speaks against the test as phrases, empty for one that passed. Only a
 `passed` test is ever applied unattended; a person may apply any `applicable` copy.
 
 The copy has no grants of

@@ -206,6 +206,16 @@ func TestUpdateTestFinishedSaysItWasNotApplied(t *testing.T) {
 				Failed:  []instance.FailedPlugin{{LoadedPlugin: instance.LoadedPlugin{Name: "Broken"}}},
 			},
 			Failed: []control.FailedMod{{FullName: "Author-Broken", Reason: "Could not load"}},
+			Crashed: []instance.ComparedCrash{
+				{
+					CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Boom"}},
+					Before:        instance.CrashBeforeLoaded,
+				},
+				{
+					CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Old"}},
+					Before:        instance.CrashBeforeCrashed,
+				},
+			},
 		},
 		NotApplied: "1 failed: Broken",
 	}
@@ -230,10 +240,11 @@ func TestUpdateTestFinishedSaysItWasNotApplied(t *testing.T) {
 	if got := body.Detail["Mods updated"]; got != "Author-Mod 1.1.0" {
 		t.Errorf("mods = %q", got)
 	}
-	if got := body.Detail["Failed to load"]; got != "Author-Broken" {
+	if got := body.Detail["Failed to load"]; got != "Author-Broken, Boom (crashed)" {
 		t.Errorf("failed = %q", got)
 	}
-	if got, want := body.Detail["Result"], "Not every mod loaded: 1 failed: Broken. Not applied."; got != want {
+	if got, want := body.Detail["Result"], "Not every mod loaded: 1 failed: Broken; "+
+		"1 newly crashed while loading: Boom. Not applied."; got != want {
 		t.Errorf("result = %q, want %q", got, want)
 	}
 	if _, ok := body.Detail["Game build"]; ok {

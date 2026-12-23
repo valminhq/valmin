@@ -59,6 +59,9 @@
 	const gameOffered = $derived(status?.update_available !== false);
 	// A server without the mod framework can only have its game build tested.
 	const testMods = $derived(modded && tryMods);
+	// Crashes the update may have caused, and those the server has as well.
+	const newCrashes = $derived(test?.crashed.filter((c) => c.before !== 'crashed') ?? []);
+	const oldCrashes = $derived(test?.crashed.filter((c) => c.before === 'crashed') ?? []);
 	// What an apply installs, as the confirmation names it. An apply with nothing to install
 	// leaves the server running.
 	const applyParts = $derived([
@@ -230,7 +233,7 @@
 						<TriangleAlert />
 						<Alert.Title>This test needs a look</Alert.Title>
 						<Alert.Description>
-							<p>Nothing failed, but the test does not prove that the update works:</p>
+							<p>The test does not prove that the update works:</p>
 							<ul class="list-disc pl-5">
 								{#each test.problems as problem (problem)}
 									<li>{problem}</li>
@@ -260,6 +263,31 @@
 							</ul>
 						</Alert.Description>
 					</Alert.Root>
+				{/if}
+				{#if newCrashes.length > 0}
+					<Alert.Root variant={test.result === 'failed' ? 'destructive' : 'default'}>
+						<Alert.Title>
+							{plural(newCrashes.length, 'mod')} crashed while loading on the copy
+						</Alert.Title>
+						<Alert.Description>
+							<ul class="grid gap-1">
+								{#each newCrashes as c, i (i)}
+									<li>
+										<span class="font-medium">{c.name} {c.version}</span>
+										<span class="font-mono text-xs break-all">{c.load_error}</span>
+										{#if c.before === 'loaded'}
+											<span class="block"
+												>It did not crash this way when {instance.name} last started.</span
+											>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
+				{#if test.failed.length > 0 || newCrashes.length > 0}
+					<!-- The alerts above are the report. -->
 				{:else if test.plugin_load === null && !test.modded}
 					{#if test.result === 'passed'}
 						<p>No mods to check: the copy started and reported ready.</p>
@@ -278,6 +306,12 @@
 					<p class="text-muted-foreground">
 						The mod loader on the copy had not finished: {test.plugin_load.loaded}
 						{test.plugin_load.loaded === 1 ? 'mod' : 'mods'} loaded so far.
+					</p>
+				{/if}
+				{#if oldCrashes.length > 0}
+					<p class="text-muted-foreground">
+						Crashed while loading, as on {instance.name} now:
+						{[...new Set(oldCrashes.map((c) => c.name))].join(', ')}.
 					</p>
 				{/if}
 				{#if test.not_seen.length > 0}

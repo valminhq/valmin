@@ -22,6 +22,9 @@ func TestVerdictResult(t *testing.T) {
 	loaded := &instance.PluginLoad{Declared: -1, Complete: true}
 	broken := &instance.PluginLoad{Declared: -1, Complete: true, Failed: []instance.FailedPlugin{{}}}
 	partial := &instance.PluginLoad{Declared: 2}
+	crash := func(before instance.CrashBefore) []instance.ComparedCrash {
+		return []instance.ComparedCrash{{Before: before}}
+	}
 	tests := []struct {
 		name    string
 		verdict *TestVerdict
@@ -43,6 +46,25 @@ func TestVerdictResult(t *testing.T) {
 		},
 		{"a mod failed", &TestVerdict{Load: broken}, TestFailed},
 		{"no loader log", &TestVerdict{}, TestFailed},
+		{"loader cut short", &TestVerdict{Load: partial}, TestFailed},
+		{"a new crash", &TestVerdict{Load: loaded, Crashed: crash(instance.CrashBeforeLoaded)}, TestFailed},
+		{
+			"a crash the server has too",
+			&TestVerdict{Load: loaded, Crashed: crash(instance.CrashBeforeCrashed)},
+			TestPassed,
+		},
+		{
+			"a crash with nothing to compare",
+			&TestVerdict{Load: loaded, Crashed: crash(instance.CrashBeforeUnknown)}, TestNeedsLook,
+		},
+		{
+			"a new crash on a late copy",
+			&TestVerdict{Load: partial, Doubt: DoubtNotReady, Crashed: crash(instance.CrashBeforeLoaded)}, TestFailed,
+		},
+		{
+			"a crash with nothing to compare, loader cut short",
+			&TestVerdict{Load: partial, Crashed: crash(instance.CrashBeforeUnknown)}, TestFailed,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -198,6 +220,129 @@ func TestJudge(t *testing.T) {
 			if test.passed != tt.passed || row.TestFailed != tt.failed || (test.reason == "") != tt.passed {
 				t.Errorf("passed = %v (%q), copy failed = %v; want %v, %v",
 					test.passed, test.reason, row.TestFailed, tt.passed, tt.failed)
+			}
+		})
+	}
+}
+
+// crashingLog is a loader log of one plugin at version that threw exception while loading, or
+// loaded when exception is empty. module is the assembly's build id in the stack trace.
+func crashingLog(version, exception, module string) string {
+	log := "[Info   :   BepInEx] 1 plugin to load\n[Info   :   BepInEx] Loading [Mod " + version + "]\n"
+	if exception != "" {
+		log += "[Error  : Unity Log] " + exception + ": boom\nStack trace:\n" +
+			"Mod.Plugin.Awake () (at <" + module + ">:0)\n" +
+			"UnityEngine.GameObject:AddComponent(Type)\nBepInEx.Bootstrap.Chainloader:Start()\n\n"
+	}
+	return log + "[Message:   BepInEx] Chainloader startup complete\n"
+}
+
+// TestVerifyComparesCrashesWithTheServer asserts a copy's crash speaks against the test unless the
+// server's own last start had it too, rebuilt assembly or not.
+func TestVerifyComparesCrashesWithTheServer(t *testing.T) {
+	const kind = "MissingFieldException"
+	tests := []struct {
+		name, before string
+		want         TestResult
+		problem      string
+	}{
+		{"new", crashingLog("1.0", "", ""), TestFailed, "1 newly crashed while loading: Mod"},
+		{
+			"another exception",
+			crashingLog("1.0", "IOException", "aa"),
+			TestFailed,
+			"1 newly crashed while loading: Mod",
+		},
+		{"on the server too", crashingLog("1.0", kind, "aa"), TestPassed, ""},
+		{"no earlier start", "", TestNeedsLook, "does not say whether it did there: Mod"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			seedInstance(t, w, string(instance.StateRunning))
+			inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := instance.ServerDir(inst.DataDir)
+			putFile(t, server, "doorstop_libs/libdoorstop_x64.so", "")
+			if tt.before != "" {
+				putFile(t, server, "BepInEx/LogOutput.log", tt.before)
+				if err := instance.KeepPluginLog(inst.DataDir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			putFile(t, server, "BepInEx/LogOutput.log", crashingLog("2.0", kind, "bb"))
+
+			verdict, err := w.c.UpdateTester.Verify(t.Context(), inst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			problems := strings.Join(verdict.Problems(), "; ")
+			if verdict.Result() != tt.want || !strings.Contains(problems, tt.problem) ||
+				(problems == "") != (tt.problem == "") {
+				t.Errorf("result = %s, problems %q; want %s, %q", verdict.Result(), problems, tt.want, tt.problem)
+			}
+			if apply, _ := applyDecision(verdict, instance.StateStopped, nil); apply != (tt.want == TestPassed) {
+				t.Errorf("applied unattended = %v, want %v", apply, tt.want == TestPassed)
+			}
+		})
+	}
+}
+
+// TestATrialKeepsTheServersLoaderLog asserts an update test's copy is judged against the loader log
+// the server had when it was copied: an unattended test of a new crash fails and leaves the copy
+// running, and one of a crash the server has too passes.
+func TestATrialKeepsTheServersLoaderLog(t *testing.T) {
+	if os.Geteuid() != instance.WantCloneUID {
+		t.Skip("copying a server requires uid 10000; run make test-integration-as-panel")
+	}
+	for before, want := range map[string]TestResult{"": TestFailed, "IOException": TestPassed} {
+		t.Run("the server's crash: "+before, func(t *testing.T) {
+			w := newWorld(t)
+			copyServer := instance.ServerDir(instance.DataDir(w.cfg.Data.Root, "copy-a"))
+			w.fake.OnStart = func(c *runtime.FakeContainer) {
+				putFile(t, copyServer, "BepInEx/LogOutput.log", crashingLog("1.0", "IOException", "bb"))
+				c.Stdout("Game server connected\n")
+			}
+			w.fake.OnStop = saveOnStop
+			seedInstance(t, w, string(instance.StateStopped))
+			seedWorldFiles(t, w)
+			server := instance.ServerDir(instance.DataDir(w.cfg.Data.Root, seededInstanceID))
+			putBuild(t, server, oldBuild)
+			putFile(t, server, "doorstop_libs/libdoorstop_x64.so", "")
+			putFile(t, server, "BepInEx/LogOutput.log", crashingLog("1.0", before, "aa"))
+			src, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var copyInst *store.Instance
+			log := jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) (err error) {
+				copyInst, err = w.c.UpdateTester.trial(ctx, jh, src, &trialSpec{
+					CopyID: "copy-a", Unattended: true, Progress: func(int, string) {},
+				})
+				return err
+			})
+			verdict, err := w.c.UpdateTester.Verify(t.Context(), copyInst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now, err := w.c.Chainer.fresh(t.Context(), "copy-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stopped := instance.State(
+				now.State,
+			) == instance.StateStopped; verdict.Result() != want ||
+				stopped != (want == TestPassed) {
+				t.Errorf(
+					"result = %s (%q), copy is %s; want %s\n%s",
+					verdict.Result(),
+					verdict.Problems(),
+					now.State,
+					want,
+					log,
+				)
 			}
 		})
 	}

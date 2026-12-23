@@ -175,6 +175,15 @@ type failedModView struct {
 	LoadError string `json:"load_error"`
 }
 
+// crashedModView is a plugin that threw while loading on the copy. Before is what the server's own
+// last start said about it: loaded without this crash, crashed the same way, or unknown.
+type crashedModView struct {
+	Name      string               `json:"name"`
+	Version   string               `json:"version"`
+	LoadError string               `json:"load_error"`
+	Before    instance.CrashBefore `json:"before"`
+}
+
 // updateTestView is what a server's update-test copy runs and how it booted.
 type updateTestView struct {
 	CopyID        string   `json:"copy_id"`
@@ -207,9 +216,11 @@ type updateTestView struct {
 	// MadeBySchedule is whether a schedule made the copy, so a later scheduled run may replace it.
 	MadeBySchedule bool `json:"made_by_schedule"`
 	// Failed and NotSeen are the copy's load verification, empty until it has booted.
-	Failed     []failedModView `json:"failed"`
-	NotSeen    []string        `json:"not_seen"`
-	PluginLoad *pluginLoadView `json:"plugin_load"`
+	Failed  []failedModView `json:"failed"`
+	NotSeen []string        `json:"not_seen"`
+	// Crashed are the plugins that threw while loading, which the loader counts as loaded.
+	Crashed    []crashedModView `json:"crashed"`
+	PluginLoad *pluginLoadView  `json:"plugin_load"`
 }
 
 // updateTestReport is GET /instances/{id}/update-test: {"test": ...} for the server's update-test
@@ -250,7 +261,7 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 		CopyID: testCopy.ID, CopyName: testCopy.Name, CopyState: testCopy.State, CopyPort: testCopy.BasePort,
 		CopyMemLimit: testCopy.MemLimitMB, CopyCPULimit: testCopy.CPULimit, Branch: inst.GameBranch,
 		Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
-		MadeBySchedule: testCopy.TestScheduled,
+		Crashed: []crashedModView{}, MadeBySchedule: testCopy.TestScheduled,
 	}
 	if modded, err := instance.HasDoorstop(inst.DataDir); err == nil {
 		view.Modded = modded
@@ -300,6 +311,11 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	view.PluginLoad = toPluginLoadView(verdict.Load)
 	for _, f := range verdict.Failed {
 		view.Failed = append(view.Failed, failedModView{FullName: f.FullName, LoadError: f.Reason})
+	}
+	for _, c := range verdict.Crashed {
+		view.Crashed = append(view.Crashed, crashedModView{
+			Name: c.Name, Version: c.Version, LoadError: c.Reason, Before: c.Before,
+		})
 	}
 	view.NotSeen = append(view.NotSeen, verdict.NotSeen...)
 	return view

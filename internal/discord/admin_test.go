@@ -204,6 +204,35 @@ func TestApplyingAnUnprovenTestSaysSo(t *testing.T) {
 			start + " The test did not pass. Not every mod loaded. Failed: `Foo_Bar`.",
 		},
 		{
+			"a mod newly crashed",
+			&control.TestVerdict{
+				Load: &instance.PluginLoad{Declared: -1, Complete: true},
+				Crashed: []instance.ComparedCrash{
+					{
+						CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: broken.LoadedPlugin},
+						Before:        instance.CrashBeforeLoaded,
+					},
+					{
+						CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Old"}},
+						Before:        instance.CrashBeforeCrashed,
+					},
+				},
+			},
+			start + " The test did not pass. Not every mod loaded. Newly crashed while loading: `Foo_Bar`.",
+		},
+		{
+			"a crash with nothing to compare",
+			&control.TestVerdict{
+				Load: &instance.PluginLoad{Declared: -1, Complete: true},
+				Crashed: []instance.ComparedCrash{{
+					CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: broken.LoadedPlugin},
+					Before:        instance.CrashBeforeUnknown,
+				}},
+			},
+			start + " The test did not pass. It needs a look: 1 crashed while loading, and the server's last start " +
+				"does not say whether it did there: `Foo_Bar`.",
+		},
+		{
 			"needs a look", &control.TestVerdict{NoMods: true, Doubt: control.DoubtNotSaved},
 			start + " The test did not pass. It needs a look: the copy did not confirm that it saved its world " +
 				"when it stopped.",

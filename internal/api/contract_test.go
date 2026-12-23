@@ -79,6 +79,7 @@ func TestContract(t *testing.T) {
 				Full: contracttest.Full[updateTestView](),
 				Zero: updateTestView{
 					Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+					Crashed: []crashedModView{},
 				},
 			},
 			"config_revision": {

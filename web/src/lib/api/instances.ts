@@ -434,6 +434,16 @@ export interface UpdateTestFailure {
 	load_error: string;
 }
 
+/** A plugin that threw while loading on the copy, with the exception. `before` is what the
+ * server's own last start said about it: loaded without this crash, crashed the same way, or
+ * unknown. */
+export interface UpdateTestCrash {
+	name: string;
+	version: string;
+	load_error: string;
+	before: 'loaded' | 'crashed' | 'unknown';
+}
+
 /** `needs_look` is a test that found nothing broken but could not confirm the update works. */
 export type UpdateTestResult = 'passed' | 'needs_look' | 'failed';
 
@@ -463,6 +473,8 @@ export interface UpdateTest {
 	mod_changes: UpdateTestModChange[];
 	failed: UpdateTestFailure[];
 	not_seen: string[];
+	/** The plugins that crashed while loading, which the loader counts as loaded. */
+	crashed: UpdateTestCrash[];
 	/** Null until the copy's loader has written a log. */
 	plugin_load: {
 		observed_at: string;

@@ -901,6 +901,14 @@
         "not_seen": [
           "x"
         ],
+        "crashed": [
+          {
+            "name": "x",
+            "version": "x",
+            "load_error": "x",
+            "before": "x"
+          }
+        ],
         "plugin_load": {
           "observed_at": "x",
           "declared": 1,
@@ -930,6 +938,7 @@
         "made_by_schedule": false,
         "failed": [],
         "not_seen": [],
+        "crashed": [],
         "plugin_load": null
       }
     },

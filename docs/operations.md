@@ -480,10 +480,10 @@ warning and a wait before it.
 The test is skipped, with nothing copied, when the server's branch has no newer build the
 panel knows of, when the server has a copy a person made, which a schedule never touches, or
 when the host has too little memory for the copy. A copy an earlier scheduled run made is
-replaced, unless the copy did not boot or its mods did not load and no newer game build or mod
-release has come out since; then the run waits and the copy stays for you to look at. A test that
-only [needs a look](usage.md#test-an-update-on-a-copy), because the copy was slow to load or did
-not confirm its save, applies nothing and is tried again on the next run. A test
+replaced, unless the copy did not boot, or its mods did not load or newly crashed while loading, and
+no newer game build or mod release has come out since; then the run waits and the copy stays for you to look at. A test that
+only [needs a look](usage.md#test-an-update-on-a-copy), because the copy was slow to load, did
+not confirm its save, or ran a mod that crashed with no earlier start to compare it with, applies nothing and is tried again on the next run. A test
 that fails for another reason, such as a download error, deletes its copy, so the next run
 tries again. A copy that runs nothing newer than the server is deleted. A run whose test ran sends one **Update test finished**
 notification when it ends, saying whether the update was applied and, if not, why.

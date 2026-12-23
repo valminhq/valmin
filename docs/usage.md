@@ -663,8 +663,12 @@ A test then **passes**, **fails** or **needs a look**:
 | Result | When |
 |---|---|
 | Passed | The copy reported ready and every mod loaded |
-| Failed | The copy stopped, lost its mod framework, or did not load every mod |
-| Needs a look | Nothing failed, but the copy was still loading after the wait. The update may be fine and the host slow |
+| Failed | The copy stopped, lost its mod framework, did not load every mod, or a mod [crashed while loading](#when-a-mod-does-not-load) in a way it did not on the server |
+| Needs a look | Nothing failed, but the copy was still loading after the wait, so the update may be fine and the host slow. Or a mod crashed while loading, and the server's last start does not say whether it did there too |
+
+To tell a new crash from an old one, Valmin compares the copy with the mod loader log of the server's
+last start, by the mod and the kind of error. A mod that crashes the same way on the server does not
+count against the update; the section names it as such.
 
 A test that may apply its updates with nobody looking, as a scheduled game update does, checks
 one more thing. When nothing speaks against the test so far, Valmin stops the copy, which must

@@ -94,7 +94,12 @@ var bepinexPrefix = regexp.MustCompile(`^\[[^\]]*\]\s*`)
 // so it is opened through an os.Root and must be a regular file: a symlink out of the instance
 // or a named pipe in its place is an error, never read.
 func ReadPluginLoad(dataDir string, patterns PatternSet) (*PluginLoad, error) {
-	f, info, err := OpenPluginLog(dataDir)
+	return readPluginLoad(dataDir, bepinexLog, patterns)
+}
+
+// readPluginLoad is ReadPluginLoad for the log at name, relative to dataDir.
+func readPluginLoad(dataDir, name string, patterns PatternSet) (*PluginLoad, error) {
+	f, info, err := openPluginLog(dataDir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -112,13 +117,18 @@ func ReadPluginLoad(dataDir string, patterns PatternSet) (*PluginLoad, error) {
 // opened through an os.Root and must be a regular file. An error wrapping os.ErrNotExist is a
 // server with no log yet. The caller closes the file.
 func OpenPluginLog(dataDir string) (*os.File, fs.FileInfo, error) {
+	return openPluginLog(dataDir, bepinexLog)
+}
+
+// openPluginLog is OpenPluginLog for the log at name, relative to dataDir.
+func openPluginLog(dataDir, name string) (*os.File, fs.FileInfo, error) {
 	root, err := os.OpenRoot(dataDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open instance: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 
-	f, info, err := fsutil.OpenRegularIn(root, bepinexLog)
+	f, info, err := fsutil.OpenRegularIn(root, name)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read plugin log: %w", err)
 	}

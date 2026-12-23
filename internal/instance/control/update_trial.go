@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -632,9 +633,16 @@ func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyInst
 	for _, f := range verdict.Load.Failed {
 		jh.Log(fmt.Sprintf("%s %s did not load: %s", f.Name, f.Version, f.Reason))
 	}
+	for _, c := range verdict.Crashed {
+		jh.Log(fmt.Sprintf("%s %s crashed while loading: %s", c.Name, c.Version, c.Reason))
+	}
 	loaded := fmt.Sprintf("the copy started; %d mods loaded", verdict.Load.LoadedCount())
 	if problems := verdict.Problems(); len(problems) > 0 {
 		return loaded + "; " + strings.Join(problems, "; ")
+	}
+	if names := verdict.CrashedNames(instance.CrashBeforeCrashed); len(names) > 0 {
+		return loaded + " and none newly failed; crashing while loading, as on the server: " +
+			strings.Join(names, ", ")
 	}
 	return loaded + " and none failed"
 }
@@ -650,6 +658,9 @@ type TestVerdict struct {
 	Failed []FailedMod
 	// NotSeen are the enabled plugin packages the loader did not name.
 	NotSeen []string
+	// Crashed are the plugins that threw while loading, each with what the server's own last start
+	// said about it. The loader counts them as loaded.
+	Crashed []instance.ComparedCrash
 	// Doubt is what the test itself gives cause to doubt, whatever the loader said.
 	Doubt TestDoubt
 }
@@ -663,20 +674,39 @@ type FailedMod struct {
 // then what loadProblems finds. Empty means the test passed. Nil is a verdict that could not be
 // read.
 func (v *TestVerdict) Problems() []string {
+	return v.ProblemsNaming(func(names []string) string { return strings.Join(names, ", ") })
+}
+
+// ProblemsNaming is Problems with each list of mod names written by list, for a reader that needs
+// them quoted.
+func (v *TestVerdict) ProblemsNaming(list func(names []string) string) []string {
 	if v == nil {
 		return []string{"the copy's mods could not be checked"}
 	}
-	problems := v.loadProblems()
+	problems := v.loadProblems(list)
 	if reason := v.Doubt.Reason(); reason != "" {
 		problems = append([]string{reason}, problems...)
 	}
 	return problems
 }
 
+// CrashedNames lists the plugins that crashed on the copy with the given history on the server, each
+// once.
+func (v *TestVerdict) CrashedNames(before instance.CrashBefore) []string {
+	var names []string
+	for _, c := range v.Crashed {
+		if c.Before == before && !slices.Contains(names, c.Name) {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
 // loadProblems lists what keeps the loader's log from saying every mod loaded: no log, a loader
-// that had not finished, failed plugins, packages it never named and a count it did not keep. An
-// unfinished run reports only itself and its failures so far, since the rest are still to come.
-func (v *TestVerdict) loadProblems() []string {
+// that had not finished, failed plugins, crashes the server's last start did not have, packages it
+// never named and a count it did not keep. An unfinished run leaves out the last two, since the
+// rest of its plugins are still to come.
+func (v *TestVerdict) loadProblems(list func(names []string) string) []string {
 	if v.NoMods {
 		return nil
 	}
@@ -692,13 +722,21 @@ func (v *TestVerdict) loadProblems() []string {
 		for _, f := range v.Load.Failed {
 			names = append(names, f.Name)
 		}
-		problems = append(problems, fmt.Sprintf("%d failed: %s", n, strings.Join(names, ", ")))
+		problems = append(problems, fmt.Sprintf("%d failed: %s", n, list(names)))
+	}
+	if names := v.CrashedNames(instance.CrashBeforeLoaded); len(names) > 0 {
+		problems = append(problems, fmt.Sprintf("%d newly crashed while loading: %s", len(names), list(names)))
+	}
+	if names := v.CrashedNames(instance.CrashBeforeUnknown); len(names) > 0 {
+		problems = append(problems, fmt.Sprintf(
+			"%d crashed while loading, and the server's last start does not say whether it did there: %s",
+			len(names), list(names)))
 	}
 	if !v.Load.Complete {
 		return problems
 	}
 	if len(v.NotSeen) > 0 {
-		problems = append(problems, "the loader said nothing about "+strings.Join(v.NotSeen, ", "))
+		problems = append(problems, "the loader said nothing about "+list(v.NotSeen))
 	}
 	if d := v.Load.Discrepancy(); d != "" {
 		problems = append(problems, d)
@@ -725,6 +763,11 @@ func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*T
 	if load == nil {
 		return verdict, nil
 	}
+	before, err := instance.ReadKeptPluginLoad(testCopy.DataDir, t.Streams.Patterns())
+	if err != nil {
+		return nil, fmt.Errorf("read the mod loader log %s was copied with: %w", testCopy.Name, err)
+	}
+	verdict.Crashed = load.CompareCrashes(before)
 	mods, err := t.DB.InstanceMods(ctx, testCopy.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read the mods of %s: %w", testCopy.Name, err)

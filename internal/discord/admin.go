@@ -262,7 +262,7 @@ func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bo
 	case err != nil:
 		return "Its mods could not be checked.", false
 	case v.Result() == control.TestNeedsLook:
-		return "It needs a look: " + strings.Join(v.Problems(), "; ") + ".", false
+		return "It needs a look: " + strings.Join(v.ProblemsNaming(codeList), "; ") + ".", false
 	case v.Result() == control.TestPassed && v.NoMods:
 		return "The copy started and reported ready; the server has no mods to check.", true
 	case v.Result() == control.TestPassed:
@@ -280,6 +280,9 @@ func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bo
 	}
 	if len(failed) > 0 {
 		text += " Failed: " + codeList(failed) + "."
+	}
+	if crashed := v.CrashedNames(instance.CrashBeforeLoaded); len(crashed) > 0 {
+		text += " Newly crashed while loading: " + codeList(crashed) + "."
 	}
 	if v.Load.Complete && len(v.NotSeen) > 0 {
 		text += " Not mentioned in the mod log: " + codeList(v.NotSeen) + "."

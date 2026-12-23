@@ -226,6 +226,52 @@ func TestACopyIsApplicableOnceItsTestRanToTheEnd(t *testing.T) {
 	}
 }
 
+// TestTheReportListsTheModsThatCrashed asserts the report names each plugin that threw while loading
+// on the copy and what the server's own last start said about it.
+func TestTheReportListsTheModsThatCrashed(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seedTestCopy(t, w.db, "stopped")
+	log := `[Info   :   BepInEx] 1 plugin to load
+[Info   :   BepInEx] Loading [Mod 2.0]
+[Error  : Unity Log] BoomException: boom
+Stack trace:
+Mod.Plugin.Awake () (at <aa>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+
+[Message:   BepInEx] Chainloader startup complete
+`
+	for id, files := range map[string]map[string]string{
+		seededInstanceID: {},
+		testCopyID: {
+			"server/doorstop_libs/libdoorstop_x64.so": "",
+			"server/BepInEx/LogOutput.log":            log,
+		},
+	} {
+		dir := t.TempDir()
+		files["server/steamapps/appmanifest_896660.acf"] = `"AppState" { "appid" "896660" "buildid" "100" }`
+		for name, body := range files {
+			file := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seed(t, w.db, `UPDATE instances SET data_dir = ? WHERE id = ?`, dir, id)
+	}
+	seed(t, w.db, `UPDATE instances SET test_passed_at = ? WHERE id = ?`, store.Now(), testCopyID)
+
+	rec := sendUpdateTest(t, w.rt, w.admin, http.MethodGet, updateTestPath(), "")
+
+	want := `"crashed":[{"name":"Mod","version":"2.0","load_error":"BoomException: boom","before":"unknown"}]`
+	if !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), `"result":"needs_look"`) {
+		t.Errorf("report = %s, want %s and a look needed", rec.Body, want)
+	}
+}
+
 // TestTheReportSaysHowTheTestCameOut asserts the report carries the test's result with what speaks
 // against it, and none while a person's test has not run to the end.
 func TestTheReportSaysHowTheTestCameOut(t *testing.T) {

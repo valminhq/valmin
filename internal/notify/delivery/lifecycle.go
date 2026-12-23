@@ -127,6 +127,9 @@ func (n *Notifier) NotifyUpdateTest(ctx context.Context, res *control.UpdateTest
 		for _, f := range v.Failed {
 			failed = append(failed, f.FullName)
 		}
+		for _, name := range v.CrashedNames(instance.CrashBeforeLoaded) {
+			failed = append(failed, name+" (crashed)")
+		}
 	}
 	at := time.Now().UTC()
 	n.emitByRules(ctx, alerts.KindUpdateTestFinished, inst.ID, func(p *alerts.ParamsWire) *notify.Event {

@@ -154,9 +154,14 @@ func (c *Cloner) cloneServerFiles(
 		out := cloneFailed(run.Destination.ID, fmt.Errorf("clear copied RCON password: %w", err))
 		return nil, &out
 	}
-	// The copied loader log describes the source's boot, not the destination's.
-	if err := instance.ClearPluginLog(run.Destination.DataDir); err != nil {
-		out := cloneFailed(run.Destination.ID, fmt.Errorf("clear copied loader log: %w", err))
+	// The copied loader log describes the source's boot, not the destination's. An update test
+	// compares the two.
+	settleLog := instance.ClearPluginLog
+	if run.UpdateTest {
+		settleLog = instance.KeepPluginLog
+	}
+	if err := settleLog(run.Destination.DataDir); err != nil {
+		out := cloneFailed(run.Destination.ID, fmt.Errorf("move the copied loader log away: %w", err))
 		return nil, &out
 	}
 	// A disabled mod's files are beside server/, not in it, and its copied row says they are

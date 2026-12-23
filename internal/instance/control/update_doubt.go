@@ -45,32 +45,36 @@ const (
 	TestPassed TestResult = "passed"
 	// TestNeedsLook is a test that found nothing broken but could not confirm the update works.
 	TestNeedsLook TestResult = "needs_look"
-	// TestFailed is a test whose copy did not load every mod.
+	// TestFailed is a test whose copy did not load every mod, or where one crashed while loading
+	// in a way it does not on the server.
 	TestFailed TestResult = "failed"
 )
 
-// Result judges the test: passed without any problem, a look needed when a doubt is all that
-// speaks against it or its checks were cut short by one, and failed otherwise. A verdict that
-// could not be read, nil, needs a look.
+// Result judges the test: passed without any problem, failed when a mod broke or, with no doubt to
+// explain it, the loader's log is missing or cut short, and otherwise a look is needed. A verdict
+// that could not be read, nil, needs a look.
 func (v *TestVerdict) Result() TestResult {
 	switch {
 	case v == nil:
 		return TestNeedsLook
 	case len(v.Problems()) == 0:
 		return TestPassed
-	case v.Doubt == "" || v.modsFailed():
+	case v.modsFailed(), v.Doubt == "" && (v.Load == nil || !v.Load.Complete):
 		return TestFailed
 	}
 	return TestNeedsLook
 }
 
-// modsFailed reports whether the loader named a mod it could not load, or finished without
-// accounting for every one.
+// modsFailed reports whether the loader named a mod it could not load, a mod newly crashed while
+// loading, or the loader finished without accounting for every one.
 func (v *TestVerdict) modsFailed() bool {
 	if v.Load == nil {
 		return false
 	}
-	return len(v.Load.Failed) > 0 || v.Load.Complete && (len(v.NotSeen) > 0 || v.Load.Discrepancy() != "")
+	if len(v.Load.Failed) > 0 || len(v.CrashedNames(instance.CrashBeforeLoaded)) > 0 {
+		return true
+	}
+	return v.Load.Complete && (len(v.NotSeen) > 0 || v.Load.Discrepancy() != "")
 }
 
 // confirmSave stops the running copy and says what its world gives cause to doubt: no confirmed
