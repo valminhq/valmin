@@ -297,8 +297,8 @@ You can also link a consistent backup from the same server, or, on a stopped ser
 stopped, and is checked like **Stop and back up**: its world size and any **Attention required**
 findings show on **Backups**. If the archive fails its check, or the data root is below its
 free-space floor, the save fails and keeps nothing; save again without the backup if you need
-the setup anyway. A server whose world was never saved gets no backup, and the save job's log
-says so. Linked backups do not count toward retention and cannot be
+the setup anyway. A server whose world was never saved gets no backup, and the save job
+says so when it finishes. Linked backups do not count toward retention and cannot be
 deleted until all setups that link to them are deleted, so each one adds to disk use; the setup
 shows its size. A linked backup is a reference to a world archive, not a second copy of it.
 

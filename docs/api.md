@@ -1114,8 +1114,9 @@ registry archive or whose registry is disabled. `"back_up_world":true` takes a c
 backup during the save, with trigger `manual`, verified and world-checked like any manual
 backup, and links it. A backup that fails its check, or a data root below its free-space floor,
 fails the save job and publishes nothing. It needs `backups.create` and cannot be combined with
-`world_backup_id`, which is `422 validation_failed`. A server whose selected world has no
-`.db` or `.fwl` yet gets no backup; a failed check carries the error code
+`world_backup_id`, which is `422 validation_failed`. A server whose selected world was never
+saved, so has neither a `.db` or `.fwl` nor a file in its own folder, gets no backup, and the job's
+final `message` says so; a failed check carries the error code
 `backup_unverifiable`, as a manual backup's does. `back_up_world` on a running server is `422`.
 `"link_next_world_backup":true` saves the setup with `world_pending` set instead: the next
 `pre_update` backup a mod update or setup restore takes is linked to it. Any other change to the

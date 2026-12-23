@@ -238,13 +238,22 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 			Configs: snap.ConfigFiles, ConfigsTruncated: snap.ConfigsTruncated,
 			WorldPending: payload.LinkNextWorld, ModsFingerprint: ModsFingerprint(snap.Mods),
 		}
-		jh.Progress(ctx, 100, "setup saved")
+		jh.Progress(ctx, 100, savedMessage(payload, world))
 		out := jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: func(ctx context.Context, tx *sql.Tx) error {
 			row.BackupID = keptID(world, row.BackupID)
 			return store.TxSaveSetup(ctx, tx, row, refs)
 		}}
 		return out.PrependFinish(archived)
 	}
+}
+
+// savedMessage is a finished save's message, which says when the world backup payload asks for was
+// not taken.
+func savedMessage(payload *SetupJobPayload, world *store.Backup) string {
+	if payload.BackUpWorld && world == nil {
+		return "setup saved without a world backup: the world was never saved"
+	}
+	return "setup saved"
 }
 
 // setupWorldBackup returns the backup a setup save links: the one payload names, or with
@@ -285,9 +294,10 @@ func keptID(world *store.Backup, id string) string {
 	return world.ID
 }
 
-// hasSavedWorld reports whether inst's selected world has a file in worlds_local, its .db or its
-// .fwl. A server can hold other files under worlds/, such as player lists, before the game first
-// saves the world.
+// hasSavedWorld reports whether inst's selected world has a file in worlds_local: its .db, its
+// .fwl, or any file in the folder named after it. A damaged world counts, so its backup fails
+// instead of being skipped. A server can hold other files under worlds/, such as player lists,
+// before the game first saves the world.
 func hasSavedWorld(inst *store.Instance) (bool, error) {
 	for _, ext := range []string{".db", ".fwl"} {
 		p, err := instance.WorldPath(inst.DataDir, filepath.Join(instance.WorldsLocalDir, inst.WorldName+ext))
@@ -302,7 +312,38 @@ func hasSavedWorld(inst *store.Instance) (bool, error) {
 			return false, fmt.Errorf("inspect the world of %s: %w", inst.ID, err)
 		}
 	}
-	return false, nil
+	folder, err := instance.WorldPath(inst.DataDir, filepath.Join(instance.WorldsLocalDir, inst.WorldName))
+	if err != nil {
+		return false, err
+	}
+	found, err := holdsFile(folder)
+	if err != nil {
+		return false, fmt.Errorf("inspect the world of %s: %w", inst.ID, err)
+	}
+	return found, nil
+}
+
+// holdsFile reports whether the folder dir, or one inside it, holds a regular file. A folder that
+// does not exist holds none.
+func holdsFile(dir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("list %s: %w", dir, err)
+	}
+	return found, nil
 }
 
 // verifiedWorldBackup archives inst's stopped world to plan's archive and checks it as a manual

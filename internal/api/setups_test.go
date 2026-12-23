@@ -70,7 +70,8 @@ func setupTestSave(t *testing.T, rt *Server, db *store.DB, admin *store.User, na
 	}
 	var accepted jobView
 	decodeInto(t, rec, &accepted)
-	if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
+	job := waitJob(t, rt, admin, accepted.JobID)
+	if job.Status != "succeeded" || job.Message == nil || *job.Message != "setup saved" {
 		t.Fatalf("save job = %+v, want succeeded", job)
 	}
 	rows, err := db.ListSetups(t.Context(), "inst-a")
@@ -956,12 +957,67 @@ func TestSetupSaveWithoutASavedWorldLinksNoBackup(t *testing.T) {
 	}
 	var accepted jobView
 	decodeInto(t, rec, &accepted)
-	if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
-		t.Fatalf("save job = %+v, want succeeded", job)
+	job := waitJob(t, rt, admin, accepted.JobID)
+	if job.Status != "succeeded" || job.Message == nil ||
+		*job.Message != "setup saved without a world backup: the world was never saved" {
+		t.Fatalf("save job = %+v, want succeeded and to say no backup was taken", job)
 	}
 	rows, err := db.ListSetups(t.Context(), "inst-a")
 	if err != nil || len(rows) != 1 || rows[0].BackupID != "" {
 		t.Errorf("setups = %+v, %v, want one with no backup", rows, err)
+	}
+}
+
+// TestSetupSaveBacksUpAWorldFolder asserts a save finds a world the game keeps as a folder, links
+// its backup, and fails rather than skipping one whose main files are gone.
+func TestSetupSaveBacksUpAWorldFolder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		files     map[string][]byte
+		status    string
+		errorCode string
+		linked    bool
+	}{
+		{"a whole world", oneZeroUpload("World"), "succeeded", "", true},
+		{"a world without its main files", map[string][]byte{
+			"World/00_00__0_0.chunk": []byte("chunk"),
+		}, "failed", "backup_unverifiable", false},
+		{"an empty folder", nil, "succeeded", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, admin, _, dataDir := setupTestWorld(t)
+			worlds := filepath.Join(instance.WorldsDir(dataDir), "worlds_local")
+			if err := os.MkdirAll(filepath.Join(worlds, "World"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range tt.files {
+				if err := os.WriteFile(filepath.Join(worlds, filepath.FromSlash(name)), body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rec := as(rt, admin, httptest.NewRequest(http.MethodPost, setupsURL,
+				jsonBody(t, map[string]any{"name": "folder", "back_up_world": true})))
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("save = %d %s, want 202", rec.Code, rec.Body.String())
+			}
+			var accepted jobView
+			decodeInto(t, rec, &accepted)
+			job := waitJob(t, rt, admin, accepted.JobID)
+			code := ""
+			if job.ErrorCode != nil {
+				code = *job.ErrorCode
+			}
+			if job.Status != tt.status || code != tt.errorCode {
+				t.Fatalf("save job = %+v, want %s %q", job, tt.status, tt.errorCode)
+			}
+			rows, err := db.ListSetups(t.Context(), "inst-a")
+			if err != nil || len(rows) > 1 || (len(rows) == 1 && rows[0].BackupID != "") != tt.linked {
+				t.Errorf("setups = %+v, %v, want linked to a backup: %v", rows, err, tt.linked)
+			}
+		})
 	}
 }
 
