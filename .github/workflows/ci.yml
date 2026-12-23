@@ -73,6 +73,8 @@ jobs:
               - *shared
               - .goreleaser.yaml
               - 'deploy/**'
+              - web/package.json
+              - web/package-lock.json
 
   # Fixes what it can, pushes that, then gates on what it could not. The detectors that
   # duplicate the go job are skipped: golangci-lint and gocyclo are `make lint-go`.
