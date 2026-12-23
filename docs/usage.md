@@ -669,7 +669,8 @@ lost its mod framework in the update fails its test. The test job's last line sa
 and also names enabled mods the loader said nothing about.
 
 - **Apply to the server** stops the original with its world saved if it is running,
-  backs up the world, installs the game build and mod versions the copy runs, starts the
+  backs up the world, saves the current setup when mods change (see
+  [Undo a mod update](#undo-a-mod-update)), installs the game build and mod versions the copy runs, starts the
   server again if it was running, and deletes the copy. It is available once the copy has
   started and its test ran to the end; a test that failed or was cancelled can leave the
   copy with only part of the update. While the button is unavailable, the card says why.
@@ -987,6 +988,8 @@ after the change and after who made it:
   first backs up the world, linking the setup to that backup. This covers updating or
   downgrading a mod, **Update all mods**, updates queued with **Update when stopped**,
   **Update from code**, a modpack update and **Apply to the server**.
+- **Apply to the server** with both a new game build and mod updates saves one setup, **Before
+  updating the game and 3 mods**, with the mods as they were on the old build.
 
 An update keeps both even if it fails. Disabling or enabling a mod saves nothing, and neither do
 the installs that create a server from a template or code. A game update on its own changes no
@@ -1006,6 +1009,9 @@ instead. The line is shown to those who may manage mods, and only while the mods
 that version. You can also open **Mod history** and choose any version. The mods, their configuration files and settings go back as they were (see
 [Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the
 world, choose one of the backups under **World** to put the world back in the same step.
+
+Undo never changes the game. After an update of both the game and the mods, it puts the old mods
+back on the new game build, and old mods may not work there.
 
 Each server keeps its newest ten automatic setups, counting those a setup restore saves. The
 newest three that link a world backup keep it. A kept backup stays outside the backup retention

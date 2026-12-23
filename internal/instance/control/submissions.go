@@ -110,6 +110,9 @@ type GameUpdateSubmission struct {
 	// BuildID, when set, is the cached build the update installs instead of the branch's
 	// current one. The update fails if that build is no longer in the cache.
 	BuildID string
+	// SetupName, when set, saves the server's setup before the update as an automatic setup of
+	// that name, linked to the update's world backup.
+	SetupName string
 }
 
 // Submit queues a game update after checking mod confirmation.
@@ -137,7 +140,7 @@ func (g *GameUpdater) Submit(ctx context.Context, input *GameUpdateSubmission) (
 			}
 			return nil
 		},
-	}, g.Run(input.Instance, input.BuildID))
+	}, g.Run(input))
 	if err != nil {
 		return nil, fmt.Errorf("submit game update for instance %s: %w", id, err)
 	}

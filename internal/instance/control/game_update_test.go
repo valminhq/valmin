@@ -240,3 +240,35 @@ func TestAFailedGameUpdateLinksItsWorldBackup(t *testing.T) {
 		t.Errorf("setup = %+v; want it linked to the backup", setup)
 	}
 }
+
+// TestAGameUpdateSavesTheSetupItIsAskedFor asserts an update given a setup name saves the setup of
+// the old game linked to the world backup, on behalf of who asked, even when the update fails.
+func TestAGameUpdateSavesTheSetupItIsAskedFor(t *testing.T) {
+	w := newWorld(t)
+	seedInstance(t, w, string(instance.StateStopped))
+	seed(t, w.db, `UPDATE instances SET game_build_id = ? WHERE id = ?`, oldBuild, seededInstanceID)
+	putBuild(t, instance.ServerDir(instance.DataDir(w.cfg.Data.Root, seededInstanceID)), oldBuild)
+	putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
+	seedWorldFiles(t, w)
+	inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := w.c.GameUpdater.Submit(t.Context(), &GameUpdateSubmission{
+		Instance: inst, Confirmed: true, BuildID: newBuild, SetupName: "Before both",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusFailed {
+		t.Fatalf("update = %s; want it to fail without a mod engine", got.Status)
+	}
+	setup := onlySetup(t, w)
+	if setup.Name != "Before both" || !setup.Automatic || setup.GameBuildID != oldBuild || setup.BackupID == "" {
+		t.Errorf("setup = %+v; want an automatic one of build %s linked to the backup", setup, oldBuild)
+	}
+	left, err := os.ReadDir(SetupStagingRoot(w.cfg.Data.Root))
+	if err != nil || len(left) != 0 {
+		t.Errorf("setup staging = %v, %v; want it empty", left, err)
+	}
+}

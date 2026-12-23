@@ -38,8 +38,8 @@ func ParseSetupBeforeUpdate(s string) (SetupBeforeUpdate, bool) {
 }
 
 // Checkpoint is what a mod update saves before it moves any file: a pre-update archive of
-// inst's world and, unless inst turns it off, its current setup as an automatic setup named
-// name, linked to that archive and recorded as caused by requestedBy. It returns the finish step
+// inst's world and, unless inst turns it off or name is empty, its current setup as an automatic
+// setup named name, linked to that archive and recorded as caused by requestedBy. It returns the finish step
 // that records both, nil when there is nothing to record. The archive is required; a setup that
 // cannot be captured is logged on jh and left out. scratch is a directory the capture may use
 // and the caller removes.
@@ -49,6 +49,9 @@ func (s *SetupJobs) Checkpoint(
 	world, err := s.archiveWorld(ctx, jh, inst)
 	if err != nil {
 		return nil, err
+	}
+	if name == "" {
+		return world.finish, nil
 	}
 	if inst.SetupBeforeUpdate != string(SetupBeforeUpdateOff) {
 		jh.Progress(ctx, 66, "saving the current setup")

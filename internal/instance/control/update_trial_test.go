@@ -2,10 +2,12 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/valminhq/valmin/internal/instance"
@@ -362,6 +364,74 @@ func TestAwaitCopy(t *testing.T) {
 			})
 			if (err == nil) != tc.ok {
 				t.Errorf("awaitCopy = %v, want ok %v", err, tc.ok)
+			}
+		})
+	}
+}
+
+// TestAnApplySavesOneSetupForTheGameAndTheMods asserts an apply that changes both saves one setup,
+// with the game update, and that an apply of either alone leaves saving to that update.
+func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
+	mods := []manager.UpdateTarget{
+		{FullName: "Ns-A", Source: "thunderstore", FromVersion: "1.0.0", Version: "2.0.0"},
+		{FullName: "Ns-B", Source: "thunderstore", FromVersion: "1.0.0", Version: "2.0.0"},
+	}
+	for _, tt := range []struct {
+		name      string
+		payload   UpdateApplyPayload
+		setupName string
+	}{
+		{"game and mods", UpdateApplyPayload{BuildID: newBuild, Mods: mods}, "Before updating the game and 2 mods"},
+		{"game and one mod", UpdateApplyPayload{BuildID: newBuild, Mods: mods[:1]}, "Before updating the game and Ns-A"},
+		{"game", UpdateApplyPayload{BuildID: newBuild}, ""},
+		{"mods", UpdateApplyPayload{Mods: mods}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			seedInstance(t, w, string(instance.StateStopped))
+			putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
+			w.c.UpdateTester.Installer = &manager.Installer{
+				DB: w.db, Engine: w.c.Chainer.Engine, DataRoot: w.cfg.Data.Root,
+			}
+			inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range w.c.UpdateTester.applySteps(inst, &tt.payload, "", false) {
+				jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+					// Neither job can succeed here; what each was asked to do is what counts.
+					_ = step.run(ctx, jh)
+					return nil
+				})
+				seed(t, w.db, `UPDATE instances SET state = 'stopped'`)
+			}
+
+			setups, err := w.db.ListSetups(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := make([]string, 0, len(setups))
+			for i := range setups {
+				names = append(names, setups[i].Name)
+			}
+			if got := strings.Join(names, ", "); got != tt.setupName {
+				t.Errorf("the game update saved %q, want %q", got, tt.setupName)
+			}
+			if len(tt.payload.Mods) == 0 {
+				return
+			}
+			var raw string
+			if err := w.db.Reader.QueryRowContext(t.Context(), `SELECT payload FROM job_runs WHERE kind = ?`,
+				jobs.KindModInstall.String()).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var install manager.InstallPayload
+			if err := json.Unmarshal([]byte(raw), &install); err != nil {
+				t.Fatal(err)
+			}
+			if install.SetupSaved != (tt.setupName != "") || !install.Backup ||
+				len(install.Updates) != len(tt.payload.Mods) {
+				t.Errorf("mod update = %+v; want it to save a setup: %v", install, tt.setupName == "")
 			}
 		})
 	}

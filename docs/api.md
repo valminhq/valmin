@@ -1163,7 +1163,8 @@ files directly in `BepInEx/config`, and restoring it changes only those. `config
 `true` when the listing limits left files out of the setup; a restore leaves such files alone.
 `automatic` marks a setup the panel saved from the server just before it changed anything:
 a restore's, named `Before rolling back`, or a mod change's, named
-`Before installing <mods>`, `Before removing <mods>`, `Before updating <mods>` or
+`Before installing <mods>`, `Before removing <mods>`, `Before updating <mods>`,
+`Before updating the game and <mods>` for an update test that applies both, or
 `Before changing mods` (see `setup_before_update`). It links the `pre_update` backup the job
 took first, when it took one: a restore that changes mods, an update, and an install that backs
 up the world first take one, while a plain install or a removal does not. The installs that

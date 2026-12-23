@@ -239,8 +239,12 @@ func (i *Installer) runModInstall(inst *store.Instance, payload *InstallPayload,
 		var archived, version func(context.Context, *sql.Tx) error
 		switch {
 		case payload.Backup || replacesInstalled(pkgs):
+			name := checkpointName(pkgs)
+			if payload.SetupSaved {
+				name = ""
+			}
 			var err error
-			archived, err = checkpointBeforeUpdate(ctx, h, inst, i.Checkpoint, pkgs, requestedBy, payload.StagingDir)
+			archived, err = checkpointBeforeUpdate(ctx, h, inst, i.Checkpoint, name, requestedBy, payload.StagingDir)
 			if err != nil {
 				return jobs.Failed(i.failureCode(err), err)
 			}

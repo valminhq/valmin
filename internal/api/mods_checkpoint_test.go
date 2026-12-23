@@ -109,6 +109,39 @@ func TestModUpdateSavesALinkedSetup(t *testing.T) {
 	}
 }
 
+// TestAModUpdateWithItsSetupSavedBacksUpOnlyTheWorld asserts a mod update told the setup is
+// already saved backs up the world and saves no setup of its own.
+func TestAModUpdateWithItsSetupSavedBacksUpOnlyTheWorld(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, dataDir := installWorld(t, twoVersions()...)
+	alreadyModded(t, db)
+	installOK(t, rt, admin, "Ns-Only", "1.0.0")
+	giveWorld(t, dataDir)
+	before := len(automaticSetups(t, db))
+	inst, err := db.InstanceByID(t.Context(), "inst-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := rt.mods.install.Submit(t.Context(), &manager.InstallSubmission{
+		Instance: inst, Payload: &manager.InstallPayload{
+			Updates: []manager.UpdateTarget{{
+				FullName: "Ns-Only", Source: "thunderstore", FromVersion: "1.0.0", Version: "2.0.0",
+			}},
+			Backup: true, SetupSaved: true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := waitJob(t, rt, admin, job.ID); done.Status != "succeeded" {
+		t.Fatalf("update = %+v, want succeeded", done)
+	}
+	if n := len(automaticSetups(t, db)); n != before || len(preUpdateBackupIDs(t, db)) != 1 {
+		t.Errorf("automatic setups = %d, backups = %v; want still %d and one backup",
+			n, preUpdateBackupIDs(t, db), before)
+	}
+}
+
 // TestAPreUpdateBackupRecordsTheModsBeforeTheChange asserts the world backup a mod update takes
 // records the mods the world was played with, which the setup saved before the update holds, and
 // not the mods the update installs.

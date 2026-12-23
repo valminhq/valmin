@@ -81,20 +81,23 @@ type gameUpdateRun struct {
 	g        *GameUpdater
 	inst     *store.Instance
 	cacheDir string
+	// setupName names the automatic setup saved with the world, "" for none, on behalf of
+	// requestedBy.
+	setupName, requestedBy string
 	// pinned is the build the update must install, or "" for the branch's current one.
 	pinned string
 	// buildID is the build the fetch resolved, carried to the clone and to the Finish
 	// transaction that records what the instance now runs.
 	buildID string
-	// archived records the pre-update backup and links it to the setups waiting for one, nil for
-	// an instance with no world yet.
+	// archived records the pre-update backup, links it to the setups waiting for one and saves the
+	// setup setupName asks for, nil when there is nothing to record.
 	archived func(context.Context, *sql.Tx) error
 	// restoring is set for an instance unpacked from an installation export, whose server/
 	// holds only the files the export kept.
 	restoring bool
 }
 
-// takeArchive backs up the world as the current game left it. A server with no world yet has
+// takeArchive backs up the world as the current game left it, with the setup when one is asked for. A server with no world yet has
 // nothing to protect and updates without a backup.
 func (r *gameUpdateRun) takeArchive(ctx context.Context, jh *jobs.Handle) error {
 	world, err := r.g.Setups.archiveWorld(ctx, jh, r.inst)
@@ -102,6 +105,18 @@ func (r *gameUpdateRun) takeArchive(ctx context.Context, jh *jobs.Handle) error 
 		return fmt.Errorf("back up the world before updating: %w", err)
 	}
 	r.archived = world.finish
+	if r.setupName == "" {
+		return nil
+	}
+	scratch, err := NewSetupStaging(r.g.Setups.DataRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(scratch) }()
+	r.archived = joinFinish(world.finish, r.g.Setups.saveVersion(ctx, jh, r.inst, &automaticSetup{
+		name: r.setupName, createdBy: r.requestedBy, staging: scratch, before: "update",
+		world: world.row, linked: world.linked,
+	}))
 	return nil
 }
 
@@ -201,10 +216,12 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 // cancellation before it leaves the instance exactly as it was.
 //
 // worlds/ is never touched. The split in 02 §3 exists so this operation cannot reach it.
-func (g *GameUpdater) Run(inst *store.Instance, pinnedBuildID string) jobs.Runner {
+func (g *GameUpdater) Run(sub *GameUpdateSubmission) jobs.Runner {
+	inst := sub.Instance
 	stage := instance.UpdateStaging(inst.DataDir)
 	run := &gameUpdateRun{
-		g: g, inst: inst, cacheDir: instance.CacheDir(g.Config.Data.Root), pinned: pinnedBuildID,
+		g: g, inst: inst, cacheDir: instance.CacheDir(g.Config.Data.Root), pinned: sub.BuildID,
+		setupName: sub.SetupName, requestedBy: sub.RequestedBy,
 	}
 
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {

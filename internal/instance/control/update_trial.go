@@ -266,13 +266,13 @@ func (t *UpdateTester) trial(
 
 	if spec.Game {
 		spec.Progress(30, "installing the new game build on the copy")
-		if err := t.updateGame(ctx, jh, copyInst.ID, "", spec.RequestedBy); err != nil {
+		if err := t.updateGame(ctx, jh, copyInst.ID, &GameUpdateSubmission{RequestedBy: spec.RequestedBy}); err != nil {
 			return fail("update the game on the copy", err)
 		}
 	}
 	if spec.Mods {
 		spec.Progress(55, "updating mods on the copy")
-		if err := t.updateMods(ctx, jh, copyInst.ID, nil, spec.RequestedBy); err != nil {
+		if err := t.updateMods(ctx, jh, copyInst.ID, &manager.InstallPayload{}, spec.RequestedBy); err != nil {
 			return fail("update the mods on the copy", err)
 		}
 	}
@@ -545,37 +545,38 @@ func (t *UpdateTester) submitClone(ctx context.Context, run *CloneRun) (*store.J
 	}
 }
 
-// updateGame installs a game build on the stopped server id and waits for it. An empty buildID
-// installs the branch's current build.
-func (t *UpdateTester) updateGame(ctx context.Context, jh *jobs.Handle, id, buildID, requestedBy string) error {
+// updateGame runs the game update sub describes on the stopped server id, which it fills in, and
+// waits for it.
+func (t *UpdateTester) updateGame(
+	ctx context.Context, jh *jobs.Handle, id string, sub *GameUpdateSubmission,
+) error {
 	inst, err := t.Chainer.fresh(ctx, id)
 	if err != nil {
 		return err
 	}
-	job, err := t.GameUpdater.Submit(ctx, &GameUpdateSubmission{
-		Instance: inst, Confirmed: true, RequestedBy: requestedBy, BuildID: buildID,
-	})
+	sub.Instance, sub.Confirmed = inst, true
+	job, err := t.GameUpdater.Submit(ctx, sub)
 	if err != nil {
 		return err
 	}
 	return t.Chainer.waitChild(ctx, jh, job)
 }
 
-// updateMods updates mods on the stopped server id and waits for it. Nil targets mean every
-// pending update. No targets to apply is not an error.
+// updateMods runs the mod updates payload names on the stopped server id and waits for them. Nil
+// updates mean every pending one. No updates to run is not an error.
 func (t *UpdateTester) updateMods(
-	ctx context.Context, jh *jobs.Handle, id string, targets []manager.UpdateTarget, requestedBy string,
+	ctx context.Context, jh *jobs.Handle, id string, payload *manager.InstallPayload, requestedBy string,
 ) error {
 	if t.Installer == nil {
 		return errors.New("this panel has no mod engine")
 	}
-	if targets == nil {
+	if payload.Updates == nil {
 		var err error
-		if targets, err = t.PendingMods(ctx, id); err != nil {
+		if payload.Updates, err = t.PendingMods(ctx, id); err != nil {
 			return err
 		}
 	}
-	if len(targets) == 0 {
+	if len(payload.Updates) == 0 {
 		jh.Log("no mod updates are pending")
 		return nil
 	}
@@ -583,9 +584,9 @@ func (t *UpdateTester) updateMods(
 	if err != nil {
 		return err
 	}
+	payload.Backup, payload.Unowned = true, installer.UnownedKeep
 	job, err := t.Installer.Submit(ctx, &manager.InstallSubmission{
-		Instance: inst, RequestedBy: requestedBy,
-		Payload: &manager.InstallPayload{Updates: targets, Backup: true, Unowned: installer.UnownedKeep},
+		Instance: inst, RequestedBy: requestedBy, Payload: payload,
 	})
 	if err != nil {
 		return err
@@ -941,7 +942,8 @@ type trialStep struct {
 }
 
 // applySteps is the work of an apply on src, in order: stop it if it runs, install the tested
-// game build and mod versions where they differ, and start it again if it was running.
+// game build and mod versions where they differ, and start it again if it was running. When both
+// differ, the game update saves the one setup that goes back before the apply.
 func (t *UpdateTester) applySteps(
 	src *store.Instance, p *UpdateApplyPayload, requestedBy string, stops bool,
 ) []trialStep {
@@ -955,11 +957,14 @@ func (t *UpdateTester) applySteps(
 	if stops {
 		steps = append(steps, trialStep{5, "stopping the server", "stop the server", runChainStep(StepStop)})
 	}
+	setupName := setupNameBefore(p)
 	if p.BuildID != "" {
 		steps = append(steps, trialStep{
 			20, "installing game build " + p.BuildID, "update the game",
 			func(ctx context.Context, jh *jobs.Handle) error {
-				return t.updateGame(ctx, jh, src.ID, p.BuildID, requestedBy)
+				return t.updateGame(ctx, jh, src.ID, &GameUpdateSubmission{
+					BuildID: p.BuildID, SetupName: setupName, RequestedBy: requestedBy,
+				})
 			},
 		})
 	}
@@ -967,7 +972,9 @@ func (t *UpdateTester) applySteps(
 		steps = append(steps, trialStep{
 			50, "updating mods", "update the mods",
 			func(ctx context.Context, jh *jobs.Handle) error {
-				return t.updateMods(ctx, jh, src.ID, p.Mods, requestedBy)
+				return t.updateMods(ctx, jh, src.ID, &manager.InstallPayload{
+					Updates: p.Mods, SetupSaved: setupName != "",
+				}, requestedBy)
 			},
 		})
 	}
@@ -975,6 +982,20 @@ func (t *UpdateTester) applySteps(
 		steps = append(steps, trialStep{75, "starting the server", "start the server", runChainStep(StepStart)})
 	}
 	return steps
+}
+
+// setupNameBefore names the setup saved before an apply that changes both the game and the mods,
+// "" for one that changes only one of them: a mod update saves its own, and a game update alone
+// changes no mods.
+func setupNameBefore(p *UpdateApplyPayload) string {
+	switch n := len(p.Mods); {
+	case p.BuildID == "" || n == 0:
+		return ""
+	case n == 1:
+		return "Before updating the game and " + p.Mods[0].FullName
+	default:
+		return fmt.Sprintf("Before updating the game and %d mods", n)
+	}
 }
 
 // deleteCopy stops the copy if it runs and deletes it with its world and backups.
