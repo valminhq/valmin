@@ -440,9 +440,9 @@ finished, so an older unconfirmed stop further down the list does not raise it.
 Of these two, the overview shows one at a time: while a server needs a check, or its setup
 did not finish, the unconfirmed-stop alert waits.
 
-When a start fails, or a running server's mods did not load, the explanation stands at the top
-of the overview, for users who can read the console. The first cause is open; the others fold
-under a line such as **2 more start problems**. See
+When a start fails, or a running server's mods did not load or crashed while loading, the
+explanation stands at the top of the overview, for users who can read the console. The first cause
+is open; the others fold under a line such as **2 more start problems**. See
 [A game server does not start or mods do not load](troubleshooting.md#a-game-server-does-not-start-or-mods-do-not-load).
 
 ### Search and copy the console log
@@ -813,8 +813,8 @@ same one.
 
 **Installed** is a table: each mod's name, with its author, files and install date under it,
 its version (with **Update** when a newer one exists), its status and its client requirement.
-The status names only what needs a look (disabled, failed to load, deprecated and so on); a mod
-that loaded shows none. When mods come from more than one registry, a **Source** column marks
+The status names only what needs a look (disabled, failed to load, crashed while loading,
+deprecated and so on); a mod that loaded shows none. When mods come from more than one registry, a **Source** column marks
 those not from the registry most of them use. **All**, **Updates**, **Disabled**, **Problems**
 and **Log errors** above it show only those mods, with their counts (problems in red, log errors
 in amber), and **Filter by name** narrows it further. Icon buttons at the end of each row open the mod's config files and
@@ -1101,6 +1101,14 @@ mod's name: **Loader log**, on the alert's last line or on the card that says
 **Everything loaded**, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link shows to
 users who can read the console. A mod installed after the server's last start is not judged by that start's
 report; its row says **loads on next start** until the server starts again.
+
+A mod can also crash while it loads: an error stops it partway through its own startup. The
+loader does not notice and counts it as loaded, but Valmin finds the error in the loader log. The
+mod's row says **crashed while loading** and shows the error, the card at the top names the mod, and
+it counts as one of the **Problems**. Such a mod may work only in part or not at all. This often
+happens after a game update, until the mod's author releases a new version. Valmin
+recognises a crash by its stack trace in the loader log, so an unusual one can be missed, and it sees
+none while `WriteUnityLog` in `BepInEx.cfg` is `false`. The BepInEx pack for Valheim sets it to `true`.
 
 A mod can load and still fail later. When errors in the loader log name some of the mods, the
 card at the top says how many, such as **2 mods reported errors**, instead of **Everything

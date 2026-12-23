@@ -1,0 +1,72 @@
+[Message:   BepInEx] BepInEx 5.4.23.5 - valheim (08/20/2026 01:34:51)
+[Message:   BepInEx] User is running BepInExPack Valheim version 5.4.2350 from Thunderstore
+[Info   :   BepInEx] Running under Unity vUnknown (post-2017)
+[Info   :   BepInEx] CLR runtime version: 4.0.30319.42000
+[Info   :   BepInEx] Supports SRE: True
+[Info   :   BepInEx] System platform: Bits64, Linux
+[Message:   BepInEx] Preloader started
+[Info   :   BepInEx] Loaded 1 patcher method from [BepInEx.Preloader 5.4.23.5]
+[Info   :   BepInEx] 1 patcher plugin loaded
+[Info   :   BepInEx] Patching [UnityEngine.CoreModule] with [BepInEx.Chainloader]
+[Message:   BepInEx] Preloader finished
+[Info   :   BepInEx] Detected Unity version: v6000.0.75f1
+[Message:   BepInEx] Chainloader ready
+[Message:   BepInEx] Chainloader started
+[Info   :   BepInEx] 6 plugins to load
+[Info   :   BepInEx] Loading [AzuCraftyBoxes 1.8.15]
+[Error  : Unity Log] MissingFieldException: Field not found: .ZRoutedRpc.Everybody Due to: Using static instructions with literal field
+Stack trace:
+ServerSync.CustomSyncedValueBase.set_BoxedValue (System.Object value) (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+ServerSync.CustomSyncedValue`1[T].set_Value (T value) (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+ServerSync.CustomSyncedValue`1[T]..ctor (ServerSync.ConfigSync configSync, System.String identifier, System.String value, System.Int32 priority) (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+AzuCraftyBoxes.AzuCraftyBoxesPlugin..cctor () (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+Rethrow as TypeInitializationException: The type initializer for 'AzuCraftyBoxes.AzuCraftyBoxesPlugin' threw an exception.
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Error  : Unity Log] MissingFieldException: Field not found: .ZRoutedRpc.Everybody Due to: Using static instructions with literal field
+Stack trace:
+ServerSync.CustomSyncedValueBase.set_BoxedValue (System.Object value) (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+ServerSync.CustomSyncedValue`1[T].set_Value (T value) (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+ServerSync.CustomSyncedValue`1[T]..ctor (ServerSync.ConfigSync configSync, System.String identifier, System.String value, System.Int32 priority) (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+AzuCraftyBoxes.AzuCraftyBoxesPlugin..cctor () (at <ed7b3aaa80d44e0b8fdd6067b74a5e60>:0)
+Rethrow as TypeInitializationException: The type initializer for 'AzuCraftyBoxes.AzuCraftyBoxesPlugin' threw an exception.
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :   BepInEx] Loading [Jotunn 2.30.0]
+[Info   :Jotunn.Main] Initializing ModCompatibility
+[Info   :Jotunn.Main] Initializing SynchronizationManager
+[Info   :Jotunn.Main] Initializing NetworkManager
+[Info   :   BepInEx] Loading [Newtonsoft.Json Detector 1.0.0]
+[Info   :Newtonsoft.Json Detector] Newtonsoft.Json 13.0.0.0 assembly already loaded from valheim_Data/Managed/Newtonsoft.Json.dll
+[Info   :   BepInEx] Loading [YamlDotNet Detector 1.0.0]
+[Info   :YamlDotNet Detector] YamlDotNet 16.0.0.0 loaded from plugins/ValheimModding-YamlDotNet/YamlDotNet.dll
+[Info   :   BepInEx] Loading [Epic Loot 0.14.2]
+[Info   :Jotunn.Main] Initializing ItemManager
+[Info   :Jotunn.Main] Initializing PrefabManager
+[Info   :Jotunn.Main] Initializing LocalizationManager
+[Info   :Jotunn.Main] Initializing AssetManager
+[Info   :Jotunn.Main] Initializing PieceManager
+[Info   :Jotunn.Main] Initializing MockManager
+[Info   :Jotunn.Main] Initializing MinimapManager
+[Info   :   BepInEx] Loading [Seasonality 3.8.0]
+[Error  : Unity Log] MissingFieldException: Field not found: .ZRoutedRpc.Everybody Due to: Using static instructions with literal field
+Stack trace:
+ServerSync.CustomSyncedValueBase.set_BoxedValue (System.Object value) (at <982c4d528bea4e8abaaca3ffb40a8b8b>:0)
+ServerSync.CustomSyncedValue`1[T].set_Value (T value) (at <982c4d528bea4e8abaaca3ffb40a8b8b>:0)
+ServerSync.CustomSyncedValue`1[T]..ctor (ServerSync.ConfigSync configSync, System.String identifier, System.String value, System.Int32 priority) (at <982c4d528bea4e8abaaca3ffb40a8b8b>:0)
+Seasonality.PickableTweaks..cctor () (at <982c4d528bea4e8abaaca3ffb40a8b8b>:0)
+Rethrow as TypeInitializationException: The type initializer for 'Seasonality.PickableTweaks' threw an exception.
+Seasonality.TweaksManager.Setup () (at <982c4d528bea4e8abaaca3ffb40a8b8b>:0)
+Seasonality.SeasonalityPlugin.Awake () (at <982c4d528bea4e8abaaca3ffb40a8b8b>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Message:   BepInEx] Chainloader startup complete

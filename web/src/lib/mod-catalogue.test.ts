@@ -115,6 +115,7 @@ describe('the installed mods list', () => {
 		['an enabled one', mod(), 'disabled', '', false],
 		['a mod that failed to load', mod({ load_status: 'failed' }), 'problems', '', true],
 		['a mod never seen loading', mod({ load_status: 'not_seen' }), 'problems', '', true],
+		['a mod that crashed loading', mod({ load_status: 'crashed' }), 'problems', '', true],
 		['a deprecated mod', mod({ is_deprecated: true }), 'problems', '', true],
 		['a mod gone from the index', mod({ not_indexed: true }), 'problems', '', true],
 		['a healthy mod', mod(), 'problems', '', false],

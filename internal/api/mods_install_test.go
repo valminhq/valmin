@@ -986,6 +986,25 @@ func TestLoadStatusWaitsForTheRunAfterAnInstall(t *testing.T) {
 	}
 }
 
+// Asserts a mod that threw while loading is reported as crashed with its exception, not as loaded.
+func TestLoadStatusOfAModThatCrashed(t *testing.T) {
+	manifest, err := json.Marshal([]installer.ManifestEntry{{Path: "BepInEx/plugins/Some-Mod/Mod.dll", SHA256: "0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin := instance.LoadedPlugin{Name: "Mod", Version: "1.0.0"}
+	view := toInstalledModView(&store.InstanceMod{
+		FullName: "Some-Mod", FileManifest: string(manifest), Enabled: true,
+	}, nil, &instance.PluginLoad{
+		Declared: 1, Plugins: []instance.LoadedPlugin{plugin},
+		Crashed: []instance.CrashedPlugin{{LoadedPlugin: plugin, Reason: "BoomException: boom"}},
+	})
+	if deref(view.LoadStatus) != LoadCrashed || deref(view.LoadError) != "BoomException: boom" {
+		t.Errorf("load_status = %q, load_error = %q; want crashed with its exception",
+			deref(view.LoadStatus), deref(view.LoadError))
+	}
+}
+
 // Asserts a row carries at most the first few loader errors naming it, with the full count, and
 // none at all when the mod was disabled or installed after the run they come from.
 func TestLogErrorsComeOnlyFromARunTheModWasIn(t *testing.T) {

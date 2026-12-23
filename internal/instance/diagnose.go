@@ -108,6 +108,7 @@ func Diagnose(e *Evidence) []Finding {
 		out = append(out, oomKilled(e.MemLimitMB))
 	}
 	out = append(out, pluginFailures(plugins, e.Mods)...)
+	out = append(out, pluginCrashes(plugins, e.Mods)...)
 	if f, ok := unfinishedStart(e, plugins); ok {
 		out = append(out, f)
 	}
@@ -196,18 +197,48 @@ func pluginFailures(load *PluginLoad, mods []ModRef) []Finding {
 	return out
 }
 
-func pluginFailed(f FailedPlugin, mods []ModRef) Finding {
-	name := pluginLabel(f.LoadedPlugin)
-	fixes := []string{
+// pluginCrashes is one finding per plugin that threw while loading, with its first exception.
+func pluginCrashes(load *PluginLoad, mods []ModRef) []Finding {
+	if load == nil {
+		return nil
+	}
+	var out []Finding
+	seen := map[LoadedPlugin]bool{}
+	for _, c := range load.Crashed {
+		if seen[c.LoadedPlugin] {
+			continue
+		}
+		seen[c.LoadedPlugin] = true
+		name, fixes := brokenMod(c.LoadedPlugin, mods)
+		out = append(out, Finding{
+			Code: "plugin_crashed", Severity: SeverityWarning, Title: name + " crashed while loading",
+			Detail:   "An error stopped this mod while it was starting, so it may work only in part or not at all.",
+			Fixes:    fixes,
+			Evidence: c.Reason, Target: TargetMods,
+		})
+	}
+	return out
+}
+
+// brokenMod names the mod behind plugin, by its package when one is installed, and lists what to
+// do about it.
+func brokenMod(plugin LoadedPlugin, mods []ModRef) (name string, fixes []string) {
+	name = pluginLabel(plugin)
+	fixes = []string{
 		"Check the Mods screen for an update. Mods built for an older game version stop loading after a game update.",
 		"If there is no update, disable this mod until its author releases one.",
 	}
-	if mod, ok := modFor(f.Name, mods); ok {
+	if mod, ok := modFor(plugin.Name, mods); ok {
 		name = mod.FullName
 		if mod.Deprecated {
 			fixes = append(fixes, "Its author has marked it deprecated, so a fix is unlikely. Look for a replacement.")
 		}
 	}
+	return name, fixes
+}
+
+func pluginFailed(f FailedPlugin, mods []ModRef) Finding {
+	name, fixes := brokenMod(f.LoadedPlugin, mods)
 	return Finding{
 		Code: "plugin_failed", Severity: SeverityError, Title: name + " did not load",
 		Detail:   "The mod loader could not load this mod, so it is not active on this server.",

@@ -931,9 +931,10 @@ from the pin on purpose.
 `update_version`, which is empty unless a strictly newer version exists **in the
 registry the mod was installed from**. Installing the same mod from a second registry
 into one server is not possible; uninstall it first. Each row also has `enabled`, and a
-`load_status` of `loaded`, `not_seen`, `failed`, `pending`, or `null`. `pending` is a plugin
+`load_status` of `loaded`, `not_seen`, `failed`, `crashed`, `pending`, or `null`. `crashed` is a
+plugin that threw while loading, which the mod loader itself counts as loaded. `pending` is a plugin
 installed after the server's last mod loader run, which could not have loaded it. When the status is `failed`,
-`load_error` carries the mod loader's own message. `log_errors` lists, as `{line, detail, count}`,
+`load_error` carries the mod loader's own message, and when it is `crashed`, the exception. `log_errors` lists, as `{line, detail, count}`,
 the first five distinct errors in that run's loader log that name the mod, `count` being how
 many times the run logged it, with the same line and stack. `log_error_count` is how many distinct errors
 named the mod. The panel keeps the first 200 distinct errors of a run and goes on counting

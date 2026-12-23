@@ -154,10 +154,10 @@ var DefaultPatterns = PatternSet{
 			`Warnings are given if below: (\d+)`)},
 	// The `?` is mandatory: one plugin logs "plugin", singular (E9).
 	{EventPluginCount, regexp.MustCompile(`(\d+) plugins? to load`)},
-	// The failure lines. These three are BepInEx 5.4's chainloader messages as its library holds
-	// them, not a capture from a failing server: a plugin whose load threw, one refused over a
-	// missing or incompatible dependency, and one skipped because a plugin it depends on was
-	// refused. Newer releases print the plugin's ID in parentheses after the bracket.
+	// The failure lines: a plugin whose load threw, one refused over a missing or incompatible
+	// dependency, and one skipped because a plugin it depends on was refused. The last two are
+	// measured (testdata/bepinex-load-crash.log); `Error loading` is BepInEx 5.4's message as its
+	// library holds it. Newer releases print the plugin's ID in parentheses after the bracket.
 	// `Skipping [...] because of process filters` is not among them: a client-only plugin skipped
 	// on the dedicated server is working as intended. If a capture disagrees, game.log_patterns
 	// overrides the kind until a release corrects it.

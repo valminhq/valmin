@@ -161,8 +161,8 @@ type installedModView struct {
 	// against — no BepInEx log yet, or a package that places no plugin — and is distinct
 	// from LoadNotSeen, which is an observation.
 	LoadStatus *string `json:"load_status"`
-	// LoadError is the loader's own line naming the failure when LoadStatus is LoadFailed, and
-	// null otherwise.
+	// LoadError is the loader's own line naming the failure when LoadStatus is LoadFailed, the
+	// exception that ended the load when it is LoadCrashed, and null otherwise.
 	LoadError *string `json:"load_error"`
 	// LogErrors are the first maxModLogErrors distinct errors in the loader log's last run that
 	// name this mod, matched by name, so a likely link rather than a certain one. LogErrorCount
@@ -185,12 +185,13 @@ type loaderErrorView struct {
 const maxModLogErrors = 5
 
 // Load statuses on installedModView. "failed" is a plugin the chainloader said it could not
-// load (Q38); "not_seen" is a plugin it said nothing about, which stays the superset for a failure
-// no failure line describes.
+// load; "crashed" is one that threw while loading, which the chainloader does not notice; "not_seen"
+// is a plugin it said nothing about, which stays the superset for a failure no failure line describes.
 const (
 	LoadLoaded  = string(instance.ModLoaded)
 	LoadNotSeen = string(instance.ModNotSeen)
 	LoadFailed  = string(instance.ModFailed)
+	LoadCrashed = string(instance.ModCrashed)
 )
 
 // pluginLoadView is the boot-level half of load verification: what BepInEx said it would
@@ -380,7 +381,7 @@ func withPack(view *installedModView, row *store.InstanceMod, members map[string
 	view.PackOverride = !manager.FollowsPack(row, member.Version)
 }
 
-// loadStatus reports whether one mod loaded, and the loader's line when it said it could not.
+// loadStatus reports whether one mod loaded, and the log line that says why when it failed or crashed.
 // Null means no answer: the package places no plugin, or there is no chainloader run to read
 // yet. A plugin installed after the last run is "pending", since that run could not load it.
 func loadStatus(
@@ -397,7 +398,7 @@ func loadStatus(
 		return nil, nil
 	}
 	s := string(st)
-	if st == instance.ModFailed {
+	if st == instance.ModFailed || st == instance.ModCrashed {
 		return &s, &why
 	}
 	return &s, nil

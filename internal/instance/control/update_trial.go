@@ -741,7 +741,7 @@ func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*T
 			verdict.Failed = append(verdict.Failed, FailedMod{FullName: mods[i].FullName, Reason: reason})
 		case instance.ModNotSeen:
 			verdict.NotSeen = append(verdict.NotSeen, mods[i].FullName)
-		case instance.ModLoaded:
+		case instance.ModLoaded, instance.ModCrashed:
 		}
 	}
 	return verdict, nil

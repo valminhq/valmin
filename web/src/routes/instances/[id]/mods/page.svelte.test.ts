@@ -213,6 +213,44 @@ describe('the mod screen', () => {
 		expect(screen.getByText('Biomes')).toBeTruthy();
 	});
 
+	it('names a mod that crashed while loading, with its error, among the problems', async () => {
+		await open([actions.modsList], {
+			mods: [
+				installed({
+					load_status: 'crashed',
+					load_error: 'MissingFieldException: Field not found',
+					log_error_count: 1
+				}),
+				installed({ full_name: 'Author-Plain', name: 'Plain' }),
+				installed({ full_name: 'Author-Noisy', name: 'Noisy', log_error_count: 3 })
+			]
+		});
+
+		expect(screen.getByText('1 mod crashed while loading')).toBeTruthy();
+		expect(screen.getByText('1 more reported errors')).toBeTruthy();
+		expect(screen.queryByText('Everything loaded')).toBeNull();
+		expect(screen.queryByText('1 mod reported errors')).toBeNull();
+		expect(screen.getByText('crashed while loading')).toBeTruthy();
+		expect(screen.getByText('MissingFieldException: Field not found')).toBeTruthy();
+
+		const chips = within(screen.getByRole('group', { name: 'Show' }));
+		await click(chips.getByRole('button', { name: /^Problems\s*1$/ }));
+		expect(screen.queryByText('Plain')).toBeNull();
+	});
+
+	it('names crashed mods beside the ones the loader refused', async () => {
+		await open([actions.modsList], {
+			mods: [
+				installed({ load_status: 'failed', load_error: 'refused' }),
+				installed({ full_name: 'Author-Crash', name: 'Crash', load_status: 'crashed' })
+			]
+		});
+
+		const alert = screen.getByRole('alert');
+		expect(alert.textContent).toMatch(/1 of 2\s+mods failed to load/);
+		expect(alert.textContent).toContain('Crashed while loading: Author-Crash');
+	});
+
 	it('shows no error count on a mod no error names', async () => {
 		await open([actions.modsList], { mods: [installed()] });
 

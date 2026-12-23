@@ -14,6 +14,7 @@
 		hasProblem,
 		installedUpdateTarget,
 		listedMod,
+		loadedBadly,
 		mainSource as mainSourceOf,
 		modOffer,
 		type InstalledFilter
@@ -250,12 +251,12 @@
 	const shownDependencies = $derived(dependencies.filter(listedNow));
 	let dependenciesOpen = $state<boolean | null>(null);
 	const showDependencies = $derived(
-		filtering ||
-			(dependenciesOpen ??
-				dependencies.some((m) => m.load_status === 'not_seen' || m.load_status === 'failed'))
+		filtering || (dependenciesOpen ?? dependencies.some(loadedBadly))
 	);
 	const notLoading = $derived(installed.filter((m) => m.load_status === 'not_seen'));
 	const failedToLoad = $derived(installed.filter((m) => m.load_status === 'failed'));
+	const crashed = $derived(installed.filter((m) => m.load_status === 'crashed'));
+	const onlyLogErrors = $derived(withLogErrors.filter((m) => m.load_status !== 'crashed'));
 	const installedByName = $derived(new Map(installed.map((m) => [m.full_name, m])));
 	/** Mods Update all would move: a newer version known, enabled, unlocked, and neither a
 	 * modpack nor a mod following one. The dialog's own list comes from the daemon's resolve,
@@ -706,6 +707,9 @@
 						{notLoading.map((m) => m.full_name).join(', ')}
 					</span>
 				{/if}
+				{#if crashed.length > 0}
+					<span>Crashed while loading: {crashed.map((m) => m.full_name).join(', ')}</span>
+				{/if}
 				{#if boot?.discrepancy}
 					<span>{boot.discrepancy}.</span>
 				{/if}
@@ -718,7 +722,7 @@
 		</Alert.Root>
 	{:else if boot}
 		<div class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
-			{#if withLogErrors.length > 0}
+			{#if crashed.length > 0 || withLogErrors.length > 0}
 				<TriangleAlert class={['size-5', warningText]} />
 			{:else}
 				<CircleCheck class="size-5 text-muted-foreground" />
@@ -728,7 +732,18 @@
 				     printed, which is not the number of installed packages — one package can
 				     place several, and a framework or config-only package places none. The
 				     number is reported as what it is, beside the claim rather than inside it. -->
-				{#if withLogErrors.length > 0}
+				{#if crashed.length > 0}
+					<span class={['font-medium', warningText]}>
+						{crashed.length}
+						{crashed.length === 1 ? 'mod' : 'mods'} crashed while loading
+					</span>
+					<span class="text-sm wrap-anywhere">{crashed.map((m) => m.full_name).join(', ')}</span>
+					{#if onlyLogErrors.length > 0}
+						<span class={['text-sm', warningText]}>
+							{onlyLogErrors.length} more reported errors
+						</span>
+					{/if}
+				{:else if withLogErrors.length > 0}
 					<span class={['font-medium', warningText]}>
 						{withLogErrors.length}
 						{withLogErrors.length === 1 ? 'mod' : 'mods'} reported errors
@@ -1254,11 +1269,7 @@
 
 {#snippet installedRow(mod: InstalledMod, dependency = false)}
 	{@const newer = installedUpdateTarget(mod)}
-	{@const notes =
-		(mod.load_status === 'failed' && mod.load_error) ||
-		mod.log_error_count > 0 ||
-		mod.not_indexed ||
-		mod.pack}
+	{@const notes = mod.load_error || mod.log_error_count > 0 || mod.not_indexed || mod.pack}
 	<Table.Row class={dependency ? 'bg-muted/30' : ''}>
 		<Table.Cell class="min-w-48">
 			<div class="flex flex-wrap items-baseline gap-x-2">
@@ -1323,6 +1334,8 @@
 				{/if}
 				{#if mod.load_status === 'failed'}
 					<Badge variant="destructive">failed to load</Badge>
+				{:else if mod.load_status === 'crashed'}
+					<Badge variant="destructive">crashed while loading</Badge>
 				{:else if mod.load_status === 'not_seen'}
 					<Badge variant="destructive">not loading</Badge>
 				{:else if mod.load_status === 'pending'}
@@ -1452,8 +1465,8 @@
 	{#if notes}
 		<Table.Detail colspan={installedColumns} class={dependency ? 'bg-muted/30' : undefined}>
 			<div class="grid gap-1">
-				{#if mod.load_status === 'failed' && mod.load_error}
-					<!-- The loader's own line, verbatim: it names the missing dependency or the
+				{#if mod.load_error}
+					<!-- The log's own line, verbatim: it names the missing dependency or the
 					     exception, which is the next thing the operator has to go and look up. -->
 					<p class="text-sm wrap-anywhere text-destructive">{mod.load_error}</p>
 				{/if}

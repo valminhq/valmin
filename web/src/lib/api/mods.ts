@@ -90,9 +90,10 @@ export interface ModSearchPage {
  * panel has nothing to compare against — no load report yet, or a package that places
  * nothing loadable — which is not the same claim as `not_seen`. `failed` is a plugin the
  * loader said it could not load, with its own line in `load_error` (Q38); `not_seen` is one
- * it said nothing about. `pending` is a plugin installed after the last load report, which
+ * it said nothing about. `crashed` is one that threw while loading, with the exception in
+ * `load_error`; the loader counts it as loaded. `pending` is a plugin installed after the last load report, which
  * could not have loaded it. */
-export type LoadStatus = 'loaded' | 'not_seen' | 'failed' | 'pending';
+export type LoadStatus = 'loaded' | 'not_seen' | 'failed' | 'crashed' | 'pending';
 
 /** The curator-supplied compatibility labels accepted by the daemon. */
 export type ModSide = 'server_only' | 'client_required' | 'client_optional' | 'unknown';
@@ -171,8 +172,8 @@ export interface InstalledMod {
 	 * wrote. An uninstall leaves them unless asked to remove them. */
 	leftover_configs?: string[];
 	load_status: LoadStatus | null;
-	/** The loader's own line naming the failure, set only when `load_status` is `failed`.
-	 * Rendered as sent: the wording is the loader's, not the panel's. */
+	/** The log line naming the failure, set only when `load_status` is `failed` or `crashed`.
+	 * Rendered as sent: the wording is the loader's or the mod's, not the panel's. */
 	load_error: string | null;
 	/** The first few distinct errors in the loader log's last run that name this mod. They are
 	 * matched by name, so a likely link, not a certain one; empty for a disabled mod or one

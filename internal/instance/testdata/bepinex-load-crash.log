@@ -1,0 +1,147 @@
+[Message:   BepInEx] BepInEx 5.4.23.6 - valheim_server (09/02/2026 17:47:36)
+[Message:   BepInEx] User is running BepInExPack Valheim version 5.4.2360
+[Info   :   BepInEx] Running under Unity vUnknown (post-2017)
+[Info   :   BepInEx] CLR runtime version: 4.0.30319.42000
+[Info   :   BepInEx] Supports SRE: True
+[Info   :   BepInEx] System platform: Bits64, Linux
+[Message:   BepInEx] Preloader started
+[Info   :   BepInEx] Loaded 1 patcher method from [BepInEx.Preloader 5.4.23.6]
+[Info   :   BepInEx] 1 patcher plugin loaded
+[Info   :   BepInEx] Patching [UnityEngine.CoreModule] with [BepInEx.Chainloader]
+[Message:   BepInEx] Preloader finished
+[Message:   BepInEx] Valheim Version: l-0.221.12 (network version 36)
+[Info   :   BepInEx] Detected Unity version: v6000.0.61f1
+[Message:   BepInEx] Chainloader ready
+[Message:   BepInEx] Chainloader started
+[Info   :   BepInEx] 13 plugins to load
+[Info   :   BepInEx] Loading [Throws In Awake 1.0.0] (probe.awake)
+[Error  : Unity Log] InvalidOperationException: probe: awake
+Stack trace:
+LoadProbe.ThrowsInAwake.Awake () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :   BepInEx] Loading [Logs Caught With Logger 1.0.0] (probe.caughtlogger)
+[Error  :Logs Caught With Logger] System.InvalidOperationException: probe: caught, Logger.LogError
+  at LoadProbe.LogsCaughtLogger.Awake () [0x00002] in <ddc10c95203f43c6ae89228894e0d1d7>:0 
+[Info   :   BepInEx] Loading [Logs Caught Exception 1.0.0] (probe.caughtunity)
+[Error  : Unity Log] InvalidOperationException: probe: caught, Debug.LogException
+Stack trace:
+LoadProbe.LogsCaught.Awake () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+UnityEngine.Debug:LogException(Exception)
+LoadProbe.LogsCaught:Awake()
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :   BepInEx] Loading [Throws In Cctor 1.0.0] (probe.cctor)
+[Error  : Unity Log] MissingFieldException: probe: cctor
+Stack trace:
+LoadProbe.ThrowsInCctor.Fail () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsInCctor..cctor () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+Rethrow as TypeInitializationException: The type initializer for 'LoadProbe.ThrowsInCctor' threw an exception.
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Error  : Unity Log] MissingFieldException: probe: cctor
+Stack trace:
+LoadProbe.ThrowsInCctor.Fail () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsInCctor..cctor () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+Rethrow as TypeInitializationException: The type initializer for 'LoadProbe.ThrowsInCctor' threw an exception.
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :   BepInEx] Loading [Child Throws 1.0.0] (probe.child)
+[Error  : Unity Log] InvalidOperationException: probe: child awake
+Stack trace:
+LoadProbe.ChildThrows.Awake () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+UnityEngine.GameObject:AddComponent()
+LoadProbe.AddsThrowingChild:Awake()
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :Child Throws] awake went on after its child threw
+[Info   :   BepInEx] Loading [Child Throws By Type 1.0.0] (probe.childtype)
+[Error  : Unity Log] InvalidOperationException: probe: child awake
+Stack trace:
+LoadProbe.ChildThrows.Awake () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+UnityEngine.GameObject:AddComponent(Type)
+LoadProbe.AddsThrowingChildByType:Awake()
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :Child Throws By Type] awake went on after its child threw
+[Info   :   BepInEx] Loading [Logs Debug Error 1.0.0] (probe.debugerror)
+[Error  : Unity Log] probe: plain Debug.LogError
+[Info   :   BepInEx] Loading [Throws Deep 1.0.0] (probe.deep)
+[Error  : Unity Log] ArgumentException: probe: deep
+Stack trace:
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Down (System.Int32 n) (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+LoadProbe.ThrowsDeep.Awake () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Error  :   BepInEx] Could not load [Missing Dependency 1.0.0] (probe.missingdep) because it has missing dependencies: probe.not.installed
+[Warning:   BepInEx] Skipping [Needs Missing Dependency 1.0.0] (probe.dependent) because it has a dependency that was not loaded. See previous errors for details.
+[Info   :   BepInEx] Loading [Works Fine 1.0.0] (probe.fine)
+[Info   :Works Fine] fine
+[Info   :   BepInEx] Loading [Throws In OnEnable 1.0.0] (probe.onenable)
+[Error  : Unity Log] InvalidOperationException: probe: onenable
+Stack trace:
+LoadProbe.ThrowsInOnEnable.OnEnable () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+UnityEngine.GameObject:.cctor()
+PlatformInitializer:EarlyInitialize()
+
+[Info   :   BepInEx] Loading [Throws In Start 1.0.0] (probe.start)
+[Message:   BepInEx] Chainloader startup complete (11 loaded, 1 skipped, 1 failed)
+[Info   : Unity Log] 12/23/2026 15:42:43: Set background loading budget to Low
+
+[Error  : Unity Log] InvalidOperationException: probe: start
+Stack trace:
+LoadProbe.ThrowsInStart.Start () (at <ddc10c95203f43c6ae89228894e0d1d7>:0)
+

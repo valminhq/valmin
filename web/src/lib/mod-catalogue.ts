@@ -87,10 +87,14 @@ export function explainModError(err: unknown): string | null {
 	return typeof missing === 'string' && missing ? `Not in the index: ${missing}.` : null;
 }
 
-/** Whether an installed mod needs a look: it failed or never showed up in the log, or its
- * registry deprecated or no longer lists it. */
-export const hasProblem = (m: InstalledMod) =>
-	m.load_status === 'failed' || m.load_status === 'not_seen' || m.is_deprecated || m.not_indexed;
+/** Whether an installed mod did not load whole: the loader refused it or never named it, or it
+ * crashed while loading. */
+export const loadedBadly = (m: InstalledMod) =>
+	m.load_status === 'failed' || m.load_status === 'not_seen' || m.load_status === 'crashed';
+
+/** Whether an installed mod needs a look: it did not load whole, or its registry deprecated or
+ * no longer lists it. */
+export const hasProblem = (m: InstalledMod) => loadedBadly(m) || m.is_deprecated || m.not_indexed;
 
 /** Whether errors in the loader log name a mod. It may still work, so this is no problem yet. */
 export const hasLogErrors = (m: InstalledMod) => m.log_error_count > 0;

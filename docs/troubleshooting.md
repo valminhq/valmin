@@ -458,13 +458,15 @@ removed, it keeps its UDP ports.
 
 ## A game server does not start or mods do not load
 
-When a start fails, or a running server's mods did not load, the top of the server's
-**Overview** explains what the panel observed, for users who can read the console. The first
+When a start fails, or a running server's mods did not load or crashed while loading, the top of
+the server's **Overview** explains what the panel observed, for users who can read the console. The first
 cause is open and the others fold under it. Each explanation quotes the log line it rests on,
 lists what to do, and links to the screen where you fix it. It covers:
 
 - The kernel stopped the server for running out of memory.
 - A mod failed to load. Mods skipped because of it are listed under it, not as separate failures.
+- A mod crashed while loading. The loader counts it as loaded, but it may work only in part. The
+  error that stopped it is quoted.
 - The server exited before it was ready. The first error the mod loader recorded is quoted,
   otherwise the last line the server printed.
 - The start timed out while the server was still running. The first start after a game update
