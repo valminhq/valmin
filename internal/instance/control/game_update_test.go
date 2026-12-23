@@ -49,7 +49,7 @@ func jobLog(t *testing.T, w *world, fn func(ctx context.Context, jh *jobs.Handle
 }
 
 // TestAGameUpdateNamesTheFilesItKeepsAndResets asserts the update's log names the files it kept
-// for the person who added them, the link it left behind and the mod file whose edit is lost, and
+// for the person who added them, the link and the file it removed and the mod file whose edit is lost, and
 // says nothing of a mod file nobody touched.
 func TestAGameUpdateNamesTheFilesItKeepsAndResets(t *testing.T) {
 	w := newWorld(t)
@@ -72,6 +72,9 @@ func TestAGameUpdateNamesTheFilesItKeepsAndResets(t *testing.T) {
 	}
 	putFile(t, live, "BepInEx/plugins/Ns-Mod/words.json", "edited")
 	putFile(t, live, "BepInEx/plugins/Loose.dll", "added")
+	putBuild(t, live, oldBuild)
+	putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), oldBuild), oldBuild)
+	putFile(t, live, "start-mine.sh", "added")
 	if err := os.Symlink(t.TempDir(), filepath.Join(live, "BepInEx", "plugins", "Linked")); err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +85,7 @@ func TestAGameUpdateNamesTheFilesItKeepsAndResets(t *testing.T) {
 	for _, want := range []string{
 		"kept 1 file(s) that belong to no installed mod: BepInEx/plugins/Loose.dll",
 		"1 added link(s) or file(s) could not be kept: BepInEx/plugins/Linked",
+		"1 file(s) added outside BepInEx are removed: start-mine.sh",
 		"1 mod file(s) edited since they were installed are put back as shipped: BepInEx/plugins/Ns-Mod/words.json",
 	} {
 		if !strings.Contains(log, want) {

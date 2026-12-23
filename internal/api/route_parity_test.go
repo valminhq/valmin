@@ -156,6 +156,7 @@ B- POST /api/v1/instances/{id}/start
 B- GET /api/v1/instances/{id}/stats
 B- POST /api/v1/instances/{id}/stop
 B- POST /api/v1/instances/{id}/update
+B- GET /api/v1/instances/{id}/update-preview
 B- GET /api/v1/instances/{id}/update-status
 B- GET /api/v1/instances/{id}/update-test
 B- POST /api/v1/instances/{id}/update-test

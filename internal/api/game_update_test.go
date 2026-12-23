@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -241,5 +242,60 @@ func TestGameUpdateIsNeverResumed(t *testing.T) {
 	t.Parallel()
 	if jobs.ResumeIntentHonoured(jobs.KindGameUpdate) {
 		t.Error("game_update is in resumeIntentHonoured; B7 forbids it")
+	}
+}
+
+// TestUpdatePreviewListsAddedFiles asserts the preview names the files an update keeps and removes,
+// samples a large group with its full count, and folds groups past the cap into one.
+func TestUpdatePreviewListsAddedFiles(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	inst, err := db.InstanceByID(t.Context(), "inst-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const manifest = "\"AppState\"\n{\n\t\"appid\" \"896660\"\n\t\"buildid\" \"21981590\"\n}\n"
+	build := filepath.Join(instance.CacheDir(rt.instances.Cfg.Data.Root), "21981590")
+	for _, dir := range []string{instance.ServerDir(inst.DataDir), build} {
+		for name, body := range map[string]string{
+			"steamapps/appmanifest_896660.acf": manifest, "valheim_server.x86_64": "game",
+		} {
+			full := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := range 7 {
+		writeServerFile(t, inst.DataDir, fmt.Sprintf("BepInEx/plugins/Arena/%d.dll", i), "x")
+	}
+	for i := range maxAddedGroups + 2 {
+		writeServerFile(t, inst.DataDir, fmt.Sprintf("extra-%02d", i), "x")
+	}
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodGet, "/api/v1/instances/inst-a/update-preview", http.NoBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+	}
+	var got updatePreviewView
+	decodeInto(t, rec, &got)
+	if len(got.Kept) != 1 || got.Kept[0].Kind != "mod" || got.Kept[0].Name != "Arena" ||
+		got.Kept[0].FileCount != 7 || len(got.Kept[0].Files) != maxAddedFiles {
+		t.Errorf("kept = %+v, want one mod Arena of 7 files, %d named", got.Kept, maxAddedFiles)
+	}
+	if !got.RemovedKnown || len(got.Removed) != maxAddedGroups {
+		t.Fatalf(
+			"removed_known = %v with %d groups, want true with %d",
+			got.RemovedKnown,
+			len(got.Removed),
+			maxAddedGroups,
+		)
+	}
+	if last := got.Removed[maxAddedGroups-1]; last.Name != "" || last.FileCount != 3 {
+		t.Errorf("last removed group = %+v, want the 3 groups past the cap folded together", last)
 	}
 }

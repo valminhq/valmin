@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { actions, type Instance, type UpdateStatus } from '#lib/api/instances.js';
+import {
+	actions,
+	type Instance,
+	type UpdatePreview,
+	type UpdateStatus
+} from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { instance, job, permissions, updateStatus } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
@@ -201,6 +206,58 @@ describe('the update notice', () => {
 
 		await vi.waitFor(() => expect(updates()).toHaveLength(1));
 		expect(updates()[0].body).toEqual({ confirm_modded: false, stop: true, start: true });
+	});
+
+	describe('the files somebody added', () => {
+		/** Opens the confirmation of a server whose preview answers respond. */
+		async function confirm(respond: () => Response) {
+			daemon.on('GET', '/instances/inst-a/update-preview', respond);
+			await open([actions.view, actions.gameUpdate], updateStatus());
+			expect(daemon.requests('GET', '/instances/inst-a/update-preview')).toHaveLength(0);
+			await click(await screen.findByRole('button', { name: 'Update the game' }));
+			return screen.findByRole('dialog');
+		}
+		const answer = (overrides: Partial<UpdatePreview>) => () =>
+			Response.json({ kept: [], removed: [], removed_known: true, ...overrides });
+
+		it('are summed up, with the paths folded away', async () => {
+			const dialog = await confirm(
+				answer({
+					kept: [
+						{ kind: 'mod', name: 'Arena', file_count: 7, files: ['BepInEx/plugins/Arena/0.dll'] }
+					],
+					removed: [{ kind: 'other', name: 'start.sh', file_count: 1, files: ['start.sh'] }]
+				})
+			);
+			const added = await within(dialog).findByTestId('added-files');
+			expect(text(added)).toContain('Kept: 1 mod you added (Arena).');
+			expect(text(added)).toContain('Removed: 1 other file. Copy them somewhere else first.');
+			expect(text(added.querySelector('details'))).toContain('BepInEx/plugins/Arena/0.dll, …');
+			expect(added.querySelector('details')?.open).toBe(false);
+			expect(text(added)).not.toContain('no longer in the cache');
+		});
+
+		it('are not mentioned when there are none', async () => {
+			const dialog = await confirm(answer({}));
+			await vi.waitFor(() =>
+				expect(daemon.requests('GET', '/instances/inst-a/update-preview')).toHaveLength(1)
+			);
+			expect(within(dialog).queryByTestId('added-files')).toBeNull();
+			expect(text(dialog)).not.toContain('outside the mods folder');
+		});
+
+		it('are warned about when the panel cannot tell them apart', async () => {
+			const dialog = await confirm(answer({ removed_known: false }));
+			expect(text(await within(dialog).findByTestId('added-files'))).toContain(
+				'The panel cannot list them'
+			);
+			expect(within(dialog).queryByText('Show files')).toBeNull();
+		});
+
+		it('are warned about when the list cannot be read', async () => {
+			const dialog = await confirm(() => new Response(null, { status: 500 }));
+			expect(await within(dialog).findByText(/They could not be listed/)).toBeTruthy();
+		});
 	});
 
 	it('sends nothing until the confirmation that says the server stays stopped', async () => {

@@ -120,6 +120,7 @@ var instanceRouteAccess = map[string]string{
 	"GET /api/v1/instances/{id}/stats":                            accessView,
 	"POST /api/v1/instances/{id}/stop":                            "instance.stop",
 	"POST /api/v1/instances/{id}/update":                          accessAdmin,
+	"GET /api/v1/instances/{id}/update-preview":                   accessAdmin,
 	"GET /api/v1/instances/{id}/update-status":                    accessView,
 	"GET /api/v1/instances/{id}/update-test":                      accessView,
 	"POST /api/v1/instances/{id}/update-test":                     accessAdmin,

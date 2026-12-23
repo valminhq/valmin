@@ -239,8 +239,8 @@ type Carried struct {
 	Left []string
 }
 
-// CarryOver copies into the staged server the files the live one holds under BepInEx and
-// doorstop_libs that it lacks: mods copied in by hand and data mods wrote. It runs after
+// CarryOver copies into the staged server the files the live one holds under BepInEx, and the mod
+// loader's outside it, that it lacks: mods copied in by hand and data mods wrote. It runs after
 // ApplyStagedFiles, so a file the update placed always wins. The loader's log and cache, which
 // describe the old server's boot, are left behind.
 func CarryOver(dataDir string) (Carried, error) {
@@ -255,9 +255,20 @@ func CarryOver(dataDir string) (Carried, error) {
 	}
 	defer func() { _ = staged.Close() }()
 
+	entries, err := fs.ReadDir(live.FS(), ".")
+	if err != nil {
+		return Carried{}, fmt.Errorf("list server directory: %w", err)
+	}
 	var c Carried
-	for _, tree := range []string{"BepInEx", doorstopDir} {
-		if err := c.addMissing(live, staged, tree); err != nil {
+	for _, e := range entries {
+		root := e.Name()
+		if e.IsDir() {
+			root += "/"
+		}
+		if !carries(root) {
+			continue
+		}
+		if err := c.addMissing(live, staged, e.Name()); err != nil {
 			return Carried{}, err
 		}
 	}
@@ -267,19 +278,18 @@ func CarryOver(dataDir string) (Carried, error) {
 	return c, nil
 }
 
-// addMissing adds to c the entries of live's directory tree that staged lacks. A tree that is a
-// link itself is left behind whole.
+// addMissing adds to c what live holds at tree, a file or a folder, that staged lacks. A link is
+// left behind and never followed.
 func (c *Carried) addMissing(live, staged *os.Root, tree string) error {
-	switch info, err := live.Lstat(tree); {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	case err != nil:
+	info, err := live.Lstat(tree)
+	if err != nil {
 		return fmt.Errorf("inspect %s: %w", tree, err)
-	case !info.IsDir():
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
 		c.Left = append(c.Left, tree)
 		return nil
 	}
-	err := fs.WalkDir(live.FS(), tree, func(rel string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(live.FS(), tree, func(rel string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -309,6 +319,21 @@ func (c *Carried) addMissing(live, staged *os.Root, tree string) error {
 		return fmt.Errorf("list %s: %w", tree, err)
 	}
 	return nil
+}
+
+// carries reports whether an update keeps what the server root holds at the slash-separated path
+// rel, a folder's ending in a slash: the BepInEx tree, and the files of a mod loader beside it. An
+// installed loader's files are put back by its manifest, so these matter for one copied in by hand.
+func carries(rel string) bool {
+	top, _, nested := strings.Cut(rel, "/")
+	return top == "BepInEx" || top == doorstopDir || (!nested && isLoaderFile(top))
+}
+
+// isLoaderFile reports whether the file name at the server root belongs to the mod framework, as
+// doorstop_config.ini, winhttp.dll and start_server_bepinex.sh do.
+func isLoaderFile(name string) bool {
+	name = strings.ToLower(name)
+	return name == "winhttp.dll" || strings.Contains(name, "doorstop") || strings.Contains(name, "bepinex")
 }
 
 // bootLeftover reports whether rel is the mod loader's log or cache, which each boot rewrites.

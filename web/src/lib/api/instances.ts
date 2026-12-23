@@ -369,6 +369,27 @@ export const AUTO_STOP_MAX = 1440;
 /** The longest notice or connection guidance the daemon accepts, in characters. */
 export const STATUS_TEXT_MAX = 500;
 
+/** What a group of files added to a server looks like, guessed from their names. */
+export type AddedFilesKind = 'loader' | 'mod' | 'mod_files' | 'other';
+
+/** Files added to a server that look like one thing. `files` names the first few of `file_count`. */
+export interface AddedFilesGroup {
+	kind: AddedFilesKind;
+	/** The mod, package, folder or file; empty for the loader and for groups past the limit. */
+	name: string;
+	file_count: number;
+	files: string[];
+}
+
+/** `GET /instances/{id}/update-preview` — what a game update does with the files that neither the
+ * game nor an installed mod placed. */
+export interface UpdatePreview {
+	kept: AddedFilesGroup[];
+	removed: AddedFilesGroup[];
+	/** False when added files outside BepInEx cannot be told from the game's own. */
+	removed_known: boolean;
+}
+
 /** `GET /instances/{id}/update-status` — the last successful observation of the instance's
  * branch, against what it has installed. The build fields are nullable: nothing has been
  * observed until a check has run, a failed check never replaces a good reading, and Steam
@@ -567,6 +588,7 @@ export const instances = {
 			form
 		);
 	},
+	updatePreview: (id: string) => api.get<UpdatePreview>(`/instances/${id}/update-preview`),
 	updateStatus: (id: string) => api.get<UpdateStatus>(`/instances/${id}/update-status`),
 	/** `confirm_modded` is the operator answering for a modded server, which the daemon
 	 * refuses without (`03 §8`). Replaying mods onto a new build is what makes the update

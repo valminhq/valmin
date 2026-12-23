@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/valminhq/valmin/internal/config"
@@ -320,7 +321,7 @@ func (g *GameUpdater) replayOntoStagedServer(ctx context.Context, inst *store.In
 }
 
 // carryAddedFiles copies the files no installed mod placed onto the staged server, and names in
-// the job log what it kept and what it left behind.
+// the job log what it kept, what the update removes and which mod files lose an edit.
 func (g *GameUpdater) carryAddedFiles(ctx context.Context, jh *jobs.Handle, inst *store.Instance) error {
 	carried, err := instance.CarryOver(inst.DataDir)
 	if err != nil {
@@ -332,44 +333,56 @@ func (g *GameUpdater) carryAddedFiles(ctx context.Context, jh *jobs.Handle, inst
 	if n := len(carried.Left); n > 0 {
 		jh.Log(fmt.Sprintf("warning: %d added link(s) or file(s) could not be kept: %s", n, listFiles(carried.Left)))
 	}
-	g.reportReset(ctx, jh, inst)
+	rows, err := g.DB.InstanceMods(ctx, inst.ID)
+	if err != nil {
+		return fmt.Errorf("read installed mods: %w", err)
+	}
+	g.reportRemoved(jh, inst, rows, carried.Left)
+	g.reportReset(jh, inst, rows)
 	return nil
 }
 
-// reportReset names in the job log the installed mods' files that were edited by hand, which the
-// updated server holds as the mods shipped them.
-func (g *GameUpdater) reportReset(ctx context.Context, jh *jobs.Handle, inst *store.Instance) {
-	reset, err := g.modifiedModFiles(ctx, inst)
+// reportRemoved names in the job log the files added outside the trees CarryOver copies, which the
+// update removes. named were already reported.
+func (g *GameUpdater) reportRemoved(jh *jobs.Handle, inst *store.Instance, mods []store.InstanceMod, named []string) {
+	added, err := instance.FindAddedFiles(inst.DataDir, instance.CacheDir(g.Config.Data.Root), mods)
 	if err != nil {
-		jh.Log("warning: could not look for mod files edited by hand: " + err.Error())
+		jh.Log("warning: could not look for added files the update removes: " + err.Error())
 		return
+	}
+	var removed []string
+	for _, group := range added.Removed {
+		for _, f := range group.Files {
+			if !slices.Contains(named, f) {
+				removed = append(removed, f)
+			}
+		}
+	}
+	if n := len(removed); n > 0 {
+		jh.Log(fmt.Sprintf("warning: %d file(s) added outside BepInEx are removed: %s", n, listFiles(removed)))
+	}
+}
+
+// reportReset names in the job log the files of mods that were edited by hand, configs aside,
+// which the updated server holds as the mods shipped them.
+func (g *GameUpdater) reportReset(jh *jobs.Handle, inst *store.Instance, mods []store.InstanceMod) {
+	var reset []string
+	for i := range mods {
+		var manifest []installer.ManifestEntry
+		err := json.Unmarshal([]byte(mods[i].FileManifest), &manifest)
+		if err == nil {
+			var files []string
+			files, err = installer.Modified(manifest, instance.ServerDir(inst.DataDir))
+			reset = append(reset, files...)
+		}
+		if err != nil {
+			jh.Log(fmt.Sprintf("warning: could not look for edited files of %s: %v", mods[i].FullName, err))
+		}
 	}
 	if n := len(reset); n > 0 {
 		jh.Log(fmt.Sprintf("warning: %d mod file(s) edited since they were installed are put back as shipped: %s",
 			n, listFiles(reset)))
 	}
-}
-
-// modifiedModFiles lists the files of inst's installed mods, configs aside, that no longer hold
-// the bytes the mod shipped.
-func (g *GameUpdater) modifiedModFiles(ctx context.Context, inst *store.Instance) ([]string, error) {
-	rows, err := g.DB.InstanceMods(ctx, inst.ID)
-	if err != nil {
-		return nil, fmt.Errorf("read installed mods: %w", err)
-	}
-	var modified []string
-	for i := range rows {
-		var manifest []installer.ManifestEntry
-		if err := json.Unmarshal([]byte(rows[i].FileManifest), &manifest); err != nil {
-			return nil, fmt.Errorf("decode the manifest of %s: %w", rows[i].FullName, err)
-		}
-		files, err := installer.Modified(manifest, instance.ServerDir(inst.DataDir))
-		if err != nil {
-			return nil, err
-		}
-		modified = append(modified, files...)
-	}
-	return modified, nil
 }
 
 // maxFilesListed caps how many files one job log line names.

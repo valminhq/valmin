@@ -599,11 +599,16 @@ path.
 
 On a modded server, the update puts every installed mod and your configs back onto the new
 build. It also keeps the other files under `BepInEx`, such as a mod you copied in by hand or
-data a mod wrote while it ran, and a mod loader you copied into `doorstop_libs`. The update's
-log names them. Three things are not kept:
+data a mod wrote while it ran, and a mod loader you copied in by hand. The
+confirmation sums up what is kept and what is removed, grouped into mods by the names of the
+files and folders, and **Show files** lists the paths. The grouping is a guess for reading only:
+it never decides whether a file is kept. The update's log names the files too. Three things are
+not kept:
 
 - The mod loader's own log and cache, which the next start writes again.
-- Files you added anywhere else in the server's folder, and links.
+- Files you added anywhere else in the server's folder, and links. The panel finds them by
+  comparing with the cached copy of the game build the server runs; when that build is no longer
+  in the cache, the confirmation says it cannot list them.
 - Your edits to a file that belongs to an installed mod, apart from its configs. The mod's own
   version is put back, and the log names the file.
 

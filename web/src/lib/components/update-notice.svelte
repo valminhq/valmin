@@ -1,11 +1,19 @@
 <script lang="ts">
 	import { stopsFirstFor } from '#lib/nav.js';
-	import { actions, instances, type Instance, type UpdateStatus } from '#lib/api/instances.js';
+	import {
+		actions,
+		instances,
+		type Instance,
+		type UpdatePreview,
+		type UpdateStatus
+	} from '#lib/api/instances.js';
+	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import type { Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import AddedFiles from '#lib/components/added-files.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import PatchNotes from '#lib/components/patch-notes.svelte';
@@ -30,6 +38,11 @@
 	let jobId = $state<string | null>(null);
 	let jobRunning = $state(false);
 	let confirming = $state(false);
+	/** What the update does with added files, read each time the confirmation opens; null until
+	 * it has been read. */
+	let preview = $state<UpdatePreview | null>(null);
+	let previewFailed = $state(false);
+	const latestPreview = latestCall();
 
 	const allowed = $derived(session.allowed(instance.id));
 	const canUpdate = $derived(allowed.includes(actions.gameUpdate));
@@ -84,6 +97,20 @@
 		// A new build can break a mod, so a modded server is better checked before players join.
 		startAfter = !instance.modded;
 		confirming = true;
+		void loadPreview(instance.id);
+	}
+
+	/** Reads the preview for the open confirmation. */
+	async function loadPreview(id: string) {
+		const current = latestPreview();
+		preview = null;
+		previewFailed = false;
+		try {
+			const answer = await instances.updatePreview(id);
+			if (current()) preview = answer;
+		} catch {
+			if (current()) previewFailed = true;
+		}
 	}
 
 	async function update() {
@@ -216,6 +243,13 @@
 		confirmLabel={confirmStops ? `Stop and ${verb.toLowerCase()}` : verb}
 		onconfirm={update}
 	>
+		{#if preview}
+			<AddedFiles {preview} />
+		{:else if previewFailed}
+			<p class="text-sm text-muted-foreground">
+				Files you added outside the mods folder are removed. They could not be listed.
+			</p>
+		{/if}
 		{#if confirmStops && canStart}
 			<div class="flex items-center gap-2">
 				<Switch id="update-start" bind:checked={startAfter} />

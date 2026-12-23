@@ -518,6 +518,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
 | `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch.             |
+| `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
 | `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |
 | `POST`   | `/instances/{id}/update-test`             | Copy the server and try updates on the copy; returns a job.           |
@@ -667,6 +668,20 @@ not copied. A source that is not stopped answers `409 instance_must_be_stopped`,
 running and the body adds `"stop": true` (and `"start": true` to start it again), as described
 under jobs; a name another server holds is then refused with `409 name_taken` before anything
 stops.
+
+### Preview a game update
+
+`GET /api/v1/instances/{id}/update-preview` says what a game update does with the files that
+neither the game nor an installed mod placed, configs aside. It needs `instance.update`. `kept`
+lists what the update carries over, everything under `BepInEx` and a mod
+loader's files beside it; `removed`
+lists links there and files added elsewhere in the server's folder. Each entry is a group of
+files that look like one thing from their names: `kind` is `loader` (a mod framework copied in
+by hand), `mod` (a mod copied in by hand), `mod_files` (data of the installed package `name`) or
+`other`, with `name`, `file_count` and up to five paths in `files`. Each list has at most 50
+groups; the last one then has an empty `name` and stands for the rest. `removed_known` is
+`false` when the game build the server runs is no longer cached: files outside `BepInEx` cannot
+then be told from the game's own, and `removed` lists none of them.
 
 ### Test updates on a copy
 

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
+	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
@@ -18,6 +20,16 @@ import (
 // answer it. 09 §3 puts the consequence next to the choice, in these terms.
 const moddedConfirmationMessage = "This instance has mods installed. A game update replaces " +
 	"the server files, and the installed mods may not load against the new build. Confirm to continue."
+
+// gameUpdateRoutes registers the game update of one server and its test on a copy.
+func (h *Instances) gameUpdateRoutes(rt *routeTable) {
+	rt.Handle("GET /api/v1/instances/{id}/update-status", http.HandlerFunc(h.updateStatus))
+	rt.Handle("GET /api/v1/instances/{id}/update-preview", http.HandlerFunc(h.updatePreview))
+	rt.Handle("POST /api/v1/instances/{id}/update", http.HandlerFunc(h.updateGame))
+	rt.Handle("GET /api/v1/instances/{id}/update-test", http.HandlerFunc(h.updateTestReport))
+	rt.Handle("POST /api/v1/instances/{id}/update-test", http.HandlerFunc(h.startUpdateTest))
+	rt.Handle("POST /api/v1/instances/{id}/update-test/apply", http.HandlerFunc(h.applyUpdateTest))
+}
 
 // updateGame is POST /instances/{id}/update: a game update of a stopped server, which is left
 // stopped so its first start verifies that BepInEx and the plugins load. With "stop" in the body,
@@ -78,6 +90,85 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Accepted(w, r, job.ID, toJobView(job))
+}
+
+// maxAddedGroups and maxAddedFiles cap what an update preview lists: the groups on each side, and
+// the files named in each group.
+const (
+	maxAddedGroups = 50
+	maxAddedFiles  = 5
+)
+
+// updatePreviewView is what a game update keeps and removes of the files added to a server.
+type updatePreviewView struct {
+	Kept    []addedGroupView `json:"kept"`
+	Removed []addedGroupView `json:"removed"`
+	// RemovedKnown is false when the build the server runs is not cached, so added files outside
+	// BepInEx cannot be told from the game's own and Removed lists none of them.
+	RemovedKnown bool `json:"removed_known"`
+}
+
+// addedGroupView is a set of added files that look like one thing. Kind is loader, mod,
+// mod_files or other; Files names the first few of FileCount.
+type addedGroupView struct {
+	Kind      string   `json:"kind"`
+	Name      string   `json:"name"`
+	FileCount int      `json:"file_count"`
+	Files     []string `json:"files"`
+}
+
+// updatePreview is GET /instances/{id}/update-preview: what a game update would do with the files
+// added to the server by hand or written by its mods.
+func (h *Instances) updatePreview(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.InstanceUpdate, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	inst, ok := h.mustLoadInstance(w, r, id)
+	if !ok {
+		return
+	}
+	mods, err := h.DB.InstanceMods(r.Context(), id)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	added, err := instance.FindAddedFiles(inst.DataDir, instance.CacheDir(h.Cfg.Data.Root), mods)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	JSON(w, r, http.StatusOK, updatePreviewView{
+		Kept: addedGroupViews(added.Kept), Removed: addedGroupViews(added.Removed), RemovedKnown: added.RemovedKnown,
+	})
+}
+
+// addedGroupViews renders groups, folding those past maxAddedGroups into one last nameless group.
+func addedGroupViews(groups []instance.AddedGroup) []addedGroupView {
+	if len(groups) > maxAddedGroups {
+		rest := instance.AddedGroup{Kind: instance.AddedOther}
+		for _, g := range groups[maxAddedGroups-1:] {
+			rest.Files = append(rest.Files, g.Files...)
+		}
+		groups = append(slices.Clone(groups[:maxAddedGroups-1]), rest)
+	}
+	out := make([]addedGroupView, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, addedGroupView{
+			Kind: string(g.Kind), Name: g.Name, FileCount: len(g.Files),
+			Files: g.Files[:min(len(g.Files), maxAddedFiles)],
+		})
+	}
+	return out
 }
 
 // gameUpdateRequest is the body of POST /instances/{id}/update.

@@ -337,6 +337,7 @@ func TestAddedFilesSurviveTheNewBuild(t *testing.T) {
 		"BepInEx/plugins/Mod/data/state.json": "runtime data",
 		"BepInEx/vplus-data/map.dat":          "shared map",
 		"doorstop_libs/libdoorstop_x64.so":    "doorstop",
+		"doorstop_config.ini":                 "loader settings",
 	}
 	for name, body := range added {
 		writeAt(t, filepath.Join(server, filepath.FromSlash(name)), body)
@@ -345,6 +346,8 @@ func TestAddedFilesSurviveTheNewBuild(t *testing.T) {
 	writeAt(t, filepath.Join(server, "BepInEx", "LogOutput.log"), "the old boot")
 	writeAt(t, filepath.Join(server, "BepInEx", "LogOutput.log.1"), "an older boot")
 	writeAt(t, filepath.Join(server, "BepInEx", "cache", "chainloader_typeloader.dat"), "cache")
+	writeAt(t, filepath.Join(server, "start-mine.sh"), "outside the mod folders")
+	writeAt(t, filepath.Join(server, "BepInEx_backup", "core", "a.dll"), "a copy of the loader")
 	symlink(t, t.TempDir(), filepath.Join(server, "BepInEx", "plugins", "Linked"))
 
 	w.stageEverything(t)
@@ -373,6 +376,7 @@ func TestAddedFilesSurviveTheNewBuild(t *testing.T) {
 	}
 	for _, name := range []string{
 		"BepInEx/LogOutput.log", "BepInEx/LogOutput.log.1", "BepInEx/cache", "BepInEx/plugins/Linked",
+		"start-mine.sh", "BepInEx_backup",
 	} {
 		if _, err := os.Lstat(filepath.Join(server, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s reached the updated server: %v", name, err)
