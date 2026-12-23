@@ -168,6 +168,9 @@ export interface Instance {
 	/** Retention, counted per class (`02 §4.4` step 7). Zero keeps everything in that class. */
 	backup_keep_cold: number;
 	backup_keep_hot: number;
+	/** For how many earlier days and weeks one consistent backup is also kept; 0 is off. */
+	backup_keep_daily: number;
+	backup_keep_weekly: number;
 	backup_on_restart: boolean;
 	/** Minutes with no players after which the running server is stopped; 0 is off. */
 	auto_stop_minutes: number;
@@ -338,6 +341,8 @@ export interface PatchInstance {
 	 * Zero keeps everything in that class. */
 	backup_keep_cold?: number;
 	backup_keep_hot?: number;
+	backup_keep_daily?: number;
+	backup_keep_weekly?: number;
 	/** Take a quiesced archive whenever this server restarts. Off by default: it makes every
 	 * restart wait for the archive. */
 	backup_on_restart?: boolean;

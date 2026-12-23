@@ -39,6 +39,8 @@ export interface SettingsDraft {
 	cpuLimit: number | undefined;
 	keepCold: number | undefined;
 	keepHot: number | undefined;
+	keepDaily: number | undefined;
+	keepWeekly: number | undefined;
 	onRestart: boolean;
 	remoteEnabled: boolean;
 	remoteCold: number | undefined;
@@ -79,6 +81,8 @@ export function fromRow(row: Instance): SettingsDraft {
 		cpuLimit: row.cpu_limit ?? undefined,
 		keepCold: row.backup_keep_cold,
 		keepHot: row.backup_keep_hot,
+		keepDaily: row.backup_keep_daily,
+		keepWeekly: row.backup_keep_weekly,
 		onRestart: row.backup_on_restart,
 		remoteEnabled: row.remote_backup_enabled,
 		remoteCold: row.remote_keep_cold,
@@ -118,6 +122,8 @@ function values(d: SettingsDraft): { [K in SettingsField]: PatchInstance[K] } {
 		cpu_limit: d.cpuLimit ?? null,
 		backup_keep_cold: d.keepCold,
 		backup_keep_hot: d.keepHot,
+		backup_keep_daily: d.keepDaily,
+		backup_keep_weekly: d.keepWeekly,
 		backup_on_restart: d.onRestart,
 		remote_backup_enabled: d.remoteEnabled,
 		remote_keep_cold: d.remoteCold,
@@ -196,6 +202,8 @@ export function settingsProblems(
 	const counts: [SettingsField, number | null | undefined][] = [
 		['backup_keep_cold', d.keepCold],
 		['backup_keep_hot', d.keepHot],
+		['backup_keep_daily', d.keepDaily],
+		['backup_keep_weekly', d.keepWeekly],
 		['remote_keep_cold', d.remoteCold],
 		['remote_keep_hot', d.remoteHot],
 		['remote_keep_snapshots', d.remoteSnapshots]

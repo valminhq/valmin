@@ -30,7 +30,8 @@ says **Checked** or **Not checked** with the reason (see [World check](#world-ch
 **Restore**, then icon buttons for the rest, each named on hover and to a screen reader.
 **Download** saves an archive to your computer, and **Delete** (the bin) removes it after you
 type the server's name; a backup a mod history version keeps says so on its row, and its
-**Delete** stays unavailable while any version keeps it. While an
+**Delete** stays unavailable while any version keeps it. The pin, **Keep**, holds on to a backup
+you choose ([backup settings](#backup-settings)). While an
 [off-host destination](remote-backups.md) is configured and enabled, **Upload now** sends an
 existing archive to it. Downloading needs operator access; deleting needs
 `backups.restore`.
@@ -70,7 +71,23 @@ keeps 7 consistent backups and backs up on restarts and automatic stops; one cre
 it keeps 2, and a server made from a template keeps the template's counts unless the form
 changed them. The two counts are separate, so a run of
 best-effort copies never pushes out your consistent ones. A count of `0` keeps all
-backups of that type. Snapshots taken before a restore, import, or update have their own
+backups of that type.
+
+Besides those counts, retention keeps one consistent backup for each of the last **7** days and
+each of the last **4** weeks that have one, on every server unless you change **Days to keep** and
+**Weeks to keep**; `0` turns either off. The newest backup of a day or a week stands for it, days
+and weeks are counted in UTC, and a week starts on Monday. The current day and week do not use up
+one of the numbers. A backup that needs a look never stands for a day or a week, so a damaged
+world cannot push out the good backups of the days before it. With the default settings this
+reaches back three to four weeks and holds 11 to 16 consistent backups, depending on how often you
+back up, so allow for their size on the disk.
+
+To keep one backup for as long as you like, choose the pin (**Keep**) on its row; this needs
+`backups.restore`. A backup marked **Kept** is outside every count, retention never removes it,
+and it cannot be deleted until you choose **Stop keeping**. Only the archive on this host is
+kept: [off-host copies](remote-backups.md) follow their own counts.
+
+Snapshots taken before a restore, import, or update have their own
 limit, equal to the consistent count. A snapshot an automatic setup links (see
 [Recover a saved setup](#recover-a-saved-setup)) is kept outside these counts until the setup
 is removed. Older backups are deleted after the next backup that writes a new archive, or the

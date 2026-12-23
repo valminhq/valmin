@@ -47,7 +47,8 @@ every server gets its own copy.
 - Import a world from a single-player game or another server, restore one of the
   game's own rolling saves, or reset a world.
 - Make consistent or best-effort backups, on demand, on every restart or on a
-  schedule, with separate retention for each kind.
+  schedule, with separate retention for each kind. One a day and one a week are kept for longer,
+  and any backup you pick for as long as you want.
 - See on each backup whether the world inside was checked for damage. The last backup that
   passed is kept however many damaged ones follow.
 - Restore, download and delete backups, and copy them off the host over WebDAV or

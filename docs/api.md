@@ -539,7 +539,8 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
 | `GET`    | `/backups/orphaned`                       | World archives left by deleted servers; administrators only.          |
-| `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an unlinked archive.                                           |
+| `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an archive that is neither linked nor kept.                    |
+| `PATCH`  | `/instances/{id}/backups/{bid}`           | Keep the archive or stop keeping it, `{"kept": true}`; needs `backups.restore`. |
 | `POST`   | `/instances/{id}/backups/{bid}/restore`   | Restore a backup, stopping a running server if asked; returns a job.  |
 | `POST`   | `/instances/{id}/backups/{bid}/acknowledge` | Clear the archive's world check findings; needs `backups.restore`.  |
 | `GET`    | `/instances/{id}/setups`                  | Saved setups for the server.                                          |
@@ -1514,7 +1515,7 @@ is marked as pending a restart.
 | `status_show_join`, `status_show_modpack`                                               | `instance.settings`                     |
 | `join_host`                                                                             | `instance.settings`                     |
 | `backup_on_restart`                                                                     | `instance.settings`                     |
-| `backup_keep_cold`, `backup_keep_hot`                                                   | `backups.restore`                       |
+| `backup_keep_cold`, `backup_keep_hot`, `backup_keep_daily`, `backup_keep_weekly`        | `backups.restore`                       |
 | `remote_backup_enabled`, `remote_keep_cold`, `remote_keep_hot`, `remote_keep_snapshots` | `backups.restore`                       |
 | `auto_stop_minutes`                                                                     | `instance.settings` and `instance.stop` |
 | `watchdog` set to `off` or `alert`                                                      | `instance.settings`                     |
@@ -1525,7 +1526,9 @@ is marked as pending a restart.
 | `extra_args`                                                                            | `instance.extra_args`                   |
 
 The status page texts are plain text of at most 500 characters each. A retention count
-of `0` keeps every archive of that type.
+of `0` keeps every archive of that type. `backup_keep_daily` and `backup_keep_weekly` are for how
+many earlier days and weeks one consistent archive is also kept, 7 and 4 by default; `0` turns
+either off.
 
 ### Mod configuration files
 
@@ -1878,7 +1881,8 @@ inside the archive (`null` when never measured) and `world_attention` is a list 
 were not read, otherwise `passed`. `world_unchecked` says in a few words why they were not read
 and is `null` when they were; it stays set beside findings of an archive that has both.
 `kept_for_setup` is `true` while a saved setup links the archive, which keeps it out of
-retention and makes deleting it `409 invalid_state`; `linked_setups` lists those setups as
+retention and makes deleting it `409 invalid_state`; `kept` is `true` while someone keeps the
+archive with `PATCH`, which does the same; `linked_setups` lists those setups as
 `{id, name}` for a caller with `setups.manage` and is absent otherwise.
 `mods_match_current` is `true` when the archive's world was played with the mods installed now,
 `false` when with other mods, and `null` when it recorded none or the installed mods could not be

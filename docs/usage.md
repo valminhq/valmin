@@ -205,7 +205,8 @@ and starts after it when **Start server after setup** is on. See
 automatically** on, which it is by default, the panel adds a
 [backup schedule](operations.md#schedule-maintenance) as soon as the server exists: every day
 at **Time**, in your time zone, waiting until no players are connected. **Consistent backups
-to keep** sets retention, 7 by default; 0 keeps every backup. **Back up on restarts and
+to keep** sets retention, 7 by default; 0 keeps every backup. One backup a day for a week and one a
+week for four weeks are kept [besides it](operations.md#backup-settings). **Back up on restarts and
 automatic stops** is on by default too and is described under
 [backup settings](operations.md#backup-settings). Change any of these later: the schedule under
 **Maintenance**, the rest under **Settings**, **Backups**. Turn **Back up automatically** off to create the server with
@@ -1632,7 +1633,7 @@ On each server, a member's grant has a base access and optional extra capabiliti
 | `mods.manage`          | Install, update and remove mods (third-party code), and roll mods and configs back to a setup.    |
 | `config.edit`          | Change mod settings, see the credentials they hold, and share or compare the server's setup.      |
 | `config.raw`           | Write mod configuration files as raw text, and everything `config.edit` allows.                   |
-| `backups.restore`      | Replace the live world from a backup, delete backups, and set how many are kept.                  |
+| `backups.restore`      | Replace the live world from a backup, delete or keep backups, and set how many are kept.          |
 | `world.import`         | Upload a world and replace the live one.                                                          |
 | `instance.settings`    | Change the server name, password, discovery, crossplay and world rules.                           |
 | `notifications.manage` | Add this server's own channels and choose what the panel posts about it, also to shared channels. |

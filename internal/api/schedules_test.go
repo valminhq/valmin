@@ -155,7 +155,12 @@ func TestATickOnAnInstanceInErrorRecordsASkip(t *testing.T) {
 func TestPruneAppliesRetentionAndIsIdempotent(t *testing.T) {
 	t.Parallel()
 	rt, db, root, admin, _ := backupsWorld(t)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 2 WHERE id = ?`, seededInstanceID)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 2 WHERE id = ?`,
+		seededInstanceID,
+	)
 	base := time.Now().UTC().Add(-time.Hour)
 	for i, id := range []string{"b-1", "b-2", "b-3", "b-4"} {
 		seedArchive(t, db, root, id, store.TriggerManual, true, base.Add(time.Duration(i)*time.Minute))

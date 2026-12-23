@@ -49,6 +49,10 @@ type Instance struct {
 	// (02 §4.4 step 7, B12). 0 keeps everything in that class.
 	BackupKeepCold int `json:"backup_keep_cold"`
 	BackupKeepHot  int `json:"backup_keep_hot"`
+	// BackupKeepDaily and BackupKeepWeekly are for how many earlier days and weeks retention also
+	// keeps one consistent archive. 0 turns either off.
+	BackupKeepDaily  int `json:"backup_keep_daily"`
+	BackupKeepWeekly int `json:"backup_keep_weekly"`
 	// BackupOnRestart takes a cold archive after the stop of a restart, of an auto-stop and of a
 	// scheduled stop. The name is the column's; a stop a person makes by hand never archives.
 	BackupOnRestart     bool `json:"backup_on_restart"`
@@ -109,7 +113,7 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
 	restart_required,
 	(pending_restart OR EXISTS (SELECT 1 FROM queued_mod_installs q WHERE q.instance_id = instances.id)),
 	mem_limit_mb, cpu_limit, game_build_id, game_branch, game_backups,
-	backup_keep_cold, backup_keep_hot, backup_on_restart, remote_backup_enabled,
+	backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly, backup_on_restart, remote_backup_enabled,
  remote_keep_cold, remote_keep_hot, remote_keep_snapshots, status_published,
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
 	setup_versions_kept, setup_worlds_kept, test_of,
@@ -148,6 +152,8 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.GameBackups,
 		&inst.BackupKeepCold,
 		&inst.BackupKeepHot,
+		&inst.BackupKeepDaily,
+		&inst.BackupKeepWeekly,
 		&inst.BackupOnRestart,
 		&inst.RemoteBackupEnabled, &inst.RemoteKeepCold, &inst.RemoteKeepHot, &inst.RemoteKeepSnapshots,
 		&inst.StatusPublished,
@@ -549,6 +555,21 @@ func updateInstanceBackupPolicy(ctx context.Context, ex execer, id string, polic
 	}
 	if n == 0 {
 		return ErrInstanceNotFound
+	}
+	return nil
+}
+
+// BackupTiers is for how many earlier days and weeks retention also keeps one consistent archive.
+// It is apart from BackupPolicy, which saved setups and share codes carry.
+type BackupTiers struct {
+	Daily, Weekly int
+}
+
+func updateInstanceBackupTiers(ctx context.Context, ex execer, id string, tiers BackupTiers) error {
+	if _, err := ex.ExecContext(ctx, `
+		UPDATE instances SET backup_keep_daily = ?, backup_keep_weekly = ?, updated_at = ? WHERE id = ?`,
+		tiers.Daily, tiers.Weekly, Now(), id); err != nil {
+		return fmt.Errorf("update backup tiers for instance %s: %w", id, err)
 	}
 	return nil
 }
@@ -1039,7 +1060,8 @@ func TxCreateCloneInstance(
 			public, crossplay, crossplay_instance_id, preset, modifiers, extra_args,
 			modded, bepinex_version, restart_required, mem_limit_mb, cpu_limit, game_build_id,
 			game_branch, game_branch_password, game_backups, auto_stop_minutes, watchdog, join_host,
-			backup_keep_cold, backup_keep_hot, backup_on_restart, setup_before_update,
+			backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly,
+			backup_on_restart, setup_before_update,
 			setup_versions_kept, setup_worlds_kept, test_of, test_scheduled,
 			created_at, updated_at
 		)
@@ -1049,7 +1071,8 @@ func TxCreateCloneInstance(
 			game_branch, ?, game_backups,
 			CASE WHEN ? THEN ? ELSE auto_stop_minutes END,
 			CASE WHEN ? THEN 'off' ELSE watchdog END, join_host,
-			backup_keep_cold, backup_keep_hot, CASE WHEN ? THEN FALSE ELSE backup_on_restart END,
+			backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly,
+			CASE WHEN ? THEN FALSE ELSE backup_on_restart END,
 			CASE WHEN ? THEN 'off' ELSE setup_before_update END,
 			setup_versions_kept, setup_worlds_kept,
 			CASE WHEN ? THEN id END, ?, ?, ?
@@ -1277,6 +1300,7 @@ type StatusText struct {
 type InstanceUpdate struct {
 	Launch          *InstanceLaunch
 	Backup          *BackupPolicy
+	BackupTiers     *BackupTiers
 	AutoStopMinutes *int
 	Watchdog        *string
 	// SetupBeforeUpdate is "full", "light" or "off".
@@ -1318,6 +1342,9 @@ func (u *InstanceUpdate) writes(ctx context.Context, ex execer, id string) []fun
 	}
 	if u.Backup != nil {
 		out = append(out, func() error { return updateInstanceBackupPolicy(ctx, ex, id, *u.Backup) })
+	}
+	if u.BackupTiers != nil {
+		out = append(out, func() error { return updateInstanceBackupTiers(ctx, ex, id, *u.BackupTiers) })
 	}
 	if u.AutoStopMinutes != nil {
 		out = append(out, func() error { return updateInstanceAutoStop(ctx, ex, id, *u.AutoStopMinutes) })

@@ -327,7 +327,11 @@ func TestABackupOfAnUnchangedWorldKeepsTheOneHoldingIt(t *testing.T) {
 	t.Parallel()
 	w := newBackupWorld(t, "stopped")
 	rt, db, admin := w.rt, w.db, w.admin
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 1 WHERE id = 'inst-a'`)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1 WHERE id = 'inst-a'`,
+	)
 	first := takeBackup(t, rt, admin)
 
 	final := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID)
@@ -389,7 +393,11 @@ func TestBackupPrunesToTheColdRetentionCount(t *testing.T) {
 	t.Parallel()
 	w := newBackupWorld(t, "stopped")
 	rt, db, admin := w.rt, w.db, w.admin
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 2, backup_keep_hot = 1 WHERE id = 'inst-a'`)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 2, backup_keep_hot = 1 WHERE id = 'inst-a'`,
+	)
 
 	for i := range 4 {
 		playWorld(t, db, strconv.Itoa(i))
@@ -410,7 +418,12 @@ func TestBackupPrunesToTheColdRetentionCount(t *testing.T) {
 func TestPruneSelectionDoesNotDeleteBeforeTheCatalogueCommit(t *testing.T) {
 	t.Parallel()
 	rt, db, root, _, _ := backupsWorld(t)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 1 WHERE id = ?`, seededInstanceID)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1 WHERE id = ?`,
+		seededInstanceID,
+	)
 	oldPath := seedArchive(
 		t, db, root, "b-old", store.TriggerManual, true, time.Now().UTC().Add(-time.Hour),
 	)
@@ -441,7 +454,12 @@ func TestPruneSelectionDoesNotDeleteBeforeTheCatalogueCommit(t *testing.T) {
 func TestPruneCountsSafetySnapshotsApartFromBackups(t *testing.T) {
 	t.Parallel()
 	rt, db, root, admin, _ := backupsWorld(t)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 2 WHERE id = ?`, seededInstanceID)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 2 WHERE id = ?`,
+		seededInstanceID,
+	)
 	now := time.Now().UTC()
 	for i, a := range []struct{ id, trigger string }{
 		{"b-new", store.TriggerScheduled},
@@ -485,7 +503,12 @@ func TestPruneCountsSafetySnapshotsApartFromBackups(t *testing.T) {
 func TestPruneRanksAKeptBackupByWhenItWasLastCurrent(t *testing.T) {
 	t.Parallel()
 	_, db, root, _, _ := backupsWorld(t)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 2 WHERE id = ?`, seededInstanceID)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 2 WHERE id = ?`,
+		seededInstanceID,
+	)
 	now := time.Now().UTC()
 	seedArchive(t, db, root, "b-restored", store.TriggerManual, true, now.Add(-3*time.Hour))
 	seedArchive(t, db, root, "b-older", store.TriggerManual, true, now.Add(-2*time.Hour))
@@ -508,7 +531,12 @@ func TestPruneRanksAKeptBackupByWhenItWasLastCurrent(t *testing.T) {
 func TestPruneExcludesSavedSetupBackup(t *testing.T) {
 	t.Parallel()
 	rt, db, root, admin, _ := backupsWorld(t)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 1 WHERE id = ?`, seededInstanceID)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1 WHERE id = ?`,
+		seededInstanceID,
+	)
 	now := time.Now().UTC()
 	pinnedPath := seedArchive(t, db, root, "b-pinned", store.TriggerManual, true, now)
 	seedArchive(t, db, root, "b-kept", store.TriggerManual, true, now.Add(-time.Hour))
@@ -748,7 +776,11 @@ func TestBackupFlagsAShrunkWorldAndKeepsTheLastOneThatPassed(t *testing.T) {
 	t.Parallel()
 	w := newBackupWorld(t, "stopped")
 	rt, db, admin := w.rt, w.db, w.admin
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 1 WHERE id = 'inst-a'`)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1 WHERE id = 'inst-a'`,
+	)
 	backup := func() {
 		t.Helper()
 		stub := postBackup(t, rt, admin, "")
@@ -810,8 +842,12 @@ func TestBackupFlagsAShrunkWorldAndKeepsTheLastOneThatPassed(t *testing.T) {
 func TestListBackupsNamesWhatTheNextBackupRemoves(t *testing.T) {
 	t.Parallel()
 	rt, db, root, admin, _ := backupsWorld(t)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 2, backup_keep_hot = 0 WHERE id = ?`,
-		seededInstanceID)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 2, backup_keep_hot = 0 WHERE id = ?`,
+		seededInstanceID,
+	)
 	now := time.Now().UTC()
 	for i, a := range []struct {
 		id         string
@@ -1008,7 +1044,12 @@ func TestListBackupsExpectsAnUncheckedBackupToRemoveNoCheckedOne(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rt, db, root, admin, _ := backupsWorld(t)
-			seed(t, db, `UPDATE instances SET backup_keep_cold = 1, backup_keep_hot = 1 WHERE id = ?`, seededInstanceID)
+			seed(
+				t,
+				db,
+				`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1, backup_keep_hot = 1 WHERE id = ?`,
+				seededInstanceID,
+			)
 			now := time.Now().UTC()
 			seedArchive(t, db, root, "s-new", store.TriggerPreUpdate, true, now)
 			seedArchive(t, db, root, "other", store.TriggerManual, !tc.consistent, now.Add(-time.Hour))
@@ -1037,5 +1078,89 @@ func TestListBackupsExpectsAnUncheckedBackupToRemoveNoCheckedOne(t *testing.T) {
 				t.Errorf("the next backup is said to remove %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestAKeptBackupOutlastsRetentionAndDeletion asserts a kept backup uses no slot of the count, is
+// not announced for removal, survives the next backup and cannot be deleted until it is no longer
+// kept, and that each change is in the audit log.
+func TestAKeptBackupOutlastsRetentionAndDeletion(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	rt, db, admin := w.rt, w.db, w.admin
+	seed(t, db, `UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1`)
+	kept := takeBackup(t, rt, admin)
+	send := func(method, body string) int {
+		t.Helper()
+		return as(rt, admin, httptest.NewRequest(method, backupsPath+"/"+kept, strings.NewReader(body))).Code
+	}
+
+	for body, want := range map[string]int{`{}`: 422, `{"kept":"yes"}`: 400, `{"kept":true}`: 204} {
+		if got := send(http.MethodPatch, body); got != want {
+			t.Fatalf("PATCH %s = %d, want %d", body, got, want)
+		}
+	}
+	for _, save := range []string{"second", "third"} {
+		playWorld(t, db, save)
+		if job := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID); job.Status != "succeeded" {
+			t.Fatalf("backup job = %+v", job)
+		}
+	}
+	items := listBackupsAs(t, rt, admin, "").Items
+	if len(items) != 2 || items[1]["id"] != kept || items[1]["kept"] != true || items[1]["prunes_next"] != false {
+		t.Fatalf("catalogue = %v, want the newest and %s, kept", items, kept)
+	}
+	if got := send(http.MethodDelete, ""); got != http.StatusConflict {
+		t.Fatalf("DELETE of a kept backup = %d, want 409", got)
+	}
+	if files := archiveFiles(t, rt); len(files) != 2 {
+		t.Errorf("backups/ holds %v, want both archives", files)
+	}
+
+	if got := send(http.MethodPatch, `{"kept":false}`); got != http.StatusNoContent {
+		t.Fatalf("PATCH to stop keeping = %d, want 204", got)
+	}
+	if got := send(http.MethodDelete, ""); got != http.StatusNoContent {
+		t.Errorf("DELETE once no longer kept = %d, want 204", got)
+	}
+	rows := auditRecordsFor(t, db, "instances.backups.keep")
+	if len(rows) != 2 {
+		t.Errorf("audit rows = %d, want one for each change", len(rows))
+	}
+}
+
+// TestRetentionKeepsYesterdaysBackup asserts a backup job and the list's announcement both count
+// the backup being made as today's, so it uses no daily slot and yesterday's stays.
+func TestRetentionKeepsYesterdaysBackup(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET backup_keep_daily = 1, backup_keep_weekly = 0, backup_keep_cold = 1`)
+	root := w.rt.instances.Cfg.Data.Root
+	now := time.Now().UTC()
+	seedArchive(t, w.db, root, "today", store.TriggerManual, true, now)
+	seedArchive(t, w.db, root, "yesterday", store.TriggerManual, true, now.AddDate(0, 0, -1))
+	seedArchive(t, w.db, root, "before", store.TriggerManual, true, now.AddDate(0, 0, -2))
+
+	t.Cleanup(func() {
+		if t.Failed() && time.Now().UTC().YearDay() != now.YearDay() {
+			t.Log("midnight UTC passed during the test, which makes today's backup yesterday's")
+		}
+	})
+
+	var page struct {
+		Removed []struct {
+			ID string `json:"id"`
+		} `json:"removed_by_next_consistent"`
+	}
+	decodeInto(t, as(w.rt, w.admin, httptest.NewRequest(http.MethodGet, backupsPath, http.NoBody)), &page)
+	if len(page.Removed) != 2 || page.Removed[0].ID != "today" || page.Removed[1].ID != "before" {
+		t.Errorf("the next backup is said to remove %v, want today and before", page.Removed)
+	}
+	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != "succeeded" {
+		t.Fatalf("backup job = %+v", job)
+	}
+	items := listBackupsAs(t, w.rt, w.admin, "").Items
+	if len(items) != 2 || items[1]["id"] != "yesterday" {
+		t.Errorf("catalogue = %v, want the new backup and yesterday's", items)
 	}
 }

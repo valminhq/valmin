@@ -139,6 +139,7 @@
         "world_check": "x",
         "world_unchecked": "x",
         "kept_for_setup": true,
+        "kept": true,
         "linked_setups": [
           {
             "id": "x",
@@ -170,6 +171,7 @@
         "world_check": "passed",
         "world_unchecked": null,
         "kept_for_setup": false,
+        "kept": false,
         "mods_match_current": null
       }
     },
@@ -539,6 +541,8 @@
         "game_backups": 1,
         "backup_keep_cold": 1,
         "backup_keep_hot": 1,
+        "backup_keep_daily": 1,
+        "backup_keep_weekly": 1,
         "backup_on_restart": true,
         "remote_backup_enabled": true,
         "remote_keep_cold": 1,
@@ -582,6 +586,8 @@
         "game_backups": 0,
         "backup_keep_cold": 0,
         "backup_keep_hot": 0,
+        "backup_keep_daily": 0,
+        "backup_keep_weekly": 0,
         "backup_on_restart": false,
         "remote_backup_enabled": false,
         "remote_keep_cold": 0,

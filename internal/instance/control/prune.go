@@ -86,8 +86,8 @@ func (h *Pruner) Run(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		Status: jobs.StatusSucceeded,
 		OnFinish: func(ctx context.Context, tx *sql.Tx) error {
 			for _, p := range all {
-				for _, a := range p.archives {
-					if err := pruneBackupRow(ctx, tx, p.instanceID, a); err != nil {
+				for i := range p.archives {
+					if err := pruneBackupRow(ctx, tx, p.instanceID, &p.archives[i]); err != nil {
 						return err
 					}
 				}
@@ -113,7 +113,10 @@ func (h *Pruner) Select(
 		return nil, err
 	}
 	if fresh != nil {
-		catalogue = append([]backup.Entry{pruneEntry(fresh)}, catalogue...)
+		entry := pruneEntry(fresh)
+		// The catalogue stamps the archive only when it records it.
+		entry.At = time.Now()
+		catalogue = append([]backup.Entry{entry}, catalogue...)
 	}
 	return backup.Prune(catalogue, policyOf(inst)), nil
 }
@@ -135,7 +138,9 @@ func (h *Pruner) Preview(ctx context.Context, inst *store.Instance) (*Retention,
 	}
 	policy := policyOf(inst)
 	after := func(consistent bool) []backup.Entry {
-		next := backup.Entry{Consistent: consistent, Unchecked: newestUnchecked(catalogue, consistent)}
+		next := backup.Entry{
+			Consistent: consistent, Unchecked: newestUnchecked(catalogue, consistent), At: time.Now(),
+		}
 		return backup.Prune(append([]backup.Entry{next}, catalogue...), policy)
 	}
 	return &Retention{
@@ -158,15 +163,17 @@ func newestUnchecked(catalogue []backup.Entry, consistent bool) bool {
 
 // policyOf is the retention policy stored on inst.
 func policyOf(inst *store.Instance) backup.Policy {
-	return backup.Policy{KeepCold: inst.BackupKeepCold, KeepHot: inst.BackupKeepHot}
+	return backup.Policy{
+		KeepCold: inst.BackupKeepCold, KeepHot: inst.BackupKeepHot,
+		KeepDaily: inst.BackupKeepDaily, KeepWeekly: inst.BackupKeepWeekly,
+	}
 }
 
 // catalogue is every archive of inst as retention judges it, freshest first, so a backup a later
-// archive found still current ranks as recent; those linked to a saved setup or protected by a
-// remote copy are marked pinned.
+// archive found still current ranks as recent; those the operator keeps, linked to a saved setup or
+// protected by a remote copy are marked pinned.
 func (h *Pruner) catalogue(ctx context.Context, inst *store.Instance) ([]backup.Entry, error) {
 	entries := make([]backup.Entry, 0, pruneScanLimit)
-	fresh := map[string]time.Time{}
 	var beforeCreatedAt, beforeID string
 	for {
 		rows, err := h.DB.ListBackups(ctx, inst.ID, beforeCreatedAt, beforeID, pruneScanLimit)
@@ -183,9 +190,8 @@ func (h *Pruner) catalogue(ctx context.Context, inst *store.Instance) ([]backup.
 			if err != nil {
 				return nil, fmt.Errorf("check remote protection: %w", err)
 			}
-			entry.Pinned = pinned || protected
+			entry.Pinned = entry.Pinned || pinned || protected
 			entries = append(entries, entry)
-			fresh[entry.ID] = rows[i].FreshAt()
 		}
 		if len(rows) < pruneScanLimit {
 			break
@@ -193,13 +199,14 @@ func (h *Pruner) catalogue(ctx context.Context, inst *store.Instance) ([]backup.
 		last := rows[len(rows)-1]
 		beforeCreatedAt, beforeID = store.FormatTime(last.CreatedAt), last.ID
 	}
-	slices.SortStableFunc(entries, func(a, b backup.Entry) int { return fresh[b.ID].Compare(fresh[a.ID]) })
+	slices.SortStableFunc(entries, func(a, b backup.Entry) int { return b.At.Compare(a.At) })
 	return entries, nil
 }
 
+// pruneEntry is b as retention judges it, apart from what protects it outside its own row.
 func pruneEntry(b *store.Backup) backup.Entry {
 	e := backup.Entry{
-		ID: b.ID, Path: b.Path, Consistent: b.Consistent,
+		ID: b.ID, Path: b.Path, Consistent: b.Consistent, Pinned: b.Kept, At: b.FreshAt(),
 		Snapshot: store.SnapshotTrigger(b.Trigger),
 		Flagged:  len(b.WorldAttention) > 0, Unchecked: b.WorldUnchecked != "",
 	}
@@ -215,7 +222,8 @@ func (h *Pruner) Cleanup(instanceID string, entries []backup.Entry) func(context
 		return nil
 	}
 	return func(ctx context.Context) {
-		for _, entry := range entries {
+		for i := range entries {
+			entry := &entries[i]
 			remaining, err := h.DB.BackupByID(ctx, instanceID, entry.ID)
 			if err != nil || remaining != nil {
 				continue
@@ -231,8 +239,9 @@ func (h *Pruner) Cleanup(instanceID string, entries []backup.Entry) func(context
 }
 
 // pruneBackupRow removes one archive retention selected, leaving it when a remote copy protects
-// it or a backup job, which holds only its instance's lock, has since kept it.
-func pruneBackupRow(ctx context.Context, tx *sql.Tx, instanceID string, a backup.Entry) error {
+// it, the operator has kept it since, or a backup job, which holds only its instance's lock, has
+// since kept it in place of a new one.
+func pruneBackupRow(ctx context.Context, tx *sql.Tx, instanceID string, a *backup.Entry) error {
 	if err := store.TxPruneBackup(ctx, tx, instanceID, a.ID, a.Confirmed); err != nil &&
 		!errors.Is(err, store.ErrBackupProtected) {
 		return fmt.Errorf("prune archive %s: %w", a.ID, err)

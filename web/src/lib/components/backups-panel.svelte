@@ -37,6 +37,8 @@
 	import Upload from '@lucide/svelte/icons/upload';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
@@ -270,6 +272,25 @@
 		}
 	}
 
+	let keeping = $state<string | null>(null);
+	/** Keeps an archive or stops keeping it, then re-reads the catalogue: the change moves what
+	 * retention removes next. With older pages open only the row changes, since a re-read shows the
+	 * first page alone and could drop it. */
+	async function keep(archive: Backup) {
+		keeping = archive.id;
+		failure = null;
+		try {
+			const kept = !archive.kept;
+			await backups.keep(instance.id, archive.id, kept);
+			if (firstOlder === null) await load(instance.id);
+			else list = list.map((b) => (b.id === archive.id ? { ...b, kept, prunes_next: false } : b));
+		} catch (err) {
+			failure = err;
+		} finally {
+			keeping = null;
+		}
+	}
+
 	function askRestore(archive: Backup) {
 		restoring = archive;
 		restoreStops = stopsFirst;
@@ -451,6 +472,12 @@
 							A backup kept with a version can be deleted once no version in Mod history keeps it.
 						</p>
 					{/if}
+					{#if canRestore && list.some((archive) => archive.kept)}
+						<p id="backups-pinned-note" class="text-sm text-muted-foreground">
+							A backup marked Kept stays on this host until you stop keeping it. Then it can be
+							deleted. Remote copies follow their own limits.
+						</p>
+					{/if}
 					<!-- Scrolls inside a capped height, with the column headers kept in view. -->
 					<div
 						class="grid gap-2 md:max-h-[36rem] md:grid-cols-[minmax(0,1.3fr)_8.5rem_minmax(0,1.6fr)_5.5rem] md:gap-0 md:overflow-y-auto lg:grid-cols-[11rem_8.5rem_minmax(8rem,1fr)_5.5rem_auto]"
@@ -518,6 +545,9 @@
 											     something is the wrong shape for world data. -->
 											<Badge variant="destructive">Pending deletion</Badge>
 											<span class="text-xs text-muted-foreground">removed at the next prune</span>
+										{/if}
+										{#if archive.kept}
+											<Badge variant="outline">Kept</Badge>
 										{/if}
 										{#if archive.kept_for_setup}
 											{@const linked = archive.linked_setups ?? []}
@@ -618,9 +648,23 @@
 											<Button
 												variant="ghost"
 												size="icon-sm"
+												disabled={keeping !== null}
+												aria-label="{archive.kept ? 'Stop keeping' : 'Keep'} {name}"
+												title={archive.kept ? 'Stop keeping' : 'Keep'}
+												onclick={() => keep(archive)}
+											>
+												{#if archive.kept}<PinOff />{:else}<Pin />{/if}
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
 												class="hover:text-destructive focus-visible:text-destructive"
-												disabled={jobRunning || rolling || archive.kept_for_setup}
-												aria-describedby={archive.kept_for_setup ? 'backups-kept-note' : undefined}
+												disabled={jobRunning || rolling || archive.kept || archive.kept_for_setup}
+												aria-describedby={archive.kept_for_setup
+													? 'backups-kept-note'
+													: archive.kept
+														? 'backups-pinned-note'
+														: undefined}
 												aria-label="Delete {name}"
 												title="Delete"
 												onclick={() => askDelete(archive)}

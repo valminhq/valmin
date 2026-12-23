@@ -49,6 +49,8 @@ type backupView struct {
 	// KeptForSetup is true while a saved setup links the archive, which keeps it out of
 	// retention and blocks deleting it.
 	KeptForSetup bool `json:"kept_for_setup"`
+	// Kept is true while the operator keeps the archive, which does the same.
+	Kept bool `json:"kept"`
 	// LinkedSetups names those setups, for a caller who may manage setups; omitted otherwise.
 	LinkedSetups []setupLinkView `json:"linked_setups,omitempty"`
 	// ModsMatchCurrent reports whether the archive was taken under the mods installed now, null
@@ -79,12 +81,17 @@ type backupList struct {
 	RemovedByNextBestEffort []backupRemoval `json:"removed_by_next_best_effort"`
 }
 
+// auditBackup is the audit detail key naming the backup an entry is about.
+const auditBackup = "backup_id"
+
+// toBackupView renders b, apart from what is read outside its own row.
 func toBackupView(b *store.Backup) backupView {
 	v := backupView{
 		ID: b.ID, InstanceID: b.InstanceID, SizeBytes: b.SizeBytes, SHA256: b.SHA256,
 		WorldName: b.WorldName, Trigger: b.Trigger, Consistent: b.Consistent,
 		CreatedAt: b.CreatedAt, ConfirmedAt: b.ConfirmedAt, Filename: filepath.Base(b.Path),
 		WorldBytes: b.WorldBytes, WorldAttention: b.WorldAttention, WorldCheck: b.WorldCheck(),
+		Kept: b.Kept,
 	}
 	if b.WorldUnchecked != "" {
 		v.WorldUnchecked = &b.WorldUnchecked
@@ -338,11 +345,16 @@ func (h *Instances) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	// unlinked only after the commit, so a slow disk never holds the panel's one writer.
 	err := h.DB.DeleteBackupUnpinned(r.Context(), id, b.ID, &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsDelete,
-		Detail: store.AuditDetail(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]string{auditBackup: b.ID}), IP: clientIP(r.Context()),
 	})
 	if errors.Is(err, store.ErrBackupPinned) {
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
 			"A mod history version keeps this backup. Delete that version before deleting the backup."))
+		return
+	}
+	if errors.Is(err, store.ErrBackupKept) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
+			"This backup is marked to be kept. Stop keeping it before deleting it."))
 		return
 	}
 	if err != nil {
@@ -352,6 +364,52 @@ func (h *Instances) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	if err := os.Remove(b.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.ErrorContext(r.Context(), "remove deleted backup archive; the file is left on disk",
 			slog.String("instance_id", id), slog.String("backup_id", b.ID), slog.Any("error", err))
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// patchBackup is PATCH /instances/{id}/backups/{bid}, which sets whether the archive is kept.
+// Gated on backups.restore, since it decides what retention and a member may delete.
+func (h *Instances) patchBackup(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.BackupsRestore, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	var body struct {
+		Kept *bool `json:"kept"`
+	}
+	if err := Decode(r, &body); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if body.Kept == nil {
+		writeFieldError(w, r, "kept", apierr.FieldRequired, "Say whether to keep this backup.")
+		return
+	}
+	b, ok := h.mustLoadBackup(w, r, id)
+	if !ok {
+		return
+	}
+	found, err := h.DB.SetBackupKept(r.Context(), id, b.ID, *body.Kept, &store.AuditEntry{
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsKeep,
+		Detail: store.AuditDetail(map[string]any{auditBackup: b.ID, "kept": *body.Kept}), IP: clientIP(r.Context()),
+	})
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	if !found {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -379,7 +437,7 @@ func (h *Instances) acknowledgeWorld(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := h.DB.AcknowledgeWorld(r.Context(), id, b.ID, &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsAcknowledgeWorld,
-		Detail: store.AuditDetail(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]string{auditBackup: b.ID}), IP: clientIP(r.Context()),
 	})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

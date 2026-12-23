@@ -76,6 +76,7 @@ export const LABELS = {
 	'instances.backups.remote_retry': 'Remote upload retried',
 	'instances.backups.remote_cancel': 'Remote upload cancelled',
 	'instances.backups.acknowledge_world': 'Backup warning acknowledged',
+	'instances.backups.keep': 'Backup kept or released',
 	'instances.acknowledge': 'Error state cleared',
 	'instances.worlds.import_backup': "World imported from a server's backup",
 	'instances.world_tools.run': 'World tool run',
@@ -416,6 +417,8 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 	'instances.backups.remote_retry': (_, __, on) => `retried a remote upload${on}`,
 	'instances.backups.remote_cancel': (_, __, on) => `cancelled a remote upload${on}`,
 	'instances.backups.acknowledge_world': (_, __, on) => `acknowledged the warning on a backup${on}`,
+	'instances.backups.keep': (d, _, on) =>
+		d.kept === false ? `stopped keeping a backup${on}` : `marked a backup${on} to be kept`,
 	'instances.acknowledge': (_, s) => `cleared the error state of ${s || 'a server'}`,
 	'instances.worlds.import_backup': (d, _, on) =>
 		`imported world ${text(d.world) || '(unnamed)'} from a server's backup${on}`,

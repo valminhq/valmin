@@ -91,6 +91,8 @@
 		cpu_limit: [actions.limits],
 		backup_keep_cold: [actions.backupsRestore],
 		backup_keep_hot: [actions.backupsRestore],
+		backup_keep_daily: [actions.backupsRestore],
+		backup_keep_weekly: [actions.backupsRestore],
 		remote_backup_enabled: [actions.backupsRestore],
 		remote_keep_cold: [actions.backupsRestore],
 		remote_keep_hot: [actions.backupsRestore],
@@ -506,6 +508,40 @@
 						{@render more(
 							'Older backups are deleted after the next backup or scheduled cleanup; 0 keeps all of that type.',
 							'Snapshots taken before a restore, import or update are kept apart, up to the same number as consistent backups. A backup kept with a mod history version stays until that version is deleted.'
+						)}
+						<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+							<Field id="keep-daily" label="Days to keep" error={problem('backup_keep_daily')}>
+								{#snippet children(field)}
+									<Input
+										id="keep-daily"
+										class="w-24"
+										type="number"
+										min="0"
+										step="1"
+										disabled={!may('backup_keep_daily')}
+										bind:value={form.keepDaily}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+							<Field id="keep-weekly" label="Weeks to keep" error={problem('backup_keep_weekly')}>
+								{#snippet children(field)}
+									<Input
+										id="keep-weekly"
+										class="w-24"
+										type="number"
+										min="0"
+										step="1"
+										disabled={!may('backup_keep_weekly')}
+										bind:value={form.keepWeekly}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+						</div>
+						{@render more(
+							'Besides those counts, the newest consistent backup of each of this many earlier days and weeks is kept; 0 turns either off.',
+							'Only days and weeks that have a backup count, by UTC. A backup that needs a look never stands for one.'
 						)}
 						{@render toggle(
 							'backup_on_restart',

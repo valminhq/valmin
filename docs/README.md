@@ -54,6 +54,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Move a world or backup to another server         | [Import a world](usage.md#import-a-world)                                                           |
 | Keep backups off the host                        | [Remote backups](remote-backups.md)                                                                 |
 | Find out when a backup holds a broken world      | [World check](operations.md#world-check)                                                            |
+| Keep one backup, or older ones, for longer       | [Backup settings](operations.md#backup-settings)                                                    |
 | See what happened between two backups            | [Compare two backups](operations.md#compare-two-backups)                                            |
 | Undo a bad mod or config change                  | [Save and restore a setup](usage.md#save-and-restore-a-setup)                                       |
 | Undo a setup restore                             | [Recover a saved setup](operations.md#recover-a-saved-setup)                                        |

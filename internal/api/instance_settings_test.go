@@ -363,6 +363,11 @@ func TestPatchSettingsAuditsExactlyWhatChanged(t *testing.T) {
 			`{"changes":[{"field":"backup_keep_cold","from":2,"to":3}]}`,
 		},
 		{
+			"one retention tier",
+			map[string]any{"backup_keep_daily": 7, "backup_keep_weekly": 0},
+			`{"changes":[{"field":"backup_keep_weekly","from":4,"to":0}]}`,
+		},
+		{
 			"the restart archive",
 			map[string]any{"backup_on_restart": true},
 			`{"changes":[{"field":"backup_on_restart","from":false,"to":true}]}`,
@@ -447,6 +452,8 @@ func TestPatchRefusesNegativeRetentionWithoutLaunchFields(t *testing.T) {
 	}{
 		{"cold count alone", map[string]any{"backup_keep_cold": -1}, "backup_keep_cold"},
 		{"hot count alone", map[string]any{"backup_keep_hot": -3}, "backup_keep_hot"},
+		{"days", map[string]any{"backup_keep_daily": -1}, "backup_keep_daily"},
+		{"weeks", map[string]any{"backup_keep_weekly": -1}, "backup_keep_weekly"},
 		{
 			"beside a valid restart flag",
 			map[string]any{"backup_keep_hot": -1, "backup_on_restart": true},
@@ -570,6 +577,33 @@ func TestAutoStopNeedsTheRightToStop(t *testing.T) {
 	}
 }
 
+// TestPatchSetsOneRetentionTierAndKeepsTheOther asserts each of the days and the weeks to keep is
+// stored as sent and leaves the other as it was.
+func TestPatchSetsOneRetentionTierAndKeepsTheOther(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	for _, step := range []struct {
+		body          map[string]any
+		daily, weekly int
+	}{
+		{map[string]any{}, 7, 4},
+		{map[string]any{"backup_keep_daily": 3}, 3, 4},
+		{map[string]any{"backup_keep_weekly": 9}, 3, 9},
+	} {
+		if rec := patchInstance(t, rt, admin, step.body); rec.Code != http.StatusOK {
+			t.Fatalf("patch %v = %d, want 200 (%s)", step.body, rec.Code, rec.Body)
+		}
+		inst, err := db.InstanceByID(t.Context(), "inst-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inst.BackupKeepDaily != step.daily || inst.BackupKeepWeekly != step.weekly {
+			t.Errorf("after %v: %d days and %d weeks, want %d and %d",
+				step.body, inst.BackupKeepDaily, inst.BackupKeepWeekly, step.daily, step.weekly)
+		}
+	}
+}
+
 // TestRetentionNeedsTheRightToDeleteBackups asserts that the local and remote retention counts,
 // and turning off remote uploads, need backups.restore rather than instance.settings.
 func TestRetentionNeedsTheRightToDeleteBackups(t *testing.T) {
@@ -598,6 +632,19 @@ func TestRetentionNeedsTheRightToDeleteBackups(t *testing.T) {
 			map[string]any{"remote_backup_enabled": false},
 			http.StatusForbidden,
 		},
+		{
+			"days with settings",
+			[]string{"instance.settings"},
+			map[string]any{"backup_keep_daily": 0},
+			http.StatusForbidden,
+		},
+		{
+			"weeks with settings",
+			[]string{"instance.settings"},
+			map[string]any{"backup_keep_weekly": 0},
+			http.StatusForbidden,
+		},
+		{"days with restore", []string{"backups.restore"}, map[string]any{"backup_keep_daily": 0}, http.StatusOK},
 		{"local count with restore", []string{"backups.restore"}, map[string]any{"backup_keep_cold": 1}, http.StatusOK},
 		{
 			"restart backup with settings",

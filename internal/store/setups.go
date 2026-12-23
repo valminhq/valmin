@@ -462,19 +462,26 @@ func TxDeleteSetup(ctx context.Context, tx *sql.Tx, instanceID, id string) error
 // ErrBackupPinned is a backup a saved setup still links to.
 var ErrBackupPinned = errors.New("backup is linked to a saved setup")
 
+// ErrBackupKept is a backup the operator keeps.
+var ErrBackupKept = errors.New("backup is kept by the operator")
+
 // DeleteBackupUnpinned removes one backup's catalogue row and records audit, in one
-// transaction that first checks no saved setup links to it. The archive file is the caller's
-// to remove once this returns, outside the transaction.
+// transaction that first checks no saved setup links to it and the operator does not keep it. The
+// archive file is the caller's to remove once this returns, outside the transaction.
 func (db *DB) DeleteBackupUnpinned(ctx context.Context, instanceID, backupID string, audit *AuditEntry) error {
 	return db.inTx(ctx, "delete backup", func(tx *sql.Tx) error {
-		var pinned bool
+		var pinned, kept bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM saved_setups WHERE instance_id = ? AND backup_id = ?)`,
-			instanceID, backupID).Scan(&pinned); err != nil {
-			return fmt.Errorf("check backup %s setup links: %w", backupID, err)
+			SELECT 1 FROM saved_setups WHERE instance_id = ? AND backup_id = ?), EXISTS (
+			SELECT 1 FROM backups WHERE instance_id = ? AND id = ? AND kept)`,
+			instanceID, backupID, instanceID, backupID).Scan(&pinned, &kept); err != nil {
+			return fmt.Errorf("check what keeps backup %s: %w", backupID, err)
 		}
 		if pinned {
 			return ErrBackupPinned
+		}
+		if kept {
+			return ErrBackupKept
 		}
 		if err := TxDeleteBackup(ctx, tx, instanceID, backupID); err != nil {
 			return err

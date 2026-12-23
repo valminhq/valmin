@@ -36,6 +36,8 @@ export interface Backup {
 	/** True while a saved setup links the archive, which keeps it out of retention and blocks
 	 * deleting it. */
 	kept_for_setup: boolean;
+	/** The operator keeps it: retention passes it over and it cannot be deleted. */
+	kept: boolean;
 	/** The setups linking it, sent only to someone who may manage setups. */
 	linked_setups?: { id: string; name: string }[];
 	/** Whether the archive was taken with the mods installed now; null when it recorded none. */
@@ -118,6 +120,9 @@ export const backups = {
 		api.post<Job>(`/instances/${instanceId}/backups/${backupId}/restore`, around),
 	remove: (instanceId: string, backupId: string) =>
 		api.del<void>(`/instances/${instanceId}/backups/${backupId}`),
+	/** Keeps an archive out of retention and deletion, or stops keeping it. */
+	keep: (instanceId: string, backupId: string, kept: boolean) =>
+		api.patch<void>(`/instances/${instanceId}/backups/${backupId}`, { kept }),
 	/** Accepts a flagged archive's world after the operator has checked it. */
 	acknowledge: (instanceId: string, backupId: string) =>
 		api.post<void>(`/instances/${instanceId}/backups/${backupId}/acknowledge`),

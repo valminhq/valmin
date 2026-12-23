@@ -7,6 +7,7 @@
     "instances.backups.acknowledge_world",
     "instances.backups.create",
     "instances.backups.delete",
+    "instances.backups.keep",
     "instances.backups.remote_cancel",
     "instances.backups.remote_copy",
     "instances.backups.remote_retry",

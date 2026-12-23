@@ -270,8 +270,8 @@ func TestTxRecordArchiveRecordsWhenTheHeldBackupIsGone(t *testing.T) {
 }
 
 // TestTxPruneBackupSparesABackupKeptSinceSelection asserts retention leaves an archive a later
-// one found still holding the world after retention read it, and removes one that reads as it
-// did then.
+// one found still holding the world after retention read it, or that the operator has kept since,
+// and removes one that reads as it did then.
 func TestTxPruneBackupSparesABackupKeptSinceSelection(t *testing.T) {
 	t.Parallel()
 	db := open(t)
@@ -280,7 +280,9 @@ func TestTxPruneBackupSparesABackupKeptSinceSelection(t *testing.T) {
 	seedArchive(t, db, "unchanged", TriggerScheduled, 1, 1000)
 	confirmed := FormatTime(worldCheckEpoch.Add(5 * time.Minute))
 	exec(t, db.Writer, `UPDATE backups SET confirmed_at = ? WHERE id = 'unchanged'`, confirmed)
-	read := map[string]string{"kept": "", "unchanged": confirmed}
+	seedArchive(t, db, "chosen", TriggerScheduled, 2, 1000)
+	exec(t, db.Writer, `UPDATE backups SET kept = TRUE WHERE id = 'chosen'`)
+	read := map[string]string{"kept": "", "unchanged": confirmed, "chosen": ""}
 	exec(t, db.Writer, `UPDATE backups SET confirmed_at = ? WHERE id = 'kept'`,
 		FormatTime(worldCheckEpoch.Add(10*time.Minute)))
 
@@ -295,7 +297,7 @@ func TestTxPruneBackupSparesABackupKeptSinceSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]bool{"kept": true, "unchanged": false} {
+	for id, want := range map[string]bool{"kept": true, "unchanged": false, "chosen": true} {
 		b, err := db.BackupByID(t.Context(), "i1", id)
 		if err != nil {
 			t.Fatal(err)
@@ -693,12 +695,13 @@ func TestMigrationSaysWhichOldBackupsWereNotChecked(t *testing.T) {
 	for id, want := range map[string]string{
 		"snapshot": "safety copy", "old": "made without a check", "checked": "",
 	} {
-		b, err := db.BackupByID(t.Context(), "i1", id)
-		if err != nil || b == nil {
-			t.Fatalf("BackupByID(%s) = %+v, %v", id, b, err)
+		var reason string
+		if err := db.Reader.QueryRowContext(t.Context(),
+			`SELECT COALESCE(world_unchecked, '') FROM backups WHERE id = ?`, id).Scan(&reason); err != nil {
+			t.Fatal(err)
 		}
-		if b.WorldUnchecked != want {
-			t.Errorf("backup %s reads unchecked because %q, want %q", id, b.WorldUnchecked, want)
+		if reason != want {
+			t.Errorf("backup %s reads unchecked because %q, want %q", id, reason, want)
 		}
 	}
 }

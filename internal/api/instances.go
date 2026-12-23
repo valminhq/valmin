@@ -139,6 +139,7 @@ func instanceRoutes(rt *routeTable, h *Instances) {
 	rt.Handle("GET /api/v1/instances/{id}/backups", http.HandlerFunc(h.listBackups))
 	rt.Handle("POST /api/v1/instances/{id}/backups", http.HandlerFunc(h.createBackup))
 	rt.Handle("DELETE /api/v1/instances/{id}/backups/{bid}", http.HandlerFunc(h.deleteBackup))
+	rt.Handle("PATCH /api/v1/instances/{id}/backups/{bid}", http.HandlerFunc(h.patchBackup))
 	rt.Handle("POST /api/v1/instances/{id}/backups/{bid}/restore", http.HandlerFunc(h.restoreBackup))
 	rt.Handle("POST /api/v1/instances/{id}/backups/{bid}/acknowledge", http.HandlerFunc(h.acknowledgeWorld))
 	rt.Handle("POST /api/v1/instances/{id}/acknowledge", http.HandlerFunc(h.acknowledge))
@@ -257,6 +258,8 @@ type patchInstanceRequest struct {
 	// they shape no container, so changing one sets no restart_required.
 	BackupKeepCold      *int  `json:"backup_keep_cold"`
 	BackupKeepHot       *int  `json:"backup_keep_hot"`
+	BackupKeepDaily     *int  `json:"backup_keep_daily"`
+	BackupKeepWeekly    *int  `json:"backup_keep_weekly"`
 	BackupOnRestart     *bool `json:"backup_on_restart"`
 	RemoteBackupEnabled *bool `json:"remote_backup_enabled"`
 	RemoteKeepCold      *int  `json:"remote_keep_cold"`
@@ -394,7 +397,8 @@ func (b *patchInstanceRequest) statusPage() bool {
 
 // retention reports whether the body touches how many archives are kept, here or off-host.
 func (b *patchInstanceRequest) retention() bool {
-	return b.BackupKeepCold != nil || b.BackupKeepHot != nil || b.remotePolicy()
+	return b.BackupKeepCold != nil || b.BackupKeepHot != nil || b.BackupKeepDaily != nil ||
+		b.BackupKeepWeekly != nil || b.remotePolicy()
 }
 
 // mergeInstanceLaunch is PATCH semantics (11 §1.1): every field starts from current and only
@@ -463,9 +467,35 @@ func mergeBackupPolicy(current *store.Instance, body *patchInstanceRequest) stor
 func addBackupPolicyViolations(val *apierr.Validation, body *patchInstanceRequest) {
 	addKeepCountViolation(val, "backup_keep_cold", body.BackupKeepCold)
 	addKeepCountViolation(val, "backup_keep_hot", body.BackupKeepHot)
+	addTierViolation(val, "backup_keep_daily", "days", body.BackupKeepDaily)
+	addTierViolation(val, "backup_keep_weekly", "weeks", body.BackupKeepWeekly)
 	addKeepCountViolation(val, "remote_keep_cold", body.RemoteKeepCold)
 	addKeepCountViolation(val, "remote_keep_hot", body.RemoteKeepHot)
 	addKeepCountViolation(val, "remote_keep_snapshots", body.RemoteKeepSnapshots)
+}
+
+// addTierViolation rejects a number of days or weeks below 0. An unset one is not checked.
+func addTierViolation(val *apierr.Validation, field, unit string, count *int) {
+	if count != nil && *count < 0 {
+		val.Add(field, apierr.FieldOutOfRange, "Enter a whole number of "+unit+", or 0 to turn this off.")
+	}
+}
+
+// backupTiersUpdate is the retention tiers after body, and what it changes, or nil when it touches
+// neither.
+func backupTiersUpdate(current *store.Instance, body *patchInstanceRequest) (*store.BackupTiers, []change) {
+	if body.BackupKeepDaily == nil && body.BackupKeepWeekly == nil {
+		return nil, nil
+	}
+	tiers := store.BackupTiers{Daily: current.BackupKeepDaily, Weekly: current.BackupKeepWeekly}
+	if body.BackupKeepDaily != nil {
+		tiers.Daily = *body.BackupKeepDaily
+	}
+	if body.BackupKeepWeekly != nil {
+		tiers.Weekly = *body.BackupKeepWeekly
+	}
+	changes := fieldChange(nil, "backup_keep_daily", current.BackupKeepDaily, tiers.Daily)
+	return &tiers, fieldChange(changes, "backup_keep_weekly", current.BackupKeepWeekly, tiers.Weekly)
 }
 
 // addKeepCountViolation rejects a retention count below 0. An unset count is not checked.
@@ -817,6 +847,9 @@ func (h *Instances) settingsUpdate(
 		update.Backup = &policy
 		changes = append(changes, backupPolicyChanges(current, policy)...)
 	}
+	var tierChanges []change
+	update.BackupTiers, tierChanges = backupTiersUpdate(current, body)
+	changes = append(changes, tierChanges...)
 	if v := body.AutoStopMinutes; v != nil && *v != current.AutoStopMinutes {
 		update.AutoStopMinutes = v
 		changes = fieldChange(changes, "auto_stop_minutes", current.AutoStopMinutes, *v)

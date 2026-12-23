@@ -328,6 +328,63 @@ describe('the backups panel', () => {
 		expect(note?.textContent).toContain('can be deleted once no version in Mod history keeps it');
 	});
 
+	it('keeps a backup, and offers to delete it only once it is no longer kept', async () => {
+		const archives = [backup()];
+		await open([actions.backupsList, actions.backupsRestore], { archives });
+		daemon.on('PATCH', '/instances/inst-a/backups/bk-1', ({ body }) => {
+			archives[0] = backup(body as Partial<Backup>);
+			return new Response(null, { status: 204 });
+		});
+		expect(screen.queryByText('Kept')).toBeNull();
+
+		await click(rowAction(/^Keep the backup from/)!);
+		expect(await screen.findByText('Kept')).toBeTruthy();
+		const del = rowAction(/^Delete /)!;
+		expect(disabled(del)).toBe(true);
+		const note = document.getElementById(del.getAttribute('aria-describedby') ?? '');
+		expect(note?.textContent).toContain('until you stop keeping it');
+
+		await click(rowAction(/^Stop keeping the backup from/)!);
+		await vi.waitFor(() => expect(screen.queryByText('Kept')).toBeNull());
+		expect(disabled(rowAction(/^Delete /)!)).toBe(false);
+		expect(
+			daemon.requests('PATCH', '/instances/inst-a/backups/bk-1').map((request) => request.body)
+		).toEqual([{ kept: true }, { kept: false }]);
+	});
+
+	it('keeps a backup on an older page without losing its row', async () => {
+		daemon.on('GET', list, ({ query }) =>
+			Response.json(
+				query.get('cursor')
+					? { items: [backup({ id: 'old', world_name: 'OldWorld' })], next_cursor: null }
+					: {
+							items: [backup({ id: 'new' })],
+							next_cursor: 'older',
+							removed_by_next_consistent: [],
+							removed_by_next_best_effort: []
+						}
+			)
+		);
+		daemon.on('GET', '/instances/inst-a/worlds', () =>
+			Response.json({ items: [], next_cursor: null })
+		);
+		daemon.on('PATCH', '/instances/inst-a/backups/old', () => new Response(null, { status: 204 }));
+		session.permissions = permissions('inst-a', [actions.backupsList, actions.backupsRestore]);
+		render(BackupsPanel, { instance: instance() });
+		await click(await screen.findByRole('button', { name: 'Load older backups' }));
+		await screen.findByText('OldWorld');
+
+		await click(screen.getAllByRole('button', { name: /^Keep the backup from/ })[1]);
+		expect(await screen.findByText('Kept')).toBeTruthy();
+		expect(screen.getByText('OldWorld')).toBeTruthy();
+	});
+
+	it('leaves keeping a backup to whoever may restore', async () => {
+		await open([actions.backupsList], { archives: [backup({ kept: true })] });
+		expect(screen.getByText('Kept')).toBeTruthy();
+		expect(rowAction(/^(Keep|Stop keeping) /)).toBeNull();
+	});
+
 	it('offers Upload now only once an off-host destination is set up and enabled', async () => {
 		const summary = { destination_id: null, enabled: false, pending: 0, failed: 0 };
 		daemon.on('GET', '/instances/inst-a/remote-copies', () =>

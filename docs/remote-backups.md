@@ -119,6 +119,8 @@ snapshots. Each class is counted separately; zero keeps all copies in that class
 and of the best-effort copies, the newest without a [world check](operations.md#world-check)
 warning and the newest that is **Checked** are kept even past the count, so a broken world
 uploaded every day cannot push them out.
+**Keep** on a backup, and the days and weeks to keep, protect the archive on this host only; they
+do not change what stays at the destination.
 Retention runs after successful uploads and daily. Only recorded Valmin objects
 are deleted, and they are deleted outright: on Google Drive, MEGA and OneDrive, pruned
 copies skip the trash, so they stop counting against the quota at once. Raising a count

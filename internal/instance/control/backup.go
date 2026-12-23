@@ -325,12 +325,9 @@ func finishBackup(
 		if row.ID != written {
 			doomed = nil
 		}
-		for _, a := range doomed {
-			if err := store.TxDeleteBackup(ctx, tx, instanceID, a.ID); err != nil {
-				if errors.Is(err, store.ErrBackupProtected) {
-					continue
-				}
-				return fmt.Errorf("prune archive %s: %w", a.ID, err)
+		for i := range doomed {
+			if err := pruneBackupRow(ctx, tx, instanceID, &doomed[i]); err != nil {
+				return err
 			}
 		}
 		if !quiescing {

@@ -60,6 +60,7 @@ var (
 	AuditInstancesBackupsRestore          = newAuditAction("instances.backups.restore")
 	AuditInstancesBackupsDelete           = newAuditAction("instances.backups.delete")
 	AuditInstancesBackupsAcknowledgeWorld = newAuditAction("instances.backups.acknowledge_world")
+	AuditInstancesBackupsKeep             = newAuditAction("instances.backups.keep")
 	AuditInstancesBackupsRemoteCopy       = newAuditAction("instances.backups.remote_copy")
 	AuditInstancesBackupsRemoteRetry      = newAuditAction("instances.backups.remote_retry")
 	AuditInstancesBackupsRemoteCancel     = newAuditAction("instances.backups.remote_cancel")

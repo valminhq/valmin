@@ -572,7 +572,8 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	sourceID := seedInstance(t, db, NewID(), 2456)
 	exec(t, db.Writer,
 		`UPDATE instances SET state = 'running', public = TRUE, crossplay = TRUE,
-			backup_on_restart = TRUE, watchdog = 'restart', setup_before_update = 'light' WHERE id = ?`,
+			backup_on_restart = TRUE, watchdog = 'restart', setup_before_update = 'light',
+			backup_keep_daily = 3, backup_keep_weekly = 9 WHERE id = ?`,
 		sourceID)
 
 	clone := func(n *NewInstance) error {
@@ -607,6 +608,9 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	}
 	if got.Public || got.Crossplay {
 		t.Errorf("public = %v, crossplay = %v, want both off", got.Public, got.Crossplay)
+	}
+	if got.BackupKeepDaily != 3 || got.BackupKeepWeekly != 9 {
+		t.Errorf("keeps %d days and %d weeks, want the source's 3 and 9", got.BackupKeepDaily, got.BackupKeepWeekly)
 	}
 	if got.CPULimit == nil || *got.CPULimit != cpu {
 		t.Errorf("cpu_limit = %v, want %v", got.CPULimit, cpu)

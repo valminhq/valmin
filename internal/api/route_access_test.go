@@ -41,6 +41,7 @@ var instanceRouteAccess = map[string]string{
 	"GET /api/v1/instances/{id}/backups":                          accessView,
 	"POST /api/v1/instances/{id}/backups":                         "backups.create",
 	"DELETE /api/v1/instances/{id}/backups/{bid}":                 "backups.restore",
+	"PATCH /api/v1/instances/{id}/backups/{bid}":                  "backups.restore",
 	"GET /api/v1/instances/{id}/backups/{bid}/download":           "backups.download",
 	"POST /api/v1/instances/{id}/backups/{bid}/remote-copy":       "backups.create",
 	"POST /api/v1/instances/{id}/backups/{bid}/restore":           "backups.restore",

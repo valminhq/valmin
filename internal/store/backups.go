@@ -38,6 +38,9 @@ type Backup struct {
 	// GameBuild is the game build the archived world was last played with, empty when it was never
 	// recorded. Read back only, like ModsFingerprint.
 	GameBuild string `json:"-"`
+	// Kept is whether the operator keeps the archive, which holds it out of retention and refuses
+	// deleting it.
+	Kept bool `json:"kept"`
 	// ContentsSHA256 hashes the name and bytes of every entry the archive holds. Empty for an
 	// archive taken before it was recorded, which no later archive is matched against.
 	ContentsSHA256 string `json:"-"`
@@ -267,15 +270,16 @@ func adoptCheck(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) error
 }
 
 // TxPruneBackup removes one catalogue row retention selected, inside a caller's transaction,
-// unless a remote copy protects it or its confirmed_at no longer reads confirmed, the value
-// retention saw ("" for none): a later archive found it still holding its server's world since.
+// unless a remote copy protects it, the operator has kept it since, or its confirmed_at no longer
+// reads confirmed, the value retention saw ("" for none): a later archive found it still holding
+// its server's world since.
 // The caller unlinks the archive after the commit, and only once the row is gone.
 func TxPruneBackup(ctx context.Context, tx *sql.Tx, instanceID, id, confirmed string) error {
 	if err := TxCheckRemoteProtection(ctx, tx, instanceID, id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM backups WHERE id = ? AND instance_id = ?
-		AND confirmed_at IS ?`, id, instanceID, nullIfEmpty(confirmed)); err != nil {
+		AND confirmed_at IS ? AND NOT kept`, id, instanceID, nullIfEmpty(confirmed)); err != nil {
 		return fmt.Errorf("prune backup %s: %w", id, err)
 	}
 	return nil
@@ -284,7 +288,7 @@ func TxPruneBackup(ctx context.Context, tx *sql.Tx, instanceID, id, confirmed st
 // backupColumns is the row, in the order scanBackup reads it.
 const backupColumns = `id, instance_id, path, size_bytes, sha256, world_name, trigger,
 	consistent, created_at, world_bytes, world_attention, mods_fingerprint, contents_sha256,
-	confirmed_at, world_unchecked, game_build`
+	confirmed_at, world_unchecked, game_build, kept`
 
 // scanBackup reads one row in backupColumns order.
 func scanBackup(s scanner) (Backup, error) {
@@ -294,7 +298,7 @@ func scanBackup(s scanner) (Backup, error) {
 	var attention, fingerprint, contents, confirmedAt, unchecked, build sql.NullString
 	if err := s.Scan(&b.ID, &b.InstanceID, &b.Path, &b.SizeBytes, &b.SHA256,
 		&b.WorldName, &b.Trigger, &b.Consistent, &createdAt, &worldBytes, &attention,
-		&fingerprint, &contents, &confirmedAt, &unchecked, &build); err != nil {
+		&fingerprint, &contents, &confirmedAt, &unchecked, &build, &b.Kept); err != nil {
 		return Backup{}, fmt.Errorf("scan backup row: %w", err)
 	}
 	b.ModsFingerprint, b.ContentsSHA256 = fingerprint.String, contents.String
@@ -518,6 +522,28 @@ func (db *DB) BackupByID(ctx context.Context, instanceID, id string) (*Backup, e
 	return &b, nil
 }
 
+// SetBackupKept sets whether the operator keeps one archive and records audit with it. It reports
+// whether the archive exists.
+func (db *DB) SetBackupKept(ctx context.Context, instanceID, id string, kept bool, audit *AuditEntry) (bool, error) {
+	found := false
+	err := db.inTx(ctx, "keep backup", func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE backups SET kept = ? WHERE id = ? AND instance_id = ?`,
+			kept, id, instanceID)
+		if err != nil {
+			return fmt.Errorf("set whether backup %s is kept: %w", id, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("set whether backup %s is kept: %w", id, err)
+		}
+		if found = n > 0; !found {
+			return nil
+		}
+		return writeAuditLog(ctx, tx, audit, time.Now().UTC())
+	})
+	return found && err == nil, err
+}
+
 const deleteBackup = `DELETE FROM backups WHERE id = ? AND instance_id = ?`
 
 // DeleteBackup removes one catalogue row. Unlinking the archive is the caller's: this
@@ -537,9 +563,9 @@ func (db *DB) DeleteBackup(ctx context.Context, instanceID, id string) error {
 	return nil
 }
 
-// TxDeleteBackup removes one catalogue row inside a caller's transaction, so a job's prune
-// commits with the rest of its Finish. The caller unlinks the archive after the commit, and
-// only once the row is gone.
+// TxDeleteBackup removes one catalogue row inside a caller's transaction, whoever keeps it: checking
+// that is the caller's. The caller unlinks the archive after the commit, and only once the row is
+// gone.
 func TxDeleteBackup(ctx context.Context, tx *sql.Tx, instanceID, id string) error {
 	if err := TxCheckRemoteProtection(ctx, tx, instanceID, id); err != nil {
 		return err

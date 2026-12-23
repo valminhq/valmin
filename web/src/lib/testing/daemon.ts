@@ -106,6 +106,8 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
 		cpu_limit: null,
 		backup_keep_cold: 7,
 		backup_keep_hot: 3,
+		backup_keep_daily: 7,
+		backup_keep_weekly: 4,
 		backup_on_restart: false,
 		auto_stop_minutes: 0,
 		watchdog: 'off',
@@ -207,6 +209,7 @@ export function backup(overrides: Partial<Backup> = {}): Backup {
 		world_check: overrides.world_attention?.length ? 'attention' : 'passed',
 		world_unchecked: null,
 		kept_for_setup: false,
+		kept: false,
 		mods_match_current: null,
 		...overrides
 	};
