@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/valminhq/valmin/internal/crypto"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/mods/installer"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/store"
@@ -182,10 +184,10 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 			if err := r.g.replayOntoStagedServer(ctx, r.inst, r.restoring); err != nil {
 				return err
 			}
-			if !r.restoring {
-				reportDropped(jh, r.inst.DataDir)
+			if r.restoring {
+				return nil
 			}
-			return nil
+			return r.g.carryAddedFiles(ctx, jh, r.inst)
 		}},
 	}
 }
@@ -317,28 +319,69 @@ func (g *GameUpdater) replayOntoStagedServer(ctx context.Context, inst *store.In
 	return nil
 }
 
-// maxDroppedListed caps how many dropped files the job log names.
-const maxDroppedListed = 20
-
-// reportDropped names, in the job log, the files under server/BepInEx that no installed
-// package or config accounts for. The swap removes them, and nothing else would say so.
-func reportDropped(jh *jobs.Handle, dataDir string) {
-	dropped, err := instance.DroppedByUpdate(dataDir)
+// carryAddedFiles copies the files no installed mod placed onto the staged server, and names in
+// the job log what it kept and what it left behind.
+func (g *GameUpdater) carryAddedFiles(ctx context.Context, jh *jobs.Handle, inst *store.Instance) error {
+	carried, err := instance.CarryOver(inst.DataDir)
 	if err != nil {
-		jh.Log("warning: could not list files the update will not carry over: " + err.Error())
+		return fmt.Errorf("keep the files you added: %w", err)
+	}
+	if n := len(carried.Kept); n > 0 {
+		jh.Log(fmt.Sprintf("kept %d file(s) that belong to no installed mod: %s", n, listFiles(carried.Kept)))
+	}
+	if n := len(carried.Left); n > 0 {
+		jh.Log(fmt.Sprintf("warning: %d added link(s) or file(s) could not be kept: %s", n, listFiles(carried.Left)))
+	}
+	g.reportReset(ctx, jh, inst)
+	return nil
+}
+
+// reportReset names in the job log the installed mods' files that were edited by hand, which the
+// updated server holds as the mods shipped them.
+func (g *GameUpdater) reportReset(ctx context.Context, jh *jobs.Handle, inst *store.Instance) {
+	reset, err := g.modifiedModFiles(ctx, inst)
+	if err != nil {
+		jh.Log("warning: could not look for mod files edited by hand: " + err.Error())
 		return
 	}
-	if len(dropped) == 0 {
-		return
+	if n := len(reset); n > 0 {
+		jh.Log(fmt.Sprintf("warning: %d mod file(s) edited since they were installed are put back as shipped: %s",
+			n, listFiles(reset)))
 	}
-	listed := dropped[:min(len(dropped), maxDroppedListed)]
-	more := ""
-	if extra := len(dropped) - len(listed); extra > 0 {
-		more = fmt.Sprintf(", and %d more", extra)
+}
+
+// modifiedModFiles lists the files of inst's installed mods, configs aside, that no longer hold
+// the bytes the mod shipped.
+func (g *GameUpdater) modifiedModFiles(ctx context.Context, inst *store.Instance) ([]string, error) {
+	rows, err := g.DB.InstanceMods(ctx, inst.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read installed mods: %w", err)
 	}
-	jh.Log(fmt.Sprintf("warning: %d file(s) under server/BepInEx belong to no installed mod or "+
-		"config and are not carried over to the updated server: %s%s",
-		len(dropped), strings.Join(listed, ", "), more))
+	var modified []string
+	for i := range rows {
+		var manifest []installer.ManifestEntry
+		if err := json.Unmarshal([]byte(rows[i].FileManifest), &manifest); err != nil {
+			return nil, fmt.Errorf("decode the manifest of %s: %w", rows[i].FullName, err)
+		}
+		files, err := installer.Modified(manifest, instance.ServerDir(inst.DataDir))
+		if err != nil {
+			return nil, err
+		}
+		modified = append(modified, files...)
+	}
+	return modified, nil
+}
+
+// maxFilesListed caps how many files one job log line names.
+const maxFilesListed = 20
+
+// listFiles joins names for a job log line, naming at most maxFilesListed of them.
+func listFiles(names []string) string {
+	listed := strings.Join(names[:min(len(names), maxFilesListed)], ", ")
+	if extra := len(names) - maxFilesListed; extra > 0 {
+		return fmt.Sprintf("%s, and %d more", listed, extra)
+	}
+	return listed
 }
 
 // archiveBeforeUpdate is 05 M4's pre-update backup and 12 §9.4's first checkpoint. It returns

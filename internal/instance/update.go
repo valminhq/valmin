@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/valminhq/valmin/internal/backup"
@@ -225,40 +226,94 @@ func saveRootConfigs(instanceRoot *os.Root, dest string) error {
 	return nil
 }
 
-// DroppedByUpdate lists the regular files under the live server's BepInEx tree that the staged
-// server lacks, slash-separated and relative to the server root. They are what mods wrote at
-// runtime outside their manifests and configs, which the swap removes.
-func DroppedByUpdate(dataDir string) ([]string, error) {
+// doorstopDir holds the mod framework's loader, slash-separated and relative to ServerDir. The
+// game never ships it, so an unmanaged one was copied in by hand.
+const doorstopDir = "doorstop_libs"
+
+// Carried is what CarryOver did, as sorted slash-separated paths relative to the server root.
+type Carried struct {
+	// Kept are the files copied into the staged server.
+	Kept []string
+	// Left are the entries left behind: links and special files, and files in a folder whose
+	// place an updated file took.
+	Left []string
+}
+
+// CarryOver copies into the staged server the files the live one holds under BepInEx and
+// doorstop_libs that it lacks: mods copied in by hand and data mods wrote. It runs after
+// ApplyStagedFiles, so a file the update placed always wins. The loader's log and cache, which
+// describe the old server's boot, are left behind.
+func CarryOver(dataDir string) (Carried, error) {
 	live, err := os.OpenRoot(ServerDir(dataDir))
 	if err != nil {
-		return nil, fmt.Errorf("open server directory: %w", err)
+		return Carried{}, fmt.Errorf("open server directory: %w", err)
 	}
 	defer func() { _ = live.Close() }()
 	staged, err := os.OpenRoot(StagedServerDir(dataDir))
 	if err != nil {
-		return nil, fmt.Errorf("open staged server: %w", err)
+		return Carried{}, fmt.Errorf("open staged server: %w", err)
 	}
 	defer func() { _ = staged.Close() }()
 
-	var dropped []string
-	err = fs.WalkDir(live.FS(), "BepInEx", func(rel string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && rel == "BepInEx" {
-			return fs.SkipAll
+	var c Carried
+	for _, tree := range []string{"BepInEx", doorstopDir} {
+		if err := c.addMissing(live, staged, tree); err != nil {
+			return Carried{}, err
 		}
-		if err != nil || !d.Type().IsRegular() {
+	}
+	if err := installer.CopyFiles(live, c.Kept, StagedServerDir(dataDir)); err != nil {
+		return Carried{}, fmt.Errorf("carry over added files: %w", err)
+	}
+	return c, nil
+}
+
+// addMissing adds to c the entries of live's directory tree that staged lacks. A tree that is a
+// link itself is left behind whole.
+func (c *Carried) addMissing(live, staged *os.Root, tree string) error {
+	switch info, err := live.Lstat(tree); {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("inspect %s: %w", tree, err)
+	case !info.IsDir():
+		c.Left = append(c.Left, tree)
+		return nil
+	}
+	err := fs.WalkDir(live.FS(), tree, func(rel string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
 			return err
+		case bootLeftover(rel):
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		case d.IsDir():
+			return nil
 		}
-		if _, err := staged.Lstat(filepath.FromSlash(rel)); errors.Is(err, fs.ErrNotExist) {
-			dropped = append(dropped, rel)
-		} else if err != nil {
+		_, err = staged.Lstat(filepath.FromSlash(rel))
+		switch {
+		case err == nil:
+		case errors.Is(err, syscall.ENOTDIR):
+			c.Left = append(c.Left, rel)
+		case !errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("inspect staged %s: %w", rel, err)
+		case d.Type().IsRegular():
+			c.Kept = append(c.Kept, rel)
+		default:
+			c.Left = append(c.Left, rel)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list server files: %w", err)
+		return fmt.Errorf("list %s: %w", tree, err)
 	}
-	return dropped, nil
+	return nil
+}
+
+// bootLeftover reports whether rel is the mod loader's log or cache, which each boot rewrites.
+func bootLeftover(rel string) bool {
+	return rel == "BepInEx/cache" || strings.HasPrefix(rel, "BepInEx/LogOutput.log")
 }
 
 // ApplyStagedFiles overlays the replay directory onto the staged server, so what the caller

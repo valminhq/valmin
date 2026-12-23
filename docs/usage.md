@@ -598,9 +598,16 @@ a failed update. On a modded server,
 path.
 
 On a modded server, the update puts every installed mod and your configs back onto the new
-build. Files a mod wrote under `BepInEx` while it ran, outside its own package files and
-configs, are not carried over; the update's log lists them. A new game build can still break
-a mod, and this update does not check that in advance. A
+build. It also keeps the other files under `BepInEx`, such as a mod you copied in by hand or
+data a mod wrote while it ran, and a mod loader you copied into `doorstop_libs`. The update's
+log names them. Three things are not kept:
+
+- The mod loader's own log and cache, which the next start writes again.
+- Files you added anywhere else in the server's folder, and links.
+- Your edits to a file that belongs to an installed mod, apart from its configs. The mod's own
+  version is put back, and the log names the file.
+
+A new game build can still break a mod, and this update does not check that in advance. A
 [scheduled game update](operations.md#update-the-game-on-a-schedule) does: it tests the update
 on a copy first and applies it only when every mod loads.
 
@@ -792,8 +799,8 @@ dropped from the queue.
 
 If a mod would overwrite files on the server that no installed mod owns, such as a plugin
 you copied in by hand, nothing is installed and Valmin lists those files. Choose **Keep
-existing files** to install the mod without them; they stay as they are and are never
-removed with the mod. Choose **Replace them** to let the mod overwrite them; they then
+existing files** to install the mod without them; they stay as they are, also through a game
+update, and are never removed with the mod. Choose **Replace them** to let the mod overwrite them; they then
 belong to the mod and are deleted when you remove it. A queued install that meets such
 files stops; install that mod by hand to choose.
 

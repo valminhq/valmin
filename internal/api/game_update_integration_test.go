@@ -69,6 +69,14 @@ func TestGameUpdateReplaysManifestAndPreservesWorldAndConfigs(t *testing.T) {
 		writeServerFile(t, dataDir, "BepInEx/config/"+name, body)
 	}
 	writeServerFile(t, dataDir, "obsolete-game-file", "old build")
+	added := map[string]string{
+		"BepInEx/plugins/Loose.dll":        "copied in by hand",
+		"BepInEx/plugins/custom/data.json": "written by a mod",
+	}
+	for path, body := range added {
+		writeServerFile(t, dataDir, path, body)
+	}
+	writeServerFile(t, dataDir, "BepInEx/LogOutput.log", "the old boot")
 	worlds := acceptanceWorldTree(t, worldsDirOf(t, db))
 	configs := acceptanceWorldTree(t, filepath.Join(dataDir, "server/BepInEx/config"))
 	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, updatePath(seededInstanceID),
@@ -98,6 +106,7 @@ func TestGameUpdateReplaysManifestAndPreservesWorldAndConfigs(t *testing.T) {
 		}
 	}
 	maps.Copy(expected, files)
+	maps.Copy(expected, added)
 	for name, body := range configs {
 		if !strings.HasSuffix(name, "/") {
 			expected["BepInEx/config/"+name] = body
@@ -110,7 +119,7 @@ func TestGameUpdateReplaysManifestAndPreservesWorldAndConfigs(t *testing.T) {
 		}
 	}
 	if !maps.Equal(actual, expected) {
-		t.Error("updated server files differ from cached game, manifested files and preserved configs")
+		t.Error("updated server files differ from cached game, manifested files, preserved configs and added files")
 	}
 	for _, entry := range manifest {
 		if entry.Path == "BepInEx/config/Package.cfg" {
@@ -125,7 +134,7 @@ func TestGameUpdateReplaysManifestAndPreservesWorldAndConfigs(t *testing.T) {
 			t.Errorf("replayed %s differs from its manifest hash", entry.Path)
 		}
 	}
-	for _, name := range []string{"obsolete-game-file", "unrelated-layout"} {
+	for _, name := range []string{"obsolete-game-file", "unrelated-layout", "BepInEx/LogOutput.log"} {
 		if _, err := os.Stat(filepath.Join(dataDir, "server", name)); !os.IsNotExist(err) {
 			t.Errorf("unexpected server path %s: %v", name, err)
 		}
