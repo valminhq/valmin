@@ -185,6 +185,47 @@ func TestAdminCommandsRefuseWhatTheServerCannotDo(t *testing.T) {
 	}
 }
 
+// TestApplyingAnUnprovenTestSaysSo asserts the reply to an apply names what the test found wrong,
+// and says nothing about a test that passed.
+func TestApplyingAnUnprovenTestSaysSo(t *testing.T) {
+	broken := instance.FailedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Foo_Bar"}}
+	const start = "Installing the tested updates on **Bravo**…"
+	tests := []struct {
+		name    string
+		verdict *control.TestVerdict
+		want    string
+	}{
+		{"passed", &control.TestVerdict{NoMods: true}, start},
+		{
+			"a mod failed",
+			&control.TestVerdict{Load: &instance.PluginLoad{
+				Declared: -1, Complete: true, Failed: []instance.FailedPlugin{broken},
+			}},
+			start + " The test did not pass. Not every mod loaded. Failed: `Foo_Bar`.",
+		},
+		{
+			"needs a look", &control.TestVerdict{NoMods: true, Doubt: control.DoubtNotSaved},
+			start + " The test did not pass. It needs a look: the copy did not confirm that it saved its world " +
+				"when it stopped.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, testLinks)
+			w.withAdmins(t, `["u-1"]`)
+			w.addTestCopy(t, "stopped")
+			w.tester.verdict = tt.verdict
+			w.bot.handle(t.Context(), slash("update", sub("apply", opt("server", "Bravo"))))
+			if got := w.api.answer(t); got.body["content"] != tt.want {
+				t.Errorf("content = %q, want %q", got.body["content"], tt.want)
+			}
+			if len(w.tester.applies) != 1 {
+				t.Errorf("applies = %d, want 1", len(w.tester.applies))
+			}
+		})
+	}
+}
+
 // TestUpdateTestTakesWhatAndApply asserts the what option chooses the game, the mods or both,
 // and apply is passed on.
 func TestUpdateTestTakesWhatAndApply(t *testing.T) {

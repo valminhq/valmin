@@ -296,23 +296,40 @@ func codeList(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// applyUpdates installs what the update test copy of s runs onto s and deletes the copy.
+// applyUpdates installs what the update test copy of s runs onto s and deletes the copy. The reply
+// says what the test found when it did not pass.
 func (b *Bot) applyUpdates(ctx context.Context, in *interaction, s *server) (reply, *followed) {
 	if r, refused := refuseState(jobs.KindUpdateApply, s, "updated"); refused {
 		return r, nil
 	}
+	// Read first, since the apply deletes the copy.
+	warning := b.testWarning(ctx, s)
 	job, err := b.Updates.SubmitApply(ctx, &control.UpdateApplySubmission{
 		Instance: s.inst, Audit: discordAudit(in, store.AuditInstancesUpdateTestApply, s.inst.ID, nil),
 	})
 	if err != nil {
 		return updateRefusal(ctx, err, s, "updated"), nil
 	}
-	return reply{fmt.Sprintf("Installing the tested updates on **%s**…", s.name), false}, &followed{
+	return reply{fmt.Sprintf("Installing the tested updates on **%s**…%s", s.name, warning), false}, &followed{
 		jobID:     job.ID,
 		done:      fmt.Sprintf("**%s** is updated.", s.name),
 		failed:    fmt.Sprintf("Updating **%s** failed.", s.name) + jobHistory,
 		cancelled: fmt.Sprintf("Updating **%s** was cancelled.", s.name),
 	}
+}
+
+// testWarning says, after a space, what the update test of s found when it did not pass, "" when it
+// passed or there is no copy to read.
+func (b *Bot) testWarning(ctx context.Context, s *server) string {
+	testCopy, err := b.DB.InstanceTestCopy(ctx, s.inst.ID)
+	if err != nil || testCopy == nil {
+		return ""
+	}
+	verdict, passed := b.verdict(ctx, testCopy)
+	if passed {
+		return ""
+	}
+	return " The test did not pass. " + verdict
 }
 
 // discardTest deletes the update test copy of s with its worlds, stopping it first when it runs.

@@ -679,7 +679,8 @@ not load are listed in red with the loader's own line. A copy whose loader wrote
 reported as not checked rather than as a success, and one whose loader had not finished
 when it was read is reported with the count so far. A copy of a server without mods has no
 loader to read: its test passes when the copy reports ready and is still running. A test that
-needs a look lists why in the section, and **Apply to the server** stays available. The test
+needs a look lists why in the section. After a test that did not pass, **Apply to the server**
+stays available, and its confirmation first says what the test found. The test
 job's last line says the same, and also names enabled mods the loader said nothing about.
 
 - **Apply to the server** stops the original with its world saved if it is running,
@@ -2018,7 +2019,7 @@ allows `/start`. With several linked servers, pick one from the suggestions.
   that is newer (the game build and how many mods), whether every mod loaded, which did not or why the test
   needs a look, and when nothing is newer, that the copy can be discarded.
 - `/update apply` installs what the copy runs on the server, the same as **Apply to the
-  server**.
+  server**. When the test did not pass, the reply says what it found.
 - `/update discard` deletes the copy with its world and backups, stopping it first if it
   runs.
 

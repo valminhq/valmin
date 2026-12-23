@@ -285,6 +285,18 @@ describe('the update test card', () => {
 		);
 	});
 
+	it('repeats what speaks against the test before it is applied', async () => {
+		await open(
+			admin,
+			report({ copy_state: 'stopped', result: 'failed', problems: ['1 failed: Broken'] })
+		);
+
+		await click(await screen.findByRole('button', { name: 'Apply to inst-a' }));
+		expect(text(await screen.findByRole('dialog'))).toContain(
+			'The test did not pass: 1 failed: Broken.'
+		);
+	});
+
 	it('does not say the server is stopped when the apply has nothing to install', async () => {
 		await open(
 			admin,

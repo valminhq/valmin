@@ -66,7 +66,11 @@
 		...(test && test.mod_changes.length > 0 ? [plural(test.mod_changes.length, 'mod update')] : [])
 	]);
 	const description = $derived(
-		applyDescription({ parts: applyParts, running: instance.state === 'running' })
+		applyDescription({
+			parts: applyParts,
+			running: instance.state === 'running',
+			problems: test?.problems ?? []
+		})
 	);
 
 	// Only someone who can test sees the card, so no one else asks the daemon about it.
