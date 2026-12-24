@@ -66,6 +66,8 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A trial is refused on a host short of memory, whatever the one running the tests has.
+	c.UpdateTester.AvailableMemoryMB = func() (int, error) { return 1 << 20, nil }
 	return &world{c: c, db: db, fake: fake, cfg: &cfg, keeper: keeper}
 }
 
