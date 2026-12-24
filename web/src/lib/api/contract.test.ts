@@ -9,7 +9,7 @@ import type { AlertRule, Delivery, Webhook } from '#lib/api/notifications.js';
 import type { Operation } from '#lib/api/operations.js';
 import type { SeenPlayer } from '#lib/api/players.js';
 import { globalScheduleKinds, scheduleKinds, type Schedule } from '#lib/api/schedules.js';
-import type { SetupDetail } from '#lib/api/setups.js';
+import type { SetupDetail, SetupGame } from '#lib/api/setups.js';
 import {
 	actions,
 	instanceStates,
@@ -128,6 +128,10 @@ const _views = {
 	setup_detail: [v.setup_detail.full, v.setup_detail.zero, {}] satisfies Checked<
 		SetupDetail,
 		typeof v.setup_detail
+	>,
+	setup_game: [v.setup_game.full, v.setup_game.zero, {}] satisfies Checked<
+		SetupGame,
+		typeof v.setup_game
 	>,
 	world: [v.world.full, v.world.zero, {}] satisfies Checked<WorldOnDisk, typeof v.world>,
 	mod_summary: [v.mod_summary.full, v.mod_summary.zero, {}] satisfies Checked<

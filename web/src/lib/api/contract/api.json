@@ -892,6 +892,7 @@
         "created_by": "x",
         "game_build_id": "x",
         "game_version": "x",
+        "game_files": "x",
         "world_name": "x",
         "instance": {
           "server_name": "x",
@@ -971,6 +972,7 @@
         "created_by": null,
         "game_build_id": "",
         "game_version": null,
+        "game_files": null,
         "world_name": "",
         "instance": {
           "server_name": "",
@@ -991,6 +993,18 @@
         "world_pending": false,
         "kept": false,
         "light": false
+      }
+    },
+    "setup_game": {
+      "full": {
+        "build": "x",
+        "game_version": "x",
+        "game_files": "x"
+      },
+      "zero": {
+        "build": "",
+        "game_version": null,
+        "game_files": null
       }
     },
     "shutdown": {

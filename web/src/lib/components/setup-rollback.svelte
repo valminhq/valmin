@@ -6,6 +6,7 @@
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { hasCode } from '#lib/api/errors.js';
 	import { latestCall } from '#lib/latest.js';
+	import { gameOf, gamesApart, alreadyApplied } from '#lib/versions.js';
 	import { setups, type LinkedWorldBackup, type SetupPreview } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -85,6 +86,18 @@
 		rollbackBlocked({ busy: busy || rolling, state: instance.state, canStop, preview })
 	);
 
+	/** The version's game and the one the server runs, which a rollback leaves alone; null when they are the
+	 * same or not known. */
+	const games = $derived(
+		preview &&
+			gamesApart(gameOf(preview.setup), {
+				build: preview.current.build,
+				version: preview.current.game_version
+			})
+	);
+	/** Whether a rollback only writes the files again that the server should already have. */
+	const applied = $derived(preview !== null && !withWorld && alreadyApplied(preview, !modsOnly));
+
 	const description = $derived(
 		rollbackDescription({
 			modsOnly,
@@ -162,7 +175,9 @@
 	{#if preview}
 		<span class="sr-only" data-testid="rollback-preview">Preview loaded</span>
 		{#if preview.setup.world_backup?.available === false}
-			<p class="text-sm text-destructive">The kept world backup is unavailable.</p>
+			<p class="text-sm text-destructive">
+				The world backup saved with this version is unavailable.
+			</p>
 		{/if}
 		{#if worldBackups.length === 0}
 			<p class="text-sm text-muted-foreground">
@@ -216,7 +231,7 @@
 								{#if backup.trigger}{backup.trigger.replaceAll('_', ' ')} ·{/if}
 								{backup.world_name}{#if backup.size_bytes}
 									· {formatBytes(backup.size_bytes)}{/if}
-								{#if backup.linked}<Badge variant="outline">Kept with this version</Badge>{/if}
+								{#if backup.linked}<Badge variant="outline">Saved with this version</Badge>{/if}
 								{#if backup.mods_match === false}<Badge variant="secondary"
 										>Played with other mods</Badge
 									>{/if}
@@ -288,6 +303,19 @@
 	{#if running}
 		<p class="text-sm text-muted-foreground">
 			This server is running, so it is stopped first and players are disconnected.
+		</p>
+	{/if}
+	{#if applied}
+		<p class="rounded-md border p-3 text-sm" data-testid="already-applied">
+			This server already has this version's {modsOnly
+				? 'mods and config files'
+				: 'mods, config files and settings'}. Rolling back only writes the same files again.
+		</p>
+	{/if}
+	{#if games}
+		<p class="text-sm text-muted-foreground" data-testid="game-stays">
+			The game stays at {games[1]}. This version was saved on {games[0]}, which Valmin cannot put
+			back yet.
 		</p>
 	{/if}
 	<div class="flex flex-wrap items-center gap-3">

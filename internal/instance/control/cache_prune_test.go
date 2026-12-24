@@ -77,7 +77,7 @@ func seedCaches(t *testing.T, w *world) cacheFixture {
 	}
 
 	for _, id := range []string{"100", "200"} {
-		writeCacheFile(t, filepath.Join(f.builds, id, "valheim_server.x86_64"), "game "+id)
+		putBuild(t, filepath.Join(f.builds, id), id)
 	}
 	for _, name := range []string{"Used-Mod-1.0.0", "Setup-Mod-1.0.0", "Orphan-Mod-1.0.0", "Gone-Mod-1.0.0"} {
 		writeCacheFile(t, filepath.Join(f.zips, name+".zip"), "zip "+name)
@@ -220,8 +220,8 @@ func leaveBuild(t *testing.T, w *world) {
 }
 
 // TestCacheKeepsTheBuildsAServerRanBefore asserts a build a server ran before is listed with that server and
-// the version saved on it, survives a prune while the server keeps older builds or the version is kept, and
-// goes, still naming the version, once neither holds.
+// the version saved on it, is said to be held and survives a prune while the server keeps older builds or the
+// version is kept, and goes, still naming the version, once neither holds.
 func TestCacheKeepsTheBuildsAServerRanBefore(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -257,11 +257,39 @@ func TestCacheKeepsTheBuildsAServerRanBefore(t *testing.T) {
 			if !slices.Equal(build.Versions, want) {
 				t.Errorf("versions = %v, want %v", build.Versions, want)
 			}
+			before := GameFilesUnheld
+			if tt.kept {
+				before = GameFilesHeld
+			}
+			assertGameFiles(
+				t,
+				w,
+				map[string]GameFiles{"200": before, "100": GameFilesHeld, "300": GameFilesMissing, "": ""},
+			)
 			pruneCache(t, w)
 			if got := exists(filepath.Join(f.builds, "200")); got != tt.kept {
 				t.Errorf("build 200 exists = %v after the prune, want %v", got, tt.kept)
 			}
+			after := GameFilesMissing
+			if tt.kept {
+				after = GameFilesHeld
+			}
+			assertGameFiles(t, w, map[string]GameFiles{"200": after})
 		})
+	}
+}
+
+// assertGameFiles asserts what is said of the copy of each game build in want.
+func assertGameFiles(t *testing.T, w *world, want map[string]GameFiles) {
+	t.Helper()
+	files, err := w.c.CachePruner.GameFiles(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for build, state := range want {
+		if got := files(build); got != state {
+			t.Errorf("game files of build %q = %q, want %q", build, got, state)
+		}
 	}
 }
 

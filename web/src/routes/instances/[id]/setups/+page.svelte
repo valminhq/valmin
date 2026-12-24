@@ -2,13 +2,30 @@
 	import { latestCall } from '#lib/latest.js';
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
-	import { formatInstant, gameBuildLabel } from '#lib/format.js';
+	import { formatInstant, gameBuildLabel, upperFirst } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { actions, instances, type Instance } from '#lib/api/instances.js';
+	import { actions, instances, type Instance, type InstanceState } from '#lib/api/instances.js';
 	import { backups, type Backup } from '#lib/api/backups.js';
-	import { setups, type SavedSetup, type SetupDetail, type SetupPreview } from '#lib/api/setups.js';
+	import {
+		setups,
+		type SavedSetup,
+		type SetupDetail,
+		type SetupGame,
+		type SetupPreview
+	} from '#lib/api/setups.js';
+	import {
+		gameChange,
+		gameName,
+		gameOf,
+		gamesApart,
+		gameNameBeside,
+		hasGameCopy,
+		holdsWorld,
+		keepNote,
+		versionKeeps
+	} from '#lib/versions.js';
 	import { configs } from '#lib/api/configs.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
@@ -55,6 +72,14 @@
 			: 'Wait for this server to finish starting or stopping.'
 	);
 	let list = $state<SavedSetup[]>([]);
+	/** The game the server runs, null until the versions are read. */
+	let currentGame = $state<SetupGame | null>(null);
+	const running = $derived({
+		build: currentGame?.build ?? '',
+		version: currentGame?.game_version ?? null
+	});
+	/** Whether the panel holds no copy of that game, so no version can keep it. */
+	const noCopy = $derived(currentGame?.game_files === 'missing');
 	let loading = $state(true);
 	let failure = $state<unknown>(null);
 	let actionFailure = $state<unknown>(null);
@@ -100,10 +125,17 @@
 		availableBackups.filter((backup) => backup.consistent && backup.mods_match_current !== false)
 	);
 
-	// The server's state as it changes, so saving and rolling back say what they do to it now.
+	/** Whether a server in state has finished what changed it. */
+	const settled = (state: InstanceState) => state === 'stopped' || state === 'running';
+
+	// The server's state as it changes, so saving and rolling back say what they do to it now. Once it
+	// settles, the versions are read again: an update may have saved one and changed the game.
 	$effect(() =>
 		socket.subscribe(topics.state(id), (m: ServerMessage) => {
-			if (instance) instance = withLive(instance, m);
+			if (!instance) return;
+			const before = instance.state;
+			instance = withLive(instance, m);
+			if (canSee && !settled(before) && settled(instance.state)) void load(id);
 		})
 	);
 
@@ -124,6 +156,7 @@
 			if (!current()) return;
 			instance = server;
 			list = saved.items;
+			currentGame = saved.current_game;
 			currentMods = installed?.mods ?? null;
 			const linked = saved.items.find((setup) => setup.id === page.url.searchParams.get('setup'));
 			if (linked && !linkedOpened) {
@@ -222,17 +255,22 @@
 		];
 	});
 
-	/** What changed after each version: up to the next newer one, or up to the current server for
-	 * the newest, whose config files are not compared. */
+	/** What changed after each version, the game included: up to the next newer one, or up to the current
+	 * server for the newest, whose config files are not compared. */
 	const summaries = $derived.by(() => {
 		const out: Record<string, string> = {};
 		list.forEach((setup, i) => {
 			const newer = list[i - 1];
-			out[setup.id] = newer
-				? changeSummary(setup.mods, newer.mods, setup.configs_digest !== newer.configs_digest)
-				: currentMods
-					? changeSummary(setup.mods, currentMods)
-					: '';
+			out[setup.id] = [
+				gameChange(gameOf(setup), newer ? gameOf(newer) : running),
+				newer
+					? changeSummary(setup.mods, newer.mods, setup.configs_digest !== newer.configs_digest)
+					: currentMods
+						? changeSummary(setup.mods, currentMods)
+						: ''
+			]
+				.filter(Boolean)
+				.join(', ');
 		});
 		return out;
 	});
@@ -272,7 +310,7 @@
 				backUpWorld: choice === backUpNow,
 				linkNextWorld: choice === linkNext,
 				light: !keepPackages,
-				kept: keepGame
+				kept: keepGame && !noCopy
 			})
 		);
 	}
@@ -298,24 +336,6 @@
 		}
 		await load(id);
 		keeping = false;
-	}
-
-	/** What keeping setup does, or did. */
-	function keepNote(setup: SavedSetup): string {
-		const game = setup.game_build_id
-			? setup.game_version
-				? `game ${setup.game_version}`
-				: `game build ${setup.game_build_id}`
-			: '';
-		if (setup.kept) {
-			const copy = game ? `, and Valmin's copy of ${game} with it, if it has one` : '';
-			const released = setup.automatic
-				? ' Once you do, the next mod or game change can remove it.'
-				: '';
-			return `Kept${copy}. Stop keeping it before you delete it.${released}`;
-		}
-		const copy = game ? ` Valmin's copy of ${game} stays too, if it has one, about 2 GB.` : '';
-		return `A version you keep stays until you stop keeping it or delete the server.${copy}`;
 	}
 
 	function finished(job: Job) {
@@ -403,6 +423,12 @@
 														>Automatic</Badge
 													>{/if}
 												{#if setup.kept}<Badge variant="outline">Kept</Badge>{/if}
+												{#if hasGameCopy(setup) && gamesApart(gameOf(setup), running)}
+													<Badge variant="outline"
+														>{upperFirst(gameNameBeside(gameOf(setup), running))}</Badge
+													>
+												{/if}
+												{#if holdsWorld(setup)}<Badge variant="outline">World</Badge>{/if}
 												{#if setup.light}<Badge variant="outline">Light</Badge>{/if}
 												{#if !setup.config_tree}
 													<Badge variant="outline">Top-level .cfg only</Badge>
@@ -415,33 +441,24 @@
 									</button>
 
 									{#if isOpen}
+										{@const kept = versionKeeps(setup, {
+											running,
+											canKeep: canManage
+										})}
 										<section class="grid gap-4 border-t pt-4" aria-label="Roll back or compare">
 											<div class="grid gap-1">
+												<span class="text-sm" data-testid="setup-keeps">{kept.keeps}</span>
+												{#each kept.notes as note (note)}
+													<span class="text-sm text-muted-foreground">{note}</span>
+												{/each}
 												{#if summaries[setup.id]}
 													<span class="text-sm break-words" data-testid="setup-then"
 														>Then: {summaries[setup.id]}</span
 													>
 												{/if}
-												{#if setup.world_pending}
-													<span class="text-sm">
-														World backup: from the next update, if the mods are still the same
-													</span>
-												{/if}
 												{#if setup.world_backups_count && setup.world_backups_newest_at}
-													<span
-														class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
-													>
-														<span data-testid="setup-worlds"
-															>{`Worlds: ${setup.world_backups_count} ${setup.world_backups_count === 1 ? 'backup' : 'backups'} with these mods · newest ${backupAge(setup.world_backups_newest_at, Date.now())}`}</span
-														>
-														{#if setup.world_backup && setup.world_backup.available !== false}
-															<Badge variant="outline">World kept</Badge>
-														{/if}
-													</span>
-												{/if}
-												{#if setup.world_backup?.available === false}
-													<span class="text-sm text-muted-foreground"
-														>Kept world backup unavailable</span
+													<span class="text-sm text-muted-foreground" data-testid="setup-worlds"
+														>{`Worlds: ${setup.world_backups_count} ${setup.world_backups_count === 1 ? 'backup' : 'backups'} with these mods · newest ${backupAge(setup.world_backups_newest_at, Date.now())}`}</span
 													>
 												{/if}
 											</div>
@@ -558,7 +575,7 @@
 								<Input id="setup-name" bind:value={name} required />
 							</div>
 							<div class="grid max-w-lg gap-2">
-								<Label for="setup-backup">World backup to keep with this version</Label>
+								<Label for="setup-backup">World backup to save with this version</Label>
 								<NativeSelect id="setup-backup" bind:value={worldBackupId}>
 									<option value={linkNext}>The backup the next mod or game update takes</option>
 									{#if canBackUp && stopped}
@@ -575,9 +592,8 @@
 									{worldChoice === linkNext
 										? 'The world backup the next mod or game update takes is linked, if the mods are still the same then. Installing a new mod, removing one or disabling one before then leaves the version without one.'
 										: 'Only consistent backups of this server taken with the mods installed now are listed.'}
-									A rollback can restore any backup of this server; the one kept here is never removed
-									by retention until the version is deleted, so it adds to disk use. Keeping a backup
-									does not restore the world.
+									A rollback can restore any backup of this server; the one saved here is never removed
+									by retention until the version is deleted, so it adds to disk use.
 								</p>
 								<Problem error={backupFailure} />
 								{#if backupCursor}
@@ -604,13 +620,24 @@
 							</div>
 							<div class="grid max-w-lg gap-2">
 								<div class="flex items-center gap-2">
-									<Switch id="setup-keep-game" bind:checked={keepGame} />
+									<Switch
+										id="setup-keep-game"
+										bind:checked={() => keepGame && !noCopy, (on) => (keepGame = on)}
+										disabled={noCopy}
+										aria-describedby="setup-keep-game-note"
+									/>
 									<Label for="setup-keep-game">Keep the game too (about 2 GB)</Label>
 								</div>
-								<p class="text-xs text-muted-foreground">
-									{keepGame
-										? "The version stays until you stop keeping it, and so does Valmin's copy of the game this server runs, if it has one."
-										: 'The version stays until you delete it. Its game version can go once no server needs it.'}
+								<p id="setup-keep-game-note" class="text-xs text-muted-foreground">
+									{#if noCopy}
+										Valmin has no copy of {gameName(running)}, which this server runs, so there is
+										none to keep.
+									{:else if keepGame}
+										The version stays until you stop keeping it, and so does {gameName(running) ||
+											'its game'}.
+									{:else}
+										The version stays until you delete it. Its game can go once no server needs it.
+									{/if}
 								</p>
 							</div>
 							<div class="grid justify-items-start gap-2">

@@ -1489,9 +1489,9 @@ same panel so you can go back after a change goes wrong. Mod installs, removals 
 one on their own unless turned off, and game updates always do; see [Undo a mod
 update](#undo-a-mod-update).
 
-Open **Mod history**, on a running or stopped server, and open **Save a version now** below
-the list. The name field starts as **Working before update**; change it if needed, then choose
-**Save version**. Under **World backup to keep with this version**, choose one of:
+Open **Mod history**, on a running or stopped server, and open **Save a version now** below the
+list. The name field starts as **Working before update**; change it if needed, then choose
+**Save version**. Under **World backup to save with this version**, choose one of:
 
 - **The backup the next mod or game update takes**, the default. The world backup the next mod
   update, game update or setup restore takes is linked to the setup, as long as the mods are still
@@ -1505,7 +1505,7 @@ A rollback can restore any world backup of the server, not only the one kept wit
 
 Turn on **Keep the game too (about 2 GB)**, off by default, to keep the version together with
 Valmin's copy of the game the server runs. The setup is then marked **Kept**, as described under
-[Keep a version](#keep-a-version).
+[Keep a version](#keep-a-version). It cannot be turned on while Valmin has no copy of that game.
 
 The kept backup is the one that is sure to be there: it stays outside retention and cannot be
 deleted while a setup links to it; **Backups** marks it **Kept with a version**. Saving a
@@ -1529,20 +1529,30 @@ password and world files are excluded.
 The list shows each setup's name, when it was saved and by whom; an automatic setup names who
 made the change it comes before. When every listed version is **Automatic**, that mark is left
 off the rows, and when every one left config files out, one note above the list says so instead
-of **Some configs left out** on each. Select a version to open it under its row. **Then** says
-what changed in the mods after it: up to the next newer setup, and whether config files changed
-too, or for the newest up to the installed mods. **Worlds** says how many catalogued backups
-were taken with exactly the setup's mods, counting the kept one, and how old the newest is;
-**World kept** marks a setup with a kept backup. The rollback choices come next,
-then **What changes**, which compares it with the current server,
-or with another version chosen under **Compare with**. Under **Configuration files**, the
-comparison lists the files the restore removes and adds, and each changed file opens to a
-line-by-line comparison. Choose **Roll back to this version**, on a running or a stopped
-server. Valmin stops a running server, saves the current setup as an
-**Automatic** one named **Before rolling back**, linked to the world backup it
-takes when mods change, then applies the saved mod set, configuration, and settings together.
-Roll back to that automatic setup to undo the rollback. If installation fails, Valmin rolls
-back the changes and does nothing after it. The job is not cancellable.
+of **Some configs left out** on each. A row also shows **Game 1.0.21** when Valmin has a copy of
+the game the version was saved on and the server runs another, and **World** when a world backup
+was saved with it. Select a version to open it under its row. **Keeps** names what is saved with
+it: the game while Valmin holds a copy that **Prune cache** leaves alone, the mods, and the
+world with its date. Under it stands what is not sure to be there: a game that is still on the
+host but that **Prune cache** can delete, one that is no longer there, a world that is added at
+the next update, or the mods a **Light** version has to download. **Then** says what changed
+after it: the game and the mods up to the next newer setup, and whether config files changed
+too, or for the newest up to the game and mods the server has now. **Worlds** says how many
+catalogued backups were taken with exactly the setup's mods, counting the one saved with it, and
+how old the newest is. The rollback choices come next, then **What changes**, which compares it
+with the current server, or with another version chosen under **Compare with**. Under
+**Configuration files**, the comparison lists the files the restore removes and adds, and each
+changed file opens to a line-by-line comparison. Choose **Roll back to this version**, on a
+running or a stopped server. Valmin stops a running server, saves the current setup as an
+**Automatic** one named **Before rolling back**, linked to the world backup it takes when mods
+change, then applies the saved mod set, configuration, and settings together. Roll back to that
+automatic setup to undo the rollback. If installation fails, Valmin rolls back the changes and
+does nothing after it. The job is not cancellable.
+
+A rollback leaves the game alone; when the version was saved on another game than the server
+runs, a line above the button says so. A note there also says when the server already has
+everything the rollback would restore. Rolling back then only writes the same files again, which
+brings back mod files that are missing or damaged.
 
 A member with `mods.manage` sees **Mod history** and rolls back mods and configuration files
 only; the launch and backup settings stay as they are. Rolling back a running server also needs
@@ -1555,16 +1565,16 @@ Two options come with a rollback:
 
 - **World**, shown when the server has world backups and you may restore backups. **Keep the
   current world** is chosen at first. Below it are the server's backups, newest first and five
-  at a time (**Show more** lists the rest), each with its date, age, reason and size: **Kept
-  with this version** marks the kept one and **Best-effort** one copied while the server ran.
-  Every backup records the mods its world was played with (their names, versions and enabled
-  states), and **Played with other mods** marks one whose mods differ from the setup's, such as
-  a world left from before a mods-only rollback. Choosing one says so again: its world would
-  start with mods it was not played with. Choosing a backup replaces the current world with it
-  after archiving the current one, so everything played since that backup is lost, and asks you
-  to type the server name. The setup is restored first, so a setup that cannot be applied leaves the world alone.
-  If the world restore fails, the setup stays restored and the server shows **This server needs
-  a check**.
+  at a time (**Show more** lists the rest), each with its date, age, reason and size: **Saved
+  with this version** marks the version's own and **Best-effort** one copied while the server
+  ran. Every backup records the mods its world was played with (their names, versions and
+  enabled states), and **Played with other mods** marks one whose mods differ from the setup's,
+  such as a world left from before a mods-only rollback. Choosing one says so again: its world
+  would start with mods it was not played with. Choosing a backup replaces the current world
+  with it after archiving the current one, so everything played since that backup is lost, and
+  asks you to type the server name. The setup is restored first, so a setup that cannot be
+  applied leaves the world alone. If the world restore fails, the setup stays restored and the
+  server shows **This server needs a check**.
 - **Start the server again when done**, on a running server and for those who may start it.
   A server that was stopped stays stopped.
 
@@ -1582,7 +1592,7 @@ marked **Kept**: the counts for automatic setups neither count nor remove it, an
 world backup. **Prune cache** also leaves the downloaded copy of the game version it was saved
 on alone, about 2 GB for each game version no server needs otherwise. That copy has to be on the
 host: a game version already pruned does not come back, and Valmin has no copy of the game an
-adopted server came with.
+adopted server came with. The line under the button names the game only when there is a copy.
 
 A kept version cannot be deleted; choose **Stop keeping this version** first. An automatic one
 then counts again, and the next mod or game change can remove it. Deleting the server removes

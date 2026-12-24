@@ -22,6 +22,16 @@ export interface LinkedWorldBackup {
 	fits_game?: boolean;
 }
 
+/** What became of a game build's files: a copy the panel keeps, one the next cache prune can delete, or none. */
+export type GameFiles = 'held' | 'unheld' | 'missing';
+
+/** The game a server runs, as the list of its setups gives it. */
+export interface SetupGame {
+	build: string;
+	game_version: string | null;
+	game_files: GameFiles | null;
+}
+
 export interface SavedSetup {
 	id: string;
 	name: string;
@@ -31,6 +41,8 @@ export interface SavedSetup {
 	game_build_id: string;
 	/** The game version of that build, null for one the panel has not read. */
 	game_version: string | null;
+	/** What became of that build, null when it is not known. */
+	game_files: GameFiles | null;
 	world_name: string;
 	world_backup?: LinkedWorldBackup | null;
 	/** How many backups a rollback to the setup can restore: those taken with its mods, and the
@@ -113,7 +125,8 @@ const path = (instanceId: string, setupId?: string) =>
 	`/instances/${encodeURIComponent(instanceId)}/setups${setupId ? `/${encodeURIComponent(setupId)}` : ''}`;
 
 export const setups = {
-	list: (instanceId: string) => api.get<{ items: SavedSetup[] }>(path(instanceId)),
+	list: (instanceId: string) =>
+		api.get<{ items: SavedSetup[]; current_game: SetupGame }>(path(instanceId)),
 	save: (instanceId: string, name: string, options: SetupSaveOptions = {}) =>
 		api.post<Job>(path(instanceId), {
 			name,

@@ -331,6 +331,7 @@ export function savedSetup(overrides: Partial<SavedSetup> = {}): SavedSetup {
 		created_by: 'ada',
 		game_build_id: '21981590',
 		game_version: null,
+		game_files: 'held',
 		world_name: 'MyWorld',
 		world_backups_count: 0,
 		world_backups_newest_at: null,

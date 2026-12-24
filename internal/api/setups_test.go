@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1097,6 +1098,65 @@ func TestKeepingASetup(t *testing.T) {
 	if rows := auditRecordsFor(t, db, "instances.setups.keep"); len(rows) != 2 {
 		t.Errorf("audit rows = %d, want one for each change", len(rows))
 	}
+}
+
+// TestSetupsSayWhatBecameOfTheirGame asserts the list, a setup and its preview say whether the panel holds the
+// game a setup was saved on, and the list also which game the server runs now.
+func TestSetupsSayWhatBecameOfTheirGame(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, _ := setupTestWorld(t)
+	cached := func(build string) {
+		t.Helper()
+		dir := filepath.Join(instance.CacheDir(rt.instances.Cfg.Data.Root), build)
+		for rel, body := range map[string]string{
+			"steamapps/appmanifest_" + instance.AppID + ".acf": fmt.Sprintf(
+				`"AppState" { "appid" %q "buildid" %q }`, instance.AppID, build),
+			"valheim_server.x86_64": "game",
+		} {
+			path := filepath.Join(dir, rel)
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	seed(t, db, `UPDATE instances SET game_build_id = '100', game_builds_kept = 1`)
+	saved := setupTestSave(t, rt, db, admin, "On the old game")
+	seed(t, db, `UPDATE instances SET game_build_id = '200'`)
+	seed(t, db, `INSERT INTO instance_builds (instance_id, build_id, left_at) VALUES ('inst-a', '100', ?)`, store.Now())
+	cached("200")
+	check := func(want string) {
+		t.Helper()
+		var list setupListView
+		rec := as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL, http.NoBody))
+		if !strings.Contains(rec.Body.String(), `"current_game":{"build":"200"`) {
+			t.Errorf("list = %s, want current_game", rec.Body)
+		}
+		decodeInto(t, rec, &list)
+		if len(list.Items) != 1 {
+			t.Fatalf("setups = %d, want 1", len(list.Items))
+		}
+		var one setupDetailView
+		decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+saved.ID, http.NoBody)), &one)
+		preview := setupTestPreview(t, rt, admin, saved.ID)
+		for route, got := range map[string]*string{
+			"list": list.Items[0].GameFiles, "setup": one.GameFiles, "preview": preview.Setup.GameFiles,
+		} {
+			if deref(got) != want {
+				t.Errorf("game files in the %s = %q, want %q", route, deref(got), want)
+			}
+		}
+		if now := list.CurrentGame; now.Build != "200" || deref(now.GameFiles) != "held" {
+			t.Errorf("current game = build %s, %q; want build 200, held", now.Build, deref(now.GameFiles))
+		}
+	}
+	check("missing")
+	cached("100")
+	check("held")
+	seed(t, db, `UPDATE instances SET game_builds_kept = 0`)
+	check("unheld")
 }
 
 // TestSavingAKeptSetup asserts a setup saved with kept set is kept from the start.

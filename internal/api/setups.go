@@ -79,11 +79,14 @@ type setupDetailView struct {
 	CreatedBy   *string `json:"created_by"`
 	GameBuildID string  `json:"game_build_id"`
 	// GameVersion is the game version of that build, null for one the panel has not read.
-	GameVersion *string                `json:"game_version"`
-	WorldName   string                 `json:"world_name"`
-	Instance    control.ManifestLaunch `json:"instance"`
-	Mods        []setupModView         `json:"mods"`
-	Configs     []setupConfigView      `json:"configs"`
+	GameVersion *string `json:"game_version"`
+	// GameFiles says whether the panel has a copy of that build and whether a cache prune leaves it: "held",
+	// "unheld" or "missing", null when the build is not known.
+	GameFiles *string                `json:"game_files"`
+	WorldName string                 `json:"world_name"`
+	Instance  control.ManifestLaunch `json:"instance"`
+	Mods      []setupModView         `json:"mods"`
+	Configs   []setupConfigView      `json:"configs"`
 	// ConfigsDigest is a hash over every config file's path and bytes, so two setups can be
 	// told apart by their config files without listing them.
 	ConfigsDigest string           `json:"configs_digest"`
@@ -111,6 +114,19 @@ type setupDetailView struct {
 	// Light marks a setup that keeps only the packages their registry archives cannot
 	// reproduce, and downloads the rest on restore.
 	Light bool `json:"light"`
+}
+
+// setupListView is a server's setups, newest first, and the game it runs now.
+type setupListView struct {
+	Items       []setupDetailView `json:"items"`
+	CurrentGame setupGameView     `json:"current_game"`
+}
+
+// setupGameView is the game build a server runs, with its version and copy as a setup's are given.
+type setupGameView struct {
+	Build       string  `json:"build"`
+	GameVersion *string `json:"game_version"`
+	GameFiles   *string `json:"game_files"`
 }
 
 type setupPreviewView struct {
@@ -194,7 +210,18 @@ func (h *Instances) listSetups(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	items := make([]setupDetailView, 0, len(rows))
+	gameFiles, err := h.ctl.CachePruner.GameFiles(r.Context())
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	view := setupListView{Items: make([]setupDetailView, 0, len(rows))}
+	view.CurrentGame.Build = deref(inst.GameBuildID)
+	view.CurrentGame.GameFiles = optional(string(gameFiles(view.CurrentGame.Build)))
+	if view.CurrentGame.GameVersion, err = gameVersionOf(r.Context(), h.DB, view.CurrentGame.Build); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
 	for i := range rows {
 		rows[i].Configs = configs[rows[i].ID]
 		snap, err := control.DecodeSetupSnapshot(&rows[i])
@@ -210,9 +237,10 @@ func (h *Instances) listSetups(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item.Configs, item.ConfigsDigest = nil, digest
-		items = append(items, item)
+		item.GameFiles = optional(string(gameFiles(item.GameBuildID)))
+		view.Items = append(view.Items, item)
 	}
-	JSON(w, r, http.StatusOK, map[string]any{"items": items})
+	JSON(w, r, http.StatusOK, view)
 }
 
 func (h *Instances) getSetup(w http.ResponseWriter, r *http.Request) {
@@ -369,7 +397,8 @@ func (h *Instances) setupDetail(
 	return view, nil
 }
 
-// setupDetailWithWorlds is setupDetail with the backups a rollback to row can restore.
+// setupDetailWithWorlds is setupDetail with the state of the copy of row's game and the backups a rollback to
+// row can restore.
 func (h *Instances) setupDetailWithWorlds(
 	ctx context.Context, row *store.SavedSetup, snap *control.SetupSnapshot,
 ) (setupDetailView, error) {
@@ -377,6 +406,11 @@ func (h *Instances) setupDetailWithWorlds(
 	if err != nil {
 		return view, err
 	}
+	gameFiles, err := h.ctl.CachePruner.GameFiles(ctx)
+	if err != nil {
+		return view, err
+	}
+	view.GameFiles = optional(string(gameFiles(view.GameBuildID)))
 	view.WorldBackups, err = h.setupWorldBackups(ctx, row)
 	return view, err
 }

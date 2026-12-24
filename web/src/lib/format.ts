@@ -13,6 +13,9 @@ export function formatBytes(n: number): string {
 	return `${v.toFixed(u === 0 ? 0 : 1)} ${units[u]}`;
 }
 
+/** text with its first letter in upper case. */
+export const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** A count and its noun, with an s when the count is not one: "1 rule", "2 rules". */
 export function plural(n: number, word: string): string {
 	return `${n} ${word}${n === 1 ? '' : 's'}`;

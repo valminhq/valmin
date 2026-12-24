@@ -1,9 +1,8 @@
 import type { OperationStep } from '#lib/api/operations.js';
 import type { AuditOutcome } from '#lib/api/admin.js';
 import { actions, type Action } from '#lib/api/instances.js';
+import { upperFirst } from '#lib/format.js';
 import type { Job, JobChange, JobChangeAction, JobStatus } from '#lib/api/types.js';
-
-const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** A job's own message as a sentence, whatever case the step that wrote it used. */
 export const jobMessage = (message: string) => upperFirst(message.trim());

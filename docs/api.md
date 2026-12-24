@@ -1264,6 +1264,10 @@ fits, `false` when its world was played with other mods, left out when the backu
 recorded no mods, and `fits_game`: whether the installed game opens the world, left out when that is
 not known. Best-effort backups are included. Backups taken before backups recorded their mods fit
 only the setup that links them.
+`game_files` says what became of the setup's game build: `held` for a copy the panel has and a cache
+prune leaves, because a server runs the build or keeps it, `unheld` for a copy the next prune can
+delete, `missing` when the panel has none, and `null` when the build is not known. The list also has
+`current_game`, the build the server runs now, as `build`, `game_version` and `game_files`.
 `created_by` is the username of whoever saved the setup or made the change an automatic one
 comes before, `null` for the panel's own change or a deleted account. `config_tree` is
 `false` for a setup saved before setups held the whole config tree: it holds only the `.cfg`

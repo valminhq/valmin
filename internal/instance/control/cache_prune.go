@@ -137,22 +137,88 @@ func (p *CachePruner) Submit(ctx context.Context, spec *jobs.Spec) (*store.Job, 
 	return j, nil
 }
 
+// buildUse is which servers need each game build.
+type buildUse struct {
+	// running is the servers whose files or row carry a build, or that an interrupted update was giving it.
+	running map[string][]string
+	// held is the servers a build is kept for besides those: as one they ran before, as many as each asks
+	// for, or for one of their kept setups.
+	held map[string][]string
+}
+
+// needs reports whether a server runs the game build id or keeps it.
+func (u *buildUse) needs(id string) bool { return len(u.running[id]) > 0 || len(u.held[id]) > 0 }
+
+// readBuildUse reads which of instances need each game build.
+func (p *CachePruner) readBuildUse(ctx context.Context, instances []store.Instance) (buildUse, error) {
+	held, err := p.DB.HeldGameBuilds(ctx)
+	if err != nil {
+		return buildUse{}, err
+	}
+	u := buildUse{running: map[string][]string{}, held: held}
+	installed := instance.InstalledBuilds(instances)
+	for i := range instances {
+		inst := &instances[i]
+		ids := []string{installed[inst.ID], instance.StagedBuildID(inst.DataDir), deref(inst.GameBuildID)}
+		slices.Sort(ids)
+		for _, id := range slices.Compact(ids) {
+			if id != "" {
+				u.running[id] = append(u.running[id], inst.ID)
+			}
+		}
+	}
+	return u, nil
+}
+
+// GameFiles says whether the panel has a copy of a game build, and whether a prune leaves it.
+type GameFiles string
+
+const (
+	// GameFilesHeld is a copy a server runs or keeps.
+	GameFilesHeld GameFiles = "held"
+	// GameFilesUnheld is a copy no server needs, which the next prune can remove.
+	GameFilesUnheld GameFiles = "unheld"
+	// GameFilesMissing is a build the panel has no copy of.
+	GameFilesMissing GameFiles = "missing"
+)
+
+// GameFiles returns a lookup of the state of a game build's copy, as it is now. The lookup answers "" for a
+// build that is not known.
+func (p *CachePruner) GameFiles(ctx context.Context) (func(build string) GameFiles, error) {
+	instances, err := p.DB.ListInstances(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list servers: %w", err)
+	}
+	use, err := p.readBuildUse(ctx, instances)
+	if err != nil {
+		return nil, err
+	}
+	return func(build string) GameFiles {
+		switch {
+		case !instance.KnownBuildID(build):
+			return ""
+		case !instance.BuildCached(instance.CacheDir(p.DataRoot), build):
+			return GameFilesMissing
+		case use.needs(build):
+			return GameFilesHeld
+		default:
+			return GameFilesUnheld
+		}
+	}, nil
+}
+
 // cacheUse is who uses what, read once per inventory or prune.
 type cacheUse struct {
+	buildUse
 	archives map[string]*store.ArchiveUse
-	builds   map[string][]string
 	blobs    map[string]int
 	names    map[string]string
 	versions map[string]store.GameBuild
-	// held is the servers each game build is kept for besides the ones running it, and savedOn the setups made
-	// on each.
-	held    map[string][]string
+	// savedOn is the setups made on each game build.
 	savedOn map[string][]store.SetupName
 }
 
-// readUse reads what every server and saved setup uses. A server's build is the one its files
-// carry, the one its row records, and the one an interrupted update was installing; the ones it ran
-// before are kept for it as many as it asks for, and those of its kept setups.
+// readUse reads what every server and saved setup uses.
 func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 	instances, err := p.DB.ListInstances(ctx, nil)
 	if err != nil {
@@ -170,7 +236,7 @@ func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 	if err != nil {
 		return nil, err
 	}
-	held, err := p.DB.HeldGameBuilds(ctx)
+	builds, err := p.readBuildUse(ctx, instances)
 	if err != nil {
 		return nil, err
 	}
@@ -179,27 +245,14 @@ func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 		return nil, err
 	}
 	u := &cacheUse{
-		archives: make(map[string]*store.ArchiveUse, len(archives)), blobs: blobs,
-		builds: map[string][]string{}, names: map[string]string{}, versions: versions,
-		held: held, savedOn: savedOn,
+		buildUse: builds, archives: make(map[string]*store.ArchiveUse, len(archives)), blobs: blobs,
+		names: make(map[string]string, len(instances)), versions: versions, savedOn: savedOn,
 	}
 	for a, use := range archives {
 		u.archives[archiveKey(a.Source, a.FullName+"-"+a.Version)] = use
 	}
-	installed := instance.InstalledBuilds(instances)
 	for i := range instances {
-		inst := &instances[i]
-		u.names[inst.ID] = inst.Name
-		ids := []string{installed[inst.ID], instance.StagedBuildID(inst.DataDir)}
-		if inst.GameBuildID != nil {
-			ids = append(ids, *inst.GameBuildID)
-		}
-		slices.Sort(ids)
-		for _, id := range slices.Compact(ids) {
-			if id != "" {
-				u.builds[id] = append(u.builds[id], inst.ID)
-			}
-		}
+		u.names[instances[i].ID] = instances[i].Name
 	}
 	return u, nil
 }
@@ -307,7 +360,7 @@ func (u *cacheUse) buildEntry(b *instance.BuildEntry) CacheEntry {
 	if b.Partial {
 		e.Kind = CachePartialDownload
 	} else {
-		e.Servers = u.servers(u.builds[b.BuildID])
+		e.Servers = u.servers(u.running[b.BuildID])
 		e.HeldFor, e.Versions = u.servers(u.held[b.BuildID]), u.versionsOn(b.BuildID)
 		e.GameVersion = u.versions[b.BuildID].GameVersion
 	}
@@ -426,13 +479,16 @@ func (p *CachePruner) Run(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 // leftover downloads. It reads what every server keeps itself, since that can change without the server's
 // lock.
 func (p *CachePruner) pruneBuilds(ctx context.Context, jh *jobs.Handle, cutoff time.Time, tally *pruneTally) error {
-	use, err := p.readUse(ctx)
+	instances, err := p.DB.ListInstances(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("list servers: %w", err)
+	}
+	use, err := p.readBuildUse(ctx, instances)
 	if err != nil {
 		return err
 	}
 	builds, err := p.Builds.Prune(ctx, instance.CacheDir(p.DataRoot), func(b instance.BuildEntry) bool {
-		used := len(use.builds[b.BuildID]) > 0 || len(use.held[b.BuildID]) > 0
-		return !used && !b.Modified.After(cutoff)
+		return !use.needs(b.BuildID) && !b.Modified.After(cutoff)
 	})
 	if errors.Is(err, instance.ErrBuildCacheBusy) {
 		jh.Log("game builds skipped: a download is in progress")

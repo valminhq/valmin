@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { instance, job, permissions, savedSetup } from '#lib/testing/daemon.js';
+import { instance, job, permissions, savedSetup, installedMod } from '#lib/testing/daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import {
@@ -64,7 +64,12 @@ function answerPreview() {
 			stop_required: false,
 			problems: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
-			setup: { ...savedSetup({ id: 'auto-1' }), instance: {}, configs: [], world_backups: [] }
+			setup: {
+				...savedSetup({ id: 'auto-1', mods: [installedMod({ full_name: 'Example-Thing' })] }),
+				instance: {},
+				configs: [],
+				world_backups: []
+			}
 		})
 	);
 }

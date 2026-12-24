@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { worldTooNew } from '#lib/blocked.js';
 import { actions, type InstanceState } from '#lib/api/instances.js';
-import type { SetupDetail, SetupPreview } from '#lib/api/setups.js';
+import type { SavedSetup, SetupDetail, SetupGame, SetupPreview } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
 import { backup, envelope, instance, job, permissions, launch } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
@@ -24,6 +24,7 @@ const saved: SetupDetail = {
 	created_by: 'sam',
 	game_build_id: '100',
 	game_version: '1.0.21',
+	game_files: 'held',
 	world_name: 'OldWorld',
 	world_backup: {
 		id: 'bk-1',
@@ -96,6 +97,13 @@ function preview(overrides: Partial<SetupPreview> = {}): SetupPreview {
 	};
 }
 
+/** The list the daemon answers with, of a server on build 200. */
+const listed = (items: SavedSetup[], game: Partial<SetupGame> = {}) =>
+	Response.json({
+		items,
+		current_game: { build: '200', game_version: '1.0.32', game_files: 'held', ...game }
+	});
+
 const daemon = useDaemon();
 
 function serve({
@@ -105,7 +113,7 @@ function serve({
 	daemon.on('GET', '/instances/inst-a', () =>
 		Response.json(instance({ id: 'inst-a', name: 'Live', state }))
 	);
-	daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [saved] }));
+	daemon.on('GET', '/instances/inst-a/setups', () => listed([saved]));
 	daemon.on('GET', '/instances/inst-a/backups', () =>
 		Response.json({
 			items: [
@@ -244,7 +252,7 @@ describe('Saved setups', () => {
 			mods: [{ ...saved.mods[0], version: '0.9.0' }],
 			configs_digest: 'digest-0'
 		};
-		daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [saved, older] }));
+		daemon.on('GET', '/instances/inst-a/setups', () => listed([saved, older]));
 		daemon.on('GET', '/instances/inst-a/mods', () =>
 			Response.json({ mods: [{ ...saved.mods[0], version: '2.0.0' }], plugin_load: null })
 		);
@@ -253,7 +261,7 @@ describe('Saved setups', () => {
 		expect(screen.queryByTestId('setup-then'), 'closed rows stay one line').toBeNull();
 		await fireEvent.click(toggles[0]);
 		expect((await screen.findByTestId('setup-then')).textContent?.trim()).toBe(
-			'Then: Author-Plugin 1.0.0 → 2.0.0'
+			'Then: game 1.0.21 → 1.0.32, Author-Plugin 1.0.0 → 2.0.0'
 		);
 		await fireEvent.click(toggles[1]);
 		await vi.waitFor(() =>
@@ -271,7 +279,7 @@ describe('Saved setups', () => {
 			name: 'Older',
 			mods: [{ ...saved.mods[0], version: '0.9.0' }]
 		};
-		daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [saved, older] }));
+		daemon.on('GET', '/instances/inst-a/setups', () => listed([saved, older]));
 		daemon.on('GET', '/instances/inst-a/setups/setup-0', () => Response.json(older));
 		await open();
 		await fireEvent.click(screen.getAllByRole('button', { name: /^Roll back or compare: / })[0]);
@@ -300,7 +308,7 @@ describe('Saved setups', () => {
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
 		const selector = screen.getByLabelText(
-			'World backup to keep with this version'
+			'World backup to save with this version'
 		) as HTMLSelectElement;
 		await vi.waitFor(() => expect(selector.options).toHaveLength(3));
 		expect([...selector.options].map((option) => option.value)).toEqual(['next', '', 'bk-1']);
@@ -344,7 +352,7 @@ describe('Saved setups', () => {
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
 		const selector = screen.getByLabelText(
-			'World backup to keep with this version'
+			'World backup to save with this version'
 		) as HTMLSelectElement;
 		await vi.waitFor(() => expect(selector.options).toHaveLength(4));
 		await fireEvent.change(selector, { target: { value: 'now' } });
@@ -386,7 +394,7 @@ describe('Saved setups', () => {
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
 		await open();
 		const selector = screen.getByLabelText(
-			'World backup to keep with this version'
+			'World backup to save with this version'
 		) as HTMLSelectElement;
 		await vi.waitFor(() => expect(selector.options).toHaveLength(3));
 		expect([...selector.options].map((option) => option.value)).not.toContain('now');
@@ -403,12 +411,12 @@ describe('Saved setups', () => {
 	it('says a setup waits for the next update to link a world backup', async () => {
 		serve();
 		daemon.on('GET', '/instances/inst-a/setups', () =>
-			Response.json({ items: [{ ...saved, world_backup: null, world_pending: true }] })
+			listed([{ ...saved, world_backup: null, world_pending: true }])
 		);
 		await open();
 		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
 		expect(card('Versions').textContent).toContain(
-			'World backup: from the next update, if the mods are still the same'
+			'The world is added at the next update, if the mods stay the same.'
 		);
 	});
 
@@ -586,7 +594,7 @@ describe('Saved setups', () => {
 		).toBe(true);
 		expect(within(group).getAllByRole('radio')).toHaveLength(6);
 		expect(within(group).getByText('Best-effort')).toBeTruthy();
-		expect(within(group).getByText('Kept with this version')).toBeTruthy();
+		expect(within(group).getByText('Saved with this version')).toBeTruthy();
 		expect(within(group).getAllByText('Played with other mods')).toHaveLength(1);
 		await fireEvent.click(within(group).getByRole('button', { name: 'Show 2 more' }));
 		const radios = within(group).getAllByRole('radio');
@@ -642,7 +650,151 @@ describe('Saved setups', () => {
 		expect(screen.getByTestId('setup-worlds').textContent).toMatch(
 			/Worlds: 1 backup with these mods · newest/
 		);
-		expect(screen.getByText('World kept')).toBeTruthy();
+	});
+
+	it('marks on a closed row only the game and the world that are special to it', async () => {
+		serve();
+		const { world_backup: _, ...plain } = saved;
+		daemon.on('GET', '/instances/inst-a/setups', () =>
+			listed([
+				{ ...plain, id: 'now', name: 'Same game', game_build_id: '200', game_version: '1.0.32' },
+				{ ...saved, id: 'old', name: 'Old game' },
+				{
+					...saved,
+					id: 'gone',
+					name: 'Lost game',
+					game_files: 'missing',
+					world_backup: { ...saved.world_backup!, available: false }
+				},
+				{ ...plain, id: 'twin', name: 'Twin game', game_version: '1.0.32' }
+			])
+		);
+		await open();
+		const row = (name: string) =>
+			screen.getByRole('button', { name: new RegExp(`^Roll back or compare: ${name}`) });
+		const marks = (name: string) =>
+			[...row(name).querySelectorAll('[data-slot="badge"]')].map((badge) => badge.textContent);
+		expect(marks('Same game')).toEqual([]);
+		expect(marks('Old game')).toEqual(['Game 1.0.21', 'World']);
+		expect(marks('Lost game')).toEqual([]);
+		expect(marks('Twin game'), 'same version, other build').toEqual(['Game build 100']);
+	});
+
+	it('says what a version keeps, and what it does not', async () => {
+		serve();
+		daemon.on('GET', '/instances/inst-a/setups', () =>
+			listed([saved, { ...saved, id: 'gone', name: 'Lost game', game_files: 'missing' }])
+		);
+		await open();
+		const [first, second] = screen.getAllByRole('button', { name: /^Roll back or compare: / });
+		await fireEvent.click(first);
+		expect(screen.getByTestId('setup-keeps').textContent).toMatch(
+			/^Keeps: game 1\.0\.21 · mods · world from /
+		);
+		await fireEvent.click(second);
+		expect(screen.getByTestId('setup-keeps').textContent).toMatch(/^Keeps: mods · world from /);
+		expect(screen.getByText('Game 1.0.21 is no longer on this host.')).toBeTruthy();
+	});
+
+	it('says that a rollback leaves the game alone', async () => {
+		serve();
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		expect((await screen.findByTestId('game-stays')).textContent?.trim().replace(/\s+/g, ' ')).toBe(
+			'The game stays at build 200. This version was saved on build 100, which Valmin cannot put back yet.'
+		);
+		expect(screen.queryByTestId('already-applied')).toBeNull();
+	});
+
+	/** Opens the version on a server that differs from it in the game and in current. */
+	async function openApplied(current: Partial<SetupPreview['current']> = {}) {
+		serve({
+			result: preview({
+				current: {
+					build: '200',
+					game_version: '1.0.32',
+					launch: saved.instance,
+					mods: saved.mods,
+					configs: saved.configs,
+					...current
+				}
+			})
+		});
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await screen.findByTestId('rollback-preview');
+	}
+
+	it('says when the server already has the version, and still repairs its files or its world', async () => {
+		session.permissions = permissions('inst-a', [actions.setupsManage, actions.backupsRestore]);
+		await openApplied();
+		expect(screen.getByTestId('already-applied').textContent).toMatch(
+			/already has this version's\s+mods, config files and settings\./
+		);
+		expect(
+			screen.getByRole<HTMLButtonElement>('button', { name: 'Roll back to this version' }).disabled
+		).toBe(false);
+		await fireEvent.click(screen.getByRole('radio', { name: /Restore the backup from/ }));
+		expect(screen.queryByTestId('already-applied')).toBeNull();
+	});
+
+	it('counts settings that differ only for someone who may restore them', async () => {
+		const other = { launch: launch({ server_name: 'Other' }) };
+		await openApplied(other);
+		expect(screen.queryByTestId('already-applied')).toBeNull();
+		cleanup();
+
+		session.permissions = permissions('inst-a', [actions.modsManage]);
+		await openApplied(other);
+		expect(screen.getByTestId('already-applied').textContent).toMatch(
+			/already has this version's\s+mods and config files\./
+		);
+	});
+
+	it('tells only someone who may keep a version to do so', async () => {
+		for (const [held, told] of [
+			[actions.setupsManage, true],
+			[actions.modsManage, false]
+		] as const) {
+			session.permissions = permissions('inst-a', [held]);
+			serve();
+			daemon.on('GET', '/instances/inst-a/setups', () =>
+				listed([{ ...saved, game_files: 'unheld' }])
+			);
+			await open();
+			await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+			const note = screen.getByText(/Prune cache can delete it/);
+			expect(note.textContent.includes('Keep this version to hold it.')).toBe(told);
+			cleanup();
+		}
+	});
+
+	it('reads the versions again once a server that was changing settles', async () => {
+		serve({ state: 'updating' });
+		await open();
+		const push = (state: InstanceState) =>
+			socket.push({
+				type: 'state',
+				instance: 'inst-a',
+				state,
+				restart_required: false,
+				pending_restart: false
+			});
+		const reads = () => daemon.requests('GET', '/instances/inst-a/setups');
+		daemon.on('GET', '/instances/inst-a', () =>
+			Response.json(instance({ id: 'inst-a', name: 'Live', state: 'stopped' }))
+		);
+		expect(reads()).toHaveLength(1);
+		daemon.on('GET', '/instances/inst-a/setups', () =>
+			listed([{ ...saved, id: 'new', name: 'Before updating to game 1.0.32' }, saved])
+		);
+		push('stopped');
+		expect(
+			await screen.findByRole('button', { name: /Before updating to game 1\.0\.32/ })
+		).toBeTruthy();
+		push('stopped');
+		await flush();
+		expect(reads()).toHaveLength(2);
 	});
 
 	it('keeps rollback unavailable while the server is starting', async () => {
@@ -704,7 +856,7 @@ describe('Saved setups', () => {
 		});
 		await open();
 		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
-		await screen.findByText('The kept world backup is unavailable.');
+		await screen.findByText('The world backup saved with this version is unavailable.');
 		expect(
 			screen.getByRole('button', { name: 'Roll back to this version' }).hasAttribute('disabled')
 		).toBe(false);
@@ -733,7 +885,7 @@ describe('Saved setups', () => {
 		serve();
 		let kept = false;
 		daemon.on('GET', '/instances/inst-a/setups', () =>
-			Response.json({ items: [{ ...saved, automatic: true, kept }] })
+			listed([{ ...saved, automatic: true, kept }])
 		);
 		daemon.on('PATCH', '/instances/inst-a/setups/setup-1', () => {
 			kept = !kept;
@@ -741,9 +893,7 @@ describe('Saved setups', () => {
 		});
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: /Working before update/ }));
-		expect(
-			screen.getByText(/Valmin's copy of game 1\.0\.21 stays too, if it has one, about 2 GB\./)
-		).toBeTruthy();
+		expect(screen.getByText(/Game 1\.0\.21 stays too, about 2 GB\./)).toBeTruthy();
 		expect(screen.queryByText('Kept')).toBeNull();
 		const remove = () =>
 			screen.getByRole<HTMLButtonElement>('button', { name: 'Delete this version' });
@@ -768,7 +918,7 @@ describe('Saved setups', () => {
 	it('closes a version that was gone when it was to be kept', async () => {
 		serve();
 		daemon.on('PATCH', '/instances/inst-a/setups/setup-1', () => {
-			daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [] }));
+			daemon.on('GET', '/instances/inst-a/setups', () => listed([]));
 			return envelope(404, 'not_found', 'Not found.');
 		});
 		render(Page);
@@ -812,6 +962,34 @@ describe('Saved setups', () => {
 			.map((r) => r.body as { kept?: boolean });
 		expect(plain.kept).toBeUndefined();
 		expect(kept.kept).toBe(true);
+	});
+
+	it('offers to keep no game with a new version when Valmin has no copy of it', async () => {
+		serve();
+		daemon.on(
+			'PATCH',
+			'/instances/inst-a/setups/setup-1',
+			() => new Response(null, { status: 204 })
+		);
+		daemon.on('POST', '/instances/inst-a/setups', () => Response.json(job(), { status: 202 }));
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ status: 'succeeded' })));
+		render(Page);
+		const keep = await screen.findByRole<HTMLButtonElement>('switch', {
+			name: 'Keep the game too (about 2 GB)'
+		});
+		await fireEvent.click(keep);
+		daemon.on('GET', '/instances/inst-a/setups', () => listed([saved], { game_files: 'missing' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Keep this version' }));
+		await vi.waitFor(() => expect(keep.disabled).toBe(true));
+		expect(
+			screen.getByText(/Valmin has no copy of game 1\.0\.32, which this server runs/)
+		).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Save version' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/setups')).toHaveLength(1)
+		);
+		expect(daemon.requests('POST', '/instances/inst-a/setups')[0].body).not.toHaveProperty('kept');
 	});
 
 	// The reload after a job keeps the page in place instead of flashing it back to "Loading…".

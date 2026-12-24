@@ -68,7 +68,8 @@ func TestContract(t *testing.T) {
 				Full: contracttest.Full[setupDetailView](),
 				Zero: setupDetailView{Mods: setupModsView(nil), Configs: []setupConfigView{}},
 			},
-			"world": {Full: contracttest.Full[worldView](), Zero: worldView{}},
+			"setup_game": {Full: contracttest.Full[setupGameView](), Zero: setupGameView{}},
+			"world":      {Full: contracttest.Full[worldView](), Zero: worldView{}},
 			"mod_summary": {
 				Full: contracttest.Full[modSummary](),
 				Zero: toModSummary(t.Context(), &store.ModPackage{}),
