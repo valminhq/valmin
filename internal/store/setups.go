@@ -465,16 +465,21 @@ var ErrBackupPinned = errors.New("backup is linked to a saved setup")
 // ErrBackupKept is a backup the operator keeps.
 var ErrBackupKept = errors.New("backup is kept by the operator")
 
+// ErrBackupInUse is a backup taken by a job that has not ended, before it changes the server.
+var ErrBackupInUse = errors.New("backup belongs to a job that is still running")
+
 // DeleteBackupUnpinned removes one backup's catalogue row and records audit, in one
-// transaction that first checks no saved setup links to it and the operator does not keep it. The
-// archive file is the caller's to remove once this returns, outside the transaction.
+// transaction that first checks no saved setup links to it, the operator does not keep it and no job
+// that took it is still running. The archive file is the caller's to remove once this returns, outside the
+// transaction.
 func (db *DB) DeleteBackupUnpinned(ctx context.Context, instanceID, backupID string, audit *AuditEntry) error {
 	return db.inTx(ctx, "delete backup", func(tx *sql.Tx) error {
-		var pinned, kept bool
+		var pinned, kept, inUse bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM saved_setups WHERE instance_id = ? AND backup_id = ?), EXISTS (
-			SELECT 1 FROM backups WHERE instance_id = ? AND id = ? AND kept)`,
-			instanceID, backupID, instanceID, backupID).Scan(&pinned, &kept); err != nil {
+			SELECT 1 FROM backups WHERE instance_id = ? AND id = ? AND kept), EXISTS (
+			SELECT 1 FROM job_runs WHERE instance_id = ? AND snapshot_backup_id = ? AND finished_at IS NULL)`,
+			instanceID, backupID, instanceID, backupID, instanceID, backupID).Scan(&pinned, &kept, &inUse); err != nil {
 			return fmt.Errorf("check what keeps backup %s: %w", backupID, err)
 		}
 		if pinned {
@@ -482,6 +487,9 @@ func (db *DB) DeleteBackupUnpinned(ctx context.Context, instanceID, backupID str
 		}
 		if kept {
 			return ErrBackupKept
+		}
+		if inUse {
+			return ErrBackupInUse
 		}
 		if err := TxDeleteBackup(ctx, tx, instanceID, backupID); err != nil {
 			return err

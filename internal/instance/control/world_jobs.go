@@ -16,18 +16,20 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// InTheWayError refuses to replace a world while something has a name the panel uses for its own folders
-// during that, which it would delete.
+// InTheWayError refuses to replace a world or the game while something has a name the panel uses for its
+// own folders during that, which it would delete.
 type InTheWayError struct {
-	// Folder is where it is, from the server's worlds folder.
+	// Folder says where it is.
 	Folder string
+	// Replacing is what the panel would replace, "a world" or "the game".
+	Replacing string
 	// Advice is what to do with it, as the start of a sentence.
 	Advice string
 }
 
 func (e *InTheWayError) Error() string {
-	return fmt.Sprintf("%s is in the way: the panel uses that name while it replaces a world, and deletes "+
-		"what has it. %s, then try again", e.Folder, e.Advice)
+	return fmt.Sprintf("%s is in the way: the panel uses that name while it replaces %s, and deletes "+
+		"what has it. %s, then try again", e.Folder, e.Replacing, e.Advice)
 }
 
 // failureCode identifies a failed stop check, a world the game cannot read and a folder in the way in job
@@ -208,11 +210,16 @@ func CheckNothingInTheWay(inst *store.Instance, directory bool) error {
 // checkNotSetAside refuses to replace the directory live of inst while something has the name the replaced
 // one is set aside under.
 func checkNotSetAside(inst *store.Instance, live string) error {
-	advice := "Rename or delete it"
+	return refuseFolder(inst, live+backup.SupersededSuffix, setAsideAdvice(live, "the server's world"))
+}
+
+// setAsideAdvice is what to do with a folder that has the name the directory live is set aside under, which
+// may be all that is left of what live held.
+func setAsideAdvice(live, held string) string {
 	if there, err := present(live); err == nil && !there {
-		advice = fmt.Sprintf("Rename it to %s if it holds the server's world, or move it away", filepath.Base(live))
+		return fmt.Sprintf("Rename it to %s if it holds %s, or move it away", filepath.Base(live), held)
 	}
-	return refuseFolder(inst, live+backup.SupersededSuffix, advice)
+	return "Rename or delete it"
 }
 
 // refuseFolder returns an InTheWayError with advice when anything has the name path.
@@ -221,7 +228,7 @@ func refuseFolder(inst *store.Instance, path, advice string) error {
 	if err != nil || !found {
 		return err
 	}
-	return &InTheWayError{Folder: inWorlds(inst, path), Advice: advice}
+	return &InTheWayError{Folder: inWorlds(inst, path), Replacing: "a world", Advice: advice}
 }
 
 // inWorlds is path as a person finds it from inst's worlds folder.

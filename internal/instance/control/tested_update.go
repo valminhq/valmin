@@ -35,8 +35,8 @@ type runTest struct {
 
 // runChainStep carries out one step of a chain's run. It skips a step whose only_if conditions do
 // not all hold, runs the update test step and a scheduled update step, keeps a scheduled start
-// from waking a server that was stopped before the run began, refuses with a WorldTooNewError to stop a
-// running server on a schedule that a later step could not start again, and leaves every other step to runStep.
+// from waking a server that was stopped before the run began, refuses to stop a running server on a
+// schedule as stopLeadsSomewhere does, and leaves every other step to runStep.
 func (c *Chainer) runChainStep(
 	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun, step *ChainStep,
 ) error {
@@ -56,25 +56,56 @@ func (c *Chainer) runChainStep(
 	case step.Type == StepTestUpdate:
 		return c.testStep(ctx, jh, in, run, step)
 	case step.Type == StepGameUpdate && scheduled:
-		return c.testedUpdateStep(ctx, jh, in, run)
+		return c.testedUpdateStep(ctx, jh, in, run, inst)
 	case step.Type == StepStart && scheduled && run.stopSeen && run.stoppedBefore && stopped:
 		return fmt.Errorf("%w: the server was stopped before this run began, so it stays stopped", errStepSkipped)
 	case step.Type == StepStop && scheduled:
-		if err := c.returnsFromStop(ctx, inst, run.after); err != nil {
+		if err := c.stopLeadsSomewhere(ctx, inst, run); err != nil {
 			return err
 		}
 	}
 	return c.runStep(ctx, jh, in, step)
 }
 
-// returnsFromStop returns a WorldTooNewError when stopping the running inst would take it down for good: a
-// step of after is to start it again, and cannot.
-func (c *Chainer) returnsFromStop(ctx context.Context, inst *store.Instance, after []ChainStep) error {
-	starts := slices.ContainsFunc(after, func(s ChainStep) bool { return s.Type == StepStart })
-	if !starts || instance.State(inst.State) != instance.StateRunning {
+// stopLeadsSomewhere refuses to stop the running inst for steps that cannot run: with a WorldTooNewError
+// when a step after the stop is to start it again and cannot, which would take it down for good, and with
+// an InTheWayError when one is to update the game and updateBlocked refuses it.
+func (c *Chainer) stopLeadsSomewhere(ctx context.Context, inst *store.Instance, run *chainRun) error {
+	if instance.State(inst.State) != instance.StateRunning {
 		return nil
 	}
-	return c.Starter.GameBuilds.CheckStart(ctx, inst)
+	has := func(typ string) bool {
+		return slices.ContainsFunc(run.after, func(s ChainStep) bool { return s.Type == typ })
+	}
+	if has(StepGameUpdate) {
+		if err := c.updateBlocked(ctx, inst, run); err != nil {
+			return err
+		}
+	}
+	if has(StepStart) {
+		return c.Starter.GameBuilds.CheckStart(ctx, inst)
+	}
+	return nil
+}
+
+// updateBlocked returns an InTheWayError when run's scheduled game update has something to install on inst
+// and GameUpdater.Check refuses it. It has once its test passed or, before any test, while a newer build is
+// out.
+func (c *Chainer) updateBlocked(ctx context.Context, inst *store.Instance, run *chainRun) error {
+	if run.test != nil {
+		if !run.test.passed {
+			return nil
+		}
+		return c.GameUpdater.Check(inst)
+	}
+	observed, err := lastObservedBuild(ctx, c.DB)
+	if err != nil {
+		return err
+	}
+	if available := instance.ObserveBuild(inst, observed).Available; available == nil || !*available {
+		return nil
+	}
+	return c.GameUpdater.Check(inst)
 }
 
 // requireOnlyIf skips step, with the first failing condition's reason, unless every condition of
@@ -141,9 +172,15 @@ func (c *Chainer) testStep(
 	return nil
 }
 
-// testedUpdateStep runs a scheduled game update step: it applies the copy of this run's passed
-// test, testing the update first when no test step came before it.
-func (c *Chainer) testedUpdateStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun) error {
+// testedUpdateStep runs a scheduled game update step on inst: it applies the copy of this run's passed
+// test, testing the update first when no test step came before it. An update updateBlocked refuses is not
+// tested.
+func (c *Chainer) testedUpdateStep(
+	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun, inst *store.Instance,
+) error {
+	if err := c.updateBlocked(ctx, inst, run); err != nil {
+		return err
+	}
 	if run.test == nil {
 		test, err := c.testUpdate(ctx, jh, in, false)
 		if err != nil {

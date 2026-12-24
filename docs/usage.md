@@ -640,7 +640,15 @@ the game's own files, so a build it has not downloaded yet shows only the number
 
 Administrators choose **Update the game** and confirm. Valmin backs up the world,
 downloads the new build, replaces the server files, and leaves the server stopped so
-you can check it before starting. The world itself is not touched by the update.
+you can check it before starting. The world itself is not touched by the update, and its backup is in the
+list as soon as it is taken, so it stays there if the update fails or the panel stops.
+
+If the replaced server files cannot all be deleted, the update still succeeds and the **Game update**
+job in the server's job history names the folder to delete. While `server.old` is beside `server` in
+the server's data folder, an update is refused before the server is stopped, because it would delete
+that folder: rename a copy you keep there. A schedule is refused only when there is an update to
+install. If the panel is stopped while it replaces the files, it finishes or undoes that when it starts
+again and leaves the server in the error state for you to check.
 
 On a running server the button reads **Stop and update**: the server disconnects its players,
 saves and stops, is updated and, with **Start the server again when done** on (off by default

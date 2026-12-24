@@ -86,6 +86,7 @@ func (s *Supervisor) Recover(ctx context.Context) error {
 	} else if _, err := setupblob.New(s.DataRoot).GC(referenced, time.Now()); err != nil {
 		slog.WarnContext(ctx, "clean up unused setup artifacts", slog.Any("error", err))
 	}
+	s.recordInstalledBuilds(ctx)
 	if err := s.Reconcile(ctx); err != nil {
 		return err
 	}
@@ -93,6 +94,30 @@ func (s *Supervisor) Recover(ctx context.Context) error {
 	s.interruptOperations(ctx)
 	s.rebuildRestored(ctx)
 	return nil
+}
+
+// recordInstalledBuilds corrects the build recorded for each server that has one to the build that is in
+// place, which an interrupted or failed game update can leave behind.
+func (s *Supervisor) recordInstalledBuilds(ctx context.Context) {
+	instances, err := s.DB.ListInstances(ctx, nil)
+	if err != nil {
+		slog.ErrorContext(ctx, "list servers to check their game builds", slog.Any("error", err))
+		return
+	}
+	for i := range instances {
+		inst := &instances[i]
+		record := recordInstalledBuild(inst)
+		if inst.GameBuildID == nil || record == nil {
+			continue
+		}
+		if err := s.DB.InTx(ctx, record); err != nil {
+			slog.ErrorContext(ctx, "the installed game build could not be recorded",
+				slog.String("instance_id", inst.ID), slog.Any("error", err))
+			continue
+		}
+		slog.InfoContext(ctx, "corrected the recorded game build",
+			slog.String("instance_id", inst.ID), slog.String("was", *inst.GameBuildID))
+	}
 }
 
 // rebuildRestored submits a game update for every stopped server restored from an

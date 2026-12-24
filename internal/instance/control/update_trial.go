@@ -960,13 +960,19 @@ func (t *UpdateTester) runApply(srcID string, p *UpdateApplyPayload, requestedBy
 // p names. src is stopped first only when it runs and something is to be installed, and started
 // again only then, so a stopped server stays stopped. It runs inside the caller's job and reports
 // whether src was running; a failed phase is returned as a *phaseError, and a copy that could not
-// be deleted after a successful install is only logged.
+// be deleted after a successful install is only logged. An update GameUpdater.Check refuses fails before
+// src is stopped.
 func (t *UpdateTester) applyCopy(
 	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, requestedBy string,
 	progress func(pct int, msg string),
 ) (wasRunning bool, err error) {
 	wasRunning = instance.State(src.State) == instance.StateRunning
 	stops := wasRunning && (p.BuildID != "" || len(p.Mods) > 0)
+	if p.BuildID != "" {
+		if err := t.GameUpdater.Check(src); err != nil {
+			return wasRunning, &phaseError{what: "update the game", err: err}
+		}
+	}
 	for i, step := range t.applySteps(src, p, requestedBy, stops) {
 		progress(step.progress, step.message)
 		if err := step.run(ctx, jh); err != nil {

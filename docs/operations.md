@@ -35,7 +35,8 @@ says **Checked** or **Not checked** with the reason (see [World check](#world-ch
 **Restore**, then icon buttons for the rest, each named on hover and to a screen reader.
 **Download** saves an archive to your computer, and **Delete** (the bin) removes it after you
 type the server's name; a backup a mod history version keeps says so on its row, and its
-**Delete** stays unavailable while any version keeps it. The pin, **Keep**, holds on to a backup
+**Delete** stays unavailable while any version keeps it. A backup a job took before changing the server
+cannot be deleted until that job has ended. The pin, **Keep**, holds on to a backup
 you choose ([backup settings](#backup-settings)). While an
 [off-host destination](remote-backups.md) is configured and enabled, **Upload now** sends an
 existing archive to it. Downloading needs operator access; deleting needs

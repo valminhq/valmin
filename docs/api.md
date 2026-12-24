@@ -543,7 +543,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
 | `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. `world_fits_installed` and `world_fits_branch` say whether the installed build and the branch's build open the server's world, each `null` when that is not known. The second is also `null` when the last update check is over three hours old, and for a server still to be rebuilt from an installation export. |
 | `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
-| `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
+| `POST`   | `/instances/{id}/update`                  | Update the game; returns a job. `409 invalid_state` while `server.old` is in the server's data folder. |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |
 | `POST`   | `/instances/{id}/update-test`             | Copy the server and try updates on the copy; returns a job.           |
 | `POST`   | `/instances/{id}/update-test/apply`       | Install the tested updates on the server; returns a job.              |
@@ -562,7 +562,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
 | `GET`    | `/backups/orphaned`                       | World archives left by deleted servers; administrators only.          |
-| `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an archive that is neither linked nor kept.                    |
+| `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an archive that is neither linked nor kept; `409 invalid_state` while the job that took it before changing the server runs. |
 | `PATCH`  | `/instances/{id}/backups/{bid}`           | Keep the archive or stop keeping it, `{"kept": true}`; needs `backups.restore`. |
 | `POST`   | `/instances/{id}/backups/{bid}/restore`   | Restore a backup, stopping a running server if asked; returns a job.  |
 | `POST`   | `/instances/{id}/backups/{bid}/acknowledge` | Clear the archive's world check findings; needs `backups.restore`.  |

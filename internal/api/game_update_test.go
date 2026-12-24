@@ -165,6 +165,32 @@ func TestStopAndUpdateOfAModdedServerNeedsConfirmation(t *testing.T) {
 	}
 }
 
+// TestAnUpdateWithAFolderInTheWayStopsNoServer asserts an update that server.old rules out is refused at
+// once, for a stopped server and for a running one, which keeps running.
+func TestAnUpdateWithAFolderInTheWayStopsNoServer(t *testing.T) {
+	t.Parallel()
+	for state, body := range map[string]string{"stopped": `{}`, "running": `{"stop": true, "start": true}`} {
+		w := newBackupWorld(t, state)
+		savesOnStop(w.fake)
+		if err := os.MkdirAll(instance.ServerDir(dataDirOf(t, w.db))+".old", 0o775); err != nil {
+			t.Fatal(err)
+		}
+		rec := postUpdate(t, w.rt, w.admin, body)
+		if rec.Code != http.StatusConflict ||
+			!strings.Contains(rec.Body.String(), "server.old in this server's data folder is in the way") {
+			t.Errorf("update of a %s server = %d, want 409 naming the folder (%s)", state, rec.Code, rec.Body)
+		}
+		if got := stateOf(t, w.db); got != state {
+			t.Errorf("state = %q, want %s", got, state)
+		}
+		for _, kind := range []string{"game_update", "stop_and_update"} {
+			if queued := jobsOfKind(t, w.db, kind); len(queued) != 0 {
+				t.Errorf("%s jobs = %v, want none", kind, queued)
+			}
+		}
+	}
+}
+
 // Asserts an update that fails parks the instance in error and starts nothing (B7, ADR-137).
 // The fake runtime has no SteamCMD, so the build fetch is what fails here — the earliest
 // failure the job can have after it has claimed the instance.

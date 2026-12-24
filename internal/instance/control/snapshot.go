@@ -158,17 +158,8 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup, snapshot bool) func(cont
 	if held != nil {
 		heldID = held.ID
 	}
-	written, path := row.ID, row.Path
-	jh.AfterFinish(func(ctx context.Context) {
-		if row.ID == written {
-			return
-		}
-		// path is panel-built from data.root, the instance id and the archive's own id.
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			slog.WarnContext(ctx, "could not remove an archive of a world already backed up",
-				slog.String("instance_id", row.InstanceID), slog.Any("error", err))
-		}
-	})
+	written := row.ID
+	jh.AfterFinish(func(ctx context.Context) { dropUnrecorded(ctx, row, written) })
 	return func(ctx context.Context, tx *sql.Tx) error {
 		archive := *row
 		archive.ID = written
@@ -181,6 +172,23 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup, snapshot bool) func(cont
 			return store.TxSetJobSnapshot(ctx, tx, jh.ID(), kept)
 		}
 		return nil
+	}
+}
+
+// dropUnrecorded removes the archive of row, written under the ID written, once keepHeld's finish step has
+// committed and kept another backup instead.
+func dropUnrecorded(ctx context.Context, row *store.Backup, written string) {
+	if row.ID != written {
+		removeArchive(ctx, row)
+	}
+}
+
+// removeArchive deletes row's archive, which no catalogue row names. A failure is logged.
+func removeArchive(ctx context.Context, row *store.Backup) {
+	// The path is panel-built from data.root, the instance id and the archive's own id.
+	if err := os.Remove(row.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.WarnContext(ctx, "could not remove a world archive that is not in the list",
+			slog.String("instance_id", row.InstanceID), slog.Any("error", err))
 	}
 }
 

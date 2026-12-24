@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/config"
 	"github.com/valminhq/valmin/internal/crypto"
 	"github.com/valminhq/valmin/internal/errcode"
@@ -64,6 +66,22 @@ type GameUpdater struct {
 	GameBuilds *GameBuilds
 }
 
+// setAsideGame is where an update sets the replaced game aside, as messages name it.
+const setAsideGame = "server" + backup.SupersededSuffix + " in this server's data folder"
+
+// Check returns an InTheWayError when something has the name an update of inst sets the replaced game aside
+// under. It changes nothing, so it also runs before a server is stopped for the update.
+func (g *GameUpdater) Check(inst *store.Instance) error {
+	live := instance.ServerDir(inst.DataDir)
+	found, err := present(live + backup.SupersededSuffix)
+	if err != nil || !found {
+		return err
+	}
+	return &InTheWayError{
+		Folder: setAsideGame, Replacing: "the game", Advice: setAsideAdvice(live, "the game"),
+	}
+}
+
 func cancelled(ctx context.Context, jh *jobs.Handle) bool {
 	return ctx.Err() != nil || jh.CancelRequested(ctx)
 }
@@ -94,22 +112,27 @@ type gameUpdateRun struct {
 	// buildID is the build the fetch resolved, carried to the clone and to the Finish
 	// transaction that records what the instance now runs.
 	buildID string
-	// archived records the pre-update backup, links it to the setups waiting for one and saves the
-	// setup setupName asks for, nil when there is nothing to record.
-	archived func(context.Context, *sql.Tx) error
 	// restoring is set for an instance unpacked from an installation export, whose server/
 	// holds only the files the export kept.
 	restoring bool
 }
 
-// takeArchive backs up the world as the current game left it, with the setup when one is asked for. A server with no world yet has
-// nothing to protect and updates without a backup.
+// takeArchive backs up the world as the current game left it, with the setup when one is asked for, and
+// records both at once: a failure or a panel that stops is when they are needed most. A server with no
+// world yet has nothing to protect and updates without a backup.
 func (r *gameUpdateRun) takeArchive(ctx context.Context, jh *jobs.Handle) error {
 	world, err := r.g.Setups.archiveWorld(ctx, jh, r.inst)
 	if err != nil {
 		return fmt.Errorf("back up the world before updating: %w", err)
 	}
-	r.archived = world.finish
+	if world.finish != nil {
+		written := world.row.ID
+		if err := r.g.DB.InTx(ctx, world.finish); err != nil {
+			removeArchive(ctx, world.row)
+			return fmt.Errorf("record the backup taken before updating: %w", err)
+		}
+		dropUnrecorded(ctx, world.row, written)
+	}
 	if r.setupName == "" {
 		return nil
 	}
@@ -118,10 +141,14 @@ func (r *gameUpdateRun) takeArchive(ctx context.Context, jh *jobs.Handle) error 
 		return err
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
-	r.archived = joinFinish(world.finish, r.g.Setups.saveVersion(ctx, jh, r.inst, &automaticSetup{
-		name: r.setupName, createdBy: r.requestedBy, staging: scratch, before: "update",
-		world: world.row, linked: world.linked,
-	}))
+	setup := &automaticSetup{
+		name: r.setupName, createdBy: r.requestedBy, staging: scratch, before: "update", world: world.row,
+	}
+	if save := r.g.Setups.saveVersion(ctx, jh, r.inst, setup); save != nil {
+		if err := r.g.DB.InTx(ctx, save); err != nil {
+			setup.warn(ctx, jh, r.inst, err)
+		}
+	}
 	return nil
 }
 
@@ -273,7 +300,8 @@ func (g *GameUpdater) Run(sub *GameUpdateSubmission) jobs.Runner {
 
 		swapping = true
 		jh.Progress(ctx, 90, "replacing the server")
-		if err := instance.SwapUpdate(inst.DataDir); err != nil {
+		result, err := run.swap(ctx)
+		if err != nil {
 			return run.fail(err)
 		}
 		// Right after the swap: a later update must not take the rebuilt server for a partial one.
@@ -283,10 +311,10 @@ func (g *GameUpdater) Run(sub *GameUpdateSubmission) jobs.Runner {
 			}
 		}
 
-		jh.Progress(ctx, 100, "game updated to build "+run.buildID+"; the server is stopped")
+		jh.Progress(ctx, 100, result)
 		return jobs.Outcome{
 			Status:   jobs.StatusSucceeded,
-			OnFinish: chainFinish(run.archived, finishGameUpdate(inst.ID, run.buildID)),
+			OnFinish: finishGameUpdate(inst.ID, run.buildID),
 			// The staging tree holds the replay files; it is removed only once the new build is
 			// committed.
 			AfterFinish: func(context.Context) { _ = os.RemoveAll(stage) },
@@ -316,7 +344,8 @@ func (r *gameUpdateRun) stage(ctx context.Context, jh *jobs.Handle) *jobs.Outcom
 
 // beginSwap closes cancellation and proves the server is still down, in that order: both run
 // before the checkpoint that closes cancellation, so the policy and the code agree about where
-// the point of no return is (12 §8).
+// the point of no return is. The checkpoint is durable, so that a power cut after the swap leaves the
+// backup of the replaced game's world in the list.
 func (r *gameUpdateRun) beginSwap(ctx context.Context, jh *jobs.Handle) *jobs.Outcome {
 	if cancelled(ctx, jh) {
 		outcome := r.abandon()
@@ -326,11 +355,25 @@ func (r *gameUpdateRun) beginSwap(ctx context.Context, jh *jobs.Handle) *jobs.Ou
 		outcome := r.fail(err)
 		return &outcome
 	}
-	if err := jh.Checkpoint(ctx, updateSwapStarted); err != nil {
+	if err := jh.CheckpointDurably(ctx, updateSwapStarted); err != nil {
 		outcome := r.fail(err)
 		return &outcome
 	}
 	return nil
+}
+
+// swap puts the staged server in place of the live one and says what the update did, naming the replaced
+// game's folder when it could not be deleted.
+func (r *gameUpdateRun) swap(ctx context.Context) (result string, err error) {
+	result = "game updated to build " + r.buildID + "; the server is stopped"
+	err = instance.SwapUpdate(r.inst.DataDir)
+	if errors.Is(err, backup.ErrSupersededLeft) {
+		slog.WarnContext(ctx, "game update: the replaced game was not deleted",
+			slog.String("instance_id", r.inst.ID), slog.Any("error", err))
+		return result + "; the game it replaced could not be deleted, so delete " + setAsideGame +
+			" before the next update", nil
+	}
+	return result, err
 }
 
 // replayOntoStagedServer rebuilds the instance's own layer on the fresh clone: every installed
@@ -444,7 +487,7 @@ func listFiles(names []string) string {
 func (r *gameUpdateRun) abandon() jobs.Outcome {
 	return jobs.Outcome{
 		Status:   jobs.StatusCancelled,
-		OnFinish: chainFinish(r.archived, finishUpdateTo(r.inst.ID, instance.StateStopped)),
+		OnFinish: finishUpdateTo(r.inst.ID, instance.StateStopped),
 	}
 }
 
@@ -455,8 +498,7 @@ func (r *gameUpdateRun) abandon() jobs.Outcome {
 // A build that cannot read the world is refused before any file changes, so that server returns to
 // stopped.
 //
-// The pre-update archive is recorded whatever happens next. It is the world the operator had,
-// and a failed update is when they are most likely to want it.
+// The row is left naming the build that is in place, since a swap can fail after publishing it.
 func (r *gameUpdateRun) fail(err error) jobs.Outcome {
 	code, to := failureCode(err), instance.StateError
 	if code == errcode.WorldTooNew {
@@ -464,7 +506,19 @@ func (r *gameUpdateRun) fail(err error) jobs.Outcome {
 	}
 	return jobs.Outcome{
 		Status: jobs.StatusFailed, ErrorCode: code.String(), Error: err.Error(),
-		OnFinish: chainFinish(r.archived, finishUpdateTo(r.inst.ID, to)),
+		OnFinish: chainFinish(recordInstalledBuild(r.inst), finishUpdateTo(r.inst.ID, to)),
+	}
+}
+
+// recordInstalledBuild returns the write that corrects inst's recorded build to the one its server folder
+// holds, nil when they agree or that folder names none.
+func recordInstalledBuild(inst *store.Instance) func(context.Context, *sql.Tx) error {
+	installed, err := instance.InstalledBuildID(inst.DataDir)
+	if err != nil || installed == deref(inst.GameBuildID) {
+		return nil
+	}
+	return func(ctx context.Context, tx *sql.Tx) error {
+		return store.TxSetInstanceBuildID(ctx, tx, inst.ID, installed)
 	}
 }
 

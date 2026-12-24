@@ -228,14 +228,14 @@ func (s *SetupJobs) captureAutomatic(
 }
 
 // coveredByNewest returns the instance's newest setup when it holds what row holds and row links
-// no world backup, or linked reports the same finish links row's backup to the newest setup,
-// which waits for one; nil otherwise or when it cannot be read.
+// no world backup, the newest setup links the same one, or linked reports the same finish links it to the
+// newest setup, which waits for one; nil otherwise or when it cannot be read.
 func (s *SetupJobs) coveredByNewest(ctx context.Context, row *store.SavedSetup, linked bool) *store.SavedSetup {
 	newest, _, err := s.DB.NewestSetup(ctx, row.InstanceID)
 	if err != nil || newest == nil {
 		return nil
 	}
-	if row.BackupID != "" && (!linked || !newest.WorldPending) {
+	if row.BackupID != "" && row.BackupID != newest.BackupID && (!linked || !newest.WorldPending) {
 		return nil
 	}
 	if !sameSetup(row, newest) {

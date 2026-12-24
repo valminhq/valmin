@@ -1159,7 +1159,7 @@ func (db *DB) SetContainerStartedAt(ctx context.Context, id string, at time.Time
 // TxSetInstanceBuildID records the build an instance now runs, inside a caller's transaction so
 // it commits with the job's own state flip. Setups saved on another build stop waiting for a
 // world backup, since the next one holds a world the new build has played. Provisioning writes the
-// build through TxFinishProvisioning; a game update is the only other thing that changes it.
+// build through TxFinishProvisioning instead.
 func TxSetInstanceBuildID(ctx context.Context, tx *sql.Tx, id, gameBuildID string) error {
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE instances SET game_build_id = ?, updated_at = ? WHERE id = ?`,

@@ -376,6 +376,12 @@ func (h *Instances) deleteBackup(w http.ResponseWriter, r *http.Request) {
 			"This backup is marked to be kept. Stop keeping it before deleting it."))
 		return
 	}
+	if errors.Is(err, store.ErrBackupInUse) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
+			"A job that is still running took this backup before changing the server. "+
+				"Delete it once that job has ended."))
+		return
+	}
 	if err != nil {
 		writeBackupDeletionError(w, r, err)
 		return

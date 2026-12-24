@@ -73,6 +73,10 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.ctl.GameUpdater.Check(inst); err != nil {
+		writeJobSubmitError(w, r, err)
+		return
+	}
 	if !body.AllowNewWorld {
 		if err := h.checkBranchBuild(r.Context(), inst); err != nil {
 			writeJobSubmitError(w, r, err)

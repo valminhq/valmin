@@ -130,9 +130,12 @@ type GameUpdateSubmission struct {
 	SetupName string
 }
 
-// Submit queues a game update after checking mod confirmation.
+// Submit queues a game update after checking mod confirmation and what Check refuses.
 func (g *GameUpdater) Submit(ctx context.Context, input *GameUpdateSubmission) (*store.Job, error) {
 	if err := ConfirmModded(input.Instance, input.Confirmed); err != nil {
+		return nil, err
+	}
+	if err := g.Check(input.Instance); err != nil {
 		return nil, err
 	}
 	id := input.Instance.ID

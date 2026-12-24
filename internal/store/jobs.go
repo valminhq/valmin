@@ -188,6 +188,19 @@ func (db *DB) UpdateJobCheckpoint(ctx context.Context, jobID, checkpoint string)
 	return nil
 }
 
+// UpdateJobCheckpointDurably is UpdateJobCheckpoint that a power cut cannot undo, nor any write
+// committed before it.
+func (db *DB) UpdateJobCheckpointDurably(ctx context.Context, jobID, checkpoint string) error {
+	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE job_runs SET checkpoint = ? WHERE id = ?`, checkpoint, jobID,
+		); err != nil {
+			return fmt.Errorf("update checkpoint for job %s: %w", jobID, err)
+		}
+		return nil
+	})
+}
+
 // FinishJob is 12 §6's Finish phase: terminal status, lock release and onFinish's
 // side-effect rows, in one transaction, from data already in memory (12 §6's corollary —
 // this never reads to decide what to write).

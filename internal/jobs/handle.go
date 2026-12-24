@@ -99,6 +99,15 @@ func (h *Handle) Checkpoint(ctx context.Context, checkpoint string) error {
 	return nil
 }
 
+// CheckpointDurably is Checkpoint for a step that changes files a power cut must not leave ahead of the
+// database: once it returns, everything recorded so far is on the disk.
+func (h *Handle) CheckpointDurably(ctx context.Context, checkpoint string) error {
+	if err := h.engine.db.UpdateJobCheckpointDurably(ctx, h.jobID, checkpoint); err != nil {
+		return fmt.Errorf("checkpoint job %s at %s: %w", h.jobID, checkpoint, err)
+	}
+	return nil
+}
+
 // CancelRequested reports whether the job's cancel_requested_at is set. A Runner checks it
 // at its kind's declared points of no return; the engine never checks on its behalf (12 §8).
 func (h *Handle) CancelRequested(ctx context.Context) bool {
