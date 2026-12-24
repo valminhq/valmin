@@ -44,7 +44,7 @@ type cacheSummaryView struct {
 
 // cacheEntryView is one cache entry. Registry is set for mod archives and their partial
 // downloads; prunable_at is null while a server or saved setup uses the entry, and prunable
-// reports that a prune now removes it.
+// reports that a prune now removes it. GameVersion is the version of a game build the panel has read.
 type cacheEntryView struct {
 	Kind             string            `json:"kind"`
 	Name             string            `json:"name"`
@@ -56,6 +56,7 @@ type cacheEntryView struct {
 	Servers          []cacheServerView `json:"servers"`
 	Setups           int               `json:"setups"`
 	PrunableAt       *time.Time        `json:"prunable_at"`
+	GameVersion      *string           `json:"game_version"`
 }
 
 // cacheServerView names a server using an entry.
@@ -104,7 +105,7 @@ func toCacheInventoryView(entries []control.CacheEntry) cacheInventoryView {
 		item := cacheEntryView{
 			Kind: string(e.Kind), Name: e.Name, SizeBytes: e.SizeBytes,
 			ReclaimableBytes: e.ReclaimableBytes, InUse: e.InUse(), Prunable: e.Prunable, Setups: e.Setups,
-			Servers: make([]cacheServerView, 0, len(e.Servers)),
+			Servers: make([]cacheServerView, 0, len(e.Servers)), GameVersion: optional(e.GameVersion),
 		}
 		if e.Registry != "" {
 			item.Registry = &e.Registry

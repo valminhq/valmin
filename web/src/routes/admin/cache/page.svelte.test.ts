@@ -24,7 +24,8 @@ const inventory: CacheInventory = {
 			prunable: false,
 			servers: [{ id: 'inst-a', name: 'Viking World' }],
 			setups: 0,
-			prunable_at: null
+			prunable_at: null,
+			game_version: '1.0.32'
 		},
 		{
 			kind: 'mod_archive',
@@ -36,7 +37,8 @@ const inventory: CacheInventory = {
 			prunable: true,
 			servers: [],
 			setups: 0,
-			prunable_at: '2026-11-24T10:00:00Z'
+			prunable_at: '2026-11-24T10:00:00Z',
+			game_version: null
 		}
 	],
 	next_cursor: null,
@@ -86,6 +88,7 @@ describe('the cache screen', () => {
 
 		await click(screen.getByRole('switch', { name: 'Only unused items' }));
 		expect(await screen.findByText(/Used by Viking World/)).toBeTruthy();
+		expect(screen.getByText('Valheim 1.0.32 (build 21981590)')).toBeTruthy();
 	});
 
 	it('prunes as a job after a confirmation and reads the cache again', async () => {

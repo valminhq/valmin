@@ -34,10 +34,12 @@ type setupModView struct {
 }
 
 type setupStateView struct {
-	Build   string                 `json:"build"`
-	Launch  control.ManifestLaunch `json:"launch"`
-	Mods    []setupModView         `json:"mods"`
-	Configs []setupConfigView      `json:"configs"`
+	Build string `json:"build"`
+	// GameVersion is the game version of that build, null for one the panel has not read.
+	GameVersion *string                `json:"game_version"`
+	Launch      control.ManifestLaunch `json:"launch"`
+	Mods        []setupModView         `json:"mods"`
+	Configs     []setupConfigView      `json:"configs"`
 }
 
 // setupConfigView is one config file of a setup or of the current server, by path under
@@ -71,8 +73,10 @@ type setupDetailView struct {
 	CreatedAt time.Time `json:"created_at"`
 	// CreatedBy is the username of whoever saved the setup or made the change an automatic one
 	// comes before, null for the panel's own or a deleted account.
-	CreatedBy   *string                `json:"created_by"`
-	GameBuildID string                 `json:"game_build_id"`
+	CreatedBy   *string `json:"created_by"`
+	GameBuildID string  `json:"game_build_id"`
+	// GameVersion is the game version of that build, null for one the panel has not read.
+	GameVersion *string                `json:"game_version"`
 	WorldName   string                 `json:"world_name"`
 	Instance    control.ManifestLaunch `json:"instance"`
 	Mods        []setupModView         `json:"mods"`
@@ -330,6 +334,10 @@ func (h *Instances) setupDetail(
 		WorldPending: row.WorldPending,
 		Light:        snap.Light, WorldBackupsCount: row.WorldBackups,
 	}
+	var err error
+	if view.GameVersion, err = gameVersionOf(ctx, h.DB, row.GameBuildID); err != nil {
+		return view, err
+	}
 	if !row.WorldBackupsNewest.IsZero() {
 		view.WorldBackupsNewestAt = &row.WorldBackupsNewest
 	}
@@ -561,8 +569,13 @@ func (h *Instances) currentSetupState(
 	if err != nil {
 		return setupStateView{}, control.SetupSnapshot{}, "", err
 	}
+	build := deref(inst.GameBuildID)
+	version, err := gameVersionOf(ctx, h.DB, build)
+	if err != nil {
+		return setupStateView{}, control.SetupSnapshot{}, "", err
+	}
 	return setupStateView{
-		Build: deref(inst.GameBuildID), Launch: snap.Instance,
+		Build: build, GameVersion: version, Launch: snap.Instance,
 		Mods: setupModsView(snap.Mods), Configs: configs,
 	}, snap, etag, nil
 }

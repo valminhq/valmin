@@ -52,6 +52,8 @@ type CacheEntry struct {
 	Setups           int
 	PrunableAt       time.Time
 	Prunable         bool
+	// GameVersion is the version a game build states, empty when it is not known.
+	GameVersion string
 
 	usage fsutil.Usage
 	// lastUsed is when the entry was last written or handed out.
@@ -127,6 +129,7 @@ type cacheUse struct {
 	builds   map[string][]string
 	blobs    map[string]int
 	names    map[string]string
+	versions map[string]store.GameBuild
 }
 
 // readUse reads what every server and saved setup uses. A server's build is the one its files
@@ -144,9 +147,13 @@ func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 	if err != nil {
 		return nil, err
 	}
+	versions, err := p.DB.GameBuilds(ctx)
+	if err != nil {
+		return nil, err
+	}
 	u := &cacheUse{
 		archives: make(map[string]*store.ArchiveUse, len(archives)), blobs: blobs,
-		builds: map[string][]string{}, names: map[string]string{},
+		builds: map[string][]string{}, names: map[string]string{}, versions: versions,
 	}
 	for a, use := range archives {
 		u.archives[archiveKey(a.Source, a.FullName+"-"+a.Version)] = use
@@ -259,6 +266,7 @@ func (u *cacheUse) buildEntry(b *instance.BuildEntry) CacheEntry {
 		e.Kind = CachePartialDownload
 	} else {
 		e.Servers = u.servers(u.builds[b.BuildID])
+		e.GameVersion = u.versions[b.BuildID].GameVersion
 	}
 	return e
 }

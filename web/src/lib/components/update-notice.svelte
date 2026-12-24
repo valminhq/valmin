@@ -7,6 +7,7 @@
 		type UpdatePreview,
 		type UpdateStatus
 	} from '#lib/api/instances.js';
+	import { gameBuildLabel } from '#lib/format.js';
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import type { Snippet } from 'svelte';
@@ -63,6 +64,10 @@
 	 * whether a newer one exists. */
 	const unlisted = $derived(!unchecked && !head);
 	const installed = $derived(status?.installed_build_id ?? null);
+	const installedLabel = $derived(
+		installed && gameBuildLabel(status?.installed_version ?? null, installed)
+	);
+	const headLabel = $derived(head && gameBuildLabel(status?.branch_version ?? null, head));
 	const older = $derived(status?.older_build === true);
 	/** Another branch whose build cannot be compared, so it may be an older one. */
 	const maybeOlder = $derived(branch !== 'public' && (status?.older_build ?? null) === null);
@@ -155,8 +160,7 @@
 		<div class="grid gap-2 text-sm text-muted-foreground">
 			{#if available}
 				<p>
-					This server runs build <span class="font-mono">{installed ?? 'unknown'}</span>; the
-					{branch} branch is on <span class="font-mono">{head}</span>.
+					This server runs {installedLabel ?? 'an unknown build'}; the {branch} branch is on {headLabel}.
 				</p>
 				{#if !older}<PatchNotes />{/if}
 			{:else}
@@ -187,11 +191,10 @@
 	<div id="update" class="flex flex-wrap items-center justify-between gap-3">
 		<p class="text-sm text-muted-foreground">
 			{#if installed && unlisted}
-				Game build <span class="font-mono text-foreground">{installed}</span> from branch {branch}.
-				Steam does not list this branch's builds, so updating downloads its latest one.
+				This server runs {installedLabel} from branch {branch}. Steam does not list this branch's
+				builds, so updating downloads its latest one.
 			{:else if installed}
-				Game build <span class="font-mono text-foreground">{installed}</span> is the current {branch}
-				build.
+				The installed {installedLabel} is the current {branch} build.
 			{:else}
 				This server's game build is unknown.
 			{/if}
@@ -243,7 +246,7 @@
 		description="{confirmStops
 			? 'Connected players are disconnected while the server saves the world and stops. Then the'
 			: 'The'} server files are replaced with {head
-			? `build ${head}`
+			? headLabel
 			: `the current build of branch ${branch}`}. The world is archived first and is not touched by the update{instance.modded
 			? ', and every installed mod is put back onto the new build'
 			: ''}.{confirmStops && startAfter && canStart

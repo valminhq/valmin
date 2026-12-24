@@ -518,7 +518,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
-| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. |
+| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. |
 | `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
 | `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |
@@ -543,7 +543,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `PATCH`  | `/instances/{id}/backups/{bid}`           | Keep the archive or stop keeping it, `{"kept": true}`; needs `backups.restore`. |
 | `POST`   | `/instances/{id}/backups/{bid}/restore`   | Restore a backup, stopping a running server if asked; returns a job.  |
 | `POST`   | `/instances/{id}/backups/{bid}/acknowledge` | Clear the archive's world check findings; needs `backups.restore`.  |
-| `GET`    | `/instances/{id}/setups`                  | Saved setups for the server.                                          |
+| `GET`    | `/instances/{id}/setups`                  | Saved setups for the server. `game_version` is the version of the build each was saved on, `null` when unknown. |
 | `POST`   | `/instances/{id}/setups`                  | Save a setup from a stopped or running server; returns a job.         |
 | `GET`    | `/instances/{id}/setups/{sid}`            | One saved setup and its linked world backup.                          |
 | `GET`    | `/instances/{id}/setups/{sid}/configs/{file}` | The saved text of one config file of the setup.                   |
@@ -1261,7 +1261,8 @@ config routes, and the current one from `GET /instances/{id}/configs/{file}/raw`
 `GET /instances/{id}/setups/{sid}/preview` compares the saved setup with the
 current server and checks whether its packages, config files and settings can be applied.
 For a setup whose `config_tree` is `false`, `current.configs` lists only the files that
-restore would change. The response contains `etag`, `ready`, `problems`, `current`, and
+restore would change. `game_version` in `setup` and `current` is the version of each one's
+build, `null` when unknown. The response contains `etag`, `ready`, `problems`, `current`, and
 `setup`, and `stop_required`, which is `true` while the server is not stopped: a restore
 refuses it, and a rollback stops a running one first. Send that `etag` as `If-Match` to
 `POST /instances/{id}/setups/{sid}/restore` while the server is stopped. Missing or stale
@@ -2232,7 +2233,8 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   `partial_download`), `name`, `registry` (set for mod archives and their partial
   downloads), `size_bytes`, `reclaimable_bytes`, `in_use`, `prunable` (a prune now
   removes it), `servers` (`id` and `name` of the servers using it), `setups` (the saved
-  setups holding it) and `prunable_at` (`null` while in use). `reclaimable_bytes` is what
+  setups holding it), `prunable_at` (`null` while in use) and `game_version` (the version
+  of a game build, `null` for other kinds and when unknown). `reclaimable_bytes` is what
   a prune now would free: `0` for an entry in use or inside its grace period, and for a
   file whose bytes another name still links, so a mod archive and the saved setup file
   sharing its bytes count once.
@@ -2256,7 +2258,8 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
       "prunable": true,
       "servers": [],
       "setups": 0,
-      "prunable_at": "2026-11-24T10:00:00Z"
+      "prunable_at": "2026-11-24T10:00:00Z",
+      "game_version": null
     }
   ],
   "next_cursor": null,

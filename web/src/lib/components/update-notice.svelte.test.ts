@@ -87,7 +87,20 @@ describe('the update notice', () => {
 
 		expect(await screen.findByText('A newer game build is available')).toBeTruthy();
 		expect(text(screen.getByRole('region'))).toContain('This server runs build 21981590');
-		expect(text(screen.getByRole('region'))).toContain('the public branch is on 22110001');
+		expect(text(screen.getByRole('region'))).toContain('the public branch is on build 22110001');
+	});
+
+	it('names the game versions once they are known', async () => {
+		const versions = { installed_version: '1.0.21', branch_version: '1.0.32' };
+		await open([actions.view, actions.gameUpdate], updateStatus(versions));
+
+		expect(text(await screen.findByRole('region'))).toContain(
+			'This server runs Valheim 1.0.21 (build 21981590); the public branch is on Valheim 1.0.32 (build 22110001).'
+		);
+		await click(screen.getByRole('button', { name: 'Update the game' }));
+		expect(text(await screen.findByRole('dialog'))).toContain(
+			'replaced with Valheim 1.0.32 (build 22110001)'
+		);
 	});
 
 	// Being on the current build is a fact about the server, not something to decide.
@@ -106,7 +119,7 @@ describe('the update notice', () => {
 			instance({ game_branch: 'default_old' })
 		);
 		const alert = await screen.findByRole('region');
-		expect(text(alert)).toContain('the default_old branch is on 20460518');
+		expect(text(alert)).toContain('the default_old branch is on build 20460518');
 		expect(text(alert)).toContain('Players need the same branch');
 		expect(text(alert)).toContain('may start a new, empty one');
 	});

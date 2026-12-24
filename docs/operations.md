@@ -920,7 +920,7 @@ registries, and has these limits:
 - Saved setups keep their settings and configs, but rolling back to one fails, since the
   package files it restores from are not carried.
 
-A full export adds about 1 GB per game build in use, plus the mods, backups and saved-setup
+A full export adds about 2 GB per game build in use, plus the mods, backups and saved-setup
 files. The servers come back on the exact build they ran, even one Steam no longer serves.
 
 The archive holds the database and the master key, so anyone who has it can read every

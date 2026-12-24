@@ -76,6 +76,7 @@ type Components struct {
 	SetupJobs     *SetupJobs
 	SetupRollback *SetupRollback
 	SetupState    *SetupState
+	GameBuilds    *GameBuilds
 	Worlds        *Worlds
 	Operations    *Operations
 	Supervisor    *Supervisor
@@ -97,9 +98,9 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	logs := instance.NewContainerLogs(d.Runtime, d.Streams.Patterns())
 	states := &stateWatch{}
 	d.Engine.Announce(func(_ context.Context, instanceID string) { states.notify(instanceID) })
-	builds := instance.NewBuildCache()
+	builds, sandbox := instance.NewBuildCache(), instance.SandboxOf(cfg)
 	c := &Components{Worlds: d.Worlds, CachePruner: newCachePruner(d, dataRoot, builds)}
-	sandbox := instance.SandboxOf(cfg)
+	c.GameBuilds = &GameBuilds{DB: d.DB, CacheDir: instance.CacheDir(dataRoot)}
 	c.Starter = &Starter{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Streams: d.Streams, Keeper: d.Keeper,
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,
@@ -128,7 +129,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Builds: builds,
 		DataRoot: dataRoot, HostRoot: hostRoot, SteamCMDImage: cfg.Game.SteamCMDImage,
 		Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox, StopTimeout: stopTimeout,
-		AdvanceChain: c.Operations.Advance,
+		AdvanceChain: c.Operations.Advance, GameBuilds: c.GameBuilds,
 	}
 	c.Operations.Provisioner = c.Provisioner
 	c.Deleter = &Deleter{Engine: d.Engine, Runtime: d.Runtime, DataRoot: dataRoot, StopTimeout: stopTimeout}
@@ -141,7 +142,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	c.SetupJobs = newSetupJobs(d, dataRoot, c.Backupper)
 	c.GameUpdater = &GameUpdater{
 		DB: d.DB, Keeper: d.Keeper, Engine: d.Engine, Runtime: d.Runtime, Builds: builds, Config: cfg,
-		Setups: c.SetupJobs, Installer: d.Installer,
+		Setups: c.SetupJobs, Installer: d.Installer, GameBuilds: c.GameBuilds,
 	}
 	c.Chainer = &Chainer{
 		DB: d.DB, Engine: d.Engine, Commands: d.Commands, Backupper: c.Backupper, Stopper: c.Stopper,

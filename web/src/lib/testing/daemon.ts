@@ -326,6 +326,7 @@ export function savedSetup(overrides: Partial<SavedSetup> = {}): SavedSetup {
 		created_at: '2026-09-20T12:00:00Z',
 		created_by: 'ada',
 		game_build_id: '21981590',
+		game_version: null,
 		world_name: 'MyWorld',
 		world_backups_count: 0,
 		world_backups_newest_at: null,
@@ -423,6 +424,8 @@ export function updateStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatu
 		observed_at: '2026-09-24T08:00:00Z',
 		update_available: true,
 		older_build: false,
+		installed_version: null,
+		branch_version: null,
 		...overrides
 	};
 }

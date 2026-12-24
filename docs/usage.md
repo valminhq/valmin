@@ -139,7 +139,7 @@ at once, such as pausing a schedule, have no save button.
 5. Check **Backups**. It is on by default; see [back up the new server](#back-up-the-new-server).
 6. Submit the form and follow the progress. The first server downloads the dedicated
    server through SteamCMD; later servers reuse that download and copy it, which on
-   most filesystems is still a copy of about 1 GB.
+   most filesystems is still a copy of about 2 GB.
    When setup finishes, the panel opens the new server.
 7. Start the server if you did not turn on **Start server after setup**. Wait for
    the panel to report it ready before connecting.
@@ -633,8 +633,10 @@ administrators can bring a world back from those backups through
 ## Update the game
 
 When Steam publishes a newer dedicated server build, the **Operations** card on the
-overview shows **A newer game build is available** with the installed and the public build numbers. Otherwise it
-shows the installed build and says it is current.
+overview shows **A newer game build is available** with the installed and the public build. Otherwise it
+shows the installed build and says it is current. A build is named by the game version players see
+and Steam's build number, such as **Valheim 1.0.32 (build 27032955)**. Valmin reads the version from
+the game's own files, so a build it has not downloaded yet shows only the number.
 
 Administrators choose **Update the game** and confirm. Valmin backs up the world,
 downloads the new build, replaces the server files, and leaves the server stopped so

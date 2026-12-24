@@ -831,6 +831,7 @@
         "created_at": "0001-01-01T00:00:00Z",
         "created_by": "x",
         "game_build_id": "x",
+        "game_version": "x",
         "world_name": "x",
         "instance": {
           "server_name": "x",
@@ -906,6 +907,7 @@
         "created_at": "0001-01-01T00:00:00Z",
         "created_by": null,
         "game_build_id": "",
+        "game_version": null,
         "world_name": "",
         "instance": {
           "server_name": "",

@@ -173,6 +173,8 @@ export interface CacheEntry {
 	servers: { id: string; name: string }[];
 	setups: number;
 	prunable_at: string | null;
+	/** The version of a game build the panel has read. */
+	game_version: string | null;
 }
 
 export interface CacheInventory {

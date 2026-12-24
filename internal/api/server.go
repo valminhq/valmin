@@ -112,6 +112,7 @@ func (s *Server) Run(ctx context.Context) {
 	for _, run := range []func(context.Context){
 		s.supervisor.Run, s.mods.Run, s.scheduler.Run, s.shutdowns.Run, s.notifier.Run, s.notifier.Dispatcher.Run,
 		s.remoteBackups.worker.Run, s.players.Run, s.discord.Run, s.retention.Run,
+		s.instances.ctl.GameBuilds.Run,
 	} {
 		wg.Go(func() { run(ctx) })
 	}

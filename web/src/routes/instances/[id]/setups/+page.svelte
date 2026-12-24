@@ -2,7 +2,7 @@
 	import { latestCall } from '#lib/latest.js';
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
-	import { formatInstant } from '#lib/format.js';
+	import { formatInstant, gameBuildLabel } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -182,11 +182,16 @@
 		}
 	}
 
+	/** A side's game build, empty when it recorded none. */
+	function buildName(version: string | null, build: string): string {
+		return build && gameBuildLabel(version, build);
+	}
+
 	/** A saved version as one side of the comparison. */
 	function setupSide(setup: SetupDetail, label: string): ComparisonSide {
 		return {
 			label,
-			build: setup.game_build_id,
+			build: buildName(setup.game_version, setup.game_build_id),
 			launch: setup.instance,
 			mods: setup.mods,
 			configs: setup.configs,
@@ -203,7 +208,7 @@
 		return [
 			{
 				label: 'Current server',
-				build: preview.current.build,
+				build: buildName(preview.current.game_version, preview.current.build),
 				launch: preview.current.launch,
 				mods: preview.current.mods,
 				configs: preview.current.configs,

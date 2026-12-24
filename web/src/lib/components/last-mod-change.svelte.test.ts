@@ -17,6 +17,7 @@ function setup(overrides: Partial<SavedSetup>): SavedSetup {
 		created_at: '2026-11-23T10:00:00Z',
 		created_by: 'sam',
 		game_build_id: '100',
+		game_version: null,
 		world_name: 'World',
 		automatic: true,
 		mods: [{ ...mod, version: '1.0.0', side: 'unknown', locked: false, installed_as: 'explicit' }],

@@ -18,6 +18,12 @@ export function plural(n: number, word: string): string {
 	return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
+/** A game build by the version players see, or by its number while the version is not known:
+ * "Valheim 1.0.32 (build 27032955)", "build 27032955". */
+export function gameBuildLabel(version: string | null, build: string): string {
+	return version ? `Valheim ${version} (build ${build})` : `build ${build}`;
+}
+
 const MINUTE = 60_000;
 /** Milliseconds in a day. */
 export const DAY = 86_400_000;

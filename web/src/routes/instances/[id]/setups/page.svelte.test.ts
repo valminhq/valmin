@@ -22,6 +22,7 @@ const saved: SetupDetail = {
 	created_at: '2026-09-28T12:00:00Z',
 	created_by: 'sam',
 	game_build_id: '100',
+	game_version: '1.0.21',
 	world_name: 'OldWorld',
 	world_backup: {
 		id: 'bk-1',
@@ -71,6 +72,7 @@ function preview(overrides: Partial<SetupPreview> = {}): SetupPreview {
 		problems: [],
 		current: {
 			build: '200',
+			game_version: null,
 			launch: launch(),
 			mods: [
 				{
@@ -652,6 +654,8 @@ describe('Saved setups', () => {
 		const rows = screen.getAllByRole('rowheader');
 		expect(rows.map((row) => row.textContent?.trim())).toContain('Game build Compare only');
 		expect(rows.map((row) => row.textContent?.trim())).toContain('World name Compare only');
+		expect(screen.getByText('Valheim 1.0.21 (build 100)')).toBeTruthy();
+		expect(screen.getByText('build 200')).toBeTruthy();
 		expect(screen.getByText('Different version lock')).toBeTruthy();
 		expect(screen.getByText('Different client tag')).toBeTruthy();
 		expect(screen.getByText('Different registry')).toBeTruthy();

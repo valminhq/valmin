@@ -4,6 +4,7 @@ import {
 	formatBytes,
 	formatInstant,
 	formatInstantOr,
+	gameBuildLabel,
 	inClockChange,
 	plural,
 	sameZone
@@ -24,6 +25,15 @@ describe('plural', () => {
 		{ n: 2, want: '2 rules' }
 	])('counts $n', ({ n, want }) => {
 		expect(plural(n, 'rule')).toBe(want);
+	});
+});
+
+describe('gameBuildLabel', () => {
+	it.each([
+		{ version: '1.0.32', want: 'Valheim 1.0.32 (build 27032955)' },
+		{ version: null, want: 'build 27032955' }
+	])('names a build of version $version', ({ version, want }) => {
+		expect(gameBuildLabel(version, '27032955')).toBe(want);
 	});
 });
 

@@ -26,6 +26,8 @@ export interface SavedSetup {
 	/** Who saved it, or whose change an automatic one comes before; null for the panel's own. */
 	created_by: string | null;
 	game_build_id: string;
+	/** The game version of that build, null for one the panel has not read. */
+	game_version: string | null;
 	world_name: string;
 	world_backup?: LinkedWorldBackup | null;
 	/** How many backups a rollback to the setup can restore: those taken with its mods, and the
@@ -92,6 +94,7 @@ export interface SetupPreview {
 	problems: string[];
 	current: {
 		build: string;
+		game_version: string | null;
 		launch: ManifestLaunch;
 		mods: SetupMod[];
 		configs: SetupConfig[];

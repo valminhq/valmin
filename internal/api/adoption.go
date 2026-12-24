@@ -145,6 +145,7 @@ func (h *Instances) adopt(w http.ResponseWriter, r *http.Request) {
 		writeAdoptionError(w, r, err)
 		return
 	}
+	h.ctl.GameBuilds.RecordInstalled(r.Context(), facts.localDataDir)
 	Accepted(w, r, job.ID, toJobView(job))
 }
 

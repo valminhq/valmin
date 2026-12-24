@@ -59,6 +59,8 @@ type GameUpdater struct {
 	// Installer replays installed mods onto the new server. Nil refuses to update a modded
 	// instance's files rather than drop its mods.
 	Installer *manager.Installer
+	// GameBuilds records what a fetched build states about itself.
+	GameBuilds *GameBuilds
 }
 
 func cancelled(ctx context.Context, jh *jobs.Handle) bool {
@@ -196,7 +198,15 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 			15,
 			"fetching the current build of branch " + r.inst.GameBranch,
 			updateBuildCached,
-			func() error { return r.fetchBuild(ctx, jh) },
+			func() error {
+				// The swap deletes what may be the last copy of the installed build.
+				r.g.GameBuilds.RecordInstalled(ctx, r.inst.DataDir)
+				if err := r.fetchBuild(ctx, jh); err != nil {
+					return err
+				}
+				r.g.GameBuilds.Record(ctx, r.buildID)
+				return nil
+			},
 		},
 		{35, "cloning the new build", updateCloned, func() error { return r.cloneBuild(ctx) }},
 		{60, "putting the mods and configs back", updateModsReplayed, func() error {

@@ -433,6 +433,10 @@ export interface UpdateStatus {
 	/** Updating would install an older build, which may not load the world. Null when either
 	 * build is unknown. */
 	older_build: boolean | null;
+	/** The game versions of the installed build and the branch's, null for one the panel has not
+	 * read. */
+	installed_version: string | null;
+	branch_version: string | null;
 }
 
 /** One of the game's recent patch posts, `GET /game/patch-notes`. `text` is plain lines. */

@@ -24,6 +24,8 @@ type Provisioner struct {
 	Sandbox                                           instance.Sandbox
 	StopTimeout                                       time.Duration
 	AdvanceChain                                      func(context.Context, string)
+	// GameBuilds records what a downloaded build states about itself.
+	GameBuilds *GameBuilds
 }
 
 // ProvisionRun is everything the provision job's runner needs, carried as one value.
@@ -154,6 +156,7 @@ func (p *Provisioner) provisionBuildCache(
 		return provisionFailed(run.InstanceID, fmt.Errorf("build cache: %w", err)), true
 	}
 	run.BuildID = id
+	p.GameBuilds.Record(ctx, id)
 	return provisionCheckpoint(ctx, jh, run.InstanceID, "build_cached")
 }
 

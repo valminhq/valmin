@@ -10,7 +10,7 @@
 		type CacheKind,
 		type Leftover
 	} from '#lib/api/admin.js';
-	import { formatInstant, formatBytes } from '#lib/format.js';
+	import { formatInstant, formatBytes, gameBuildLabel } from '#lib/format.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -113,6 +113,11 @@
 	function finished() {
 		running = false;
 		void load();
+	}
+
+	/** An entry as listed: a game build by its version once that is known. */
+	function itemName(e: CacheEntry): string {
+		return e.game_version ? gameBuildLabel(e.game_version, e.name) : e.name;
 	}
 
 	/** Who keeps an entry, or why an unused one is still here. */
@@ -227,7 +232,7 @@
 							{#each rows as e (`${e.kind}/${e.registry ?? ''}/${e.name}`)}
 								<Table.Row class="align-top">
 									<Table.Cell>
-										<span class="font-medium break-all">{e.name}</span>
+										<span class="font-medium break-all">{itemName(e)}</span>
 										<span class="block text-xs text-muted-foreground">
 											{KIND_LABELS[e.kind]}{e.registry ? `, ${e.registry}` : ''}
 										</span>

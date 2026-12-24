@@ -87,7 +87,7 @@
 						<span class="font-medium">Full</span>
 						<span class="block text-muted-foreground">
 							Light, plus the game builds and mod archives in use, the local backups and the saved
-							setups. About 1 GB per game build. The servers come back on the exact build they ran,
+							setups. About 2 GB per game build. The servers come back on the exact build they ran,
 							even one Steam no longer serves.
 						</span>
 					</span>
