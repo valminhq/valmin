@@ -43,7 +43,7 @@
 <Dialog.Root bind:open>
 	<Dialog.Content class="max-h-[90dvh] overflow-y-auto">
 		<Dialog.Header>
-			<Dialog.Title class="leading-snug">{title}</Dialog.Title>
+			<Dialog.Title class="pr-6 leading-snug wrap-anywhere">{title}</Dialog.Title>
 			<Dialog.Description>{description}</Dialog.Description>
 		</Dialog.Header>
 		{@render children?.()}

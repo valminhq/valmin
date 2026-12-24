@@ -215,7 +215,8 @@
             },
             "kept": true
           }
-        ]
+        ],
+        "deletable_at": "0001-01-01T00:00:00Z"
       },
       "zero": {
         "kind": "",
@@ -230,7 +231,8 @@
         "prunable_at": null,
         "game_version": null,
         "held_for": [],
-        "versions": []
+        "versions": [],
+        "deletable_at": null
       }
     },
     "capabilities": {

@@ -27,7 +27,8 @@ const inventory: CacheInventory = {
 			prunable_at: null,
 			game_version: '1.0.32',
 			held_for: [],
-			versions: []
+			versions: [],
+			deletable_at: null
 		},
 		{
 			kind: 'mod_archive',
@@ -42,7 +43,8 @@ const inventory: CacheInventory = {
 			prunable_at: '2026-11-24T10:00:00Z',
 			game_version: null,
 			held_for: [],
-			versions: []
+			versions: [],
+			deletable_at: null
 		}
 	],
 	next_cursor: null,
@@ -77,6 +79,7 @@ function game(overrides: Partial<CacheEntry> = {}): CacheEntry {
 		prunable: true,
 		servers: [],
 		prunable_at: '2026-11-24T10:00:00Z',
+		deletable_at: '2026-11-24T10:00:00Z',
 		...overrides
 	};
 }
@@ -133,7 +136,14 @@ describe('the cache screen', () => {
 				...inventory,
 				items: [
 					game({ name: '1', in_use: true, prunable: false, held_for: [world, asgard] }),
-					game({ name: '2', in_use: true, prunable: false, servers: [world], held_for: [asgard] })
+					game({
+						name: '2',
+						in_use: true,
+						prunable: false,
+						servers: [world],
+						held_for: [asgard],
+						deletable_at: null
+					})
 				]
 			})
 		);
@@ -244,6 +254,91 @@ describe('the cache screen', () => {
 		await click(button);
 		expect(await screen.findByText(/Nothing to free/)).toBeTruthy();
 		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+
+	it('deletes one older game after saying who needs it', async () => {
+		const midgard = { id: 'inst-a', name: 'Midgard' };
+		const old = game({ name: '100', in_use: true, prunable: false, prunable_at: null });
+		const serve = (more: Partial<CacheEntry>) =>
+			daemon.on('GET', '/admin/cache', () =>
+				Response.json({ ...inventory, items: [...inventory.items, { ...old, ...more }] })
+			);
+		serve({});
+		render(Page);
+		const remove = await screen.findByRole('button', { name: 'Delete Valheim 1.0.21 (build 100)' });
+		expect(screen.getAllByText(/build 100/), 'listed on its own card only').toHaveLength(1);
+		serve({
+			held_for: [midgard],
+			versions: [{ id: 'v', name: 'Before updating', server: midgard, kept: false }]
+		});
+		await click(remove);
+		const dialog = await screen.findByRole('dialog');
+		expect(text(dialog)).toContain('This frees 1.0 GiB.');
+		expect(text(dialog)).toContain('an older one cannot be downloaded again.');
+		expect(text(dialog)).toContain('Kept as an older game of Midgard.');
+		expect(text(dialog)).toContain('lose their game: “Before updating” (Midgard).');
+		expect(daemon.requests('POST', '/admin/cache/prune')).toHaveLength(0);
+		await click(within(dialog).getByRole('button', { name: 'Delete' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/admin/cache/prune').map((r) => r.body)).toEqual([
+				{ builds: ['100'] }
+			])
+		);
+	});
+
+	it.each([
+		{
+			now: 'run by a server',
+			change: { deletable_at: null, servers: [{ id: 'a', name: 'Midgard' }] }
+		},
+		{ now: 'just used', change: { deletable_at: new Date(Date.now() + 60_000).toISOString() } }
+	])('opens no delete confirmation for a game that is $now', async ({ change }) => {
+		const serve = (more: Partial<CacheEntry>) =>
+			daemon.on('GET', '/admin/cache', () =>
+				Response.json({ ...inventory, items: [game({ name: '100', ...more })] })
+			);
+		serve({});
+		render(Page);
+		const remove = () =>
+			screen.queryByRole<HTMLButtonElement>('button', {
+				name: 'Delete Valheim 1.0.21 (build 100)'
+			});
+		await vi.waitFor(() => expect(remove()?.disabled).toBe(false));
+		serve(change);
+		await click(remove()!);
+		await vi.waitFor(() => expect(remove()?.disabled).not.toBe(false));
+		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+
+	it('says that nothing else is unused beside an older game', async () => {
+		daemon.on('GET', '/admin/cache', () =>
+			Response.json({ ...inventory, items: [game({ name: '100' })] })
+		);
+		render(Page);
+		expect(await screen.findByText('Nothing needs it, so Prune cache deletes it')).toBeTruthy();
+		expect(screen.getByText('Every other cached item is used.')).toBeTruthy();
+		await click(screen.getByRole('switch', { name: 'Only unused items' }));
+		expect(await screen.findByText('Nothing else is cached.')).toBeTruthy();
+	});
+
+	it('holds the delete of a game used within the last hour', async () => {
+		daemon.on('GET', '/admin/cache', () =>
+			Response.json({
+				...inventory,
+				items: [
+					game({ name: '100', deletable_at: new Date(Date.now() + 60_000).toISOString() }),
+					game({ name: '200' })
+				]
+			})
+		);
+		render(Page);
+		const remove = (build: string) =>
+			screen.findByRole<HTMLButtonElement>('button', {
+				name: `Delete Valheim 1.0.21 (build ${build})`
+			});
+		expect((await remove('100')).disabled).toBe(true);
+		expect((await remove('200')).disabled).toBe(false);
+		expect(screen.getAllByText(/Recently used, can be deleted after/)).toHaveLength(1);
 	});
 
 	it('lists what deleted servers left when the cache inventory fails', async () => {

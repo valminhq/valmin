@@ -8,10 +8,17 @@
 		type CacheEntry,
 		type CacheInventory,
 		type CacheKind,
-		type CacheVersion,
 		type Leftover
 	} from '#lib/api/admin.js';
-	import { formatInstant, formatBytes, gameBuildLabel } from '#lib/format.js';
+	import {
+		heldUntil,
+		isOlderGame,
+		itemName,
+		keptFor,
+		status,
+		versionNames
+	} from '#lib/cache-entries.js';
+	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -19,6 +26,7 @@
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import OlderGames from '#lib/components/older-games.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -49,7 +57,7 @@
 	// What a prune would free first, then the largest of the rest.
 	const rows = $derived(
 		(inventory?.items ?? [])
-			.filter((e) => !unusedOnly || !e.in_use)
+			.filter((e) => !isOlderGame(e) && (!unusedOnly || !e.in_use))
 			.sort((a, b) => b.reclaimable_bytes - a.reclaimable_bytes || b.size_bytes - a.size_bytes)
 	);
 
@@ -111,75 +119,54 @@
 		}
 	}
 
-	async function prune() {
-		failure = null;
-		running = true;
-		try {
-			jobId = (await caches.prune()).job_id;
-		} catch (err) {
-			failure = err;
-			running = false;
-		}
-	}
-
 	function finished() {
 		running = false;
 		void load();
 	}
 
-	/** Most saved versions the prune confirmation names for one game build. */
-	const namedVersions = 3;
-
 	/** The game builds a prune now deletes, each with the saved versions that lose it. */
 	const lostGames = $derived(
 		(inventory?.items ?? [])
 			.filter((e) => e.kind === 'game_build' && e.prunable)
-			.map((e) => {
-				const named = e.versions.slice(0, namedVersions).map(versionName);
-				const more = e.versions.length - named.length;
-				if (more > 0) named.push(`${more} more`);
-				return {
-					build: e.name,
-					game: gameBuildLabel(e.game_version, e.name),
-					versions: named.join(', ')
-				};
-			})
+			.map((e) => ({ build: e.name, game: itemName(e), versions: versionNames(e) }))
 	);
 
-	/** An entry as listed: a game build by its version once that is known. */
-	function itemName(e: CacheEntry): string {
-		return e.game_version ? gameBuildLabel(e.game_version, e.name) : e.name;
+	/** The game versions no server runs, listed on a card of their own, newest build first. */
+	const olderGames = $derived(
+		(inventory?.items ?? []).filter(isOlderGame).sort((a, b) => Number(b.name) - Number(a.name))
+	);
+	/** The older game the open confirmation is about. */
+	let deletingGame = $state<CacheEntry | null>(null);
+	let deleteGameOpen = $state(false);
+
+	/** Reads the cache again, so the confirmation says who needs game now, and opens it if it can still go. */
+	async function askToDeleteGame(game: CacheEntry) {
+		failure = null;
+		try {
+			inventory = await caches.inventory();
+			deletingGame = olderGames.find((e) => e.name === game.name && !heldUntil(e)) ?? null;
+			deleteGameOpen = deletingGame !== null;
+		} catch (err) {
+			failure = err;
+		}
 	}
 
-	/** A saved version with its server, whose names can repeat. */
-	function versionName(v: CacheVersion): string {
-		return `“${v.name}” (${v.server.name})`;
-	}
-
-	/** Who keeps an entry, or why an unused one is still here. */
-	function status(e: CacheEntry): string {
-		if (e.in_use) {
-			const users = e.servers.map((s) => s.name);
-			if (e.setups > 0) users.push(e.setups === 1 ? '1 saved setup' : `${e.setups} saved setups`);
-			const kept = e.versions.filter((v) => v.kept && e.held_for.some((s) => s.id === v.server.id));
-			const older = e.held_for.filter((s) => !kept.some((v) => v.server.id === s.id));
-			const reasons: string[] = [];
-			if (users.length > 0) reasons.push(`used by ${users.join(', ')}`);
-			if (older.length > 0)
-				reasons.push(`kept as an older game of ${older.map((s) => s.name).join(', ')}`);
-			if (kept.length > 0)
-				reasons.push(
-					`kept with ${kept.map((v) => versionName(v)).join(', ')}, which is marked Kept`
-				);
-			const line = reasons.join('; ');
-			return line.charAt(0).toUpperCase() + line.slice(1);
+	/** Runs start, which answers with a prune job, and follows that job. */
+	async function run(start: () => Promise<{ job_id: string }>) {
+		failure = null;
+		running = true;
+		try {
+			jobId = (await start()).job_id;
+		} catch (err) {
+			failure = err;
+			running = false;
 		}
-		if (!e.prunable) {
-			return `Recently used, can go after ${formatInstant(e.prunable_at ?? '')}`;
-		}
-		if (e.reclaimable_bytes > 0) return `Unused, frees ${formatBytes(e.reclaimable_bytes)}`;
-		return 'Unused; its bytes are shared with another item and counted there';
 	}
+	const prune = () => run(() => caches.prune());
+	const deleteGame = () => {
+		const game = deletingGame;
+		if (game) void run(() => caches.deleteBuilds([game.name]));
+	};
 </script>
 
 <main class={pageWide}>
@@ -250,13 +237,16 @@
 			</Card.Content>
 		</Card.Root>
 
+		{#if olderGames.length > 0}
+			<OlderGames games={olderGames} busy={running} ondelete={askToDeleteGame} />
+		{/if}
+
 		<Card.Root>
 			<Card.Header>
 				<Card.Title>Cached items</Card.Title>
 				<Card.Description>
-					A game build is kept while a server runs it. Each server also keeps the last ones it ran
-					before, as many as its settings say, and those of its versions marked Kept. A mod archive
-					is kept while a server has the mod installed or a saved setup holds that version.
+					A game build is kept while a server runs it. A mod archive is kept while a server has the
+					mod installed or a saved setup holds that version.
 				</Card.Description>
 			</Card.Header>
 			<Card.Content class="grid gap-4">
@@ -266,7 +256,13 @@
 				</div>
 				{#if rows.length === 0}
 					<EmptyState>
-						{unusedOnly ? 'Every cached item is used or kept.' : 'The cache is empty.'}
+						{#if unusedOnly}
+							{olderGames.length > 0
+								? 'Every other cached item is used.'
+								: 'Every cached item is used or kept.'}
+						{:else}
+							{olderGames.length > 0 ? 'Nothing else is cached.' : 'The cache is empty.'}
+						{/if}
 					</EmptyState>
 				{:else}
 					<Table.Root>
@@ -396,6 +392,25 @@
 		</div>
 	{/if}
 </DestructiveConfirm>
+
+{#if deletingGame}
+	<DestructiveConfirm
+		bind:open={deleteGameOpen}
+		title="Delete {itemName(deletingGame)}?"
+		description={`This frees ${formatBytes(deletingGame.size_bytes)}. Steam usually offers only the newest version, so an older one cannot be downloaded again.`}
+		confirmLabel="Delete"
+		onconfirm={deleteGame}
+	>
+		{#if keptFor(deletingGame)}
+			<p class="text-sm wrap-anywhere">{keptFor(deletingGame)}.</p>
+		{/if}
+		{#if deletingGame.versions.length > 0}
+			<p class="text-sm wrap-anywhere">
+				These saved versions stay but lose their game: {versionNames(deletingGame)}.
+			</p>
+		{/if}
+	</DestructiveConfirm>
+{/if}
 
 {#if removing}
 	<DestructiveConfirm

@@ -131,7 +131,7 @@ var (
 	// no instance job changes the data it copies, and is never resumed.
 	KindExport = Kind{"export"}
 	// KindCachePrune removes the cached mod archives, game builds and setup files no server or
-	// saved setup uses. It is global, holds every instance's lock, and is never resumed.
+	// saved setup uses, or only the game builds a request names. It is global, holds every instance's lock, and is never resumed.
 	KindCachePrune = Kind{"cache_prune"}
 )
 

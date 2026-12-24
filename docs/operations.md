@@ -872,6 +872,14 @@ version](usage.md#keep-a-version) saved on it. With 0, a server keeps no older b
 made to test an update never does. When you delete a server, its older builds are no longer kept
 for it.
 
+**Cache** lists the game versions no server runs under **Older game versions**, with their size,
+who keeps each and the saved versions made on it. **Delete** removes one of them alone, also one
+that a server or a kept version still needs; the confirmation names both. The saved versions
+stay, without their game. A version used in the last hour cannot be deleted yet, and one a
+server runs is not listed there. Like a prune, it is refused while a job runs on a server. A
+newer build that no server runs yet, such as one left from a discarded update test, is listed
+there too; deleting it only means downloading it again.
+
 When you upgrade from a release without this setting, Valmin finds the builds a server ran
 before in its setups, its backups and its past game updates. It cannot know every one: a release
 up to v1.12 did not record the build with a backup. Before the first prune after such an

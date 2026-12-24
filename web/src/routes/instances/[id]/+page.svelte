@@ -4,6 +4,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import {
 		actions,
 		instances,
@@ -365,6 +366,10 @@
 									<p class="text-xs text-destructive">
 										Below {bytes(disk.alarm_bytes)} free. The server stops saving the world when the disk
 										fills, and it does that silently — free space here before playing further.
+										{#if session.allowedGlobally().includes(actions.panelSettings)}
+											Older game versions take about 2 GB each: see
+											<a class="underline" href={resolve('/admin/cache')}>Cache</a>.
+										{/if}
 									</p>
 								{/if}
 								<!--

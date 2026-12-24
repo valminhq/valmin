@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/bits"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/valminhq/valmin/internal/errcode"
@@ -68,6 +69,9 @@ type CacheEntry struct {
 	HeldFor []CacheServer
 	// Versions are the saved setups made on a game build, newest first. Only a kept one keeps it.
 	Versions []CacheVersion
+	// DeletableAt is from when a game build no server runs can be deleted on its own, whoever keeps it. It is
+	// zero for any other entry.
+	DeletableAt time.Time
 
 	usage fsutil.Usage
 	// lastUsed is when the entry was last written or handed out.
@@ -112,10 +116,21 @@ func newCachePruner(d *Deps, dataRoot string, builds *instance.BuildCache) *Cach
 	}
 }
 
-// Submit enqueues a prune. It holds every server's instance and chain locks, the setup artifact
+// Submit enqueues a prune.
+func (p *CachePruner) Submit(ctx context.Context, spec *jobs.Spec) (*store.Job, error) {
+	return p.submit(ctx, spec, p.Run)
+}
+
+// SubmitDelete enqueues the deletion of the given game builds alone, whoever keeps them.
+func (p *CachePruner) SubmitDelete(ctx context.Context, spec *jobs.Spec, builds []string) (*store.Job, error) {
+	spec.Payload = map[string][]string{"builds": builds}
+	return p.submit(ctx, spec, p.deleteBuilds(builds))
+}
+
+// submit enqueues run as a prune job. It holds every server's instance and chain locks, the setup artifact
 // lock and the export lock, so nothing that installs, saves, restores, updates or copies cache
 // files runs alongside it, and no sequence of jobs is cut between two steps.
-func (p *CachePruner) Submit(ctx context.Context, spec *jobs.Spec) (*store.Job, error) {
+func (p *CachePruner) submit(ctx context.Context, spec *jobs.Spec, run jobs.Runner) (*store.Job, error) {
 	instances, err := p.DB.ListInstances(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list servers: %w", err)
@@ -130,7 +145,7 @@ func (p *CachePruner) Submit(ctx context.Context, spec *jobs.Spec) (*store.Job, 
 	if spec.Payload == nil {
 		spec.Payload = struct{}{}
 	}
-	j, err := p.Engine.Submit(ctx, spec, p.Run)
+	j, err := p.Engine.Submit(ctx, spec, run)
 	if err != nil {
 		return nil, fmt.Errorf("submit cache prune: %w", err)
 	}
@@ -363,6 +378,9 @@ func (u *cacheUse) buildEntry(b *instance.BuildEntry) CacheEntry {
 		e.Servers = u.servers(u.running[b.BuildID])
 		e.HeldFor, e.Versions = u.servers(u.held[b.BuildID]), u.versionsOn(b.BuildID)
 		e.GameVersion = u.versions[b.BuildID].GameVersion
+		if len(e.Servers) == 0 {
+			e.DeletableAt = b.Modified.Add(CacheGrace)
+		}
 	}
 	return e
 }
@@ -498,6 +516,86 @@ func (p *CachePruner) pruneBuilds(ctx context.Context, jh *jobs.Handle, cutoff t
 		tally.add(CacheGameBuild, b.Partial, b.SizeBytes)
 	}
 	return err
+}
+
+// errNothingDeleted is a deletion of game builds refused before it removed any.
+var errNothingDeleted = errors.New("nothing was deleted")
+
+// deleteBuilds removes the given game builds, or none when one of them cannot go.
+func (p *CachePruner) deleteBuilds(builds []string) jobs.Runner {
+	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+		cutoff := p.Now().Add(-CacheGrace)
+		names, err := p.deletable(ctx, builds, cutoff)
+		var freed int64
+		if err == nil {
+			freed, err = p.removeBuilds(ctx, jh, builds, cutoff)
+		}
+		switch {
+		case errors.Is(err, errNothingDeleted):
+			return jobs.Failed(errcode.InvalidState, err)
+		case err != nil:
+			return jobs.Failed(errcode.Internal, err)
+		}
+		jh.Progress(ctx, 100, fmt.Sprintf("Deleted %s, freed %s", strings.Join(names, ", "), formatBytes(freed)))
+		return jobs.Outcome{Status: jobs.StatusSucceeded}
+	}
+}
+
+// removeBuilds removes the given game builds but for one handed out after cutoff, which is an error, and
+// returns the space that freed. Each removed one is logged on jh.
+func (p *CachePruner) removeBuilds(
+	ctx context.Context, jh *jobs.Handle, builds []string, cutoff time.Time,
+) (freed int64, err error) {
+	removed, err := p.Builds.Prune(ctx, instance.CacheDir(p.DataRoot), func(b instance.BuildEntry) bool {
+		return slices.Contains(builds, b.BuildID) && !b.Modified.After(cutoff)
+	})
+	for _, b := range removed {
+		freed += b.SizeBytes
+		jh.Log(fmt.Sprintf("deleted game build %s, %s", b.BuildID, formatBytes(b.SizeBytes)))
+	}
+	switch {
+	case errors.Is(err, instance.ErrBuildCacheBusy):
+		return 0, fmt.Errorf("%w: %w; try again once it is done", errNothingDeleted, err)
+	case err != nil:
+		return freed, fmt.Errorf("deleted %d of %d game builds: %w", len(removed), len(builds), err)
+	case len(removed) == 0:
+		return 0, fmt.Errorf("%w: a server was just given this game", errNothingDeleted)
+	case len(removed) < len(builds):
+		return freed, fmt.Errorf("deleted %d of %d game builds: a server was just given the others",
+			len(removed), len(builds))
+	}
+	return freed, nil
+}
+
+// deletable names the given game builds. It returns errNothingDeleted when one is not in the cache, is run by a
+// server or was used after cutoff.
+func (p *CachePruner) deletable(ctx context.Context, builds []string, cutoff time.Time) ([]string, error) {
+	use, err := p.readUse(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cached, err := p.Builds.Entries(instance.CacheDir(p.DataRoot))
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(builds))
+	for _, id := range builds {
+		name := "game build " + id
+		if version := use.versions[id].GameVersion; version != "" {
+			name = fmt.Sprintf("game %s (build %s)", version, id)
+		}
+		i := slices.IndexFunc(cached, func(b instance.BuildEntry) bool { return b.BuildID == id })
+		switch servers := use.servers(use.running[id]); {
+		case i < 0:
+			return nil, fmt.Errorf("%w: %s is not on this host", errNothingDeleted, name)
+		case len(servers) > 0:
+			return nil, fmt.Errorf("%w: %s runs %s", errNothingDeleted, servers[0].Name, name)
+		case cached[i].Modified.After(cutoff):
+			return nil, fmt.Errorf("%w: %s was used in the last hour", errNothingDeleted, name)
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 // pruneTally counts what a prune removed and the space it freed.

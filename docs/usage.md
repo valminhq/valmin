@@ -1594,6 +1594,9 @@ on alone, about 2 GB for each game version no server needs otherwise. That copy 
 host: a game version already pruned does not come back, and Valmin has no copy of the game an
 adopted server came with. The line under the button names the game only when there is a copy.
 
+An administrator can still delete that copy on the **Cache** page (see [Older game
+versions](operations.md#older-game-versions)); the version stays without its game.
+
 A kept version cannot be deleted; choose **Stop keeping this version** first. An automatic one
 then counts again, and the next mod or game change can remove it. Deleting the server removes
 its kept versions too. Keeping needs the right to manage setups.

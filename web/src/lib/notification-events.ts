@@ -255,7 +255,7 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 			['free', '4.5 GB'],
 			['alarm', '10 GB']
 		],
-		'Delete old backups, worlds or saved setups, or free space on the host. Backups and updates fail once the disk is full.'
+		'Delete old backups, worlds, saved setups or, on the Cache page, older game versions, or free space on the host. Backups and updates fail once the disk is full.'
 	)
 ];
 

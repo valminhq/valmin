@@ -43,7 +43,8 @@ async function open(
 		usage = disk(),
 		operation = null as Operation | null,
 		late = false,
-		sampled = true
+		sampled = true,
+		global = [] as string[]
 	} = {}
 ) {
 	daemon.on('GET', '/instances/inst-a', () => Response.json(row));
@@ -80,7 +81,7 @@ async function open(
 		})
 	);
 	daemon.on('GET', '/instances/inst-a/logs', () => Response.json({ items: [] }));
-	if (!late) session.permissions = permissions('inst-a', held);
+	if (!late) session.permissions = permissions('inst-a', held, global);
 	render(Page);
 	if (late) {
 		await Promise.resolve();
@@ -385,6 +386,17 @@ describe('the server page', () => {
 
 		expect((await screen.findByText('Free')).nextElementSibling?.textContent).toBe('512.0 MiB');
 		expect(screen.getByText(/Below 1\.0 GiB free\./)).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Cache' }), 'not theirs to open').toBeNull();
+	});
+
+	it('sends an administrator with a low disk to the cache', async () => {
+		await open([actions.view, actions.statsRead], {
+			usage: disk({ free_bytes: 512 * 1024 ** 2, low: true }),
+			global: [actions.panelSettings]
+		});
+		expect((await screen.findByRole('link', { name: 'Cache' })).getAttribute('href')).toBe(
+			'/admin/cache'
+		);
 	});
 
 	it('does not warn when there is room', async () => {

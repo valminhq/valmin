@@ -93,7 +93,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Know when a newer Valmin is out                  | [Update the panel or game](operations.md#update-the-panel-or-game)                                  |
 | Move the panel to a new host                     | [Move to a new host](operations.md#move-to-a-new-host)                                              |
 | Keep a version and its game                      | [Keep a version](usage.md#keep-a-version)                                                           |
-| Keep older game versions                         | [Older game versions](operations.md#older-game-versions)                                            |
+| Keep or delete older game versions               | [Older game versions](operations.md#older-game-versions)                                            |
 | Free disk space taken by old builds and mods     | [Reclaim cache space](operations.md#reclaim-cache-space)                                            |
 | Free disk space a deleted server left behind     | [Delete what a deleted server left](operations.md#delete-what-a-deleted-server-left)                |
 | Set my time zone, theme or change my password    | [Your account](usage.md#your-account)                                                               |

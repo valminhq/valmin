@@ -241,7 +241,10 @@ export const NOTIFY_OPERATIONS: Record<string, string> = {
 /** The panel operations audited under panel.settings that read as a sentence. */
 export const PANEL_OPERATIONS: Record<string, Phrase> = {
 	deep_checks: () => 'ran the deep checks',
-	cache_prune: () => 'pruned the unused cache',
+	cache_prune: (d) =>
+		Array.isArray(d.builds)
+			? `deleted cached game ${d.builds.length === 1 ? 'build' : 'builds'} ${d.builds.join(', ')}`
+			: 'pruned the unused cache',
 	discord_update: () => 'changed the Discord bot settings',
 	discord_delete: () => 'removed the Discord bot',
 	key_rotate: () => 'rotated the master key',

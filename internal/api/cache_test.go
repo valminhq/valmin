@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +71,43 @@ func TestTheCacheInventoryIsAnAdminView(t *testing.T) {
 	if item.Kind != "mod_archive" || item.Name != "Some-Mod-1.0.0" || item.Registry == nil ||
 		*item.Registry != "thunderstore" || item.InUse || item.PrunableAt == nil || item.ReclaimableBytes != 0 {
 		t.Errorf("item = %+v, want an unused thunderstore zip prunable later", item)
+	}
+}
+
+// TestDeletingGameBuilds asserts the builds a request names are checked and audited, that a list left empty or null
+// never prunes, and that a request without one does.
+func TestDeletingGameBuilds(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, member, _ := setupTestWorld(t)
+	send := func(u *store.User, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		return as(rt, u, httptest.NewRequest(http.MethodPost, "/api/v1/admin/cache/prune", strings.NewReader(body)))
+	}
+	for _, body := range []string{`{"builds":[]}`, `{"builds":["../100"]}`, `{"builds":["100",""]}`, `{"builds":null}`, `{"builds":"100"}`} {
+		if rec := send(admin, body); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("POST %s = %d, want 422", body, rec.Code)
+		}
+	}
+	if rec := send(member, `{"builds":["100"]}`); rec.Code != http.StatusNotFound {
+		t.Errorf("a member's POST = %d, want 404", rec.Code)
+	}
+	for _, tt := range []struct{ body, status, detail string }{
+		{`{"builds":["300","300"]}`, "failed", `{"builds":["300"],"operation":"cache_prune"}`},
+		{``, "succeeded", `{"operation":"cache_prune"}`},
+		{`{}`, "succeeded", `{"operation":"cache_prune"}`},
+	} {
+		rec := send(admin, tt.body)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("POST %q = %d %s, want 202", tt.body, rec.Code, rec.Body)
+		}
+		var accepted jobView
+		decodeInto(t, rec, &accepted)
+		if job := waitJob(t, rt, admin, accepted.JobID); job.Status != tt.status {
+			t.Errorf("job of %q = %s, want %s", tt.body, job.Status, tt.status)
+		}
+		rows := auditRecordsFor(t, db, "panel.settings")
+		if len(rows) == 0 || deref(rows[0].Detail) != tt.detail {
+			t.Errorf("%d audit rows, want the newest with %s", len(rows), tt.detail)
+		}
 	}
 }

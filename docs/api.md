@@ -2280,7 +2280,8 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   setups holding it), `prunable_at` (`null` while in use), `game_version` (the version
   of a game build, `null` for other kinds and when unknown), `held_for` (the servers a game build is
   kept for as one they ran before or for a kept setup) and `versions` (the setups saved on a game build, newest first, each
-  with `id`, `name`, `server` and `kept`; only a kept one keeps the build). `reclaimable_bytes` is what
+  with `id`, `name`, `server` and `kept`; only a kept one keeps the build) and `deletable_at` (from
+  when a game build no server runs can be deleted on its own, `null` for anything else). `reclaimable_bytes` is what
   a prune now would free: `0` for an entry in use or inside its grace period, and for a
   file whose bytes another name still links, so a mod archive and the saved setup file
   sharing its bytes count once.
@@ -2289,7 +2290,10 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   lock and the export lock, so it answers `409` while any of those jobs runs, and they get
   `409` while it runs. It is written to the audit log and cannot be cancelled; it takes
   seconds. While a game build download is in progress it leaves the game builds for a
-  later prune and says so in its log.
+  later prune and says so in its log. With `builds`, a list of up to 100 Steam build ids, as in
+  `{"builds": ["21981591"]}`, it deletes only those game builds, also ones a server or a kept setup
+  keeps. The job fails and deletes none when a server runs one of them, one was used in the last
+  hour or is not cached, or a download is in progress. Without `builds` it prunes; a list that is `null`, empty, longer or holds anything but build ids is `422`.
 
 ```json
 {
@@ -2307,7 +2311,8 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
       "prunable_at": "2026-11-24T10:00:00Z",
       "game_version": null,
       "held_for": [],
-      "versions": []
+      "versions": [],
+      "deletable_at": null
     }
   ],
   "next_cursor": null,

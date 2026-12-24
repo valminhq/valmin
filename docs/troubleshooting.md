@@ -429,7 +429,8 @@ tools and setup saves, restores and rollbacks are refused with `insufficient_dis
 room again. Starting and stopping servers, editing configs and deleting backups, worlds,
 setups and servers still work, so delete what you no longer need from the panel.
 [Prune the cache](operations.md#reclaim-cache-space) too: old game builds and mod archives
-nothing uses are often the largest thing on the disk. The refusal lifts as soon as enough
+nothing uses are often the largest thing on the disk. A game version a server still keeps can be
+deleted there too, under [Older game versions](operations.md#older-game-versions). The refusal lifts as soon as enough
 space is free, without a restart.
 
 ## A backup needs a look

@@ -180,6 +180,8 @@ export interface CacheEntry {
 	held_for: { id: string; name: string }[];
 	/** The versions saved on a game build, newest first. Only a kept one keeps it. */
 	versions: CacheVersion[];
+	/** From when a game build no server runs can be deleted on its own; null for anything else. */
+	deletable_at: string | null;
 }
 
 /** A saved version of a server, as the cache names it. */
@@ -203,7 +205,9 @@ export const caches = {
 	/** Every cached mod archive, game build and setup file, with what pruning would free. */
 	inventory: (signal?: AbortSignal) => api.get<CacheInventory>('/admin/cache', signal),
 	/** Removes what nothing uses as a job. It holds every server's lock while it runs. */
-	prune: () => api.post<Job>('/admin/cache/prune')
+	prune: () => api.post<Job>('/admin/cache/prune'),
+	/** Deletes the given game builds alone as the same kind of job, whoever keeps them. */
+	deleteBuilds: (builds: string[]) => api.post<Job>('/admin/cache/prune', { builds })
 };
 
 /**

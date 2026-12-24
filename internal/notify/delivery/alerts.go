@@ -254,7 +254,8 @@ func conditionDetail(c *store.AlertCondition, edge string, loc *time.Location) [
 			{Key: "free", Name: "Free space", Value: formatBytes(d[alerts.DetailFree])},
 			{Key: "alarm", Name: "Alert below", Value: formatBytes(d[alerts.DetailAlarm])},
 		}
-		next = "Delete old backups, worlds or saved setups, or free space on the host. " +
+		next = "Delete old backups, worlds, saved setups or, on the Cache page, older game versions, " +
+			"or free space on the host. " +
 			"Backups and updates fail once the disk is full."
 	case alerts.KindStaleBackup.String():
 		last := "None on record"

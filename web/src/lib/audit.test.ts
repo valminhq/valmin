@@ -121,6 +121,12 @@ describe('summaries of recorded actions', () => {
 		['deep checks', 'panel.settings', { operation: 'deep_checks' }, 'Alex ran the deep checks'],
 		['cache prune', 'panel.settings', { operation: 'cache_prune' }, 'Alex pruned the unused cache'],
 		[
+			'game deletion',
+			'panel.settings',
+			{ operation: 'cache_prune', builds: ['100', '200'] },
+			'Alex deleted cached game builds 100, 200'
+		],
+		[
 			'create from scratch',
 			'instances.create',
 			{ name: 'Fresh', source: 'new' },
