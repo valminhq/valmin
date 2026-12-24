@@ -63,6 +63,9 @@ function fromMessage(current: Job | null, message: JobMessage): Job {
  * subscription exists, and the client waits for an event that has already been sent. A
  * *terminal* job is still subscribable precisely so this ordering is implementable
  * (`14 §2.2`).
+ *
+ * The end of a job is reported from its row, which says why a job failed where the live event
+ * does not. The event stands in only when the row cannot be read or is behind it.
  */
 export function watchJob(socket: Socket, jobId: string, onUpdate: (job: Job) => void): () => void {
 	let current: Job | null = null;
@@ -78,20 +81,19 @@ export function watchJob(socket: Socket, jobId: string, onUpdate: (job: Job) => 
 
 	const unsubscribe = socket.subscribe(topics.job(jobId), (message: ServerMessage) => {
 		if (message.type !== 'job') return;
-		apply(fromMessage(current, message));
-		// The live event carries no error; the row does.
-		if (isTerminal(message.status)) read();
+		const seen = fromMessage(current, message);
+		if (isTerminal(seen.status)) read(seen);
+		else apply(seen);
 	});
 
-	const read = () => {
-		api
-			.get<Job>(`/jobs/${jobId}`)
-			.then(apply)
-			.catch(() => {
-				// The socket is the live channel and the row is the checkpoint (`12 §7`). A read
-				// that fails leaves the live channel doing its job; a component that needs the
-				// row can ask again.
-			});
+	/** Applies the job's row, or ended, the event that ended the job, where the row does not say so. */
+	const read = (ended?: Job) => {
+		getJob(jobId).then(
+			(row) => apply(ended && !isTerminal(row.status) ? ended : row),
+			() => {
+				if (ended) apply(ended);
+			}
+		);
 	};
 
 	// Again on every reconnect, not only at the start. Subscriptions come back by themselves
@@ -99,7 +101,7 @@ export function watchJob(socket: Socket, jobId: string, onUpdate: (job: Job) => 
 	// goes missing may be the terminal one — after which no further message is ever sent and
 	// the screen holds the last progress it saw for as long as the operator looks at it. The
 	// row is the checkpoint precisely for this (`12 §7`, ADR-041).
-	const unhook = socket.onConnected(read);
+	const unhook = socket.onConnected(() => read());
 	read();
 	// A slow poll is the backstop for a terminal event that never arrives.
 	const poll = setInterval(() => {

@@ -10,6 +10,7 @@ import {
 import { session } from '#lib/state/session.svelte.js';
 import { instance, job, permissions, updateStatus } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
+import { socket } from '#lib/testing/socket.js';
 import { click, text } from '#lib/testing/interact.js';
 import UpdateNotice from './update-notice.svelte';
 
@@ -256,7 +257,7 @@ describe('the update notice', () => {
 		});
 	});
 
-	it.each(['the request', 'the job'])(
+	it.each(['the request', 'the job', 'the job, seen live,'])(
 		'offers the confirmation once %s was refused for a build Steam does not list',
 		async (refusedBy) => {
 			const tooNew = { code: 'world_too_new', message: 'Cannot read it.', request_id: 'r' };
@@ -265,9 +266,12 @@ describe('the update notice', () => {
 					? Response.json({ error: tooNew }, { status: 409 })
 					: Response.json(job(), { status: 202 })
 			);
+			let ended = refusedBy === 'the job';
 			daemon.on('GET', '/jobs/job-1', () =>
 				Response.json(
-					job({ status: 'failed', error_code: 'world_too_new', error: 'Cannot read it.' })
+					ended
+						? job({ status: 'failed', error_code: 'world_too_new', error: 'Cannot read it.' })
+						: job({ status: 'running' })
 				)
 			);
 			await open(
@@ -291,6 +295,18 @@ describe('the update notice', () => {
 				await vi.waitFor(() => expect(updates()).toHaveLength(before + 1));
 				const sent = updates()[before].body;
 				expect(sent).toEqual({ confirm_modded: false, ...(consent && { allow_new_world: true }) });
+				if (refusedBy === 'the job, seen live,' && !consent) {
+					await screen.findByText(/^running/);
+					ended = true;
+					socket.push({
+						type: 'job',
+						id: 'job-1',
+						kind: 'game_update',
+						status: 'failed',
+						progress: 0,
+						message: ''
+					});
+				}
 				await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 			}
 		}

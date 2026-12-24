@@ -6,7 +6,7 @@
 		type Instance,
 		type WorldTooNew
 	} from '#lib/api/instances.js';
-	import { cancelJob, getJob, isTerminal, jobError, watchJob } from '#lib/api/jobs.js';
+	import { cancelJob, isTerminal, jobError, watchJob } from '#lib/api/jobs.js';
 	import { deferral } from '#lib/api/schedules.js';
 	import { Button, type ButtonVariant } from '#lib/components/ui/button/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
@@ -98,25 +98,13 @@
 	$effect(() => {
 		const jobId = backingUp;
 		if (!jobId) return;
-		let live = true;
-		const release = watchJob(socket, jobId, (seen) => {
-			if (!isTerminal(seen.status)) return;
-			// A live event carries no error; the job's row does.
-			void getJob(jobId)
-				.catch(() => seen)
-				.then((job) => {
-					if (!live) return;
-					live = false;
-					backingUp = null;
-					if (job.status === 'failed') {
-						onfailure(jobError(job, 'The backup or the start after it failed.'));
-					}
-				});
+		return watchJob(socket, jobId, (job) => {
+			if (!isTerminal(job.status)) return;
+			backingUp = null;
+			if (job.status === 'failed') {
+				onfailure(jobError(job, 'The backup or the start after it failed.'));
+			}
 		});
-		return () => {
-			live = false;
-			release();
-		};
 	});
 
 	function ask(what: 'stop' | 'restart') {

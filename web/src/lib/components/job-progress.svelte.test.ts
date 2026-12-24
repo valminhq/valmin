@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { job } from '#lib/testing/daemon.js';
+import { flush } from '#lib/testing/interact.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { socket } from '#lib/testing/socket.js';
 import JobProgress from './job-progress.svelte';
@@ -30,7 +31,8 @@ describe('job progress', () => {
 		await vi.waitFor(() => expect(onfinish).toHaveBeenCalledTimes(1));
 		socket.push(done);
 		socket.push({ ...done, message: 'Done again' });
-		await screen.findByText(/Done again/);
+		await vi.waitFor(() => expect(daemon.requests('GET', '/jobs/job-1')).toHaveLength(3));
+		await flush();
 		expect(onfinish).toHaveBeenCalledTimes(1);
 	});
 

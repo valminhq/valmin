@@ -242,7 +242,34 @@ describe('watchJob: the terminal event', () => {
 		await flush();
 		stop();
 
-		expect(seen.at(-1)?.error).toBe('Disk full');
+		expect(seen.filter((value) => value.status === 'failed').map((value) => value.error)).toEqual([
+			'Disk full'
+		]);
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		['cannot be read', () => Promise.reject(new TypeError('offline'))],
+		['is behind the event', () => Promise.resolve(Response.json(job('running', 40)))]
+	])('ends the job from the event when the row %s', async (_name, row) => {
+		vi.spyOn(globalThis, 'fetch').mockImplementation(row);
+		const { socket, handlers } = fakeSocket();
+		const seen: Job[] = [];
+		const stop = watchJob(socket, 'job-1', (value) => seen.push(value));
+		await flush();
+
+		handlers.get('job.job-1')?.({
+			type: 'job',
+			id: 'job-1',
+			kind: 'provision',
+			status: 'failed',
+			progress: 40,
+			message: ''
+		});
+		await flush();
+		stop();
+
+		expect(seen.at(-1)?.status).toBe('failed');
 		vi.restoreAllMocks();
 	});
 });
