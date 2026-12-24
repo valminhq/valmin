@@ -1052,3 +1052,67 @@ func TestSetupRestoreLinksTheWorldItBacksUp(t *testing.T) {
 			setups[0].Name, setups[0].BackupID, backups[0])
 	}
 }
+
+// TestKeepingASetup asserts a setup is kept and released by PATCH, listed as kept, refused deletion until it is
+// released, can be saved as kept, and that each change is in the audit log.
+func TestKeepingASetup(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, _ := setupTestWorld(t)
+	saved := setupTestSave(t, rt, db, admin, "Working setup")
+	send := func(method, id, body string) int {
+		t.Helper()
+		return as(rt, admin, httptest.NewRequest(method, setupsURL+"/"+id, strings.NewReader(body))).Code
+	}
+	kept := func(id string) bool {
+		t.Helper()
+		var view setupDetailView
+		decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id, http.NoBody)), &view)
+		return view.Kept
+	}
+	for _, tt := range []struct {
+		id, body string
+		want     int
+	}{
+		{saved.ID, `{}`, 422},
+		{saved.ID, `{"kept":"yes"}`, 400},
+		{"missing", `{"kept":true}`, 404},
+		{saved.ID, `{"kept":true}`, 204},
+	} {
+		if got := send(http.MethodPatch, tt.id, tt.body); got != tt.want {
+			t.Fatalf("PATCH %s %s = %d, want %d", tt.id, tt.body, got, tt.want)
+		}
+	}
+	if !kept(saved.ID) {
+		t.Error("the setup does not read as kept")
+	}
+	if got := send(http.MethodDelete, saved.ID, ""); got != http.StatusConflict {
+		t.Fatalf("DELETE of a kept setup = %d, want 409", got)
+	}
+	if got := send(http.MethodPatch, saved.ID, `{"kept":false}`); got != http.StatusNoContent {
+		t.Fatalf("PATCH to stop keeping = %d, want 204", got)
+	}
+	if got := send(http.MethodDelete, saved.ID, ""); got != http.StatusAccepted {
+		t.Errorf("DELETE once released = %d, want 202", got)
+	}
+	if rows := auditRecordsFor(t, db, "instances.setups.keep"); len(rows) != 2 {
+		t.Errorf("audit rows = %d, want one for each change", len(rows))
+	}
+}
+
+// TestSavingAKeptSetup asserts a setup saved with kept set is kept from the start.
+func TestSavingAKeptSetup(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, _ := setupTestWorld(t)
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, setupsURL,
+		jsonBody(t, map[string]any{"name": "Before the big change", "kept": true})))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("save = %d %s, want 202", rec.Code, rec.Body)
+	}
+	var accepted jobView
+	decodeInto(t, rec, &accepted)
+	waitJob(t, rt, admin, accepted.JobID)
+	setups, err := db.ListSetups(t.Context(), "inst-a")
+	if err != nil || len(setups) != 1 || !setups[0].Kept {
+		t.Errorf("setups = %+v, %v; want one, kept", setups, err)
+	}
+}

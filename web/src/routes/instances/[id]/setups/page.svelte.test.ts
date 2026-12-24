@@ -62,6 +62,7 @@ const saved: SetupDetail = {
 	automatic: false,
 	light: false,
 	world_pending: false,
+	kept: false,
 	configs_digest: 'digest-1'
 };
 
@@ -726,6 +727,91 @@ describe('Saved setups', () => {
 			expect(daemon.requests('DELETE', '/instances/inst-a/setups/setup-1')).toHaveLength(1)
 		);
 		expect(daemon.requests('DELETE', '/instances/inst-a/backups/bk-1')).toHaveLength(0);
+	});
+
+	it('keeps a version and its game, and offers to delete it only once released', async () => {
+		serve();
+		let kept = false;
+		daemon.on('GET', '/instances/inst-a/setups', () =>
+			Response.json({ items: [{ ...saved, automatic: true, kept }] })
+		);
+		daemon.on('PATCH', '/instances/inst-a/setups/setup-1', () => {
+			kept = !kept;
+			return new Response(null, { status: 204 });
+		});
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: /Working before update/ }));
+		expect(
+			screen.getByText(/Valmin's copy of game 1\.0\.21 stays too, if it has one, about 2 GB\./)
+		).toBeTruthy();
+		expect(screen.queryByText('Kept')).toBeNull();
+		const remove = () =>
+			screen.getByRole<HTMLButtonElement>('button', { name: 'Delete this version' });
+		expect(remove().disabled).toBe(false);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Keep this version' }));
+		expect(await screen.findByText('Kept')).toBeTruthy();
+		expect(screen.getByText(/the next mod or game change can remove it/)).toBeTruthy();
+		expect(remove().disabled).toBe(true);
+		const release = screen.getByRole<HTMLButtonElement>('button', {
+			name: 'Stop keeping this version'
+		});
+		await vi.waitFor(() => expect(release.disabled).toBe(false));
+		await fireEvent.click(release);
+		await screen.findByRole('button', { name: 'Keep this version' });
+		await vi.waitFor(() => expect(remove().disabled).toBe(false));
+		expect(daemon.requests('PATCH', '/instances/inst-a/setups/setup-1').map((r) => r.body)).toEqual(
+			[{ kept: true }, { kept: false }]
+		);
+	});
+
+	it('closes a version that was gone when it was to be kept', async () => {
+		serve();
+		daemon.on('PATCH', '/instances/inst-a/setups/setup-1', () => {
+			daemon.on('GET', '/instances/inst-a/setups', () => Response.json({ items: [] }));
+			return envelope(404, 'not_found', 'Not found.');
+		});
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: /Working before update/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Keep this version' }));
+		expect(await screen.findByText('Not found.')).toBeTruthy();
+		expect(await screen.findByText('No versions saved for this server yet.')).toBeTruthy();
+	});
+
+	it('leaves a version as it was when keeping it fails', async () => {
+		serve();
+		daemon.on('PATCH', '/instances/inst-a/setups/setup-1', () =>
+			envelope(500, 'internal', 'Something went wrong.')
+		);
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: /Working before update/ }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Keep this version' }));
+		expect(await screen.findByText('Something went wrong.')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Keep this version' })).toBeTruthy();
+	});
+
+	it('keeps the game with a new version only when asked', async () => {
+		serve();
+		daemon.on('POST', '/instances/inst-a/setups', () => Response.json(job(), { status: 202 }));
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ status: 'succeeded' })));
+		render(Page);
+		const save = await screen.findByRole('button', { name: 'Save version' });
+		await fireEvent.click(save);
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/setups')).toHaveLength(1)
+		);
+		await vi.waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+
+		await fireEvent.click(screen.getByRole('switch', { name: 'Keep the game too (about 2 GB)' }));
+		await fireEvent.click(save);
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/setups')).toHaveLength(2)
+		);
+		const [plain, kept] = daemon
+			.requests('POST', '/instances/inst-a/setups')
+			.map((r) => r.body as { kept?: boolean });
+		expect(plain.kept).toBeUndefined();
+		expect(kept.kept).toBe(true);
 	});
 
 	// The reload after a job keeps the page in place instead of flashing it back to "Loading…".

@@ -140,7 +140,41 @@ describe('the cache screen', () => {
 		render(Page);
 		await click(await screen.findByRole('switch', { name: 'Only unused items' }));
 		expect(screen.getByText('Kept as an older game of Viking World, Asgard')).toBeTruthy();
-		expect(screen.getByText('Used by Viking World, kept as an older game of Asgard')).toBeTruthy();
+		expect(screen.getByText('Used by Viking World; kept as an older game of Asgard')).toBeTruthy();
+	});
+
+	it('names the kept version a game is kept for, unless its server runs that game', async () => {
+		session.permissions = permissions('', [], [actions.panelSettings]);
+		const world = { id: 'inst-a', name: 'Viking World' };
+		const version = { id: 's1', name: 'Working setup', server: world };
+		const other = { ...version, id: 's2', name: 'Another', kept: false };
+		daemon.on('GET', '/admin/cache', () =>
+			Response.json({
+				...inventory,
+				items: [
+					game({
+						name: '1',
+						in_use: true,
+						prunable: false,
+						held_for: [world],
+						versions: [{ ...version, kept: true }, other]
+					}),
+					game({
+						name: '2',
+						in_use: true,
+						prunable: false,
+						servers: [world],
+						versions: [{ ...version, kept: true }]
+					})
+				]
+			})
+		);
+		render(Page);
+		await click(await screen.findByRole('switch', { name: 'Only unused items' }));
+		expect(
+			screen.getByText('Kept with “Working setup” (Viking World), which is marked Kept')
+		).toBeTruthy();
+		expect(screen.getByText('Used by Viking World')).toBeTruthy();
 	});
 
 	it('names each old game a prune deletes for good, and the versions that lose it', async () => {
@@ -149,7 +183,8 @@ describe('the cache screen', () => {
 		const versions = ['Working setup', 'Two', 'Three', 'Four', 'Five'].map((name) => ({
 			id: name,
 			name,
-			server
+			server,
+			kept: false
 		}));
 		const kept = game({ name: '21981591', game_version: '1.0.32', in_use: true, prunable: false });
 		const show = (items: CacheEntry[]) =>

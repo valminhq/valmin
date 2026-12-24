@@ -54,6 +54,8 @@ export interface SavedSetup {
 	/** Waiting to be linked to the world backup the next mod change takes, if its mods are
 	 * still the server's then. */
 	world_pending: boolean;
+	/** Kept by the operator: nothing removes it, and its game build stays with it. */
+	kept: boolean;
 	/** The setup's mods, listed with it so versions can be compared without loading each one. */
 	mods: SetupMod[];
 	/** A hash over the setup's config files, equal for two setups holding the same files. */
@@ -61,12 +63,14 @@ export interface SavedSetup {
 }
 
 /** How a setup is saved: which world backup to link, to take one now, or to wait for the one
- * the next mod change takes, and whether to keep every package. */
+ * the next mod change takes, whether to keep every package, and whether to keep the setup's game
+ * build with it. */
 export interface SetupSaveOptions {
 	worldBackupId?: string;
 	backUpWorld?: boolean;
 	linkNextWorld?: boolean;
 	light?: boolean;
+	kept?: boolean;
 }
 
 /** One config file of a setup or of the current server, by path under `BepInEx/config`.
@@ -116,7 +120,8 @@ export const setups = {
 			...(options.worldBackupId ? { world_backup_id: options.worldBackupId } : {}),
 			...(options.backUpWorld ? { back_up_world: true } : {}),
 			...(options.linkNextWorld ? { link_next_world_backup: true } : {}),
-			...(options.light ? { light: true } : {})
+			...(options.light ? { light: true } : {}),
+			...(options.kept ? { kept: true } : {})
 		}),
 	get: (instanceId: string, setupId: string) => api.get<SetupDetail>(path(instanceId, setupId)),
 	/** The saved text of one config file of a setup. */
@@ -153,6 +158,9 @@ export const setups = {
 				...(options.modsOnly ? { mods_only: true } : {})
 			}
 		}),
+	/** Keeps a setup and its game build, or stops keeping them. */
+	keep: (instanceId: string, setupId: string, kept: boolean) =>
+		api.patch<void>(path(instanceId, setupId), { kept }),
 	remove: (instanceId: string, setupId: string) =>
 		request<Job>(path(instanceId, setupId), { method: 'DELETE' })
 };

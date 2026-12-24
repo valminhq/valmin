@@ -417,7 +417,7 @@ func (h *Instances) patchBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Kept == nil {
-		writeFieldError(w, r, "kept", apierr.FieldRequired, "Say whether to keep this backup.")
+		writeFieldError(w, r, keptField, apierr.FieldRequired, "Say whether to keep this backup.")
 		return
 	}
 	b, ok := h.mustLoadBackup(w, r, id)
@@ -426,7 +426,7 @@ func (h *Instances) patchBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := h.DB.SetBackupKept(r.Context(), id, b.ID, *body.Kept, &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsKeep,
-		Detail: store.AuditDetail(map[string]any{auditBackup: b.ID, "kept": *body.Kept}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]any{auditBackup: b.ID, keptField: *body.Kept}), IP: clientIP(r.Context()),
 	})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

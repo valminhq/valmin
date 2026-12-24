@@ -737,7 +737,7 @@
 						</div>
 						{@render more(
 							'The oldest automatic versions go first; lowering a number removes them when you save.',
-							'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself are never removed.'
+							'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself and versions marked Kept are never removed.'
 						)}
 						<Field
 							id="game-builds-kept"
@@ -759,7 +759,7 @@
 						</Field>
 						{@render more(
 							'The game versions this server ran before the one it runs now, about 2 GB each. With 0, an old game can be lost for good.',
-							'Servers share a game version, so it takes its space once. The last version saved on each one stays, and the last one with a world backup keeps it, on top of the two numbers above. More than this many stay on disk until someone prunes the cache.'
+							'Servers share a game version, so it takes its space once. The last version saved on each one stays, and the last one with a world backup keeps it, on top of the two numbers above. More than this many stay on disk until someone prunes the cache, and those of versions marked Kept stay anyway.'
 						)}
 					</SettingsSection>
 				{/if}

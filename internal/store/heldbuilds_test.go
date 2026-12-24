@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"maps"
 	"slices"
 	"testing"
@@ -155,6 +156,104 @@ func TestPruneSparesTheSetupsOfHeldBuilds(t *testing.T) {
 	}
 }
 
+// TestAKeptSetupOutlastsRetention asserts a setup the operator keeps uses no slot of either count, keeps its
+// world, holds the game build it was saved on though its server keeps no older one, is not deleted, and is
+// treated like any other once it is no longer kept.
+func TestAKeptSetupOutlastsRetention(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedInstance(t, db, "a", 28000)
+	runBuilds(t, db, "a", "10", "20")
+	exec(t, db.Writer, `UPDATE instances SET setup_versions_kept = 1, setup_worlds_kept = 1, game_builds_kept = 0`)
+	for i, s := range []SavedSetup{
+		{ID: "old", GameBuildID: "10"},
+		{ID: "gone", GameBuildID: "20"},
+		{ID: "newest", GameBuildID: "20"},
+		{ID: "kept-newest", GameBuildID: "20", Kept: true},
+	} {
+		s.InstanceID, s.Name, s.SnapshotJSON, s.Automatic = "a", s.ID, "{}", true
+		s.CreatedAt, s.BackupID = time.Date(2026, 1, 1, i, 0, 0, 0, time.UTC), "world-"+s.ID
+		if err := db.CreateBackup(t.Context(), &Backup{
+			ID: s.BackupID, InstanceID: "a", Path: "/tmp/" + s.ID, SHA256: "hash", WorldName: "Worlda",
+			Trigger: TriggerPreUpdate, Consistent: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveSetup(t.Context(), &s, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := func(id string, kept bool) {
+		t.Helper()
+		found, err := db.SetSetupKept(t.Context(), "a", id, kept, &AuditEntry{Action: AuditInstancesSetupsKeep})
+		if err != nil || !found {
+			t.Fatalf("keep %s: %v = %v, %v", id, kept, found, err)
+		}
+	}
+	// linked is each setup left by the retention and whether it links its world.
+	linked := func() map[string]bool {
+		t.Helper()
+		if err := db.inTx(t.Context(), "prune", func(tx *sql.Tx) error {
+			return TxPruneAutomaticSetups(t.Context(), tx, "a", "")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := db.ListSetups(t.Context(), "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for i := range list {
+			got[list[i].ID] = list[i].BackupID != ""
+		}
+		return got
+	}
+	held := func() []string {
+		t.Helper()
+		builds, err := db.HeldGameBuilds(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Sorted(maps.Keys(builds))
+	}
+
+	keep("old", true)
+	if got, want := linked(), map[string]bool{
+		"old":         true,
+		"newest":      true,
+		"kept-newest": true,
+	}; !maps.Equal(
+		got,
+		want,
+	) {
+		t.Errorf("setups left = %v, want %v", got, want)
+	}
+	// The build the server runs is in use, not kept for a setup.
+	if got := held(); !slices.Equal(got, []string{"10"}) {
+		t.Errorf("kept builds = %v, want the kept setup's 10", got)
+	}
+	// One reason to keep the build is as good as two.
+	exec(t, db.Writer, `UPDATE instances SET game_builds_kept = 1`)
+	if builds, err := db.HeldGameBuilds(t.Context()); err != nil || !slices.Equal(builds["10"], []string{"a"}) {
+		t.Errorf("build 10 is kept for %v, %v; want a, once", builds["10"], err)
+	}
+	exec(t, db.Writer, `UPDATE instances SET game_builds_kept = 0`)
+	if err := db.DeleteSetup(t.Context(), "a", "old"); !errors.Is(err, ErrSetupKept) {
+		t.Errorf("DeleteSetup of a kept setup = %v, want ErrSetupKept", err)
+	}
+	if found, err := db.SetSetupKept(t.Context(), "b", "old", false, &AuditEntry{}); err != nil || found {
+		t.Errorf("another server's setup = %v, %v; want it not found", found, err)
+	}
+
+	keep("old", false)
+	if got := held(); len(got) != 0 {
+		t.Errorf("kept builds = %v once the setup is no longer kept, want none", got)
+	}
+	if got, want := linked(), map[string]bool{"newest": true, "kept-newest": true}; !maps.Equal(got, want) {
+		t.Errorf("setups left = %v once no longer kept, want %v", got, want)
+	}
+}
+
 // TestSetupsByGameBuild asserts each build lists the setups of every server saved on it, newest first, and
 // one saved without a build is in none.
 func TestSetupsByGameBuild(t *testing.T) {
@@ -164,7 +263,7 @@ func TestSetupsByGameBuild(t *testing.T) {
 	seedInstance(t, db, "b", 28010)
 	for i, s := range []SavedSetup{
 		{ID: "first", InstanceID: "a", GameBuildID: "10"},
-		{ID: "second", InstanceID: "b", GameBuildID: "10"},
+		{ID: "second", InstanceID: "b", GameBuildID: "10", Kept: true},
 		{ID: "other", InstanceID: "a", GameBuildID: "20"},
 		{ID: "none", InstanceID: "a"},
 	} {
@@ -179,8 +278,8 @@ func TestSetupsByGameBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]SetupName{
-		"10": {{"second", "named second", "b"}, {"first", "named first", "a"}},
-		"20": {{"other", "named other", "a"}},
+		"10": {{"second", "named second", "b", true}, {"first", "named first", "a", false}},
+		"20": {{"other", "named other", "a", false}},
 	}
 	if !maps.EqualFunc(got, want, slices.Equal[[]SetupName]) {
 		t.Errorf("setups = %v, want %v", got, want)

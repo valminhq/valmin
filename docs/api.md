@@ -573,6 +573,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/setups/{sid}/preview`    | Compare and validate a restore; returns an `etag`.                    |
 | `POST`   | `/instances/{id}/setups/{sid}/restore`    | Restore a stopped server; requires `If-Match`, returns a job.         |
 | `POST`   | `/instances/{id}/setups/{sid}/rollback`   | Roll back a stopped or running server; returns a job.                 |
+| `PATCH`  | `/instances/{id}/setups/{sid}`            | Keep the setup and its game build or stop keeping them, `{"kept": true}`; needs `setups.manage`. |
 | `DELETE` | `/instances/{id}/setups/{sid}`            | Delete a setup and release its links; returns a job.                  |
 | `GET`    | `/instances/{id}/worlds`                  | Worlds in the server's save directory.                                |
 | `POST`   | `/instances/{id}/worlds/import`           | Upload a world into a stopped server; returns a job.                  |
@@ -1228,6 +1229,12 @@ A save of a running server fails if a mod or config file changes while it is rea
 The save job publishes the setup only after it captures every required package.
 Names can repeat; use the setup ID to identify one.
 
+`"kept":true` in the save, or `PATCH /instances/{id}/setups/{sid}` with `{"kept":true}`, keeps a
+setup. `kept` says so in each setup. Retention neither counts nor changes a kept setup, a cache prune
+spares the game build it was saved on, and deleting it is `409 invalid_state` until a `PATCH` with
+`{"kept":false}`. A setup kept after its deletion was accepted stays, and the job fails with
+`invalid_state`. The `PATCH` answers `204` and is written to the audit log.
+
 A setup records launch and backup settings, exact versions and registries of
 Valmin-managed mods, their locks, enabled states and client tags, and every file
 `GET /instances/{id}/configs` lists under `BepInEx/config` except the RCON plugin's file.
@@ -1236,7 +1243,7 @@ payloads for offline restore. Game build and world name are comparison-only. The
 password, selected world, and world files are not restored.
 
 Each setup has `created_by`, `config_tree`, `configs_truncated`, `automatic`, `light`,
-`world_pending` and `configs_digest`. `configs_digest` is a hash over the setup's config file
+`world_pending`, `kept` and `configs_digest`. `configs_digest` is a hash over the setup's config file
 paths and bytes: two setups holding the same files have the same digest. The list carries each
 setup's `mods` and `configs_digest`, but not its `configs`.
 
@@ -2265,8 +2272,8 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   removes it), `servers` (`id` and `name` of the servers using it), `setups` (the saved
   setups holding it), `prunable_at` (`null` while in use), `game_version` (the version
   of a game build, `null` for other kinds and when unknown), `held_for` (the servers a game build is
-  kept for as one they ran before) and `versions` (the setups saved on a game build, newest first, each
-  with `id`, `name` and `server`; naming a build does not keep it). `reclaimable_bytes` is what
+  kept for as one they ran before or for a kept setup) and `versions` (the setups saved on a game build, newest first, each
+  with `id`, `name`, `server` and `kept`; only a kept one keeps the build). `reclaimable_bytes` is what
   a prune now would free: `0` for an entry in use or inside its grace period, and for a
   file whose bytes another name still links, so a mod archive and the saved setup file
   sharing its bytes count once.

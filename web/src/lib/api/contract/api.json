@@ -212,7 +212,8 @@
             "server": {
               "id": "x",
               "name": "x"
-            }
+            },
+            "kept": true
           }
         ]
       },
@@ -960,6 +961,7 @@
         "configs_truncated": true,
         "automatic": true,
         "world_pending": true,
+        "kept": true,
         "light": true
       },
       "zero": {
@@ -987,6 +989,7 @@
         "configs_truncated": false,
         "automatic": false,
         "world_pending": false,
+        "kept": false,
         "light": false
       }
     },

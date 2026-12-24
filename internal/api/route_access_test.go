@@ -114,6 +114,7 @@ var instanceRouteAccess = map[string]string{
 	"POST /api/v1/instances/{id}/setups":                          accessAdmin,
 	"GET /api/v1/instances/{id}/setups/{sid}":                     "mods.manage",
 	"DELETE /api/v1/instances/{id}/setups/{sid}":                  accessAdmin,
+	"PATCH /api/v1/instances/{id}/setups/{sid}":                   accessAdmin,
 	"GET /api/v1/instances/{id}/setups/{sid}/configs/{file}":      "config.raw",
 	"GET /api/v1/instances/{id}/setups/{sid}/preview":             "mods.manage",
 	"POST /api/v1/instances/{id}/setups/{sid}/restore":            accessAdmin,

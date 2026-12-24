@@ -175,9 +175,10 @@ export interface CacheEntry {
 	prunable_at: string | null;
 	/** The version of a game build the panel has read. */
 	game_version: string | null;
-	/** The servers a game build is kept for as one they ran before. */
+	/** The servers a game build is kept for besides the ones running it: as one they ran before, or
+	 * for a version someone keeps. */
 	held_for: { id: string; name: string }[];
-	/** The versions saved on a game build, newest first, whether or not anything keeps it. */
+	/** The versions saved on a game build, newest first. Only a kept one keeps it. */
 	versions: CacheVersion[];
 }
 
@@ -186,6 +187,8 @@ export interface CacheVersion {
 	id: string;
 	name: string;
 	server: { id: string; name: string };
+	/** Marked to be kept, and its game build with it. */
+	kept: boolean;
 }
 
 export interface CacheInventory {

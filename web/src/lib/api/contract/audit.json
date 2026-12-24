@@ -36,6 +36,7 @@
     "instances.restart",
     "instances.settings.update",
     "instances.setups.delete",
+    "instances.setups.keep",
     "instances.setups.restore",
     "instances.setups.rollback",
     "instances.setups.save",

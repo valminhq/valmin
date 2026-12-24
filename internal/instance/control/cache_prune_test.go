@@ -220,37 +220,48 @@ func leaveBuild(t *testing.T, w *world) {
 }
 
 // TestCacheKeepsTheBuildsAServerRanBefore asserts a build a server ran before is listed with that server and
-// the version saved on it and survives a prune, and that it goes, still naming that version, once the server
-// keeps no older builds.
+// the version saved on it, survives a prune while the server keeps older builds or the version is kept, and
+// goes, still naming the version, once neither holds.
 func TestCacheKeepsTheBuildsAServerRanBefore(t *testing.T) {
-	for _, kept := range []bool{true, false} {
-		w := newWorld(t)
-		f := seedCaches(t, w)
-		leaveBuild(t, w)
-		if !kept {
-			seed(t, w.db, `UPDATE instances SET game_builds_kept = 0`)
-		}
-		entries, err := w.c.CachePruner.Inventory(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		i := slices.IndexFunc(entries, func(e CacheEntry) bool { return e.Name == "200" })
-		if i < 0 {
-			t.Fatal("build 200 missing from the inventory")
-		}
-		server := CacheServer{ID: "inst-a", Name: "inst-a"}
-		build := &entries[i]
-		if build.InUse() != kept || build.Prunable == kept || len(build.Servers) != 0 ||
-			slices.Contains(build.HeldFor, server) != kept {
-			t.Errorf("kept %v: build = %+v, want it in use and held for inst-a only when kept", kept, build)
-		}
-		if want := []CacheVersion{{ID: "s1", Name: "s1", Server: server}}; !slices.Equal(build.Versions, want) {
-			t.Errorf("kept %v: versions = %v, want %v", kept, build.Versions, want)
-		}
-		pruneCache(t, w)
-		if got := exists(filepath.Join(f.builds, "200")); got != kept {
-			t.Errorf("build 200 exists = %v after the prune, want %v", got, kept)
-		}
+	for _, tt := range []struct {
+		name    string
+		builds  int
+		version bool
+		kept    bool
+	}{
+		{name: "as an older build", builds: 1, kept: true},
+		{name: "for a kept version", version: true, kept: true},
+		{name: "for nothing"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			f := seedCaches(t, w)
+			leaveBuild(t, w)
+			seed(t, w.db, `UPDATE instances SET game_builds_kept = ?`, tt.builds)
+			seed(t, w.db, `UPDATE saved_setups SET kept = ?`, tt.version)
+			entries, err := w.c.CachePruner.Inventory(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(entries, func(e CacheEntry) bool { return e.Name == "200" })
+			if i < 0 {
+				t.Fatal("build 200 missing from the inventory")
+			}
+			server := CacheServer{ID: "inst-a", Name: "inst-a"}
+			build := &entries[i]
+			if build.InUse() != tt.kept || build.Prunable == tt.kept || len(build.Servers) != 0 ||
+				slices.Contains(build.HeldFor, server) != tt.kept {
+				t.Errorf("build = %+v, want it in use and held for inst-a: %v", build, tt.kept)
+			}
+			want := []CacheVersion{{ID: "s1", Name: "s1", Server: server, Kept: tt.version}}
+			if !slices.Equal(build.Versions, want) {
+				t.Errorf("versions = %v, want %v", build.Versions, want)
+			}
+			pruneCache(t, w)
+			if got := exists(filepath.Join(f.builds, "200")); got != tt.kept {
+				t.Errorf("build 200 exists = %v after the prune, want %v", got, tt.kept)
+			}
+		})
 	}
 }
 

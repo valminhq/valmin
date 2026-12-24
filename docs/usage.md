@@ -1132,7 +1132,8 @@ Under **Mod history** on the **Settings** page, an administrator can:
   either way);
 - set **Automatic setups to keep** (1 to 100) and **Of those, with their world backup** (0 to
   100). Lowering a number removes the oldest automatic setups, or lets their backups go, when
-  you save, except those of the older game versions below. Setups saved by hand are never removed;
+  you save, except those of the older game versions below. Setups saved by hand and
+  [kept versions](#keep-a-version) are never removed;
 - set **Older game versions to keep** (0 to 10): how many of the game versions the server ran before
   stay on disk (see [Older game versions](operations.md#older-game-versions)).
 
@@ -1488,11 +1489,16 @@ the list. The name field starts as **Working before update**; change it if neede
 - **None**, or one consistent world backup from this server taken with the mods installed now.
 
 A rollback can restore any world backup of the server, not only the one kept with it.
-The kept backup is the one that is sure to be there: it stays outside retention and cannot be deleted while a setup links to it;
-**Backups** marks it **Kept with a version**. Saving a running server reads its config files as they
-are at that moment. If a mod rewrites one while the setup is saved, the save fails and asks
-you to save again. The server is busy while the setup is saved, so a scheduled restart or
-backup that falls in that time is skipped.
+
+Turn on **Keep the game too (about 2 GB)**, off by default, to keep the version together with
+Valmin's copy of the game the server runs. The setup is then marked **Kept**, as described under
+[Keep a version](#keep-a-version).
+
+The kept backup is the one that is sure to be there: it stays outside retention and cannot be
+deleted while a setup links to it; **Backups** marks it **Kept with a version**. Saving a
+running server reads its config files as they are at that moment. If a mod rewrites one while
+the setup is saved, the save fails and asks you to save again. The server is busy while the
+setup is saved, so a scheduled restart or backup that falls in that time is skipped.
 
 A setup keeps launch and backup settings, Valmin-managed mods with their exact
 registries, versions, locks, enabled states, and client labels, plus every configuration
@@ -1555,6 +1561,24 @@ restoring it changes only the `.cfg` files directly in `BepInEx/config`.
 Restoring a world from **Backups** stays available on its own. **Delete this version**, at the
 end of an opened version, releases its package references and its link to the backup. More detail is in
 [recover a saved setup](operations.md#recover-a-saved-setup).
+
+### Keep a version
+
+Choose **Keep this version** at the end of an opened version to hold on to it. A kept version is
+marked **Kept**: the counts for automatic setups neither count nor remove it, and it keeps its
+world backup. **Prune cache** also leaves the downloaded copy of the game version it was saved
+on alone, about 2 GB for each game version no server needs otherwise. That copy has to be on the
+host: a game version already pruned does not come back, and Valmin has no copy of the game an
+adopted server came with.
+
+A kept version cannot be deleted; choose **Stop keeping this version** first. An automatic one
+then counts again, and the next mod or game change can remove it. Deleting the server removes
+its kept versions too. Keeping needs the right to manage setups.
+
+Rolling back to a kept version puts back its mods, configuration and settings, not its game:
+Valmin does not put an older game back yet (see [Older game
+versions](operations.md#older-game-versions)). An [installation
+export](operations.md#move-to-a-new-host) does not carry the games of kept versions.
 
 ## Share a server as a template
 

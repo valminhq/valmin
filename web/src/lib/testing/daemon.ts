@@ -339,6 +339,7 @@ export function savedSetup(overrides: Partial<SavedSetup> = {}): SavedSetup {
 		automatic: false,
 		light: false,
 		world_pending: false,
+		kept: false,
 		mods: [],
 		configs_digest: '',
 		...overrides

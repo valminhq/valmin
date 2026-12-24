@@ -86,26 +86,30 @@ func (s *SetupJobs) SubmitRestore(ctx context.Context, sub *SetupRestoreSubmissi
 	return job, nil
 }
 
-// SubmitSetupDelete removes a saved setup in the job finish transaction.
-func SubmitSetupDelete(
-	ctx context.Context,
-	engine *jobs.Engine,
-	inst *store.Instance,
-	row *store.SavedSetup,
-	requestedBy string,
-	audit *store.AuditEntry,
+// errSetupKept refuses to delete a setup the operator keeps.
+var errSetupKept = errors.New("this version is marked to be kept; stop keeping it before deleting it")
+
+// SubmitDelete queues the deletion of row, a setup of inst. A setup kept since row was read fails the job and
+// stays; one that is already gone counts as deleted.
+func (s *SetupJobs) SubmitDelete(
+	ctx context.Context, inst *store.Instance, row *store.SavedSetup, requestedBy string, audit *store.AuditEntry,
 ) (*store.Job, error) {
 	id := inst.ID
-	return engine.Submit(ctx, &jobs.Spec{
+	return s.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindSetupDelete, LockKey: jobs.InstanceLockKey(id),
 		LockKeys:   []string{SetupArtifactLock},
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: requestedBy,
 		Payload: SetupJobPayload{SetupID: row.ID}, Audit: audit,
 	}, func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+		err := s.DB.DeleteSetup(ctx, id, row.ID)
+		if errors.Is(err, store.ErrSetupKept) {
+			return jobs.Failed(errcode.InvalidState, errSetupKept)
+		}
+		if err != nil && !errors.Is(err, store.ErrSetupNotFound) {
+			return jobs.Failed(errcode.Internal, err)
+		}
 		jh.Progress(ctx, 100, "setup deleted")
-		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: func(ctx context.Context, tx *sql.Tx) error {
-			return store.TxDeleteSetup(ctx, tx, id, row.ID)
-		}}
+		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	})
 }
 
@@ -237,6 +241,7 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 			WorldName: inst.WorldName, SnapshotJSON: string(raw), BackupID: backupID,
 			Configs: snap.ConfigFiles, ConfigsTruncated: snap.ConfigsTruncated,
 			WorldPending: payload.LinkNextWorld, ModsFingerprint: ModsFingerprint(snap.Mods),
+			Kept: payload.Kept,
 		}
 		jh.Progress(ctx, 100, savedMessage(payload, world))
 		out := jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: func(ctx context.Context, tx *sql.Tx) error {

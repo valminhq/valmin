@@ -171,6 +171,18 @@ describe('summaries of recorded actions', () => {
 			'Alex deleted setup Working before update on Viking World'
 		],
 		[
+			'setup keep',
+			'instances.setups.keep',
+			{ name: 'Working before update', kept: true },
+			'Alex marked setup Working before update on Viking World to be kept'
+		],
+		[
+			'setup release',
+			'instances.setups.keep',
+			{ name: 'Working before update', kept: false },
+			'Alex stopped keeping setup Working before update on Viking World'
+		],
+		[
 			'world import',
 			'instances.worlds.import',
 			{ world: 'Midgard' },

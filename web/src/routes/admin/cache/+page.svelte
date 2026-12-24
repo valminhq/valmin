@@ -8,6 +8,7 @@
 		type CacheEntry,
 		type CacheInventory,
 		type CacheKind,
+		type CacheVersion,
 		type Leftover
 	} from '#lib/api/admin.js';
 	import { formatInstant, formatBytes, gameBuildLabel } from '#lib/format.js';
@@ -134,9 +135,7 @@
 		(inventory?.items ?? [])
 			.filter((e) => e.kind === 'game_build' && e.prunable)
 			.map((e) => {
-				const named = e.versions
-					.slice(0, namedVersions)
-					.map((v) => `“${v.name}” (${v.server.name})`);
+				const named = e.versions.slice(0, namedVersions).map(versionName);
 				const more = e.versions.length - named.length;
 				if (more > 0) named.push(`${more} more`);
 				return {
@@ -152,14 +151,28 @@
 		return e.game_version ? gameBuildLabel(e.game_version, e.name) : e.name;
 	}
 
+	/** A saved version with its server, whose names can repeat. */
+	function versionName(v: CacheVersion): string {
+		return `“${v.name}” (${v.server.name})`;
+	}
+
 	/** Who keeps an entry, or why an unused one is still here. */
 	function status(e: CacheEntry): string {
 		if (e.in_use) {
 			const users = e.servers.map((s) => s.name);
 			if (e.setups > 0) users.push(e.setups === 1 ? '1 saved setup' : `${e.setups} saved setups`);
-			const kept = e.held_for.map((s) => s.name).join(', ');
-			if (users.length === 0) return `Kept as an older game of ${kept}`;
-			return `Used by ${users.join(', ')}${kept ? `, kept as an older game of ${kept}` : ''}`;
+			const kept = e.versions.filter((v) => v.kept && e.held_for.some((s) => s.id === v.server.id));
+			const older = e.held_for.filter((s) => !kept.some((v) => v.server.id === s.id));
+			const reasons: string[] = [];
+			if (users.length > 0) reasons.push(`used by ${users.join(', ')}`);
+			if (older.length > 0)
+				reasons.push(`kept as an older game of ${older.map((s) => s.name).join(', ')}`);
+			if (kept.length > 0)
+				reasons.push(
+					`kept with ${kept.map((v) => versionName(v)).join(', ')}, which is marked Kept`
+				);
+			const line = reasons.join('; ');
+			return line.charAt(0).toUpperCase() + line.slice(1);
 		}
 		if (!e.prunable) {
 			return `Recently used, can go after ${formatInstant(e.prunable_at ?? '')}`;
@@ -242,8 +255,8 @@
 				<Card.Title>Cached items</Card.Title>
 				<Card.Description>
 					A game build is kept while a server runs it. Each server also keeps the last ones it ran
-					before, as many as its settings say. A mod archive is kept while a server has the mod
-					installed or a saved setup holds that version.
+					before, as many as its settings say, and those of its versions marked Kept. A mod archive
+					is kept while a server has the mod installed or a saved setup holds that version.
 				</Card.Description>
 			</Card.Header>
 			<Card.Content class="grid gap-4">

@@ -73,6 +73,7 @@ var (
 	AuditInstancesSetupsRestore           = newAuditAction("instances.setups.restore")
 	AuditInstancesSetupsRollback          = newAuditAction("instances.setups.rollback")
 	AuditInstancesSetupsDelete            = newAuditAction("instances.setups.delete")
+	AuditInstancesSetupsKeep              = newAuditAction("instances.setups.keep")
 )
 
 // Mods, config files, commands and player lists.

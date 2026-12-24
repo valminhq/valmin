@@ -15,6 +15,13 @@ const heldBuilds = `
 		WHERE b.build_id IS NOT i.game_build_id
 	) WHERE nth <= game_builds_kept`
 
+// keptSetupBuilds selects, as instance_id and build_id, the game builds of the setups the operator keeps, but
+// for the one the setup's server runs now.
+const keptSetupBuilds = `
+	SELECT s.instance_id, s.game_build_id AS build_id
+	FROM saved_setups s JOIN instances i ON i.id = s.instance_id
+	WHERE s.kept AND s.game_build_id <> '' AND s.game_build_id IS NOT i.game_build_id`
+
 // heldSetups selects the ids of the setups kept with heldBuilds: on each build its server's newest one, and
 // the newest one that links a world backup.
 const heldSetups = `
@@ -42,10 +49,10 @@ func noteBuildLeft(ctx context.Context, ex execer, id, next string) error {
 	return nil
 }
 
-// HeldGameBuilds maps each older game build a server keeps to the servers keeping it. A build absent from
-// the map is kept by none, though one may run it.
+// HeldGameBuilds maps each game build a server keeps besides the one it runs, as one of its older ones or for
+// a kept setup, to the servers keeping it. A build absent from the map is kept by none, though one may run it.
 func (db *DB) HeldGameBuilds(ctx context.Context) (map[string][]string, error) {
-	rows, err := db.Reader.QueryContext(ctx, heldBuilds+` ORDER BY instance_id`)
+	rows, err := db.Reader.QueryContext(ctx, heldBuilds+` UNION `+keptSetupBuilds+` ORDER BY instance_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list kept game builds: %w", err)
 	}
@@ -69,12 +76,14 @@ type SetupName struct {
 	ID         string
 	Name       string
 	InstanceID string
+	// Kept is whether the operator keeps the setup, and its game build with it.
+	Kept bool
 }
 
 // SetupsByGameBuild maps each game build to the setups saved on it, newest first.
 func (db *DB) SetupsByGameBuild(ctx context.Context) (map[string][]SetupName, error) {
 	rows, err := db.Reader.QueryContext(ctx, `
-		SELECT game_build_id, id, name, instance_id FROM saved_setups
+		SELECT game_build_id, id, name, instance_id, kept FROM saved_setups
 		WHERE game_build_id <> '' ORDER BY created_at DESC, id DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("list setups by game build: %w", err)
@@ -84,7 +93,7 @@ func (db *DB) SetupsByGameBuild(ctx context.Context) (map[string][]SetupName, er
 	for rows.Next() {
 		var buildID string
 		var s SetupName
-		if err := rows.Scan(&buildID, &s.ID, &s.Name, &s.InstanceID); err != nil {
+		if err := rows.Scan(&buildID, &s.ID, &s.Name, &s.InstanceID, &s.Kept); err != nil {
 			return nil, fmt.Errorf("scan setup by game build: %w", err)
 		}
 		setups[buildID] = append(setups[buildID], s)

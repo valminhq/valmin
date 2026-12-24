@@ -29,6 +29,8 @@
 	import SetupComparison, { type ComparisonSide } from '#lib/components/setup-comparison.svelte';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 
 	const id = $derived(page.params.id ?? '');
 	/** May save and delete versions, choose what mod changes save, and roll back settings too. */
@@ -63,6 +65,8 @@
 	let name = $state('Working before update');
 	let worldBackupId = $state(linkNext);
 	let keepPackages = $state(true);
+	/** Whether the version being saved is kept, and its game build with it. */
+	let keepGame = $state(false);
 	let selectedId = $state('');
 	/** The version and world backup the page address names; the world is offered only on that
 	 * version, and only until it is rolled back. */
@@ -267,7 +271,8 @@
 					choice === backUpNow || choice === linkNext ? undefined : choice || undefined,
 				backUpWorld: choice === backUpNow,
 				linkNextWorld: choice === linkNext,
-				light: !keepPackages
+				light: !keepPackages,
+				kept: keepGame
 			})
 		);
 	}
@@ -276,6 +281,41 @@
 		const target = selected;
 		if (!target || jobRunning) return;
 		void run('delete', target.id, () => setups.remove(id, target.id));
+	}
+
+	/** True while a version is being kept or released. */
+	let keeping = $state(false);
+
+	/** Keeps setup and its game build, or stops keeping them, and reads the list again either way. */
+	async function keep(setup: SavedSetup) {
+		if (keeping) return;
+		keeping = true;
+		actionFailure = null;
+		try {
+			await setups.keep(id, setup.id, !setup.kept);
+		} catch (err) {
+			actionFailure = err;
+		}
+		await load(id);
+		keeping = false;
+	}
+
+	/** What keeping setup does, or did. */
+	function keepNote(setup: SavedSetup): string {
+		const game = setup.game_build_id
+			? setup.game_version
+				? `game ${setup.game_version}`
+				: `game build ${setup.game_build_id}`
+			: '';
+		if (setup.kept) {
+			const copy = game ? `, and Valmin's copy of ${game} with it, if it has one` : '';
+			const released = setup.automatic
+				? ' Once you do, the next mod or game change can remove it.'
+				: '';
+			return `Kept${copy}. Stop keeping it before you delete it.${released}`;
+		}
+		const copy = game ? ` Valmin's copy of ${game} stays too, if it has one, about 2 GB.` : '';
+		return `A version you keep stays until you stop keeping it or delete the server.${copy}`;
 	}
 
 	function finished(job: Job) {
@@ -361,6 +401,7 @@
 												{#if setup.automatic && !allAutomatic}<Badge variant="outline"
 														>Automatic</Badge
 													>{/if}
+												{#if setup.kept}<Badge variant="outline">Kept</Badge>{/if}
 												{#if setup.light}<Badge variant="outline">Light</Badge>{/if}
 												{#if !setup.config_tree}
 													<Badge variant="outline">Top-level .cfg only</Badge>
@@ -447,14 +488,33 @@
 											{/if}
 
 											{#if canManage}
-												<div class="border-t pt-4">
-													<Button
-														variant="ghost"
-														size="sm"
-														class="hover:text-destructive focus-visible:text-destructive"
-														disabled={jobRunning || sending || rolling}
-														onclick={() => (deleteOpen = true)}>Delete this version</Button
-													>
+												<div class="grid gap-2 border-t pt-4">
+													<div class="flex flex-wrap items-center gap-2">
+														<Button
+															variant="outline"
+															size="sm"
+															disabled={keeping || jobRunning || sending || rolling}
+															aria-describedby="keep-note-{setup.id}"
+															onclick={() => keep(setup)}
+														>
+															{#if setup.kept}
+																<PinOff /> Stop keeping this version
+															{:else}
+																<Pin /> Keep this version
+															{/if}
+														</Button>
+														<Button
+															variant="ghost"
+															size="sm"
+															class="hover:text-destructive focus-visible:text-destructive"
+															disabled={setup.kept || keeping || jobRunning || sending || rolling}
+															aria-describedby={setup.kept ? `keep-note-${setup.id}` : undefined}
+															onclick={() => (deleteOpen = true)}>Delete this version</Button
+														>
+													</div>
+													<p id="keep-note-{setup.id}" class="text-sm text-muted-foreground">
+														{keepNote(setup)}
+													</p>
 												</div>
 											{/if}
 										</section>
@@ -539,6 +599,17 @@
 									{keepPackages
 										? 'The version keeps a copy of every mod package, so a restore needs neither the registry nor the download cache.'
 										: 'Light: the version keeps only mods that cannot be downloaded again, and a restore fetches the rest from the download cache or the registry. It fails for a version the registry has removed.'}
+								</p>
+							</div>
+							<div class="grid max-w-lg gap-2">
+								<div class="flex items-center gap-2">
+									<Switch id="setup-keep-game" bind:checked={keepGame} />
+									<Label for="setup-keep-game">Keep the game too (about 2 GB)</Label>
+								</div>
+								<p class="text-xs text-muted-foreground">
+									{keepGame
+										? "The version stays until you stop keeping it, and so does Valmin's copy of the game this server runs, if it has one."
+										: 'The version stays until you delete it. Its game version can go once no server needs it.'}
 								</p>
 							</div>
 							<div class="grid justify-items-start gap-2">

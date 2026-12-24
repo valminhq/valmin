@@ -328,10 +328,10 @@ newest three of those that link a world snapshot keep it. Both numbers are set u
 mod changes** (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). On top of
 them, on each older game version the server keeps, the last setup stays, and the last one with a
 world snapshot keeps it (see [Older game versions](#older-game-versions)). Lowering one applies
-when saved. Delete an automatic setup like any other setup. A pruned automatic setup, or one
-past the world count, releases its snapshot to normal retention. If the current setup cannot be
-saved, for example because an installed mod's files are missing, the restore or change goes
-ahead and its job log says so.
+when saved. A [kept setup](usage.md#keep-a-version) is outside both counts. Delete an automatic
+setup like any other setup. A pruned automatic setup, or one past the world count, releases its
+snapshot to normal retention. If the current setup cannot be saved, for example because an
+installed mod's files are missing, the restore or change goes ahead and its job log says so.
 
 Every backup records the managed mods its world was last played with: each mod's name, version
 and enabled state, as installed when the server last started, or as recorded by the backup a
@@ -830,8 +830,8 @@ A prune removes:
 
 - a mod archive no server has installed and no saved setup holds, light or not, in any version;
 - a game build no server runs, has recorded, was installing when an update was interrupted, or keeps
-  as one of its [older game versions](#older-game-versions). A build that only saved setups name is
-  removed. The confirmation names every game build that goes, with up to three of the setups saved on
+  as one of its [older game versions](#older-game-versions), and no [kept version](usage.md#keep-a-version)
+  was saved on. A build that only other saved setups name is removed. The confirmation names every game build that goes, with up to three of the setups saved on
   it;
 - a saved setup file no saved setup holds any more, such as one left by a deleted setup;
 - an unfinished download.
@@ -866,9 +866,11 @@ even when the counts for automatic setups would remove them. Valmin does not put
 back yet: the files are kept so that they are not lost.
 
 A build takes about 2 GB, once for all servers that keep it. Builds beyond that number stay on
-disk until someone prunes the cache, so lower the number and prune to free space. With 0, a
-server keeps no older build, and a copy made to test an update never does. When you delete a
-server, its older builds are no longer kept for it.
+disk until someone prunes the cache, so lower the number and prune to free space; one that a
+kept version was saved on stays. To hold on to one game version for longer, [keep a
+version](usage.md#keep-a-version) saved on it. With 0, a server keeps no older build, and a copy
+made to test an update never does. When you delete a server, its older builds are no longer kept
+for it.
 
 When you upgrade from a release without this setting, Valmin finds the builds a server ran
 before in its setups, its backups and its past game updates. It cannot know every one: a release
@@ -945,10 +947,10 @@ What each mode keeps:
 | Local world backups                                             | no    | yes  |
 | Package files of saved setups                                   | no    | yes  |
 
-Neither mode includes the game logs, the downloaded caches the servers do not use, the
-[older game versions](#older-game-versions) a server keeps, or Caddy's certificates. The new
-host gets new certificates, and with `--local` every device has to trust its new local CA.
-Neither mode includes `deploy/.env` either: the installer writes a new one from its options.
+Neither mode includes the game logs, the downloaded caches the servers do not use, the [older
+game versions](#older-game-versions) a server or a kept setup keeps, or Caddy's certificates.
+The new host gets new certificates, and with `--local` every device has to trust its new local
+CA. Neither mode includes `deploy/.env` either: the installer writes a new one from its options.
 
 A light export is usually tens of megabytes. Restoring it needs Steam and the mod
 registries, and has these limits:

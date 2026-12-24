@@ -44,6 +44,8 @@ type CacheVersion struct {
 	ID     string
 	Name   string
 	Server CacheServer
+	// Kept is whether the operator keeps the setup, which keeps its game build.
+	Kept bool
 }
 
 // CacheEntry is one item of the panel's caches and who still uses it. An entry nothing uses
@@ -61,9 +63,10 @@ type CacheEntry struct {
 	Prunable         bool
 	// GameVersion is the version a game build states, empty when it is not known.
 	GameVersion string
-	// HeldFor are the servers a game build is kept for as one they ran before.
+	// HeldFor are the servers a game build is kept for besides the ones running it: as one they ran before,
+	// or for a setup the operator keeps.
 	HeldFor []CacheServer
-	// Versions are the saved setups made on a game build, newest first. Naming it does not keep it.
+	// Versions are the saved setups made on a game build, newest first. Only a kept one keeps it.
 	Versions []CacheVersion
 
 	usage fsutil.Usage
@@ -141,14 +144,15 @@ type cacheUse struct {
 	blobs    map[string]int
 	names    map[string]string
 	versions map[string]store.GameBuild
-	// held is the servers each older game build is kept for, and savedOn the setups made on each.
+	// held is the servers each game build is kept for besides the ones running it, and savedOn the setups made
+	// on each.
 	held    map[string][]string
 	savedOn map[string][]store.SetupName
 }
 
 // readUse reads what every server and saved setup uses. A server's build is the one its files
 // carry, the one its row records, and the one an interrupted update was installing; the ones it ran
-// before are kept for it as many as it asks for.
+// before are kept for it as many as it asks for, and those of its kept setups.
 func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 	instances, err := p.DB.ListInstances(ctx, nil)
 	if err != nil {
@@ -222,7 +226,7 @@ func (u *cacheUse) server(id string) CacheServer {
 func (u *cacheUse) versionsOn(id string) []CacheVersion {
 	out := make([]CacheVersion, 0, len(u.savedOn[id]))
 	for _, s := range u.savedOn[id] {
-		out = append(out, CacheVersion{ID: s.ID, Name: s.Name, Server: u.server(s.InstanceID)})
+		out = append(out, CacheVersion{ID: s.ID, Name: s.Name, Server: u.server(s.InstanceID), Kept: s.Kept})
 	}
 	return out
 }

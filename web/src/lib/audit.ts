@@ -30,6 +30,7 @@ export const LABELS = {
 	'instances.setups.restore': 'Setup restored',
 	'instances.setups.rollback': 'Rolled back to a setup',
 	'instances.setups.delete': 'Setup deleted',
+	'instances.setups.keep': 'Setup kept or released',
 	'instances.worlds.import': 'World imported',
 	'instances.worlds.restore': 'World restored',
 	'instances.worlds.delete': 'World deleted',
@@ -315,6 +316,12 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 	'instances.setups.rollback': (d, _, on) =>
 		`rolled back to setup ${text(d.name) || '(unnamed)'}${d.world ? ' and its world' : ''}${on}`,
 	'instances.setups.delete': (d, _, on) => `deleted setup ${text(d.name) || '(unnamed)'}${on}`,
+	'instances.setups.keep': (d, _, on) => {
+		const name = text(d.name) || '(unnamed)';
+		return d.kept === false
+			? `stopped keeping setup ${name}${on}`
+			: `marked setup ${name}${on} to be kept`;
+	},
 	'instances.worlds.import': (d, _, on) => `imported world ${text(d.world) || '(unnamed)'}${on}`,
 	'instances.worlds.restore': (d, _, on) => `restored world ${text(d.world) || '(unnamed)'}${on}`,
 	'instances.worlds.delete': (d, _, on) => `deleted world ${text(d.world) || '(unnamed)'}${on}`,

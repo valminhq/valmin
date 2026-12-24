@@ -106,6 +106,8 @@ type setupDetailView struct {
 	// WorldPending marks a setup waiting to be linked to the world backup the next mod change
 	// takes, if its mods are still the server's then.
 	WorldPending bool `json:"world_pending"`
+	// Kept is true while the operator keeps the setup, and its game build with it.
+	Kept bool `json:"kept"`
 	// Light marks a setup that keeps only the packages their registry archives cannot
 	// reproduce, and downloads the rest on restore.
 	Light bool `json:"light"`
@@ -141,6 +143,7 @@ func (h *Instances) setupRoutes(rt *routeTable) {
 	rt.Handle("GET /api/v1/instances/{id}/setups/{sid}/preview", http.HandlerFunc(h.previewSetup))
 	rt.Handle("POST /api/v1/instances/{id}/setups/{sid}/restore", http.HandlerFunc(h.restoreSetup))
 	rt.Handle("POST /api/v1/instances/{id}/setups/{sid}/rollback", http.HandlerFunc(h.rollbackSetup))
+	rt.Handle("PATCH /api/v1/instances/{id}/setups/{sid}", http.HandlerFunc(h.patchSetup))
 	rt.Handle("DELETE /api/v1/instances/{id}/setups/{sid}", http.HandlerFunc(h.deleteSetup))
 }
 
@@ -334,8 +337,8 @@ func (h *Instances) setupDetail(
 		Configs:       savedConfigViews(setupblob.New(h.Cfg.Data.Root), snap),
 		ConfigsDigest: configsDigest(snap),
 		ConfigTree:    snap.ConfigTree, ConfigsTruncated: snap.ConfigsTruncated, Automatic: row.Automatic,
-		WorldPending: row.WorldPending,
-		Light:        snap.Light, WorldBackupsCount: row.WorldBackups,
+		WorldPending: row.WorldPending, Kept: row.Kept,
+		Light: snap.Light, WorldBackupsCount: row.WorldBackups,
 	}
 	var err error
 	if view.GameVersion, err = gameVersionOf(ctx, h.DB, row.GameBuildID); err != nil {

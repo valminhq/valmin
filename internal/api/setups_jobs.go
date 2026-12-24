@@ -18,6 +18,10 @@ import (
 
 const (
 	setupNameField = "name"
+	// setupIDField is the audit detail naming a setup.
+	setupIDField = "setup_id"
+	// keptField is the body field and audit detail saying whether a setup or a backup is kept.
+	keptField = "kept"
 	// rollbackWorldField is the rollback request's field that restores the linked world too.
 	rollbackWorldField = "world"
 	// worldBackupIDField names the world backup a setup links or a rollback restores.
@@ -29,6 +33,8 @@ type setupSaveRequest struct {
 	WorldBackupID string `json:"world_backup_id,omitempty"`
 	// Light keeps only the packages their registry archives cannot reproduce.
 	Light bool `json:"light,omitempty"`
+	// Kept marks the setup kept from the start, which holds its game build too.
+	Kept bool `json:"kept,omitempty"`
 	// BackUpWorld takes a world backup during the save and links it, in place of
 	// WorldBackupID. The server must be stopped.
 	BackUpWorld bool `json:"back_up_world,omitempty"`
@@ -108,7 +114,7 @@ func (h *Instances) saveSetup(w http.ResponseWriter, r *http.Request) {
 	}()
 	payload := control.SetupJobPayload{
 		SetupID: store.NewID(), StagingDir: staging, Name: req.Name, BackupID: req.WorldBackupID,
-		Light: req.Light, BackUpWorld: req.BackUpWorld, LinkNextWorld: req.LinkNextWorldBackup,
+		Light: req.Light, Kept: req.Kept, BackUpWorld: req.BackUpWorld, LinkNextWorld: req.LinkNextWorldBackup,
 	}
 	if req.BackUpWorld {
 		archiveID := store.NewID()
@@ -127,10 +133,11 @@ func (h *Instances) saveSetup(w http.ResponseWriter, r *http.Request) {
 			id,
 			store.AuditInstancesSetupsSave,
 			map[string]any{
-				"setup_id":               payload.SetupID,
+				setupIDField:             payload.SetupID,
 				setupNameField:           req.Name,
 				worldBackupIDField:       req.WorldBackupID,
 				"light":                  req.Light,
+				keptField:                req.Kept,
 				"back_up_world":          req.BackUpWorld,
 				"link_next_world_backup": req.LinkNextWorldBackup,
 			},
@@ -244,7 +251,7 @@ func (h *Instances) restoreSetup(w http.ResponseWriter, r *http.Request) {
 	job, err := h.ctl.SetupJobs.SubmitRestore(r.Context(), &control.SetupRestoreSubmission{
 		Instance: inst, Setup: row, Refs: refs, ETag: preview.ETag, RequestedBy: u.ID,
 		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsRestore,
-			map[string]any{"setup_id": row.ID, setupNameField: row.Name}),
+			map[string]any{setupIDField: row.ID, setupNameField: row.Name}),
 	})
 	if err != nil {
 		writeJobSubmitError(w, r, err)
@@ -280,14 +287,78 @@ func (h *Instances) deleteSetup(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	job, err := control.SubmitSetupDelete(r.Context(), h.Engine, inst, row, u.ID,
+	if row.Kept {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(
+			"This version is marked to be kept. Stop keeping it before deleting it."))
+		return
+	}
+	job, err := h.ctl.SetupJobs.SubmitDelete(r.Context(), inst, row, u.ID,
 		jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsDelete,
-			map[string]any{"setup_id": row.ID, setupNameField: row.Name}))
+			map[string]any{setupIDField: row.ID, setupNameField: row.Name}))
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
 	}
 	Accepted(w, r, job.ID, toJobView(job))
+}
+
+// patchSetup is PATCH /instances/{id}/setups/{sid}, which sets whether the setup is kept. Gated on
+// setups.manage, since it decides what retention and a cache prune may delete.
+func (h *Instances) patchSetup(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.SetupsManage, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	var body struct {
+		Kept *bool `json:"kept"`
+	}
+	if err := Decode(r, &body); err != nil {
+		apierr.Write(w, r, err)
+		return
+	}
+	if body.Kept == nil {
+		writeFieldError(w, r, keptField, apierr.FieldRequired, "Say whether to keep this version.")
+		return
+	}
+	inst, ok := h.setupInstance(w, r)
+	if !ok {
+		return
+	}
+	row, _, err := h.DB.SetupByID(r.Context(), inst.ID, r.PathValue("sid"))
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	found := false
+	if row != nil {
+		found, err = h.DB.SetSetupKept(r.Context(), inst.ID, row.ID, *body.Kept, &store.AuditEntry{
+			UserID:     u.ID,
+			InstanceID: inst.ID,
+			Action:     store.AuditInstancesSetupsKeep,
+			Detail: store.AuditDetail(
+				map[string]any{setupIDField: row.ID, setupNameField: row.Name, keptField: *body.Kept},
+			),
+			IP: clientIP(r.Context()),
+		})
+		if err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+	}
+	if !found {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // setupRollbackRequest is what a rollback does besides restoring the setup.
@@ -345,7 +416,7 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 	job, err := h.ctl.SetupRollback.Submit(r.Context(), &control.RollbackSubmission{
 		Instance: inst, Payload: *payload, RequestedBy: u.ID,
 		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsRollback, map[string]any{
-			"setup_id": row.ID, setupNameField: row.Name, rollbackWorldField: req.World, "start": req.Start,
+			setupIDField: row.ID, setupNameField: row.Name, rollbackWorldField: req.World, "start": req.Start,
 			"mods_only": req.ModsOnly, worldBackupIDField: payload.WorldBackupID,
 		}),
 	})
