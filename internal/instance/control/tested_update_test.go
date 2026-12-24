@@ -326,7 +326,12 @@ func TestApplyTestedSkipsWhenItMayNot(t *testing.T) {
 			}
 
 			err = inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-				return w.c.Chainer.applyTested(ctx, jh, &ChainSubmission{Instance: inst, ScheduleID: "x"}, test)
+				return w.c.Chainer.applyTested(
+					ctx,
+					jh,
+					&ChainSubmission{Instance: inst, ScheduleID: "x"},
+					&chainRun{test: test},
+				)
 			})
 
 			if !errors.Is(err, errStepSkipped) || !strings.Contains(err.Error(), tt.want) {

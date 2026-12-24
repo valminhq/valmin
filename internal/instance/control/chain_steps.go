@@ -135,27 +135,30 @@ func (c *Chainer) submitGameUpdate(
 	})
 }
 
-// runStep carries out one step of the chain in against its instance.
-func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, step *ChainStep) error {
+// runStep carries out one step of the chain in against its instance and returns the finished job it ran, nil
+// for a step that needed none.
+func (c *Chainer) runStep(
+	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, step *ChainStep,
+) (*store.Job, error) {
 	id := in.Instance.ID
 	origin := StepOrigin{ScheduleID: in.ScheduleID, RequestedBy: in.RequestedBy}
 	switch step.Type {
 	case StepWait:
 		if err := jh.Sleep(ctx, time.Duration(step.Seconds)*time.Second); err != nil {
-			return fmt.Errorf("wait %d seconds: %w", step.Seconds, err)
+			return nil, fmt.Errorf("wait %d seconds: %w", step.Seconds, err)
 		}
-		return nil
+		return nil, nil
 	case StepCommand:
-		return c.sendCommand(ctx, jh, id, step)
+		return nil, c.sendCommand(ctx, jh, id, step)
 	case StepWaitFor:
-		return c.waitFor(ctx, jh, in, step)
+		return nil, c.waitFor(ctx, jh, in, step)
 	}
 	inst, err := c.fresh(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if restartsAServerStoppedAllAlong(in, step, inst) {
-		return fmt.Errorf("%w: the server is not running", errStepSkipped)
+		return nil, fmt.Errorf("%w: the server is not running", errStepSkipped)
 	}
 	submit := func() (*store.Job, error) { return c.SubmitStep(ctx, inst, step, origin) }
 	var job *store.Job
@@ -169,37 +172,37 @@ func (c *Chainer) runStep(ctx context.Context, jh *jobs.Handle, in *ChainSubmiss
 		if step.RequireSave {
 			// Something else stopped the server since the chain began, and its save is not this
 			// chain's to vouch for.
-			return errStoppedElsewhere
+			return nil, errStoppedElsewhere
 		}
 		jh.Log(strings.TrimPrefix(err.Error(), errSatisfied.Error()+": "))
-		return nil
+		return nil, nil
 	}
 	if errors.Is(err, ErrNoWorld) {
-		return fmt.Errorf("%w: %w", errStepSkipped, err)
+		return nil, fmt.Errorf("%w: %w", errStepSkipped, err)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return c.awaitStep(ctx, jh, step, inst, job)
 }
 
-// awaitStep waits for job, the job of step on inst as it was before the step, and for what the
-// step owes after it: a confirmed save for a stop that requires one, and the server running
-// again after the backup of a running one.
+// awaitStep waits for job, the job of step on inst as it was before the step, and returns its finished row.
+// It also waits for what the step owes after it: a confirmed save for a stop that requires one, and the
+// server running again after the backup of a running one.
 func (c *Chainer) awaitStep(
 	ctx context.Context, jh *jobs.Handle, step *ChainStep, inst *store.Instance, job *store.Job,
-) error {
+) (*store.Job, error) {
 	row, err := c.waitChildRow(ctx, jh, job)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if step.RequireSave && (row.Clean == nil || !*row.Clean) {
-		return errUnsavedStop
+		return nil, errUnsavedStop
 	}
 	if step.Type == StepBackup && instance.State(inst.State) == instance.StateRunning {
-		return c.awaitState(ctx, jh, inst.ID, instance.StateRunning)
+		return row, c.awaitState(ctx, jh, inst.ID, instance.StateRunning)
 	}
-	return nil
+	return row, nil
 }
 
 // restartsAServerStoppedAllAlong reports whether step is a schedule's restart of a server that is

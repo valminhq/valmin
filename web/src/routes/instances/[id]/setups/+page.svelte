@@ -334,8 +334,9 @@
 
 <div class="grid gap-6">
 	<PageHeader title="Mod history" level={2}>
-		Every mod install, removal and update saves a version of the server's mods and configuration
-		files first. Roll back to any version, with one of the server's world backups if you choose.
+		Every mod install, removal and update, and every game update, first saves a version of the
+		server's mods and configuration files. Roll back to any version, with one of the server's world
+		backups if you choose.
 	</PageHeader>
 
 	{#if !canSee}

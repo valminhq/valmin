@@ -133,27 +133,27 @@ func TestApplyReport(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload UpdateApplyPayload
-		running bool
+		applied appliedUpdate
 		want    string
 	}{
 		{
 			"both, server running",
 			UpdateApplyPayload{BuildID: "123", Mods: make([]manager.UpdateTarget, 2)},
-			true,
-			"applied game build 123 and 2 mod updates; the server is running",
+			appliedUpdate{running: true, gameUpdate: "Game updated from 1 to 2."},
+			"Game updated from 1 to 2. 2 mods updated. The server is running.",
 		},
 		{
 			"mods only, server stopped",
 			UpdateApplyPayload{Mods: make([]manager.UpdateTarget, 1)},
-			false,
-			"applied 1 mod updates; the server is stopped",
+			appliedUpdate{},
+			"1 mod updated. The server is stopped.",
 		},
-		{"nothing", UpdateApplyPayload{}, false, "no changes were needed; the server is stopped"},
+		{"nothing", UpdateApplyPayload{}, appliedUpdate{}, "No changes were needed. The server is stopped."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := applyReport(&tt.payload, tt.running); got != tt.want {
+			if got := applyReport(&tt.payload, &tt.applied); got != tt.want {
 				t.Errorf("applyReport = %q, want %q", got, tt.want)
 			}
 		})
@@ -374,8 +374,8 @@ func TestAwaitCopy(t *testing.T) {
 	}
 }
 
-// TestAnApplySavesOneSetupForTheGameAndTheMods asserts an apply that changes both saves one setup,
-// with the game update, and that an apply of either alone leaves saving to that update.
+// TestAnApplySavesOneSetupForTheGameAndTheMods asserts an apply that changes both saves one setup named after
+// both, with the game update, and that an apply of either alone leaves naming it to that update.
 func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
 	mods := []manager.UpdateTarget{
 		{FullName: "Ns-A", Source: "thunderstore", FromVersion: "1.0.0", Version: "2.0.0"},
@@ -388,13 +388,12 @@ func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
 	}{
 		{"game and mods", UpdateApplyPayload{BuildID: newBuild, Mods: mods}, "Before updating the game and 2 mods"},
 		{"game and one mod", UpdateApplyPayload{BuildID: newBuild, Mods: mods[:1]}, "Before updating the game and Ns-A"},
-		{"game", UpdateApplyPayload{BuildID: newBuild}, ""},
+		{"game", UpdateApplyPayload{BuildID: newBuild}, "Before updating the game"},
 		{"mods", UpdateApplyPayload{Mods: mods}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			seedInstance(t, w, string(instance.StateStopped))
-			putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
+			seedUpdatable(t, w)
 			w.c.UpdateTester.Installer = &manager.Installer{
 				DB: w.db, Engine: w.c.Chainer.Engine, DataRoot: w.cfg.Data.Root,
 			}
@@ -402,9 +401,9 @@ func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, step := range w.c.UpdateTester.applySteps(inst, &tt.payload, "", false) {
+			for _, step := range w.c.UpdateTester.applySteps(inst, &tt.payload, "", false, &appliedUpdate{}) {
 				jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-					// Neither job can succeed here; what each was asked to do is what counts.
+					// The mod update cannot succeed here; what it was asked to do is what counts.
 					_ = step.run(ctx, jh)
 					return nil
 				})
@@ -434,9 +433,9 @@ func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
 			if err := json.Unmarshal([]byte(raw), &install); err != nil {
 				t.Fatal(err)
 			}
-			if install.SetupSaved != (tt.setupName != "") || !install.Backup ||
+			if install.SetupSaved != (tt.payload.BuildID != "") || !install.Backup ||
 				len(install.Updates) != len(tt.payload.Mods) {
-				t.Errorf("mod update = %+v; want it to save a setup: %v", install, tt.setupName == "")
+				t.Errorf("mod update = %+v; want it to save a setup: %v", install, tt.payload.BuildID == "")
 			}
 		})
 	}

@@ -410,6 +410,17 @@ type chainRun struct {
 	stopSeen bool
 	// after is what follows the step being run.
 	after []ChainStep
+	// gameUpdate is the result line of the run's game update, "" when it ran none.
+	gameUpdate string
+}
+
+// note keeps what the finished job of a step says for the run's own result, nil for a step without one. It
+// also logs it on jh, where it stays when a later step fails.
+func (r *chainRun) note(jh *jobs.Handle, job *store.Job) {
+	if job != nil && job.Kind == jobs.KindGameUpdate.String() {
+		r.gameUpdate = deref(job.Message)
+		jh.Log(r.gameUpdate)
+	}
 }
 
 // Submit queues the chain. A person's game update step is refused for a modded server unless they
@@ -478,15 +489,20 @@ func ChainCancelPolicy(checkpoint string) (cancellable bool, phase string) {
 	return UpdateApplyCancelPolicy(checkpoint)
 }
 
-// chainMessage is a finished chain's progress line, naming the steps it skipped.
-func chainMessage(skipped, steps int) string {
-	switch skipped {
-	case 0:
-		return "All steps done"
-	case 1:
-		return fmt.Sprintf("Done, 1 of %d steps skipped", steps)
+// chainMessage is a finished chain's result line: how many steps it skipped, and what its game update
+// reported, "" for a chain without one.
+func chainMessage(skipped, steps int, gameUpdate string) string {
+	done := "All steps done"
+	if skipped > 0 {
+		done = fmt.Sprintf("Done, %d of %d steps skipped", skipped, steps)
+	}
+	switch {
+	case gameUpdate == "":
+		return done
+	case skipped == 0:
+		return gameUpdate
 	default:
-		return fmt.Sprintf("Done, %d of %d steps skipped", skipped, steps)
+		return done + ". " + gameUpdate
 	}
 }
 
@@ -529,7 +545,7 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 				}
 			}
 		}
-		jh.Progress(ctx, 100, chainMessage(skipped, len(steps)))
+		jh.Progress(ctx, 100, chainMessage(skipped, len(steps), run.gameUpdate))
 		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
 }

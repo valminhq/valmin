@@ -200,8 +200,8 @@ func (c *StartChanges) changedBetween(at time.Time) bool {
 	}) || slices.ContainsFunc(c.edits, func(r store.ConfigRevision) bool { return between(r.CreatedAt) })
 }
 
-// stateTime is when the server was as v holds it. The panel saves an automatic version as the job
-// that made it finishes, of the state that job found.
+// stateTime is when the server was as v holds it. The panel saves an automatic version during the job
+// that made it, or as that job finishes, of the state that job found.
 func (c *StartChanges) stateTime(v *store.SavedSetup) time.Time {
 	if !v.Automatic {
 		return v.CreatedAt

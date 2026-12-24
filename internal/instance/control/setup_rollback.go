@@ -97,7 +97,8 @@ func (r *SetupRollback) steps(inst *store.Instance, p *RollbackPayload, requeste
 	chain := trialChain(inst, requestedBy)
 	chainStep := func(typ string) func(context.Context, *jobs.Handle) error {
 		return func(ctx context.Context, jh *jobs.Handle) error {
-			return r.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+			_, err := r.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+			return err
 		}
 	}
 	restoreSetup := func(ctx context.Context, jh *jobs.Handle) error {

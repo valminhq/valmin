@@ -47,7 +47,7 @@ function answerPreview() {
 }
 
 describe('LastModChange', () => {
-	it('says what the last mod change did, and links to compare it first', async () => {
+	it('names the version the mods changed since, and links to compare it first', async () => {
 		const current = setup({ id: 'manual', name: 'Mine', automatic: false }).mods.map((m) => ({
 			...m,
 			version: '2.0.0'
@@ -59,10 +59,9 @@ describe('LastModChange', () => {
 		);
 		render(LastModChange, { instance: server, installed });
 		const line = await screen.findByTestId('last-mod-change');
-		expect(line.textContent).toContain('Last mod change');
+		expect(line.textContent).toContain('Mods changed since “Before updating Author-Plugin”');
 		expect(line.textContent).toContain('Author-Plugin 1.0.0 → 2.0.0');
 		expect(line.textContent).toContain('by sam');
-		expect(line.textContent).not.toContain('Before updating Author-Plugin');
 		expect(screen.getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=auto-1'
 		);
@@ -76,7 +75,7 @@ describe('LastModChange', () => {
 		);
 		render(LastModChange, { instance: server, installed });
 		const line = await screen.findByTestId('last-mod-change');
-		expect(line.textContent).toContain('Since Mine');
+		expect(line.textContent).toContain('Mods changed since “Mine”');
 		expect(screen.getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=manual'
 		);

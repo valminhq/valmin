@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -183,6 +182,16 @@ func saveWaiting(t *testing.T, w *world) {
 	}
 }
 
+// waitingSetup returns the setup saveWaiting saved.
+func waitingSetup(t *testing.T, w *world) *store.SavedSetup {
+	t.Helper()
+	setup, _, err := w.db.SetupByID(t.Context(), seededInstanceID, "waiting")
+	if err != nil || setup == nil {
+		t.Fatalf("the waiting setup = %+v, %v", setup, err)
+	}
+	return setup
+}
+
 // onlySetup returns the seeded server's setup, requiring that it is the only one.
 func onlySetup(t *testing.T, w *world) store.SavedSetup {
 	t.Helper()
@@ -194,7 +203,7 @@ func onlySetup(t *testing.T, w *world) store.SavedSetup {
 }
 
 // TestAGameUpdateLinksItsWorldBackupToWaitingSetups asserts a waiting setup gets the backup a
-// game update takes, the world as the old game left it, and that the update saves no setup.
+// game update takes, the world as the old game left it.
 func TestAGameUpdateLinksItsWorldBackupToWaitingSetups(t *testing.T) {
 	w := newWorld(t)
 	seedUpdatable(t, w)
@@ -202,7 +211,7 @@ func TestAGameUpdateLinksItsWorldBackupToWaitingSetups(t *testing.T) {
 	saveWaiting(t, w)
 	updateSeeded(t, w)
 
-	setup := onlySetup(t, w)
+	setup := waitingSetup(t, w)
 	linked, err := w.db.BackupByID(t.Context(), seededInstanceID, setup.BackupID)
 	if err != nil || linked == nil || linked.Trigger != store.TriggerPreUpdate || setup.WorldPending {
 		t.Errorf("setup = %+v, backup = %+v, %v; want it linked to the pre-update backup", setup, linked, err)
@@ -217,7 +226,7 @@ func TestAGameUpdateWithoutAWorldEndsTheWait(t *testing.T) {
 	saveWaiting(t, w)
 	updateSeeded(t, w)
 
-	if setup := onlySetup(t, w); setup.WorldPending || setup.BackupID != "" {
+	if setup := waitingSetup(t, w); setup.WorldPending || setup.BackupID != "" {
 		t.Errorf("setup = %+v; want it neither waiting nor linked", setup)
 	}
 }
@@ -243,40 +252,8 @@ func TestAFailedGameUpdateLinksItsWorldBackup(t *testing.T) {
 	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusFailed {
 		t.Fatalf("update = %s; want it to fail without a mod engine", got.Status)
 	}
-	if setup := onlySetup(t, w); setup.WorldPending || setup.BackupID == "" {
+	if setup := waitingSetup(t, w); setup.WorldPending || setup.BackupID == "" {
 		t.Errorf("setup = %+v; want it linked to the backup", setup)
-	}
-}
-
-// TestAGameUpdateSavesTheSetupItIsAskedFor asserts an update given a setup name saves the setup of
-// the old game linked to the world backup, on behalf of who asked, even when the update fails.
-func TestAGameUpdateSavesTheSetupItIsAskedFor(t *testing.T) {
-	w := newWorld(t)
-	seedInstance(t, w, string(instance.StateStopped))
-	seed(t, w.db, `UPDATE instances SET game_build_id = ? WHERE id = ?`, oldBuild, seededInstanceID)
-	putBuild(t, instance.ServerDir(instance.DataDir(w.cfg.Data.Root, seededInstanceID)), oldBuild)
-	putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
-	seedWorldFiles(t, w)
-	inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	job, err := w.c.GameUpdater.Submit(t.Context(), &GameUpdateSubmission{
-		Instance: inst, Confirmed: true, BuildID: newBuild, SetupName: "Before both",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusFailed {
-		t.Fatalf("update = %s; want it to fail without a mod engine", got.Status)
-	}
-	setup := onlySetup(t, w)
-	if setup.Name != "Before both" || !setup.Automatic || setup.GameBuildID != oldBuild || setup.BackupID == "" {
-		t.Errorf("setup = %+v; want an automatic one of build %s linked to the backup", setup, oldBuild)
-	}
-	left, err := os.ReadDir(SetupStagingRoot(w.cfg.Data.Root))
-	if err != nil || len(left) != 0 {
-		t.Errorf("setup staging = %v, %v; want it empty", left, err)
 	}
 }
 
@@ -356,44 +333,6 @@ func TestAGameUpdateRecordsItsBackupAtOnce(t *testing.T) {
 		}
 		return nil
 	})
-}
-
-// TestAnUpdateSavesNoSecondCopyOfAWaitingSetup asserts an update asked for a setup saves none when
-// the newest one holds the same and has just been linked to the update's world backup.
-func TestAnUpdateSavesNoSecondCopyOfAWaitingSetup(t *testing.T) {
-	w := newWorld(t)
-	seedInstance(t, w, string(instance.StateStopped))
-	seed(t, w.db, `UPDATE instances SET game_build_id = ? WHERE id = ?`, oldBuild, seededInstanceID)
-	seedWorldFiles(t, w)
-	inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
-	snap, err := (&SetupState{DB: w.db}).Capture(t.Context(), inst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := w.db.SaveSetup(t.Context(), &store.SavedSetup{
-		ID: "by-hand", InstanceID: seededInstanceID, Name: "by hand", SnapshotJSON: string(raw),
-		GameBuildID: oldBuild, WorldPending: true, ModsFingerprint: ModsFingerprint(snap.Mods),
-	}, nil); err != nil {
-		t.Fatal(err)
-	}
-	job, err := w.c.GameUpdater.Submit(t.Context(), &GameUpdateSubmission{
-		Instance: inst, Confirmed: true, BuildID: newBuild, SetupName: "Before both",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitJob(t, w, job.ID)
-	if setup := onlySetup(t, w); setup.ID != "by-hand" || setup.BackupID == "" {
-		t.Errorf("setup = %+v; want the one saved by hand, linked to the backup", setup)
-	}
 }
 
 // recordedBuild is the build the seeded server's row names, "" for none.

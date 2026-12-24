@@ -1269,20 +1269,21 @@ comes before, `null` for the panel's own change or a deleted account. `config_tr
 `false` for a setup saved before setups held the whole config tree: it holds only the `.cfg`
 files directly in `BepInEx/config`, and restoring it changes only those. `configs_truncated` is
 `true` when the listing limits left files out of the setup; a restore leaves such files alone.
-`automatic` marks a setup the panel saved from the server just before it changed anything:
-a restore's, named `Before rolling back`, or a mod change's, named
-`Before installing <mods>`, `Before removing <mods>`, `Before updating <mods>`,
-`Before updating the game and <mods>` for an update test that applies both, or
-`Before changing mods` (see `setup_before_update`). It links the `pre_update` backup the job
-took first, when it took one: a restore that changes mods, an update, and an install that backs
-up the world first take one, while a plain install or a removal does not. The installs that
-create a server save none. Each server keeps its newest `setup_versions_kept` automatic setups, and the newest
-`setup_worlds_kept` of those that link a backup keep it; those of the older game builds it keeps
-(`game_builds_kept`) stay on top of both. If that capture fails, the job goes
-ahead and its log says so. A `light`
-setup restores the packages it does not keep from the download cache or their registry; its
-preview lists, in `problems`, each such package that is not cached and that no enabled
-registry lists.
+`automatic` marks a setup the panel saved from the server just before it changed anything: a
+restore's, named `Before rolling back`, a mod change's, named `Before installing <mods>`,
+`Before removing <mods>`, `Before updating <mods>` or `Before changing mods` (see
+`setup_before_update`), or a game update's, named `Before updating to game <version>`, `Before
+going back to game <version>` or `Before reinstalling game <version>`, without a number when the
+version is not known (`Before updating the game`), and `Before updating the game and <mods>` for
+an update test that applies both. It links the `pre_update` backup the job took first, when it
+took one: a restore that changes mods, a mod or game update, and an install that backs up the
+world first take one, while a plain install or a removal does not. The installs that create a
+server save none. Each server keeps its newest `setup_versions_kept` automatic setups, and the
+newest `setup_worlds_kept` of those that link a backup keep it; those of the older game builds
+it keeps (`game_builds_kept`) stay on top of both. If that capture fails, the job goes ahead and
+its log says so. A `light` setup restores the packages it does not keep from the download cache
+or their registry; its preview lists, in `problems`, each such package that is not cached and
+that no enabled registry lists.
 
 Each entry of `configs`, in a setup and in a preview's `current`, has `file` (the path under
 `BepInEx/config`), `sha256` and `size_bytes`; `content` is included for a `.cfg` directly in
@@ -1425,8 +1426,10 @@ without setting `restart_required`.
 `setup_before_update` is `full` (the default), `light` or `off`: what a mod install, removal or
 update saves of the setup before it moves any file. `full` and `light` save an automatic setup,
 full or light, linked to an update's `pre_update` backup; `off` saves none, and an update still
-takes its backup. It needs `setups.manage`, takes effect immediately without setting
-`restart_required`, and any other value returns `422`. A copy made to test an update gets `off`.
+takes its backup. A game update saves one whatever this says, light with `light` and full
+otherwise. It needs `setups.manage`, takes effect immediately without setting
+`restart_required`, and any other value returns `422`. A copy made to test an update gets `off`,
+and neither its mod changes nor its game updates save one.
 
 `setup_versions_kept` (1 to 100, default 10) is how many automatic setups the server keeps, and
 `setup_worlds_kept` (0 to 100, default 3) how many of those, newest first, keep the world backup

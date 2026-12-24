@@ -9,7 +9,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
 
-	// What changed in a server's mods since the version saved before its last mod change, with an
+	// What changed in a server's mods since a version saved before, by its name, time and author, with an
 	// Undo that rolls back to that version right here. That version is the newest one that holds
 	// other mods than installed, whoever saved it; newer ones may hold other config files. Shows
 	// nothing when there is none.
@@ -74,9 +74,7 @@
 {#if before}
 	<div class="grid gap-0.5 text-sm" data-testid="last-mod-change">
 		<p class="flex flex-wrap items-baseline gap-x-2">
-			<span class="font-medium"
-				>{before.automatic ? 'Last mod change' : `Since ${before.name}`}</span
-			>
+			<span class="font-medium">Mods changed since “{before.name}”</span>
 			<span class="text-muted-foreground"
 				>{formatInstant(before.created_at)}{before.created_by
 					? ` by ${before.created_by}`
@@ -103,7 +101,7 @@
 {#if undoing}
 	<section
 		class="grid gap-3 rounded-lg border p-4"
-		aria-label="Undo the last mod change"
+		aria-label="Undo the mod changes"
 		data-testid="undo-mod-change"
 	>
 		<p class="text-sm">

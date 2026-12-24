@@ -639,10 +639,23 @@ shows the installed build and says it is current. A build is named by the game v
 and Steam's build number, such as **Valheim 1.0.32 (build 27032955)**. Valmin reads the version from
 the game's own files, so a build it has not downloaded yet shows only the number.
 
-Administrators choose **Update the game** and confirm. Valmin backs up the world,
-downloads the new build, replaces the server files, and leaves the server stopped so
-you can check it before starting. The world itself is not touched by the update, and its backup is in the
-list as soon as it is taken, so it stays there if the update fails or the panel stops.
+Administrators choose **Update the game** and confirm. Valmin backs up the world, downloads the
+new build, saves the server's mods, configuration and settings as an automatic version in **Mod
+history**, replaces the server files, and leaves the server stopped so you can check it before
+starting. The world itself is not touched by the update, and its backup is in the list as soon
+as it is taken, so it stays there if the update fails or the panel stops.
+
+The version is named after the new game, such as **Before updating to game 1.0.32**, and linked
+to the world backup. It is saved whatever **Save a version before mod changes** says, light only
+when **Keep package files** is off, and only once everything else is ready, so an update that
+fails or is cancelled before it replaces the files adds none. If the version cannot be saved,
+the server is updated all the same. The job's last line says what changed and which version was
+saved, or why none was.
+
+The old game stays on disk too, as one of the server's [older game
+versions](operations.md#older-game-versions), when Valmin has a copy of it. It has none of the
+game an adopted server came with, and then the confirmation and the job say that you cannot get
+that game back. Valmin cannot put an old game back by itself yet.
 
 If the replaced server files cannot all be deleted, the update still succeeds and the **Game update**
 job in the server's job history names the folder to delete. While `server.old` is beside `server` in
@@ -750,7 +763,7 @@ stays available, and its confirmation first says what the test found. The test
 job's last line says the same, and also names enabled mods the loader said nothing about.
 
 - **Apply to the server** stops the original with its world saved if it is running,
-  backs up the world, saves the current setup when mods change (see
+  backs up the world, saves the current setup (see
   [Undo a mod update](#undo-a-mod-update)), installs the game build and mod versions the copy runs, starts the
   server again if it was running, and deletes the copy. It is available once the copy has
   started and its test ran to the end; a test that failed or was cancelled can leave the
@@ -1092,26 +1105,26 @@ after the change and after who made it:
   updating the game and 3 mods**, with the mods as they were on the old build.
 
 An update keeps both even if it fails. Disabling or enabling a mod saves nothing, and neither do
-the installs that create a server from a template or code. A game update on its own changes no
-mods, so it saves no setup either; its world backup goes to a setup that waits for one. Nothing
-is saved either when the newest setup, such as one you saved just before the change, already
-holds the server's setup: an install or a removal then needs nothing more, and an update links
-its world backup to that setup when it was saved to wait for one. The dialog before the change
-says what is saved.
+the installs that create a server from a template or code. A game update saves one too, also
+when saving before mod changes is off; see [Update the game](#update-the-game). Nothing is saved
+either when the newest setup, such as one you saved just before the change, already holds the
+server's setup: an install or a removal then needs nothing more, and an update links its world
+backup to that setup when it was saved to wait for one. The dialog before the change says what
+is saved.
 
-To undo a change, use **Last mod change** above the installed mods. It is about the newest
-version that holds other mods than the installed ones: it says when and by whom that version was
-saved, with **Undo** and **Compare first** beside it, and under it what changed in the mods
-since. When you saved that version yourself, the title reads **Since** and its name. Choose
-**Undo** to roll back right there: the same choices as on **Mod history** open under it, then
-**Roll back to this version**. **Compare first** opens that version on **Mod history** instead.
-When a newer version with the same mods was saved since, such as the one of an update that
-failed, the line also says whether config files changed, and **Undo** leaves the launch and
-backup settings unless you turn them on. The line is shown to those who may manage mods, and
-only while the mods differ from that version. You can also open **Mod history** and choose any
-version. The mods, their configuration files and settings go back as they were (see [Save and
-restore a setup](#save-and-restore-a-setup)). If the update also changed the world, choose one
-of the backups under **World** to put the world back in the same step.
+To undo a change, use **Mods changed since** above the installed mods. It names the newest
+version that holds other mods than the installed ones, with when and by whom it was saved, with
+**Undo** and **Compare first** beside it, and under it what changed in the mods since. The mods
+can have changed later than that and by someone else, since disabling or enabling a mod saves no
+version. Choose **Undo** to roll back right there: the same choices as on **Mod history** open
+under it, then **Roll back to this version**. **Compare first** opens that version on **Mod
+history** instead. When a newer version with the same mods was saved since, such as the one of
+an update that failed, the line also says whether config files changed, and **Undo** leaves the
+launch and backup settings unless you turn them on. The line is shown to those who may manage
+mods, and only while the mods differ from that version. You can also open **Mod history** and
+choose any version. The mods, their configuration files and settings go back as they were (see
+[Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the world,
+choose one of the backups under **World** to put the world back in the same step.
 
 Undo never changes the game. After an update of both the game and the mods, it puts the old mods
 back on the new game build, and old mods may not work there.
@@ -1471,10 +1484,10 @@ The page address names the other server, so you can share a comparison as a link
 
 ## Save and restore a setup
 
-A saved setup is a named snapshot of a server's mods, configuration and settings,
-kept on the same panel so you can go back after a change goes wrong.
-Mod installs, removals and updates save one on their own unless turned off; see
-[Undo a mod update](#undo-a-mod-update).
+A saved setup is a named snapshot of a server's mods, configuration and settings, kept on the
+same panel so you can go back after a change goes wrong. Mod installs, removals and updates save
+one on their own unless turned off, and game updates always do; see [Undo a mod
+update](#undo-a-mod-update).
 
 Open **Mod history**, on a running or stopped server, and open **Save a version now** below
 the list. The name field starts as **Working before update**; change it if needed, then choose

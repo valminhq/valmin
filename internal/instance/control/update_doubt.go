@@ -84,7 +84,7 @@ func (v *TestVerdict) modsFailed() bool {
 func (t *UpdateTester) confirmSave(
 	ctx context.Context, jh *jobs.Handle, copyInst *store.Instance, given int64,
 ) (TestDoubt, error) {
-	err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, ""), &ChainStep{Type: StepStop, RequireSave: true})
+	_, err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, ""), &ChainStep{Type: StepStop, RequireSave: true})
 	switch {
 	case ctx.Err() != nil:
 		return "", fmt.Errorf("confirm the copy's save: %w", ctx.Err())

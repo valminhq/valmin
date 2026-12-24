@@ -684,7 +684,7 @@
 							"Each mod install, removal and update first saves this server's mods and configuration files as an automatic version.",
 							form.setupEnabled,
 							(on) => (form.setupEnabled = on),
-							'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing.'
+							'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing. A game update always saves a version, also with this off.'
 						)}
 						{#if form.setupEnabled}
 							{@render toggle(

@@ -28,6 +28,8 @@ export function preUpdateNotice(saves: PreUpdateSaves, change: string): string |
  * problems is what speaks against the test, which comes first. */
 export function applyDescription(o: {
 	parts: readonly string[];
+	/** Whether parts holds a game build, before which the whole server is saved. */
+	game: boolean;
 	running: boolean;
 	problems: readonly string[];
 }): string {
@@ -36,7 +38,7 @@ export function applyDescription(o: {
 		o.problems.length > 0 ? `The test did not pass: ${o.problems.join('; ')}.` : '',
 		running ? 'The server is stopped, with its world saved.' : '',
 		o.parts.length > 0
-			? `The world is backed up, then the copy's changes are installed: ${o.parts.join(' and ')}.`
+			? `${o.game ? 'The world, mods and settings are saved' : 'The world is backed up'}, then the copy's changes are installed: ${o.parts.join(' and ')}.`
 			: 'The copy runs nothing that differs from this server.',
 		running ? 'The server is started again.' : '',
 		'The copy is deleted.',

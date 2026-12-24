@@ -352,7 +352,9 @@ describe('the update test card', () => {
 		const dialog = await screen.findByRole('dialog');
 		expect(text(dialog)).toContain('The server is stopped, with its world saved.');
 		expect(text(dialog)).toContain('The server is started again.');
-		expect(text(dialog)).toContain('the game build and 1 mod update.');
+		expect(text(dialog)).toContain(
+			"The world, mods and settings are saved, then the copy's changes are installed: the game build and 1 mod update."
+		);
 		expect(text(dialog)).toContain('The copy is deleted.');
 		expect(daemon.requests('POST', '/instances/inst-a/update-test/apply')).toHaveLength(0);
 
@@ -363,6 +365,27 @@ describe('the update test card', () => {
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/update-test/apply')).toHaveLength(1)
 		);
+	});
+
+	it.each([
+		{ held: false, game: true, warned: true },
+		{ held: true, game: true, warned: false },
+		{ held: false, game: false, warned: false }
+	])('warns of losing the only copy of the game: $warned', async ({ held, game, warned }) => {
+		const previews = () => daemon.requests('GET', '/instances/inst-a/update-preview');
+		daemon.on('GET', '/instances/inst-a/update-preview', () =>
+			Response.json({ kept: [], removed: [], removed_known: held })
+		);
+		await open(admin, report({ copy_state: 'stopped', game_newer: game }));
+		await click(await screen.findByRole('button', { name: 'Apply to inst-a' }));
+		const dialog = await screen.findByRole('dialog');
+		await vi.waitFor(() => expect(previews()).toHaveLength(game ? 1 : 0));
+		if (warned) {
+			await within(dialog).findByTestId('last-copy');
+			return;
+		}
+		await tick();
+		expect(within(dialog).queryByTestId('last-copy')).toBeNull();
 	});
 
 	it('repeats what speaks against the test before it is applied', async () => {

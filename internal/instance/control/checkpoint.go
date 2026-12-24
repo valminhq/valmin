@@ -138,7 +138,11 @@ func (s *SetupJobs) saveVersion(
 		return nil
 	}
 	snap.Light = mode == SetupBeforeUpdateLight
-	return s.saveAutomatic(ctx, jh, inst, &snap, a)
+	saved, err := s.saveAutomatic(ctx, jh, inst, &snap, a)
+	if err != nil {
+		a.warn(ctx, jh, inst, err)
+	}
+	return saved.finish
 }
 
 // automaticSetup is a setup the panel saves on its own before it changes a server.
@@ -162,6 +166,14 @@ type automaticSetup struct {
 	before string
 }
 
+// savedVersion is the setup that holds a server as it is before a change.
+type savedVersion struct {
+	// name is that setup's name: the new one's, or the newest one's when it already holds the same.
+	name string
+	// finish publishes the new setup, nil when none is needed.
+	finish func(context.Context, *sql.Tx) error
+}
+
 // worldID is the ID of the world backup a links, "" for none.
 func (a *automaticSetup) worldID() string {
 	if a.world == nil {
@@ -178,23 +190,22 @@ func (a *automaticSetup) warn(ctx context.Context, jh *jobs.Handle, inst *store.
 }
 
 // saveAutomatic retains current's package and config files as the automatic setup a describes,
-// and returns the finish step that publishes it and, unless a.prunesLater, applies inst's setup
-// retention, sparing a.spare. It returns nil when the capture fails, which is logged on jh, or when inst's newest
-// setup already holds the same setup and world.
+// and returns it with the finish step that publishes it and, unless a.prunesLater, applies inst's
+// setup retention, sparing a.spare. There is no finish step when inst's newest setup already holds
+// the same setup and world.
 func (s *SetupJobs) saveAutomatic(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, current *SetupSnapshot, a *automaticSetup,
-) func(context.Context, *sql.Tx) error {
+) (savedVersion, error) {
 	row, refs, err := s.captureAutomatic(ctx, inst, current, a)
 	if err != nil {
-		a.warn(ctx, jh, inst, err)
-		return nil
+		return savedVersion{}, err
 	}
 	if same := s.coveredByNewest(ctx, row, a.linked); same != nil {
 		jh.Log(fmt.Sprintf("the setup before this %s is unchanged since setup %q; no new one was saved",
 			a.before, same.Name))
-		return nil
+		return savedVersion{name: same.Name}, nil
 	}
-	return func(ctx context.Context, tx *sql.Tx) error {
+	return savedVersion{name: row.Name, finish: func(ctx context.Context, tx *sql.Tx) error {
 		row.BackupID = a.worldID()
 		if err := store.TxSaveSetup(ctx, tx, row, refs); err != nil {
 			return err
@@ -203,7 +214,7 @@ func (s *SetupJobs) saveAutomatic(
 			return nil
 		}
 		return store.TxPruneAutomaticSetups(ctx, tx, inst.ID, a.spare)
-	}
+	}}, nil
 }
 
 // captureAutomatic stores current's package and config bytes and builds the automatic setup row

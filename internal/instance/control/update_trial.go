@@ -275,7 +275,12 @@ func (t *UpdateTester) trial(
 
 	if spec.Game {
 		spec.Progress(30, "installing the new game build on the copy")
-		if err := t.updateGame(ctx, jh, copyInst.ID, &GameUpdateSubmission{RequestedBy: spec.RequestedBy}); err != nil {
+		if _, err := t.updateGame(
+			ctx,
+			jh,
+			copyInst.ID,
+			&GameUpdateSubmission{RequestedBy: spec.RequestedBy},
+		); err != nil {
 			return fail("update the game on the copy", err)
 		}
 	}
@@ -288,7 +293,7 @@ func (t *UpdateTester) trial(
 
 	spec.Progress(70, "starting the copy")
 	chain := trialChain(copyInst, spec.RequestedBy)
-	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
+	if _, err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
 		return fail("start the copy", err)
 	}
 	spec.Progress(85, "waiting for the copy to be ready")
@@ -567,17 +572,23 @@ func (t *UpdateTester) submitClone(ctx context.Context, run *CloneRun) (*store.J
 // waits for it.
 func (t *UpdateTester) updateGame(
 	ctx context.Context, jh *jobs.Handle, id string, sub *GameUpdateSubmission,
-) error {
+) (result string, err error) {
 	inst, err := t.Chainer.fresh(ctx, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	sub.Instance, sub.Confirmed = inst, true
 	job, err := t.GameUpdater.Submit(ctx, sub)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return t.Chainer.waitChild(ctx, jh, job)
+	row, err := t.Chainer.waitChildRow(ctx, jh, job)
+	if err != nil {
+		return "", err
+	}
+	result = deref(row.Message)
+	jh.Log(result)
+	return result, nil
 }
 
 // updateMods runs the mod updates payload names on the stopped server id and waits for them. Nil
@@ -946,52 +957,59 @@ func (t *UpdateTester) runApply(srcID string, p *UpdateApplyPayload, requestedBy
 		if err != nil {
 			return trialFailure(ctx, err, "begin the apply")
 		}
-		wasRunning, err := t.applyCopy(ctx, jh, src, p, requestedBy,
+		applied, err := t.applyCopy(ctx, jh, src, p, requestedBy,
 			func(pct int, msg string) { jh.Progress(ctx, pct, msg) })
 		if err != nil {
 			return phaseFailure(ctx, err)
 		}
-		jh.Progress(ctx, 100, applyReport(p, wasRunning))
+		jh.Progress(ctx, 100, applyReport(p, &applied))
 		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
 }
 
+// appliedUpdate is what an apply did.
+type appliedUpdate struct {
+	// running is whether the server was running before it, and so runs again.
+	running bool
+	// gameUpdate is the result line of the game update it ran, "" for none.
+	gameUpdate string
+}
+
 // applyCopy installs the game build and mod versions p records onto src and deletes the test copy
 // p names. src is stopped first only when it runs and something is to be installed, and started
-// again only then, so a stopped server stays stopped. It runs inside the caller's job and reports
-// whether src was running; a failed phase is returned as a *phaseError, and a copy that could not
-// be deleted after a successful install is only logged. An update GameUpdater.Check refuses fails before
-// src is stopped.
+// again only then, so a stopped server stays stopped. It runs inside the caller's job; a failed phase is
+// returned as a *phaseError, and a copy that could not be deleted after a successful install is only
+// logged. An update GameUpdater.Check refuses fails before src is stopped.
 func (t *UpdateTester) applyCopy(
 	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, requestedBy string,
 	progress func(pct int, msg string),
-) (wasRunning bool, err error) {
-	wasRunning = instance.State(src.State) == instance.StateRunning
-	stops := wasRunning && (p.BuildID != "" || len(p.Mods) > 0)
+) (applied appliedUpdate, err error) {
+	applied.running = instance.State(src.State) == instance.StateRunning
+	stops := applied.running && (p.BuildID != "" || len(p.Mods) > 0)
 	if p.BuildID != "" {
 		if err := t.GameUpdater.Check(src); err != nil {
-			return wasRunning, &phaseError{what: "update the game", err: err}
+			return applied, &phaseError{what: "update the game", err: err}
 		}
 	}
-	for i, step := range t.applySteps(src, p, requestedBy, stops) {
+	for i, step := range t.applySteps(src, p, requestedBy, stops, &applied) {
 		progress(step.progress, step.message)
 		if err := step.run(ctx, jh); err != nil {
 			// The stop is the first step, so a later one failing means it succeeded.
 			if stops && i > 0 {
 				jh.Log("the server was stopped for the update and has not been started again")
 			}
-			return wasRunning, &phaseError{what: step.failure, err: err}
+			return applied, &phaseError{what: step.failure, err: err}
 		}
 	}
 
 	progress(90, "deleting the copy")
 	if err := t.deleteCopy(ctx, jh, p.CopyID, requestedBy); err != nil {
 		if ctx.Err() != nil {
-			return wasRunning, &phaseError{what: "delete the copy", err: err}
+			return applied, &phaseError{what: "delete the copy", err: err}
 		}
 		jh.Log("the update is applied, but the copy was not deleted: " + err.Error())
 	}
-	return wasRunning, nil
+	return applied, nil
 }
 
 // beginApply reads the server and closes cancellation. A cancel requested before that is
@@ -1021,14 +1039,16 @@ type trialStep struct {
 
 // applySteps is the work of an apply on src, in order: stop it if it runs, install the tested
 // game build and mod versions where they differ, and start it again if it was running. When both
-// differ, the game update saves the one setup that goes back before the apply.
+// differ, the game update saves the one setup that goes back before the apply. Its result line is
+// recorded in applied.
 func (t *UpdateTester) applySteps(
-	src *store.Instance, p *UpdateApplyPayload, requestedBy string, stops bool,
+	src *store.Instance, p *UpdateApplyPayload, requestedBy string, stops bool, applied *appliedUpdate,
 ) []trialStep {
 	chain := trialChain(src, requestedBy)
 	runChainStep := func(typ string) func(context.Context, *jobs.Handle) error {
 		return func(ctx context.Context, jh *jobs.Handle) error {
-			return t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+			_, err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+			return err
 		}
 	}
 	var steps []trialStep
@@ -1039,10 +1059,11 @@ func (t *UpdateTester) applySteps(
 	if p.BuildID != "" {
 		steps = append(steps, trialStep{
 			20, "installing game build " + p.BuildID, "update the game",
-			func(ctx context.Context, jh *jobs.Handle) error {
-				return t.updateGame(ctx, jh, src.ID, &GameUpdateSubmission{
+			func(ctx context.Context, jh *jobs.Handle) (err error) {
+				applied.gameUpdate, err = t.updateGame(ctx, jh, src.ID, &GameUpdateSubmission{
 					BuildID: p.BuildID, SetupName: setupName, RequestedBy: requestedBy,
 				})
+				return err
 			},
 		})
 	}
@@ -1063,8 +1084,7 @@ func (t *UpdateTester) applySteps(
 }
 
 // setupNameBefore names the setup saved before an apply that changes both the game and the mods,
-// "" for one that changes only one of them: a mod update saves its own, and a game update alone
-// changes no mods.
+// "" for one that changes only one of them, whose update names its own.
 func setupNameBefore(p *UpdateApplyPayload) string {
 	switch n := len(p.Mods); {
 	case p.BuildID == "" || n == 0:
@@ -1083,7 +1103,7 @@ func (t *UpdateTester) deleteCopy(ctx context.Context, jh *jobs.Handle, copyID, 
 		return err
 	}
 	if instance.State(testCopy.State) == instance.StateRunning {
-		if err := t.Chainer.runStep(
+		if _, err := t.Chainer.runStep(
 			ctx,
 			jh,
 			trialChain(testCopy, requestedBy),
@@ -1102,22 +1122,22 @@ func (t *UpdateTester) deleteCopy(ctx context.Context, jh *jobs.Handle, copyID, 
 	return t.Chainer.waitChild(ctx, jh, job)
 }
 
-// applyReport is the job's result line; running says whether the server runs afterwards.
-func applyReport(p *UpdateApplyPayload, running bool) string {
+// applyReport is the job's result line: what the apply changed and whether the server runs afterwards.
+func applyReport(p *UpdateApplyPayload, applied *appliedUpdate) string {
 	var parts []string
-	if p.BuildID != "" {
-		parts = append(parts, "game build "+p.BuildID)
+	if applied.gameUpdate != "" {
+		parts = append(parts, applied.gameUpdate)
 	}
-	if n := len(p.Mods); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d mod updates", n))
+	if n := len(p.Mods); n == 1 {
+		parts = append(parts, "1 mod updated.")
+	} else if n > 1 {
+		parts = append(parts, fmt.Sprintf("%d mods updated.", n))
 	}
-	what := "no changes were needed"
-	if len(parts) > 0 {
-		what = "applied " + strings.Join(parts, " and ")
+	if len(parts) == 0 {
+		parts = append(parts, "No changes were needed.")
 	}
-	state := "the server is stopped"
-	if running {
-		state = "the server is running"
+	if applied.running {
+		return strings.Join(append(parts, "The server is running."), " ")
 	}
-	return what + "; " + state
+	return strings.Join(append(parts, "The server is stopped."), " ")
 }

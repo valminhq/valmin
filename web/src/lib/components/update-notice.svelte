@@ -19,6 +19,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import AddedFiles from '#lib/components/added-files.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
+	import LastCopyWarning from '#lib/components/last-copy-warning.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
 	import PatchNotes from '#lib/components/patch-notes.svelte';
 	import Problem from '#lib/components/problem.svelte';
@@ -91,6 +92,25 @@
 	 * fact about the server, so it renders as one rather than as a standing alert. */
 	const newsworthy = $derived(available || unchecked);
 	const verb = $derived(installed && !newsworthy && !unlisted ? 'Reinstall' : 'Update');
+
+	/** Whether the update costs a server its game, as far as that is known: a reinstall puts the same one
+	 * back, and nobody goes back on a test copy. */
+	const losesGame = $derived(verb !== 'Reinstall' && !instance.test_of);
+	/** What the update saves, naming the old game only when the panel holds a copy it will keep. A test copy
+	 * only has its world backed up. */
+	const savedFirst = $derived.by(() => {
+		if (instance.test_of) return 'the world';
+		const setup = instance.modded ? 'your mods and settings' : 'your settings';
+		if (!losesGame || !preview?.removed_known || instance.game_builds_kept === 0) {
+			return `the world and ${setup}`;
+		}
+		const version = status?.installed_version;
+		return `the world, ${setup}, and ${version ? `game ${version}` : 'the game it runs now'}`;
+	});
+
+	const savedLine = $derived(
+		instance.test_of ? 'The world is saved first' : 'The world, mods and settings are saved first'
+	);
 
 	// Derived so a replaced row with the same id does not refetch.
 	const id = $derived(instance.id);
@@ -277,8 +297,8 @@
 			{blocked ??
 				worldWarning ??
 				(stopsFirst
-					? 'Players are disconnected while the server stops. The world is archived first.'
-					: 'The world is archived first, and this server is left stopped afterwards.')}
+					? `Players are disconnected while the server stops. ${savedLine}.`
+					: `${savedLine}, and this server is left stopped afterwards.`)}
 		</span>
 	</div>
 {/if}
@@ -309,9 +329,12 @@
 			? 'Connected players are disconnected while the server saves the world and stops. Then the'
 			: 'The'} server files are replaced with {head
 			? headLabel
-			: `the current build of branch ${branch}`}. The world is archived first and is not touched by the update{instance.modded
+			: `the current build of branch ${branch}`}{instance.modded
 			? ', and every installed mod is put back onto the new build'
-			: ''}.{startsAfter
+			: ''}. The world is not touched. Saved first: {savedFirst}.{losesGame &&
+		preview?.removed_known !== false
+			? ' Valmin cannot put the old game back by itself yet.'
+			: ''}{startsAfter
 			? ''
 			: ' This server stays stopped afterwards so you can check it before starting.'}"
 		confirmLabel={confirmStops ? `Stop and ${verb.toLowerCase()}` : verb}
@@ -332,6 +355,9 @@
 					: 'Valmin cannot tell whether this build is older than the one installed. An older one may'}
 				not load the current world and may start a new, empty one. The world is backed up first.
 			</p>
+		{/if}
+		{#if losesGame && installed && preview?.removed_known === false}
+			<LastCopyWarning />
 		{/if}
 		{#if preview}
 			<AddedFiles {preview} />

@@ -49,7 +49,7 @@ func ObserveBuild(inst *store.Instance, observed *PublicBuild) BuildStatus {
 		if s.Installed != "" {
 			available := updateAvailable(s.Installed, head, sameBranch)
 			s.Available = &available
-			older := available && buildLess(head, s.Installed)
+			older := available && BuildLess(head, s.Installed)
 			s.Older = &older
 		}
 	}
@@ -62,12 +62,12 @@ func updateAvailable(installed, head string, sameBranch bool) bool {
 	if !sameBranch {
 		return installed != head
 	}
-	return buildLess(installed, head)
+	return BuildLess(installed, head)
 }
 
-// buildLess reports whether a is an older build than b. Steam's build ids are numbers that grow,
+// BuildLess reports whether a is an older build than b. Steam's build ids are numbers that grow,
 // and both must be known ones.
-func buildLess(a, b string) bool {
+func BuildLess(a, b string) bool {
 	x, _ := strconv.ParseUint(a, 10, 64)
 	y, _ := strconv.ParseUint(b, 10, 64)
 	return x < y

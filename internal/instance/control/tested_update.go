@@ -64,7 +64,9 @@ func (c *Chainer) runChainStep(
 			return err
 		}
 	}
-	return c.runStep(ctx, jh, in, step)
+	job, err := c.runStep(ctx, jh, in, step)
+	run.note(jh, job)
+	return err
 }
 
 // stopLeadsSomewhere refuses to stop the running inst for steps that cannot run: with a WorldTooNewError
@@ -191,7 +193,7 @@ func (c *Chainer) testedUpdateStep(
 	if !run.test.passed {
 		return fmt.Errorf("%w: the update was not applied: %s", errStepSkipped, run.test.reason)
 	}
-	return c.applyTested(ctx, jh, in, run.test)
+	return c.applyTested(ctx, jh, in, run)
 }
 
 // testUpdate tests the game update pending for the chain's server on a copy, inside the chain's
@@ -354,12 +356,13 @@ func (c *Chainer) clearLeftoverCopy(
 	return "", nil
 }
 
-// applyTested installs what test's copy runs onto the chain's server under applyCopy's rule: a
+// applyTested installs what the copy of run's test runs onto the chain's server under applyCopy's rule: a
 // running server is stopped and started again, a stopped one stays stopped. It is skipped, with
 // the reason recorded for the announcement, when the copy is gone, the server's mods changed after
 // the copy was made or have changes queued, or a planned power cut is near. The chain cannot be
 // cancelled while the copy is applied.
-func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, test *runTest) error {
+func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun) error {
+	test := run.test
 	skip := func(reason string) error {
 		test.notApplied = reason
 		return fmt.Errorf("%w: %s", errStepSkipped, reason)
@@ -409,10 +412,12 @@ func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSub
 		return err
 	}
 	payload := newApplyPayload(testCopy.ID, changes)
-	if _, err := c.Tester.applyCopy(ctx, jh, src, &payload, in.RequestedBy,
-		func(_ int, msg string) { jh.Log(msg) }); err != nil {
+	applied, err := c.Tester.applyCopy(ctx, jh, src, &payload, in.RequestedBy,
+		func(_ int, msg string) { jh.Log(msg) })
+	if err != nil {
 		return err
 	}
+	run.gameUpdate = applied.gameUpdate
 	test.applied = true
 	return nil
 }

@@ -19,6 +19,7 @@
 	import ChangelogToggle from '#lib/components/changelog-toggle.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import LastCopyWarning from '#lib/components/last-copy-warning.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
 	import FlaskConical from '@lucide/svelte/icons/flask-conical';
@@ -39,6 +40,8 @@
 	let tryGame = $state(true);
 	let tryMods = $state(true);
 	let confirmingApply = $state(false);
+	/** Whether applying replaces the only copy of the game the server runs, as far as that is known. */
+	let losesLastCopy = $state(false);
 	let confirmingDiscard = $state(false);
 
 	// Derived so a replaced row with the same id does not refetch.
@@ -74,6 +77,7 @@
 	const description = $derived(
 		applyDescription({
 			parts: applyParts,
+			game: test?.game_newer ?? false,
 			running: instance.state === 'running',
 			problems: test?.problems ?? []
 		})
@@ -136,6 +140,15 @@
 
 	const startTest = () =>
 		run(() => instances.startUpdateTest(id, { game: testGame, mods: testMods }));
+	/** Opens the confirmation to apply, and looks up whether the old game would be lost. */
+	async function askToApply() {
+		confirmingApply = true;
+		losesLastCopy = false;
+		if (!test?.game_newer) return;
+		const preview = await instances.updatePreview(id).catch(() => null);
+		losesLastCopy = preview?.removed_known === false;
+	}
+
 	const apply = () => run(() => instances.applyUpdateTest(id));
 	/** Runs action on the test copy, when there is one. */
 	function onCopy(action: (copy: string) => Promise<{ job_id: string }>) {
@@ -325,11 +338,7 @@
 			</div>
 
 			<div class="flex flex-wrap items-center gap-3">
-				<Button
-					size="sm"
-					disabled={!test.applicable || !sourceSettled}
-					onclick={() => (confirmingApply = true)}
-				>
+				<Button size="sm" disabled={!test.applicable || !sourceSettled} onclick={askToApply}>
 					Apply to {instance.name}
 				</Button>
 				{#if copyRunning}
@@ -422,7 +431,11 @@
 			{description}
 			confirmLabel="Apply"
 			onconfirm={apply}
-		/>
+		>
+			{#if losesLastCopy}
+				<LastCopyWarning />
+			{/if}
+		</DestructiveConfirm>
 		<DestructiveConfirm
 			bind:open={confirmingDiscard}
 			name={test.copy_name}

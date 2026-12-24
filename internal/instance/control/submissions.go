@@ -125,8 +125,7 @@ type GameUpdateSubmission struct {
 	// AllowNewWorld installs a build that cannot read the server's world, which an administrator
 	// confirmed for this one update.
 	AllowNewWorld bool
-	// SetupName, when set, saves the server's setup before the update as an automatic setup of
-	// that name, linked to the update's world backup.
+	// SetupName names the automatic setup saved before the update, "" to name it after the game.
 	SetupName string
 }
 

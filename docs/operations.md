@@ -310,13 +310,13 @@ Before it changes anything, a restore saves the server's current setup as an
 snapshot the restore takes of the world when it changes mods. Restore that setup to undo the
 restore.
 
-Every mod change saves one the same way, named after the change and the person who made it.
-An install or a removal saves the setup alone. An update first takes its pre-update snapshot of
-the world and links the setup to it (see [Undo a mod update](usage.md#undo-a-mod-update)). An
-update keeps both even when it fails. Disabling or enabling a mod saves nothing, and neither do
-the installs that create a server.
-The **Saved setups** section of the server's **Settings** turns this off, or saves light setups; the
-`setup_before_update` instance field holds the choice (`full`, `light` or `off`). Copies made
+Every mod change saves one the same way, named after the change and the person who made it. An
+install or a removal saves the setup alone. An update first takes its pre-update snapshot of the
+world and links the setup to it (see [Undo a mod update](usage.md#undo-a-mod-update)). An update
+keeps both even when it fails. Disabling or enabling a mod saves nothing, and neither do the
+installs that create a server. The **Saved setups** section of the server's **Settings** turns
+this off, or saves light setups; the `setup_before_update` instance field holds the choice
+(`full`, `light` or `off`). A game update always saves one, also when this is off. Copies made
 to test an update never save one. No automatic setup is saved when the server's newest setup
 already holds the same game build, settings, mod files and configuration files, and is not light
 where the automatic one would be full, as long as the change takes no world snapshot or the
@@ -507,20 +507,20 @@ them hold, and otherwise is skipped with the reason in the job log:
   build went live on Steam. The catalogue is refreshed every 6 hours, so a release can take
   that long to count.
 
-Each step runs as the job it normally is and appears in the job history. The next step
-starts when the previous one has finished, and the sequence stops at the first step that
-fails; the sequence then shows as **Failed**, and the server stays as that step left it.
-Stopping a stopped server, or starting a running one, counts as done. A step the server
-cannot take, such as a command or a wait on a stopped server, is skipped, and so is a backup of
-a stopped server whose save folder holds nothing but its player lists, as before its first start.
-On a scheduled run, including **Run now**, a restart is skipped too when the server was stopped
-as the sequence began and is still stopped; a sequence that began with the server running fails
-at a restart its own steps left stopped. The job's last line
-then says how many steps were skipped, and its log says which and why. Backing up a
-running server stops it for the backup and starts it again before the next step. On a
-scheduled run, a start that follows a stop step, whether the stop ran or was skipped, is
-skipped when the server was stopped as the sequence began and still is, so a server stopped on
-purpose or by a power cut stays stopped.
+Each step runs as the job it normally is and appears in the job history. The next step starts
+when the previous one has finished, and the sequence stops at the first step that fails; the
+sequence then shows as **Failed**, and the server stays as that step left it. Stopping a stopped
+server, or starting a running one, counts as done. A step the server cannot take, such as a
+command or a wait on a stopped server, is skipped, and so is a backup of a stopped server whose
+save folder holds nothing but its player lists, as before its first start. On a scheduled run,
+including **Run now**, a restart is skipped too when the server was stopped as the sequence
+began and is still stopped; a sequence that began with the server running fails at a restart its
+own steps left stopped. The job's last line then says how many steps were skipped, and its log
+says which and why. After a game update that line also says what changed and which version was
+saved first. Backing up a running server stops it for the backup and starts it again before the
+next step. On a scheduled run, a start that follows a stop step, whether the stop ran or was
+skipped, is skipped when the server was stopped as the sequence began and still is, so a server
+stopped on purpose or by a power cut stays stopped.
 
 #### Test an update before it is applied
 

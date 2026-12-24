@@ -551,6 +551,74 @@ describe('the update notice', () => {
 		});
 	});
 
+	describe('what the update saves first', () => {
+		/** Opens the confirmation of row and returns it once the preview is in. */
+		async function confirm(known: boolean, row: Partial<Instance>, status: Partial<UpdateStatus>) {
+			daemon.on('GET', '/instances/inst-a/update-preview', () =>
+				Response.json({ kept: [], removed: [], removed_known: known })
+			);
+			await open([actions.view, actions.gameUpdate], updateStatus(status), instance(row));
+			await click(await screen.findByRole('button', { name: /^(Update the game|Reinstall)$/ }));
+			const dialog = await screen.findByRole('dialog');
+			await vi.waitFor(() =>
+				expect(daemon.requests('GET', '/instances/inst-a/update-preview')).toHaveLength(1)
+			);
+			return dialog;
+		}
+		const version = { installed_version: '1.0.21' };
+		const lost = 'Valmin has no copy of the game this server runs.';
+
+		it('names the old game while the panel keeps a copy of it', async () => {
+			const dialog = await confirm(true, { modded: true }, version);
+			await vi.waitFor(() =>
+				expect(text(dialog)).toContain(
+					'Saved first: the world, your mods and settings, and game 1.0.21. ' +
+						'Valmin cannot put the old game back by itself yet.'
+				)
+			);
+			expect(text(dialog)).not.toContain(lost);
+		});
+
+		it('does not promise a game this server keeps none of', async () => {
+			const dialog = await confirm(true, { game_builds_kept: 0 }, version);
+			await vi.waitFor(() =>
+				expect(text(dialog)).toContain('Saved first: the world and your settings.')
+			);
+		});
+
+		it('warns when the old game is the last copy', async () => {
+			const dialog = await confirm(false, {}, version);
+			expect(text(await within(dialog).findByTestId('last-copy'))).toContain(lost);
+			expect(text(dialog)).not.toContain('the old game back');
+			expect(text(dialog)).toContain('Saved first: the world and your settings.');
+		});
+
+		it('promises no version of a test copy, which saves none', async () => {
+			const dialog = await confirm(false, { modded: true, test_of: 'inst-b' }, version);
+			await vi.waitFor(() => expect(text(dialog)).toContain('The panel cannot list them'));
+			expect(text(dialog)).toContain('Saved first: the world.');
+			expect(text(dialog)).not.toContain(lost);
+			expect(document.body.textContent).toContain('The world is saved first');
+			expect(document.body.textContent).not.toContain('mods and settings are saved');
+		});
+
+		it('says nothing of an old game when it reinstalls the same one', async () => {
+			const dialog = await confirm(
+				false,
+				{},
+				{
+					...version,
+					update_available: false,
+					branch_build_id: '21981590',
+					installed_build_id: '21981590'
+				}
+			);
+			await vi.waitFor(() => expect(text(dialog)).toContain('The panel cannot list them'));
+			expect(text(dialog)).not.toContain(lost);
+			expect(text(dialog)).not.toContain('the old game back');
+		});
+	});
+
 	it('sends nothing until the confirmation that says the server stays stopped', async () => {
 		await open([actions.view, actions.gameUpdate], updateStatus());
 

@@ -515,7 +515,11 @@ func (s *SetupJobs) saveBeforeRestore(
 		}
 	}
 	jh.Progress(ctx, 60, "saving the current setup")
-	return archived, s.saveAutomatic(ctx, jh, plan.Instance, &plan.Current, &before), nil
+	saved, err := s.saveAutomatic(ctx, jh, plan.Instance, &plan.Current, &before)
+	if err != nil {
+		before.warn(ctx, jh, plan.Instance, err)
+	}
+	return archived, saved.finish, nil
 }
 
 // trackReplacedConfigs records, in each file's history, the config files a restore is about to
