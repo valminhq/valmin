@@ -314,18 +314,18 @@ Every mod change saves one the same way, named after the change and the person w
 install or a removal saves the setup alone. An update first takes its pre-update snapshot of the
 world and links the setup to it (see [Undo a mod update](usage.md#undo-a-mod-update)). An update
 keeps both even when it fails. Disabling or enabling a mod saves nothing, and neither do the
-installs that create a server. The **Saved setups** section of the server's **Settings** turns
+installs that create a server. The **Mod history** section of the server's **Settings** turns
 this off, or saves light setups; the `setup_before_update` instance field holds the choice
 (`full`, `light` or `off`). A game update always saves one, also when this is off. Copies made
 to test an update never save one. No automatic setup is saved when the server's newest setup
 already holds the same game build, settings, mod files and configuration files, and is not light
 where the automatic one would be full, as long as the change takes no world snapshot or the
-newest setup is waiting for one and is linked to it. A capture reuses the package copy of the
+newest setup is waiting for one and is linked to it, or already links the same one. A capture reuses the package copy of the
 newest setup for every mod whose files are unchanged since, as long as that copy still verifies.
 
 Each server keeps its newest ten automatic setups, from restores and changes together, and the
-newest three of those that link a world snapshot keep it. Both numbers are set under **Before
-mod changes** (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). On top of
+newest three of those that link a world snapshot keep it. Both numbers are set under **Mod
+history** on the **Settings** page (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). On top of
 them, on each older game version the server keeps, the last setup stays, and the last one with a
 world snapshot keeps it (see [Older game versions](#older-game-versions)). Lowering one applies
 when saved. A [kept setup](usage.md#keep-a-version) is outside both counts. Delete an automatic
@@ -907,9 +907,9 @@ Until you delete them, another server can still
 
 ## Move to a new host
 
-An installation export is one archive with everything the new host cannot download again.
-The installer turns it into a new installation, and the panel downloads the rest when it
-starts.
+An installation export is one archive with everything the new host cannot download again, except
+the [older game versions](#older-game-versions) this host keeps. The installer turns it into a
+new installation, and the panel downloads the rest when it starts.
 
 1. On the old host, stop the game servers. An export of a running server copies its world
    as it is at that moment, and the job log warns about it.

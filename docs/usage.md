@@ -471,11 +471,10 @@ turn on **Also restore launch and backup settings**, which needs the right to ma
 
 - The game build stays: undoing brings back mods and config files, not an earlier Valheim. When only the
   game changed, there is nothing to undo, and the overview says so.
-- Enabling or disabling a mod, updating the game alone and saving a config file do not save a
-  version.
-  When such a change came first, undo goes back to the oldest version saved after it: changes made
-  before that version stay, and the overview says so. When no version undoes the changes, the
-  overview links to **Mod history** instead.
+- Enabling or disabling a mod and saving a config file do not save a version. When such a change
+  came first, undo goes back to the oldest version saved after it: changes made before that
+  version stay, and the overview says so. When no version undoes the changes, the overview links
+  to **Mod history** instead.
 - While the server needs a check, choose **Check this server** first. The explanation of a failed
   start stays. A server that started and stopped working later loses it once checked.
 
@@ -1139,11 +1138,11 @@ since the newest setup reuse the copy that setup kept.
 
 Under **Mod history** on the **Settings** page, an administrator can:
 
-- turn off **Save the setup before mod changes**, so that updates only back up the world;
+- turn off **Save a version before mod changes**, so that mod updates only back up the world;
 - turn off **Keep package files** to save light setups instead, which keep only mods that
   cannot be downloaded again (package files the download cache holds take no extra space
   either way);
-- set **Automatic setups to keep** (1 to 100) and **Of those, with their world backup** (0 to
+- set **Automatic versions to keep** (1 to 100) and **Of those, with their world backup** (0 to
   100). Lowering a number removes the oldest automatic setups, or lets their backups go, when
   you save, except those of the older game versions below. Setups saved by hand and
   [kept versions](#keep-a-version) are never removed;

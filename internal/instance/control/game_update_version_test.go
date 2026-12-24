@@ -6,10 +6,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
@@ -230,6 +232,86 @@ func TestTheVersionIsOnTheDiskBeforeTheSwap(t *testing.T) {
 	if synchronous != full || checkpoint != updateSwapStarted || progress >= swapping {
 		t.Errorf("saved with synchronous %d at %q, %d%%; want %d at %q, before %d%%",
 			synchronous, checkpoint, progress, full, updateSwapStarted, swapping)
+	}
+}
+
+// TestAPanelKilledDuringTheSwapKeepsOneVersion stops an update between saving the version and finishing, at each
+// rename of the swap, and asserts recovery leaves the one version with the one backup, and the build that is in
+// place on the server's row, the old one kept once it was left.
+func TestAPanelKilledDuringTheSwapKeepsOneVersion(t *testing.T) {
+	rename := func(t *testing.T, from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tt := range map[string]struct {
+		renames int
+		want    string
+	}{
+		"before the first rename": {0, oldBuild},
+		"between the renames":     {1, newBuild},
+		"after the second rename": {2, newBuild},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			dataDir := seedUpdatable(t, w)
+			seedWorldFiles(t, w)
+			putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), oldBuild), oldBuild)
+			containerID, err := w.fake.Create(t.Context(), &runtime.ContainerSpec{Name: "seeded", User: "10000:10000"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			seed(t, w.db, `UPDATE instances SET container_id = ?`, containerID)
+			w.c.GameUpdater.Runtime = &swapBlocker{Runtime: w.fake, dir: dataDir}
+			t.Cleanup(func() { _ = os.Chmod(dataDir, 0o700) })
+			if got := updateTo(t, w, &GameUpdateSubmission{}); got.Status != jobs.StatusFailed {
+				t.Fatalf("update = %s; want the swap to fail", got.Status)
+			}
+			if err := os.Chmod(dataDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			live := instance.ServerDir(dataDir)
+			if tt.renames > 0 {
+				if err := backup.MarkStaged(live); err != nil {
+					t.Fatal(err)
+				}
+				rename(t, live, live+backup.SupersededSuffix)
+			}
+			if tt.renames > 1 {
+				rename(t, instance.StagedServerDir(dataDir), live)
+			}
+			seed(t, w.db, `UPDATE instances SET state = ?`, string(instance.StateUpdating))
+			seedStaleJob(t, w.db, jobs.KindGameUpdate.String(), updateSwapStarted, "{}")
+			if err := w.c.Supervisor.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := recordedBuild(t, w); got != tt.want {
+				t.Errorf("recorded build = %s, want %s", got, tt.want)
+			}
+			if got, err := instance.InstalledBuildID(dataDir); err != nil || got != tt.want {
+				t.Errorf("installed build = %s, %v; want %s", got, err, tt.want)
+			}
+			for _, left := range []string{
+				live + backup.SupersededSuffix, instance.StagedServerDir(dataDir), instance.UpdateStaging(dataDir),
+			} {
+				if exists(left) {
+					t.Errorf("%s is left", filepath.Base(left))
+				}
+			}
+			backups, err := w.db.ListBackups(t.Context(), seededInstanceID, "", "", 10)
+			if err != nil || len(backups) != 1 {
+				t.Fatalf("backups = %+v, %v; want one", backups, err)
+			}
+			if setup := onlySetup(t, w); setup.GameBuildID != oldBuild || setup.BackupID != backups[0].ID {
+				t.Errorf("setup = %+v; want it on %s with backup %s", setup, oldBuild, backups[0].ID)
+			}
+			held, err := w.db.HeldGameBuilds(t.Context())
+			if left := len(held[oldBuild]) == 1; err != nil || left != (tt.want == newBuild) {
+				t.Errorf("kept games = %v, %v; want %s once the server left it", held, err, oldBuild)
+			}
+		})
 	}
 }
 
@@ -483,23 +565,32 @@ func TestAParentJobReportsItsGameUpdate(t *testing.T) {
 			Kind: jobs.KindUpdateApply, LockKey: jobs.ChainLockKey(id), InstanceID: &id, Payload: struct{}{},
 		}, run)
 	}
+	ids := regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
+	chain := func(t *testing.T, w *world) (*store.Job, error) {
+		t.Helper()
+		return submitChain(t, w, ChainStep{
+			Type: StepJob, Label: "update the game",
+			Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
+				return w.c.GameUpdater.Submit(ctx, &GameUpdateSubmission{
+					Instance: inst, Confirmed: true, BuildID: newBuild,
+				})
+			},
+		})
+	}
 	for name, tt := range map[string]struct {
 		submit func(t *testing.T, w *world) (*store.Job, error)
 		want   string
 	}{
-		"a chain": {
+		"a chain": {chain, updated},
+		"a chain whose version is not saved": {
 			func(t *testing.T, w *world) (*store.Job, error) {
 				t.Helper()
-				return submitChain(t, w, ChainStep{
-					Type: StepJob, Label: "update the game",
-					Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
-						return w.c.GameUpdater.Submit(ctx, &GameUpdateSubmission{
-							Instance: inst, Confirmed: true, BuildID: newBuild,
-						})
-					},
-				})
+				seed(t, w.db, `CREATE TRIGGER full BEFORE INSERT ON saved_setups
+					BEGIN SELECT RAISE(ABORT, 'no room for it'); END`)
+				return chain(t, w)
 			},
-			updated,
+			"Game updated from 1.0.21 to 1.0.32. " +
+				"No version was saved: insert saved setup ID: constraint failed: no room for it (1811).",
 		},
 		"a person's apply": {
 			func(t *testing.T, w *world) (*store.Job, error) {
@@ -540,10 +631,20 @@ func TestAParentJobReportsItsGameUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := awaitJob(t, w, job.ID)
-			if msg := deref(got.Message); got.Status != jobs.StatusSucceeded || msg != tt.want {
+			if msg := ids.ReplaceAllString(
+				deref(got.Message),
+				"ID",
+			); got.Status != jobs.StatusSucceeded ||
+				msg != tt.want {
 				t.Errorf("job = %s %q (%s), want %q", got.Status, msg, deref(got.Error), tt.want)
 			}
-			if log := deref(got.Log); strings.Count(log, updated) != 1 {
+			if log := ids.ReplaceAllString(
+				deref(got.Log),
+				"ID",
+			); strings.Count(
+				log,
+				strings.TrimSuffix(tt.want, " The server is stopped."),
+			) != 1 {
 				t.Errorf("log = %s\nwant it to name the game update once, for when a later step fails", log)
 			}
 		})
