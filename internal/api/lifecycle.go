@@ -53,6 +53,11 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 		apierr.Write(w, r, worldTooNew(tooNew))
 		return
 	}
+	var inTheWay *control.InTheWayError
+	if errors.As(err, &inTheWay) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(inTheWay.Error()+"."))
+		return
+	}
 	if errors.Is(err, jobs.ErrShuttingDown) {
 		apierr.Write(w, r, apierr.New(errcode.Unavailable))
 		return

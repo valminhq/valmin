@@ -49,7 +49,7 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.ctl.GameBuilds.CheckRestore(r.Context(), inst, b); err != nil {
+	if err := h.ctl.Restorer.Check(r.Context(), inst, b); err != nil {
 		writeJobSubmitError(w, r, err)
 		return
 	}

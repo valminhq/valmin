@@ -97,7 +97,8 @@ limit, equal to the consistent count. A snapshot an automatic setup links (see
 [Recover a saved setup](#recover-a-saved-setup)) is kept outside these counts until the setup
 is removed. Older backups are deleted after the next backup that writes a new archive, or the
 scheduled cleanup; the backup's progress line says how many retention removed, and its log
-names them. Retention counts a backup kept in place of a new one as made when it was last
+names them. The scheduled cleanup skips a server that has a job running, until its next run.
+Retention counts a backup kept in place of a new one as made when it was last
 found still holding the world. Before you take a backup by hand, the page says what retention
 would remove if the world has changed, and **Stop and back up** repeats it in its
 confirmation. A restore, import or reset
@@ -219,6 +220,11 @@ To restore, stop the server, select an archive, and confirm. Restore
 replaces the server's entire `worlds_local` directory and leaves the server stopped.
 Restored files keep the dates they had in the backup. Start the server after checking the job
 result.
+
+If the replaced files cannot be deleted, the restore still succeeds and its result names the folder to
+delete. While `worlds_local.old` is beside `worlds_local`, a restore is refused before the server is
+stopped, because it would delete that folder: rename a copy you keep there. If the panel is stopped during a restore, it finishes or undoes
+the restore when it starts again and leaves the server in the error state for you to check.
 
 The confirmation is a single click, because the world being replaced is backed up first. Once
 the restore finishes, its result offers **Undo**, which opens the restore of that backup.

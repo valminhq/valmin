@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -177,6 +178,33 @@ func TestPruneAppliesRetentionAndIsIdempotent(t *testing.T) {
 	runPruneJob(t, rt, admin)
 	if got := len(listBackupsAs(t, rt, admin, "").Items); got != 2 {
 		t.Errorf("a second prune left %d archives, want the same 2", got)
+	}
+}
+
+// Asserts prune leaves the backups of a server a job is working on alone, since that job may be reading one,
+// and removes them once it is done.
+func TestPruneLeavesABusyServersBackups(t *testing.T) {
+	t.Parallel()
+	rt, db, root, admin, _ := backupsWorld(t)
+	seed(t, db, `UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 1
+		WHERE id = ?`, seededInstanceID)
+	base := time.Now().UTC().Add(-time.Hour)
+	for i, id := range []string{"b-1", "b-2"} {
+		seedArchive(t, db, root, id, store.TriggerManual, true, base.Add(time.Duration(i)*time.Minute))
+	}
+	restoring := seedStaleJob(t, db, "restore", "", `{"backup_id":"b-1"}`)
+	seed(t, db, `INSERT INTO job_locks (lock_key, job_id, acquired_at) VALUES (?, ?, ?)
+		ON CONFLICT DO NOTHING`, jobs.InstanceLockKey(seededInstanceID), restoring, store.Now())
+
+	runPruneJob(t, rt, admin)
+	if got := len(listBackupsAs(t, rt, admin, "").Items); got != 2 {
+		t.Errorf("a prune during a restore left %d backups, want both", got)
+	}
+
+	seed(t, db, `DELETE FROM job_locks WHERE lock_key = ?`, jobs.InstanceLockKey(seededInstanceID))
+	runPruneJob(t, rt, admin)
+	if got := len(listBackupsAs(t, rt, admin, "").Items); got != 1 {
+		t.Errorf("a prune after it left %d backups, want 1", got)
 	}
 }
 

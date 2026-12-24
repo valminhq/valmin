@@ -121,7 +121,8 @@ func (r *SetupRollback) steps(inst *store.Instance, p *RollbackPayload, requeste
 }
 
 // Check returns a WorldTooNewError when the rollback p would restore, or start inst on, a world its game
-// cannot read. A rollback keeps the installed game.
+// cannot read, since a rollback keeps the installed game, and an InTheWayError when a folder rules out the
+// restore of its world.
 func (r *SetupRollback) Check(ctx context.Context, inst *store.Instance, p *RollbackPayload) error {
 	switch {
 	case p.World:
@@ -129,7 +130,7 @@ func (r *SetupRollback) Check(ctx context.Context, inst *store.Instance, p *Roll
 		if err != nil {
 			return err
 		}
-		return r.Restorer.GameBuilds.CheckRestore(ctx, inst, b)
+		return r.Restorer.Check(ctx, inst, b)
 	case p.Start:
 		return r.Restorer.GameBuilds.CheckStart(ctx, inst)
 	}

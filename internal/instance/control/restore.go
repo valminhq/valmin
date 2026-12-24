@@ -3,7 +3,9 @@ package control
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/valminhq/valmin/internal/backup"
@@ -50,16 +52,25 @@ func (r *Restorer) Submit(
 	}, r.Run(inst, b))
 }
 
+// Check returns a WorldTooNewError or an InTheWayError when b cannot be restored to inst as things are. It
+// changes nothing, so it also runs before a server is stopped for the restore.
+func (r *Restorer) Check(ctx context.Context, inst *store.Instance, b *store.Backup) error {
+	if err := r.GameBuilds.CheckRestore(ctx, inst, b); err != nil {
+		return err
+	}
+	return checkNotSetAside(inst, worldsLocalDir(inst))
+}
+
 // Run is the restore job: prove the archive, snapshot what is there, stage the archive
 // beside the world, swap it in.
 //
-// A world the installed game cannot read is refused before anything is written, which returns the
-// instance to stopped. Every other failure parks it in `error`: for the one job that replaces a world,
-// "it did not work and nothing is running" is the state a human should have to acknowledge.
+// What Check refuses is refused before anything is written, which returns the instance to stopped. Every
+// other failure parks it in `error`: for the one job that replaces a world, "it did not work and nothing is
+// running" is the state a human should have to acknowledge.
 func (r *Restorer) Run(inst *store.Instance, b *store.Backup) jobs.Runner {
 	replace := r.replaceWorld(inst, b)
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
-		if err := r.GameBuilds.CheckRestore(ctx, inst, b); err != nil {
+		if err := r.Check(ctx, inst, b); err != nil {
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: err.Error(),
 				OnFinish: finishTo(inst.ID, instance.StateRestoring, instance.StateStopped),
@@ -72,86 +83,102 @@ func (r *Restorer) Run(inst *store.Instance, b *store.Backup) jobs.Runner {
 // replaceWorld is the part of Run that writes: it puts the world of b in place of inst's own.
 func (r *Restorer) replaceWorld(inst *store.Instance, b *store.Backup) jobs.Runner {
 	live := worldsLocalDir(inst)
-	staged := live + backup.StagedSuffix
-
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
-		var snapshot func(context.Context, *sql.Tx) error
 		fail := func(code errcode.Code, err error) jobs.Outcome {
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: code.String(), Error: err.Error(),
-				// The pre-restore archive is recorded whether the restore then works or not:
-				// it is the world the operator had, and a failure is when they need it most.
-				OnFinish: chainFinish(snapshot, finishToError(inst.ID, instance.StateRestoring)),
+				OnFinish: finishToError(inst.ID, instance.StateRestoring),
 			}
 		}
-
-		// A previous attempt's staging, if the crash sweep never ran. Removed before anything
-		// is written, never merged into.
-		if err := backup.DiscardStaged(live); err != nil {
-			return fail(errcode.Internal, fmt.Errorf("clear a previous staging: %w", err))
-		}
-
-		// The snapshot is unconditional and first, as 12 §9.4's first checkpoint. Even a
-		// restore that turns out to be impossible has already displaced nothing and cost one
-		// archive, which is the cheap side of the trade.
-		// No prune runs with it: retention is the backup job's step 7, and pruning here could
-		// delete the very archive this job is about to read (02 §4.4). The snapshot asks
-		// Docker rather than the state column whether the server is down.
-		jh.Progress(ctx, 15, "backing up the world already there")
-		taken, err := r.Worlds.Snapshot(ctx, jh, inst, store.TriggerPreRestore)
-		if err != nil {
-			return fail(failureCode(err), fmt.Errorf("could not back up the current world: %w", err))
-		}
-		snapshot = taken
-		if err := jh.Checkpoint(ctx, restorePreBackupTaken); err != nil {
-			return fail(errcode.Internal, err)
-		}
-
-		jh.Progress(ctx, 45, "checking the archive")
-		if _, err := backup.Verify(b.Path, b.WorldName); err != nil {
-			return fail(errcode.BackupUnverifiable, err)
-		}
-
-		jh.Progress(ctx, 65, "unpacking the archive")
-		if err := stageRestore(b, staged); err != nil {
-			discardStaged(ctx, live)
-			return fail(errcode.BackupUnverifiable, err)
-		}
-		// The tree is verified, so it may now say so: a crash from here to the first rename
-		// leaves a staging recovery can publish rather than one it has to throw away
-		// (ADR-177).
-		if err := backup.MarkStaged(live); err != nil {
-			discardStaged(ctx, live)
-			return fail(errcode.Internal, err)
-		}
-		if err := jh.Checkpoint(ctx, restoreStaged); err != nil {
-			discardStaged(ctx, live)
-			return fail(errcode.Internal, err)
-		}
-
-		// Again, immediately before the rename: staging is the long part, and a server started
-		// during it would have the world renamed out from under it (B7). This is the check
-		// game_update already makes before replacing a disposable server tree; a world deserves
-		// it more.
-		if err := AssertStopped(ctx, r.Worlds.Runtime, inst); err != nil {
-			discardStaged(ctx, live)
-			return fail(failureCode(err), err)
+		if code, err := r.prepare(ctx, jh, inst, b, live); err != nil {
+			return fail(code, err)
 		}
 
 		jh.Progress(ctx, 85, "swapping the world into place")
-		if err := backup.SwapKeeping(live, backup.IsAutoSave); err != nil {
+		err := backup.SwapKeeping(live, backup.IsAutoSave)
+		leftover := errors.Is(err, backup.ErrSupersededLeft)
+		if err != nil && !leftover {
+			return fail(errcode.Internal, err)
+		}
+		msg := "world restored"
+		if leftover {
+			slog.WarnContext(ctx, "restore: the replaced worlds were not deleted",
+				slog.String("instance_id", inst.ID), slog.Any("error", err))
+			msg += fmt.Sprintf("; the worlds it replaced could not be deleted, so delete %s before the next restore",
+				inWorlds(inst, live+backup.SupersededSuffix))
+		}
+		// The restored world is in place, so a panel that is shutting down still records that.
+		if err := recordRestored(context.WithoutCancel(ctx), r.Worlds.DB, inst.ID, b); err != nil {
 			return fail(errcode.Internal, err)
 		}
 		if err := jh.Checkpoint(ctx, restoreSwapped); err != nil {
 			return fail(errcode.Internal, err)
 		}
-
-		jh.Progress(ctx, 100, "world restored")
-		return jobs.Outcome{
-			Status:   jobs.StatusSucceeded,
-			OnFinish: chainFinish(snapshot, finishRestore(inst.ID, r.restoredWorld(ctx, inst, b))),
-		}
+		jh.Progress(ctx, 100, msg)
+		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: finishRestore(inst.ID)}
 	}
+}
+
+// prepare does all of a restore that leaves live as it is: it backs up and records the worlds there,
+// proves the archive and stages it beside them. On an error nothing is staged, and the code says why.
+func (r *Restorer) prepare(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, b *store.Backup, live string,
+) (errcode.Code, error) {
+	// A previous attempt's staging, if the crash sweep never ran. Removed before anything
+	// is written, never merged into.
+	if err := backup.DiscardStaged(live); err != nil {
+		return errcode.Internal, fmt.Errorf("clear a previous staging: %w", err)
+	}
+
+	// The snapshot is unconditional and first, as 12 §9.4's first checkpoint. Even a
+	// restore that turns out to be impossible has already displaced nothing and cost one
+	// archive, which is the cheap side of the trade.
+	// No prune runs with it: retention is the backup job's step 7, and pruning here could
+	// delete the very archive this job is about to read (02 §4.4). The snapshot asks
+	// Docker rather than the state column whether the server is down.
+	jh.Progress(ctx, 15, "backing up the world already there")
+	snapshot, err := r.Worlds.Snapshot(ctx, jh, inst, store.TriggerPreRestore)
+	if err == nil && snapshot != nil {
+		// Recorded now, not when the job ends: it is the world the operator had, and a failure or a
+		// panel that stops is when they need it most.
+		err = r.Worlds.DB.InTx(ctx, snapshot)
+	}
+	if err != nil {
+		return failureCode(err), fmt.Errorf("could not back up the current world: %w", err)
+	}
+	if err := jh.Checkpoint(ctx, restorePreBackupTaken); err != nil {
+		return errcode.Internal, fmt.Errorf("record the backup step: %w", err)
+	}
+
+	jh.Progress(ctx, 45, "checking the archive")
+	if _, err := backup.Verify(b.Path, b.WorldName); err != nil {
+		return errcode.BackupUnverifiable, fmt.Errorf("check the archive: %w", err)
+	}
+	jh.Progress(ctx, 65, "unpacking the archive")
+	if err := stageRestore(b, live+backup.StagedSuffix); err != nil {
+		discardStaged(ctx, live)
+		return errcode.BackupUnverifiable, err
+	}
+	if err := r.confirmStaged(ctx, jh, inst, live); err != nil {
+		discardStaged(ctx, live)
+		return failureCode(err), err
+	}
+	return errcode.Code{}, nil
+}
+
+// confirmStaged marks the verified staging complete, so that recovery may publish it rather than throw it
+// away, and asks Docker again whether the server is down: unpacking is the long part, and a server started
+// during it would have the world renamed out from under it.
+func (r *Restorer) confirmStaged(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, live string,
+) error {
+	if err := backup.MarkStaged(live); err != nil {
+		return fmt.Errorf("mark the staged world complete: %w", err)
+	}
+	if err := jh.Checkpoint(ctx, restoreStaged); err != nil {
+		return fmt.Errorf("record the staging step: %w", err)
+	}
+	return AssertStopped(ctx, r.Worlds.Runtime, inst)
 }
 
 // stageRestore unpacks the archive's world directory alongside the live one, on the same
@@ -179,23 +206,27 @@ func stageRestore(b *store.Backup, staged string) error {
 	return nil
 }
 
-// restoredWorld is what b's world was last played with. Mods b did not record are taken to be
-// inst's installed ones, which the world will be played with.
-func (r *Restorer) restoredWorld(ctx context.Context, inst *store.Instance, b *store.Backup) store.WorldPlayed {
-	played := store.WorldPlayed{ModsFingerprint: b.ModsFingerprint, GameBuild: b.GameBuild}
-	if played.ModsFingerprint != "" {
-		return played
+// recordRestored records what b's world, now the one in place, was last played with. Mods b did not record
+// are taken to be the instance's installed ones, which the world will be played with. With b nil, a backup
+// no longer listed, nothing else is known of it.
+func recordRestored(ctx context.Context, db *store.DB, instanceID string, b *store.Backup) error {
+	var played store.WorldPlayed
+	if b != nil {
+		played = store.WorldPlayed{ModsFingerprint: b.ModsFingerprint, GameBuild: b.GameBuild}
 	}
-	if fingerprint, err := (&SetupState{DB: r.Worlds.DB}).ModsFingerprint(ctx, inst.ID); err == nil {
-		played.ModsFingerprint = fingerprint
+	if played.ModsFingerprint == "" {
+		if fingerprint, err := (&SetupState{DB: db}).ModsFingerprint(ctx, instanceID); err == nil {
+			played.ModsFingerprint = fingerprint
+		}
 	}
-	return played
+	return db.InTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return store.TxSetWorldPlayed(ctx, tx, instanceID, played)
+	})
 }
 
-// finishRestore is the successful exit: `restoring` back to `stopped`, recording played as what the
-// world that came back was last played with. The server is not started: the operator starts it once
-// they have looked at that world.
-func finishRestore(instanceID string, played store.WorldPlayed) func(context.Context, *sql.Tx) error {
+// finishRestore is the successful exit: `restoring` back to `stopped`. The server is not started: the
+// operator starts it once they have looked at the world that came back.
+func finishRestore(instanceID string) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		ok, err := instance.SetStateTx(ctx, tx, instanceID, instance.StateRestoring, instance.StateStopped)
 		if err != nil {
@@ -204,7 +235,7 @@ func finishRestore(instanceID string, played store.WorldPlayed) func(context.Con
 		if !ok {
 			return fmt.Errorf("finish restore for instance %s: not in restoring state", instanceID)
 		}
-		return store.TxSetWorldPlayed(ctx, tx, instanceID, played)
+		return nil
 	}
 }
 

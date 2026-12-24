@@ -160,19 +160,36 @@ func (s *Recovery) sweepUpdateSwap(ctx context.Context, j *store.Job) {
 		slog.String("staged_build_id", staged))
 }
 
-// sweepRestoreSwap resolves the worlds folder an interrupted restore left.
+// sweepRestoreSwap resolves the worlds folder an interrupted restore left. A restore without a checkpoint
+// had moved nothing, so what is beside the folder is left alone.
 func (s *Recovery) sweepRestoreSwap(ctx context.Context, j *store.Job) {
-	if inst := s.swapInstance(ctx, j, "interrupted restore"); inst != nil {
-		live := filepath.Join(instance.WorldsDir(inst.DataDir), instance.WorldsLocalDir)
-		s.sweepWorldSwap(ctx, j, inst, "interrupted restore", live, func() (string, error) {
-			return backup.RecoverSwapKeeping(live, backup.IsAutoSave)
-		})
+	if j.Checkpoint == nil {
+		return
 	}
+	inst := s.swapInstance(ctx, j, "interrupted restore")
+	if inst == nil {
+		return
+	}
+	live := worldsLocalDir(inst)
+	s.sweepWorldSwap(ctx, j, inst, &worldSwap{
+		what: "interrupted restore", live: live,
+		resolve: func() (string, error) { return backup.RecoverSwapKeeping(live, backup.IsAutoSave) },
+		record: func() error {
+			var payload RestorePayload
+			if err := json.Unmarshal([]byte(j.Payload), &payload); err != nil {
+				return fmt.Errorf("read the restore's payload: %w", err)
+			}
+			b, err := s.DB.BackupByID(ctx, inst.ID, payload.BackupID)
+			if err != nil {
+				return fmt.Errorf("read the restored backup: %w", err)
+			}
+			return recordRestored(ctx, s.DB, inst.ID, b)
+		},
+	})
 }
 
 // sweepImportSwap resolves the world folder an interrupted import of a 1.0 world left. An import that had
-// not begun to replace it made none of the folders beside it, so they are left alone. A server whose world
-// is still set aside afterwards is parked in error, since a start would create an empty one.
+// not begun to replace it made none of the folders beside it, so they are left alone.
 func (s *Recovery) sweepImportSwap(ctx context.Context, j *store.Job) {
 	if j.Checkpoint == nil || *j.Checkpoint != importReplacing {
 		return
@@ -182,62 +199,40 @@ func (s *Recovery) sweepImportSwap(ctx context.Context, j *store.Job) {
 		return
 	}
 	live := importSwapDir(inst)
-	imported := importedWorldWins(live)
-	if running := s.sweepWorldSwap(ctx, j, inst, "interrupted import", live, func() (string, error) {
-		return recoverImport(live)
-	}); running {
-		return
-	}
-	there, err := present(live)
-	if err != nil {
-		slog.ErrorContext(ctx, "interrupted import: could not look for the server's world",
-			slog.String("instance_id", inst.ID), slog.Any("error", err))
-		return
-	}
-	if there {
-		if imported {
-			s.recordUnplayed(ctx, inst.ID)
-		}
-		return
-	}
-	s.parkWithoutWorld(ctx, j, inst)
+	s.sweepWorldSwap(ctx, j, inst, &worldSwap{
+		what: "interrupted import", live: live,
+		resolve: func() (string, error) { return recoverImport(live) },
+		record:  func() error { return s.DB.InTx(ctx, unplayedWorld(ctx, s.DB, inst.ID)) },
+	})
 }
 
-// importedWorldWins reports whether the world an interrupted import leaves at live, once its swap is
-// resolved, is the imported one: the old world is set aside, and the new one in place or ready to be.
-func importedWorldWins(live string) bool {
+// newWorldWins reports whether what an interrupted swap leaves at live, once it is resolved, is the new
+// world: it is in place with the old one set aside, or ready with nothing in place.
+func newWorldWins(live string) bool {
 	aside, asideErr := present(live + backup.SupersededSuffix)
 	there, liveErr := present(live)
 	staged, stagedErr := present(live + backup.StagedSuffix)
 	if errors.Join(asideErr, liveErr, stagedErr) != nil {
 		return false
 	}
-	return aside && (there || staged && backup.StagedIsComplete(live))
-}
-
-// recordUnplayed forgets what the world an interrupted import replaced was played with.
-func (s *Recovery) recordUnplayed(ctx context.Context, instanceID string) {
-	if err := s.DB.InTx(ctx, unplayedWorld(ctx, s.DB, instanceID)); err != nil {
-		slog.ErrorContext(ctx, "interrupted import: the replaced world's mods and game are still recorded",
-			slog.String("instance_id", instanceID), slog.Any("error", err))
+	if there {
+		return aside
 	}
+	return staged && backup.StagedIsComplete(live)
 }
 
-// parkWithoutWorld puts a server in error whose world an interrupted import left set aside, and says so
-// on the job j.
-func (s *Recovery) parkWithoutWorld(ctx context.Context, j *store.Job, inst *store.Instance) {
-	aside, err := present(importSwapDir(inst) + backup.SupersededSuffix)
+// parkWithoutWorld puts a server in error whose world an interrupted job left set aside beside live, since
+// a start would create an empty one, and says so on the job j.
+func (s *Recovery) parkWithoutWorld(ctx context.Context, j *store.Job, inst *store.Instance, live string) error {
+	aside, err := present(live + backup.SupersededSuffix)
 	if err != nil || !aside {
-		return
+		return err
 	}
 	reason := fmt.Sprintf("The panel stopped while this job was running, and the server's world is still set aside "+
 		"in %s. Rename that folder to %s before you start the server, which would create an empty world without it.",
-		filepath.Join(instance.WorldsLocalDir, inst.WorldName+backup.SupersededSuffix), inst.WorldName)
-	_, err = instance.SetState(ctx, s.DB, inst.ID, instance.StateStopped, instance.StateError)
-	if err := errors.Join(err, s.DB.SetJobError(ctx, j.ID, reason)); err != nil {
-		slog.ErrorContext(ctx, "interrupted import: the server has no world and could not be parked",
-			slog.String("instance_id", inst.ID), slog.Any("error", err))
-	}
+		inWorlds(inst, live+backup.SupersededSuffix), filepath.Base(live))
+	_, err = instance.SetState(ctx, s.DB, inst.ID, instance.State(inst.State), instance.StateError)
+	return errors.Join(err, s.DB.SetJobError(ctx, j.ID, reason))
 }
 
 // recoverImport resolves the swap of an import that had begun to replace live. With nothing set aside
@@ -274,29 +269,50 @@ func (s *Recovery) swapInstance(ctx context.Context, j *store.Job, what string) 
 	return inst
 }
 
-// sweepWorldSwap runs resolve on the swap of the directory live only after proving inst's server is
-// stopped, and reports whether it was found running. what names the interrupted work in the log.
-func (s *Recovery) sweepWorldSwap(
-	ctx context.Context, j *store.Job, inst *store.Instance, what, live string, resolve func() (string, error),
-) (running bool) {
+// worldSwap is the swap of a directory of worlds that an interrupted job left.
+type worldSwap struct {
+	// what names the interrupted work in the log.
+	what string
+	// live is the directory the job was replacing.
+	live string
+	// resolve finishes or undoes the swap and says what it did.
+	resolve func() (string, error)
+	// record notes what the new world was played with, for when it is the one in place.
+	record func() error
+}
+
+// sweepWorldSwap resolves swap only after proving inst's server is stopped, records the new world when that
+// is the one in place afterwards, and parks a server that is left without one.
+func (s *Recovery) sweepWorldSwap(ctx context.Context, j *store.Job, inst *store.Instance, swap *worldSwap) {
 	log := slog.With(slog.String("job_id", j.ID), slog.String("instance_id", inst.ID))
+	wins := newWorldWins(swap.live)
 	running, err := runningInDocker(ctx, s.Runtime, inst)
-	if err != nil {
-		log.ErrorContext(ctx, what+": could not establish whether the server is stopped, the swap is unresolved",
+	switch {
+	case err != nil:
+		log.ErrorContext(ctx, swap.what+": could not establish whether the server is stopped, the swap is unresolved",
 			slog.Any("error", err))
-		return false
-	}
-	if running {
-		log.ErrorContext(ctx, what+": the server is running, so the swap is left untouched. "+
+	case running:
+		log.ErrorContext(ctx, swap.what+": the server is running, so the swap is left untouched. "+
 			"Stop the container, then resolve the folder and its .new and .old copies by hand",
-			slog.String("worlds_dir", live))
-		return true
+			slog.String("worlds_dir", swap.live))
+		return
+	default:
+		action, err := swap.resolve()
+		if err != nil {
+			log.ErrorContext(ctx, swap.what+": the swap could not be resolved", slog.Any("error", err))
+		} else {
+			log.InfoContext(ctx, "resolved an "+swap.what+": "+action)
+		}
 	}
-	action, err := resolve()
+	there, err := present(swap.live)
+	switch {
+	case err != nil:
+	case !there:
+		err = s.parkWithoutWorld(ctx, j, inst, swap.live)
+	case wins:
+		err = swap.record()
+	}
 	if err != nil {
-		log.ErrorContext(ctx, what+": the swap could not be resolved", slog.Any("error", err))
-		return false
+		log.ErrorContext(ctx, swap.what+": its outcome could not be recorded", slog.Any("error", err))
 	}
-	log.InfoContext(ctx, "resolved an "+what+": "+action)
-	return false
 }

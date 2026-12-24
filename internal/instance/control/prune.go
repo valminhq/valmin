@@ -61,19 +61,17 @@ func (h *Pruner) Run(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 	}
 	var all []pruned
 	total := 0
+	busy, err := h.DB.HeldLockKeys(ctx)
+	if err != nil {
+		return jobs.Failed(errcode.Internal, fmt.Errorf("read which servers are busy: %w", err))
+	}
 
 	for i := range instances {
 		inst := &instances[i]
 		if ctx.Err() != nil {
 			break
 		}
-		doomed, err := h.Select(ctx, inst, nil)
-		if err != nil {
-			// One unreadable catalogue or one file that will not unlink must not stop the
-			// sweep: the other instances are still over their retention.
-			jh.Log(fmt.Sprintf("%s: %v", inst.Name, err))
-			continue
-		}
+		doomed := h.sweep(ctx, jh, inst, busy)
 		if len(doomed) == 0 {
 			continue
 		}
@@ -100,6 +98,24 @@ func (h *Pruner) Run(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 			}
 		},
 	}
+}
+
+// sweep is what retention removes from inst, nothing while a job holds one of the busy lock keys on it,
+// since that job may be reading a backup. An unreadable catalogue is logged and removes nothing either, so
+// that the other instances are still swept.
+func (h *Pruner) sweep(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, busy map[string]bool,
+) []backup.Entry {
+	if busy[jobs.InstanceLockKey(inst.ID)] {
+		jh.Log(inst.Name + ": busy with another job, so its backups are left for the next prune")
+		return nil
+	}
+	doomed, err := h.Select(ctx, inst, nil)
+	if err != nil {
+		jh.Log(fmt.Sprintf("%s: %v", inst.Name, err))
+		return nil
+	}
+	return doomed
 }
 
 const pruneScanLimit = 500

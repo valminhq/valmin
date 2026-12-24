@@ -16,11 +16,30 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// failureCode identifies a failed stop check and a world the game cannot read in job outcomes.
+// InTheWayError refuses to replace a world while something has a name the panel uses for its own folders
+// during that, which it would delete.
+type InTheWayError struct {
+	// Folder is where it is, from the server's worlds folder.
+	Folder string
+	// Advice is what to do with it, as the start of a sentence.
+	Advice string
+}
+
+func (e *InTheWayError) Error() string {
+	return fmt.Sprintf("%s is in the way: the panel uses that name while it replaces a world, and deletes "+
+		"what has it. %s, then try again", e.Folder, e.Advice)
+}
+
+// failureCode identifies a failed stop check, a world the game cannot read and a folder in the way in job
+// outcomes.
 func failureCode(err error) errcode.Code {
 	var tooNew *WorldTooNewError
 	if errors.As(err, &tooNew) {
 		return tooNew.Code()
+	}
+	var inTheWay *InTheWayError
+	if errors.As(err, &inTheWay) {
+		return errcode.InvalidState
 	}
 	if errors.Is(err, instance.ErrServerRunning) {
 		return errcode.InstanceMustBeStopped
@@ -83,7 +102,7 @@ func (h *Worlds) RunWorldImport(
 		if err := NewGameBuilds(h.DB, h.DataRoot).CheckImport(ctx, inst, int(world.Info.Version)); err != nil {
 			return importFailed("", err)
 		}
-		if err := checkNothingInTheWay(inst, world); err != nil {
+		if err := CheckNothingInTheWay(inst, world.Directory); err != nil {
 			return importFailed("", err)
 		}
 		if jh.CancelRequested(ctx) {
@@ -170,32 +189,48 @@ func importSwapDir(inst *store.Instance) string {
 // importReplacing is the checkpoint of an import that has begun to replace a 1.0 world's folder.
 const importReplacing = "replacing"
 
-// checkNothingInTheWay refuses an import of a 1.0 world while something has a name the import uses beside
-// the world for its own folders, which it would delete. It may be a copy somebody keeps.
-func checkNothingInTheWay(inst *store.Instance, world *instance.UploadedWorld) error {
-	if !world.Directory {
+// CheckNothingInTheWay returns an InTheWayError when an import into inst would delete a folder beside its
+// world, which may be a copy somebody keeps. Only an import of a 1.0 world, a directory, uses such folders.
+func CheckNothingInTheWay(inst *store.Instance, directory bool) error {
+	if !directory {
 		return nil
 	}
 	if err := instance.CheckWorldName(inst.WorldName); err != nil {
 		return fmt.Errorf("the server's world name: %w", err)
 	}
 	live := importSwapDir(inst)
-	for _, suffix := range []string{backup.SupersededSuffix, backup.StagedSuffix} {
-		found, err := present(live + suffix)
-		if err != nil {
-			return err
-		}
-		if !found {
-			continue
-		}
-		advice := "Rename or delete it"
-		if there, err := present(live); err == nil && !there && suffix == backup.SupersededSuffix {
-			advice = fmt.Sprintf("Rename it to %s if it is the server's world, or move it away", inst.WorldName)
-		}
-		return fmt.Errorf("%s is in the way: an import uses that name and deletes what has it. %s, then import again",
-			filepath.Join(instance.WorldsLocalDir, inst.WorldName+suffix), advice)
+	if err := checkNotSetAside(inst, live); err != nil {
+		return err
 	}
-	return nil
+	return refuseFolder(inst, live+backup.StagedSuffix, "Rename or delete it")
+}
+
+// checkNotSetAside refuses to replace the directory live of inst while something has the name the replaced
+// one is set aside under.
+func checkNotSetAside(inst *store.Instance, live string) error {
+	advice := "Rename or delete it"
+	if there, err := present(live); err == nil && !there {
+		advice = fmt.Sprintf("Rename it to %s if it holds the server's world, or move it away", filepath.Base(live))
+	}
+	return refuseFolder(inst, live+backup.SupersededSuffix, advice)
+}
+
+// refuseFolder returns an InTheWayError with advice when anything has the name path.
+func refuseFolder(inst *store.Instance, path, advice string) error {
+	found, err := present(path)
+	if err != nil || !found {
+		return err
+	}
+	return &InTheWayError{Folder: inWorlds(inst, path), Advice: advice}
+}
+
+// inWorlds is path as a person finds it from inst's worlds folder.
+func inWorlds(inst *store.Instance, path string) string {
+	rel, err := filepath.Rel(instance.WorldsDir(inst.DataDir), path)
+	if err != nil {
+		return filepath.Base(path)
+	}
+	return rel
 }
 
 // present reports whether anything, a link included, has the name path.
