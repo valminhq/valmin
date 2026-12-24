@@ -100,6 +100,10 @@ func TestContract(t *testing.T) {
 				Zero: discordView{Links: []store.DiscordLink{}, AdminIDs: []string{}},
 			},
 			"shutdown": {Full: contracttest.Full[shutdownView](), Zero: shutdownView{}},
+			"cache_entry": {
+				Full: contracttest.Full[cacheEntryView](),
+				Zero: toCacheInventoryView([]control.CacheEntry{{}}).Items[0],
+			},
 		},
 	})
 }

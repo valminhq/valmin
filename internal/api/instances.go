@@ -293,6 +293,9 @@ type patchInstanceRequest struct {
 	// backup. Lowering either applies at once.
 	SetupVersionsKept *int `json:"setup_versions_kept"`
 	SetupWorldsKept   *int `json:"setup_worlds_kept"`
+	// GameBuildsKept is 0 to maxGameBuildsKept: how many game builds the server ran before this one stay
+	// in the cache, with the setups saved on them last. Lowering it applies at once to the setups.
+	GameBuildsKept *int `json:"game_builds_kept"`
 	// GameBranch and GameBranchPassword choose the Steam branch the next game update installs.
 	// They are applied together: a password branch needs its password each time it is chosen,
 	// and a branch set without one clears the stored password.
@@ -329,9 +332,9 @@ func (b *patchInstanceRequest) launch() bool {
 		b.ExtraArgs != nil || b.GameBackups != nil
 }
 
-// setupRetention reports whether the body touches how many automatic setups are kept.
+// setupRetention reports whether the body touches how many automatic setups or older game builds are kept.
 func (b *patchInstanceRequest) setupRetention() bool {
-	return b.SetupVersionsKept != nil || b.SetupWorldsKept != nil
+	return b.SetupVersionsKept != nil || b.SetupWorldsKept != nil || b.GameBuildsKept != nil
 }
 
 // backupPolicy reports whether the body touches retention at all.
@@ -532,34 +535,48 @@ func addSetupBeforeUpdateViolations(val *apierr.Validation, body *patchInstanceR
 	}
 }
 
-// setupRetentionUpdate merges the body's automatic setup counts over current's, returning nil
-// when they change nothing.
+// setupRetentionUpdate merges the body's automatic setup and game build counts over current's,
+// returning nil when they change nothing.
 func setupRetentionUpdate(current *store.Instance, body *patchInstanceRequest) (*store.SetupRetention, []change) {
-	keep := store.SetupRetention{Versions: current.SetupVersionsKept, Worlds: current.SetupWorldsKept}
+	now := store.SetupRetention{
+		Versions: current.SetupVersionsKept, Worlds: current.SetupWorldsKept, Builds: current.GameBuildsKept,
+	}
+	keep := now
 	if v := body.SetupVersionsKept; v != nil {
 		keep.Versions = *v
 	}
 	if v := body.SetupWorldsKept; v != nil {
 		keep.Worlds = *v
 	}
-	if keep.Versions == current.SetupVersionsKept && keep.Worlds == current.SetupWorldsKept {
+	if v := body.GameBuildsKept; v != nil {
+		keep.Builds = *v
+	}
+	if keep == now {
 		return nil, nil
 	}
-	changes := fieldChange(nil, "setup_versions_kept", current.SetupVersionsKept, keep.Versions)
-	return &keep, fieldChange(changes, "setup_worlds_kept", current.SetupWorldsKept, keep.Worlds)
+	changes := fieldChange(nil, "setup_versions_kept", now.Versions, keep.Versions)
+	changes = fieldChange(changes, "setup_worlds_kept", now.Worlds, keep.Worlds)
+	return &keep, fieldChange(changes, "game_builds_kept", now.Builds, keep.Builds)
 }
 
-// maxSetupKept bounds both automatic setup counts.
-const maxSetupKept = 100
+const (
+	// maxSetupKept bounds both automatic setup counts.
+	maxSetupKept = 100
+	// maxGameBuildsKept bounds the older game builds a server keeps, at about 2 GiB each.
+	maxGameBuildsKept = 10
+)
 
-// addSetupRetentionViolations rejects a setup_versions_kept outside 1..maxSetupKept and a
-// setup_worlds_kept outside 0..maxSetupKept.
+// addSetupRetentionViolations rejects a setup_versions_kept outside 1..maxSetupKept, a
+// setup_worlds_kept outside 0..maxSetupKept and a game_builds_kept outside 0..maxGameBuildsKept.
 func addSetupRetentionViolations(val *apierr.Validation, body *patchInstanceRequest) {
 	if v := body.SetupVersionsKept; v != nil && (*v < 1 || *v > maxSetupKept) {
 		val.Add("setup_versions_kept", apierr.FieldOutOfRange, fmt.Sprintf("Use 1 to %d.", maxSetupKept))
 	}
 	if v := body.SetupWorldsKept; v != nil && (*v < 0 || *v > maxSetupKept) {
 		val.Add("setup_worlds_kept", apierr.FieldOutOfRange, fmt.Sprintf("Use 0 to %d.", maxSetupKept))
+	}
+	if v := body.GameBuildsKept; v != nil && (*v < 0 || *v > maxGameBuildsKept) {
+		val.Add("game_builds_kept", apierr.FieldOutOfRange, fmt.Sprintf("Use 0 to %d.", maxGameBuildsKept))
 	}
 }
 

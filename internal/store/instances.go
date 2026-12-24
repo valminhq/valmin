@@ -88,6 +88,9 @@ type Instance struct {
 	SetupVersionsKept int `json:"setup_versions_kept"`
 	// SetupWorldsKept is how many of those, newest first, keep their link to a world backup.
 	SetupWorldsKept int `json:"setup_worlds_kept"`
+	// GameBuildsKept is how many of the game builds the server ran before this one the panel keeps,
+	// each with the setups saved on it last.
+	GameBuildsKept int `json:"game_builds_kept"`
 	// TestOf is the server this instance is an update-test copy of, nil for an ordinary server.
 	TestOf *string `json:"test_of,omitempty"`
 	// TestPassed is whether the test that made this update-test copy ran to the end.
@@ -116,7 +119,7 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
 	backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly, backup_on_restart, remote_backup_enabled,
  remote_keep_cold, remote_keep_hot, remote_keep_snapshots, status_published,
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
-	setup_versions_kept, setup_worlds_kept, test_of,
+	setup_versions_kept, setup_worlds_kept, game_builds_kept, test_of,
 	(test_passed_at IS NOT NULL), test_scheduled, test_failed, COALESCE(test_doubt, ''),
 	container_started_at, created_at, updated_at`
 
@@ -167,6 +170,7 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.SetupBeforeUpdate,
 		&inst.SetupVersionsKept,
 		&inst.SetupWorldsKept,
+		&inst.GameBuildsKept,
 		&testOf,
 		&inst.TestPassed,
 		&inst.TestScheduled,
@@ -602,18 +606,21 @@ func updateInstanceSetupBeforeUpdate(ctx context.Context, ex execer, id, mode st
 	return nil
 }
 
-// SetupRetention is how many automatic setups a server keeps, and how many of those, newest
-// first, keep their link to a world backup.
+// SetupRetention is how many automatic setups a server keeps, how many of those, newest first,
+// keep their link to a world backup, and how many older game builds are kept with their setups on
+// top of both.
 type SetupRetention struct {
 	Versions int
 	Worlds   int
+	Builds   int
 }
 
 // updateInstanceSetupRetention stores r and applies it to the setups the server already has.
 func updateInstanceSetupRetention(ctx context.Context, ex execer, id string, r SetupRetention) error {
 	res, err := ex.ExecContext(ctx,
-		`UPDATE instances SET setup_versions_kept = ?, setup_worlds_kept = ?, updated_at = ? WHERE id = ?`,
-		r.Versions, r.Worlds, Now(), id)
+		`UPDATE instances SET setup_versions_kept = ?, setup_worlds_kept = ?, game_builds_kept = ?, updated_at = ?
+		WHERE id = ?`,
+		r.Versions, r.Worlds, r.Builds, Now(), id)
 	if err != nil {
 		return fmt.Errorf("update setup retention for instance %s: %w", id, err)
 	}
@@ -624,7 +631,7 @@ func updateInstanceSetupRetention(ctx context.Context, ex execer, id string, r S
 	if n == 0 {
 		return ErrInstanceNotFound
 	}
-	return TxPruneAutomaticSetups(ctx, ex, id, r, "")
+	return TxPruneAutomaticSetups(ctx, ex, id, "")
 }
 
 func updateInstanceWatchdog(ctx context.Context, ex execer, id, mode string) error {
@@ -1062,7 +1069,7 @@ func TxCreateCloneInstance(
 			game_branch, game_branch_password, game_backups, auto_stop_minutes, watchdog, join_host,
 			backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly,
 			backup_on_restart, setup_before_update,
-			setup_versions_kept, setup_worlds_kept, test_of, test_scheduled,
+			setup_versions_kept, setup_worlds_kept, game_builds_kept, test_of, test_scheduled,
 			created_at, updated_at
 		)
 		SELECT ?, ?, 'provisioning', ?, ?, server_name, world_name, ?,
@@ -1074,13 +1081,14 @@ func TxCreateCloneInstance(
 			backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly,
 			CASE WHEN ? THEN FALSE ELSE backup_on_restart END,
 			CASE WHEN ? THEN 'off' ELSE setup_before_update END,
-			setup_versions_kept, setup_worlds_kept,
+			setup_versions_kept, setup_worlds_kept, CASE WHEN ? THEN 0 ELSE game_builds_kept END,
 			CASE WHEN ? THEN id END, ?, ?, ?
 		FROM instances WHERE id = ? AND (state = 'stopped' OR (? AND state = 'running'))`,
 		n.ID, n.Name, n.DataDir, n.BasePort, n.Password,
 		n.UpdateTest, n.UpdateTest, n.CrossplayInstanceID,
 		n.CPULimit, nullIfEmpty(n.GameBranchPassword),
 		n.UpdateTest, updateTestAutoStopMinutes,
+		n.UpdateTest,
 		n.UpdateTest,
 		n.UpdateTest,
 		n.UpdateTest,
@@ -1156,11 +1164,14 @@ func (db *DB) SetContainerStartedAt(ctx context.Context, id string, at time.Time
 	return nil
 }
 
-// TxSetInstanceBuildID records the build an instance now runs, inside a caller's transaction so
-// it commits with the job's own state flip. Setups saved on another build stop waiting for a
+// TxSetInstanceBuildID records the build an instance now runs, and the one it leaves, inside a caller's
+// transaction so it commits with the job's own state flip. Setups saved on another build stop waiting for a
 // world backup, since the next one holds a world the new build has played. Provisioning writes the
 // build through TxFinishProvisioning instead.
 func TxSetInstanceBuildID(ctx context.Context, tx *sql.Tx, id, gameBuildID string) error {
+	if err := noteBuildLeft(ctx, tx, id, gameBuildID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE instances SET game_build_id = ?, updated_at = ? WHERE id = ?`,
 		gameBuildID, Now(), id,

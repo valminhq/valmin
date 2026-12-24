@@ -99,6 +99,17 @@
 		void load();
 	});
 
+	/** Reads the cache again, so the confirmation names what goes now, and opens it when anything does. */
+	async function askToPrune() {
+		failure = null;
+		try {
+			inventory = await caches.inventory();
+			confirming = anyPrunable;
+		} catch (err) {
+			failure = err;
+		}
+	}
+
 	async function prune() {
 		failure = null;
 		running = true;
@@ -115,6 +126,27 @@
 		void load();
 	}
 
+	/** Most saved versions the prune confirmation names for one game build. */
+	const namedVersions = 3;
+
+	/** The game builds a prune now deletes, each with the saved versions that lose it. */
+	const lostGames = $derived(
+		(inventory?.items ?? [])
+			.filter((e) => e.kind === 'game_build' && e.prunable)
+			.map((e) => {
+				const named = e.versions
+					.slice(0, namedVersions)
+					.map((v) => `“${v.name}” (${v.server.name})`);
+				const more = e.versions.length - named.length;
+				if (more > 0) named.push(`${more} more`);
+				return {
+					build: e.name,
+					game: gameBuildLabel(e.game_version, e.name),
+					versions: named.join(', ')
+				};
+			})
+	);
+
 	/** An entry as listed: a game build by its version once that is known. */
 	function itemName(e: CacheEntry): string {
 		return e.game_version ? gameBuildLabel(e.game_version, e.name) : e.name;
@@ -125,7 +157,9 @@
 		if (e.in_use) {
 			const users = e.servers.map((s) => s.name);
 			if (e.setups > 0) users.push(e.setups === 1 ? '1 saved setup' : `${e.setups} saved setups`);
-			return `Used by ${users.join(', ')}`;
+			const kept = e.held_for.map((s) => s.name).join(', ');
+			if (users.length === 0) return `Kept as an older game of ${kept}`;
+			return `Used by ${users.join(', ')}${kept ? `, kept as an older game of ${kept}` : ''}`;
 		}
 		if (!e.prunable) {
 			return `Recently used, can go after ${formatInstant(e.prunable_at ?? '')}`;
@@ -138,8 +172,9 @@
 <main class={pageWide}>
 	<PageHeader title="Cache">
 		Mod archives, game builds and saved setup files the panel keeps on disk, and what deleted
-		servers left. Pruning removes what no server and no saved setup uses; it is downloaded again if
-		it is ever needed. What deleted servers left goes only when you delete it.
+		servers left. Pruning removes what nothing keeps. Mods are usually downloaded again when they
+		are needed; an old game version usually cannot be. What deleted servers left goes only when you
+		delete it.
 	</PageHeader>
 
 	<Problem error={failure} />
@@ -155,7 +190,7 @@
 						Pruning now removes unused items, but frees no space: their bytes are shared with items
 						still kept.
 					{:else}
-						Nothing to free: everything cached is in use or was used in the last {graceMinutes} minutes.
+						Nothing to free: everything cached is used, kept, or was used in the last {graceMinutes} minutes.
 					{/if}
 				</Card.Description>
 			</Card.Header>
@@ -189,7 +224,7 @@
 				<Button
 					class="justify-self-start"
 					variant="destructive"
-					onclick={() => (confirming = true)}
+					onclick={askToPrune}
 					disabled={running || !anyPrunable}
 				>
 					<Eraser /> Prune cache
@@ -206,7 +241,8 @@
 			<Card.Header>
 				<Card.Title>Cached items</Card.Title>
 				<Card.Description>
-					A game build is in use while a server runs it; a mod archive while a server has the mod
+					A game build is kept while a server runs it. Each server also keeps the last ones it ran
+					before, as many as its settings say. A mod archive is kept while a server has the mod
 					installed or a saved setup holds that version.
 				</Card.Description>
 			</Card.Header>
@@ -217,7 +253,7 @@
 				</div>
 				{#if rows.length === 0}
 					<EmptyState>
-						{unusedOnly ? 'Every cached item is in use.' : 'The cache is empty.'}
+						{unusedOnly ? 'Every cached item is used or kept.' : 'The cache is empty.'}
 					</EmptyState>
 				{:else}
 					<Table.Root>
@@ -325,10 +361,28 @@
 <DestructiveConfirm
 	bind:open={confirming}
 	title="Prune the cache?"
-	description={`This removes the mod archives, game builds and saved setup files nothing uses, freeing ${formatBytes(reclaimableBytes)}. A mod version its registry no longer lists cannot be downloaded again.`}
+	description={`This removes the mod archives, game builds and saved setup files nothing keeps, freeing ${formatBytes(reclaimableBytes)}. A mod version its registry no longer lists cannot be downloaded again.`}
 	confirmLabel="Prune cache"
 	onconfirm={prune}
-/>
+>
+	{#if lostGames.length > 0}
+		<div class="grid gap-1 text-sm">
+			<p class="font-medium">
+				These game versions go too. Steam offers only the current ones, so an older one cannot be
+				downloaded again:
+			</p>
+			<ul class="grid list-disc gap-1 pl-5">
+				{#each lostGames as lost (lost.build)}
+					<li class="wrap-anywhere">
+						{lost.game}{#if lost.versions}<span class="text-muted-foreground"
+								>, which these saved versions were made on: {lost.versions}</span
+							>{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+</DestructiveConfirm>
 
 {#if removing}
 	<DestructiveConfirm

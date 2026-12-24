@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Backup } from '#lib/api/backups.js';
-import type { AuditEntry, DiscordSettings, PlannedShutdown } from '#lib/api/admin.js';
+import type { AuditEntry, CacheEntry, DiscordSettings, PlannedShutdown } from '#lib/api/admin.js';
 import type { ConfigFile, ConfigRevision } from '#lib/api/configs.js';
 import type { Grant } from '#lib/api/grants.js';
 import type { InboxItem } from '#lib/api/inbox.js';
@@ -169,6 +169,10 @@ const _views = {
 	shutdown: [v.shutdown.full, v.shutdown.zero, {}] satisfies Checked<
 		PlannedShutdown,
 		typeof v.shutdown
+	>,
+	cache_entry: [v.cache_entry.full, v.cache_entry.zero, {}] satisfies Checked<
+		CacheEntry,
+		typeof v.cache_entry
 	>
 } satisfies Record<keyof typeof v, unknown>;
 

@@ -1,10 +1,13 @@
 package control
 
 import (
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -202,5 +205,87 @@ func TestCachePruneSparesWhatChangedWithinTheGracePeriod(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("%s was pruned inside its grace period: %v", path, err)
 		}
+	}
+}
+
+// leaveBuild has inst-a go from build 200, which s1 was saved on, to build 100.
+func leaveBuild(t *testing.T, w *world) {
+	t.Helper()
+	seed(t, w.db, `UPDATE instances SET game_build_id = '200' WHERE id = 'inst-a'`)
+	if err := w.db.InTx(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return store.TxSetInstanceBuildID(ctx, tx, "inst-a", "100")
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCacheKeepsTheBuildsAServerRanBefore asserts a build a server ran before is listed with that server and
+// the version saved on it and survives a prune, and that it goes, still naming that version, once the server
+// keeps no older builds.
+func TestCacheKeepsTheBuildsAServerRanBefore(t *testing.T) {
+	for _, kept := range []bool{true, false} {
+		w := newWorld(t)
+		f := seedCaches(t, w)
+		leaveBuild(t, w)
+		if !kept {
+			seed(t, w.db, `UPDATE instances SET game_builds_kept = 0`)
+		}
+		entries, err := w.c.CachePruner.Inventory(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(entries, func(e CacheEntry) bool { return e.Name == "200" })
+		if i < 0 {
+			t.Fatal("build 200 missing from the inventory")
+		}
+		server := CacheServer{ID: "inst-a", Name: "inst-a"}
+		build := &entries[i]
+		if build.InUse() != kept || build.Prunable == kept || len(build.Servers) != 0 ||
+			slices.Contains(build.HeldFor, server) != kept {
+			t.Errorf("kept %v: build = %+v, want it in use and held for inst-a only when kept", kept, build)
+		}
+		if want := []CacheVersion{{ID: "s1", Name: "s1", Server: server}}; !slices.Equal(build.Versions, want) {
+			t.Errorf("kept %v: versions = %v, want %v", kept, build.Versions, want)
+		}
+		pruneCache(t, w)
+		if got := exists(filepath.Join(f.builds, "200")); got != kept {
+			t.Errorf("build 200 exists = %v after the prune, want %v", got, kept)
+		}
+	}
+}
+
+// TestCachePruneReadsWhatServersKeepAgain asserts a server that starts keeping its older builds while the prune
+// runs does not lose them.
+func TestCachePruneReadsWhatServersKeepAgain(t *testing.T) {
+	w := newWorld(t)
+	f := seedCaches(t, w)
+	leaveBuild(t, w)
+	seed(t, w.db, `UPDATE instances SET game_builds_kept = 0`)
+	// The prune asks for the time once it has read who uses what.
+	now := w.c.CachePruner.Now
+	w.c.CachePruner.Now = func() time.Time {
+		if _, err := w.db.Writer.ExecContext(
+			context.Background(),
+			`UPDATE instances SET game_builds_kept = 1`,
+		); err != nil {
+			t.Error(err)
+		}
+		return now()
+	}
+	pruneCache(t, w)
+	if !exists(filepath.Join(f.builds, "200")) {
+		t.Error("build 200 was pruned although its server keeps it")
+	}
+}
+
+// pruneCache runs a prune and requires it succeeded.
+func pruneCache(t *testing.T, w *world) {
+	t.Helper()
+	job, err := w.c.CachePruner.Submit(t.Context(), &jobs.Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusSucceeded {
+		t.Fatalf("prune job = %s %v, want succeeded", got.Status, deref(got.Error))
 	}
 }

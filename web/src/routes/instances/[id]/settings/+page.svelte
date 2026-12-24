@@ -14,6 +14,7 @@
 		AUTO_STOP_MIN,
 		GAME_BACKUPS_MAX,
 		GAME_BACKUPS_MIN,
+		GAME_BUILDS_KEPT_MAX,
 		instances,
 		SETUP_KEPT_MAX,
 		SETUP_KEPT_MIN,
@@ -101,6 +102,7 @@
 		setup_packages: [actions.setupsManage],
 		setup_versions_kept: [actions.setupsManage],
 		setup_worlds_kept: [actions.setupsManage],
+		game_builds_kept: [actions.setupsManage],
 		auto_stop_minutes: [actions.settings, actions.stop],
 		game_branch: [actions.gameUpdate]
 	};
@@ -736,6 +738,28 @@
 						{@render more(
 							'The oldest automatic versions go first; lowering a number removes them when you save.',
 							'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself are never removed.'
+						)}
+						<Field
+							id="game-builds-kept"
+							label="Older game versions to keep"
+							error={problem('game_builds_kept')}
+						>
+							{#snippet children(field)}
+								<Input
+									id="game-builds-kept"
+									class="w-24"
+									type="number"
+									min="0"
+									max={GAME_BUILDS_KEPT_MAX}
+									step="1"
+									bind:value={form.gameBuilds}
+									{...field}
+								/>
+							{/snippet}
+						</Field>
+						{@render more(
+							'The game versions this server ran before the one it runs now, about 2 GB each. With 0, an old game can be lost for good.',
+							'Servers share a game version, so it takes its space once. The last version saved on each one stays, and the last one with a world backup keeps it, on top of the two numbers above. More than this many stay on disk until someone prunes the cache.'
 						)}
 					</SettingsSection>
 				{/if}

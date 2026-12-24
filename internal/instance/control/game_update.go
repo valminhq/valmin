@@ -143,6 +143,7 @@ func (r *gameUpdateRun) takeArchive(ctx context.Context, jh *jobs.Handle) error 
 	defer func() { _ = os.RemoveAll(scratch) }()
 	setup := &automaticSetup{
 		name: r.setupName, createdBy: r.requestedBy, staging: scratch, before: "update", world: world.row,
+		prunesLater: true,
 	}
 	if save := r.g.Setups.saveVersion(ctx, jh, r.inst, setup); save != nil {
 		if err := r.g.DB.InTx(ctx, save); err != nil {
@@ -538,10 +539,14 @@ func finishUpdateTo(instanceID string, to instance.State) func(context.Context, 
 
 // finishGameUpdate records the build the instance now runs alongside its return to `stopped`,
 // in one transaction: a row saying it runs a build it does not is what every later update
-// check would then read.
+// check would then read. It then applies the setup retention, which keeps the setups of the build
+// it left.
 func finishGameUpdate(instanceID, buildID string) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if err := store.TxSetInstanceBuildID(ctx, tx, instanceID, buildID); err != nil {
+			return fmt.Errorf("finish game update for instance %s: %w", instanceID, err)
+		}
+		if err := store.TxPruneAutomaticSetups(ctx, tx, instanceID, ""); err != nil {
 			return fmt.Errorf("finish game update for instance %s: %w", instanceID, err)
 		}
 		ok, err := instance.SetStateTx(ctx, tx, instanceID, instance.StateUpdating, instance.StateStopped)

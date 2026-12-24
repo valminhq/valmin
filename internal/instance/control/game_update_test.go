@@ -280,6 +280,34 @@ func TestAGameUpdateSavesTheSetupItIsAskedFor(t *testing.T) {
 	}
 }
 
+// TestAGameUpdateKeepsTheWorldOfTheGameItReplaces asserts the setup saved with a game update keeps its world
+// backup while the server keeps the game it left, even when automatic setups keep none, and lets it go when
+// the server keeps no older game.
+func TestAGameUpdateKeepsTheWorldOfTheGameItReplaces(t *testing.T) {
+	for builds, kept := range map[int]bool{1: true, 0: false} {
+		w := newWorld(t)
+		seedUpdatable(t, w)
+		seedWorldFiles(t, w)
+		seed(t, w.db, `UPDATE instances SET setup_worlds_kept = 0, game_builds_kept = ?`, builds)
+		inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, err := w.c.GameUpdater.Submit(t.Context(), &GameUpdateSubmission{
+			Instance: inst, Confirmed: true, BuildID: newBuild, SetupName: "Before both",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusSucceeded {
+			t.Fatalf("update = %s: %v", got.Status, deref(got.Error))
+		}
+		if setup := onlySetup(t, w); (setup.BackupID != "") != kept {
+			t.Errorf("%d older games kept: the setup links backup %q, want one: %v", builds, setup.BackupID, kept)
+		}
+	}
+}
+
 // TestAGameUpdateRecordsItsBackupAtOnce asserts the world backup of an update is in the list and
 // linked to a waiting setup while the update still runs, and that a second archive of the same
 // world is gone from the disk by then.

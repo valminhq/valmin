@@ -223,8 +223,9 @@ func TestSavedSetupConfigsAndAutomaticRetention(t *testing.T) {
 	if err != nil || !referenced[digest] {
 		t.Fatalf("ReferencedSetupArtifacts = %v, %v, want the config digest", referenced, err)
 	}
+	exec(t, db.Writer, `UPDATE instances SET setup_versions_kept = 1, setup_worlds_kept = 1`)
 	if err := db.inTx(t.Context(), "prune", func(tx *sql.Tx) error {
-		return TxPruneAutomaticSetups(t.Context(), tx, "server-a", SetupRetention{Versions: 1, Worlds: 1}, "auto-1")
+		return TxPruneAutomaticSetups(t.Context(), tx, "server-a", "auto-1")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -274,9 +275,9 @@ func TestPruneReleasesWorldBackupsPastTheWorldsKept(t *testing.T) {
 				t.Fatalf("SaveSetup(%s): %v", id, err)
 			}
 		}
+		exec(t, db.Writer, `UPDATE instances SET setup_worlds_kept = ?`, tc.worlds)
 		if err := db.inTx(t.Context(), "prune", func(tx *sql.Tx) error {
-			return TxPruneAutomaticSetups(t.Context(), tx, "server-a",
-				SetupRetention{Versions: 10, Worlds: tc.worlds}, "auto-1")
+			return TxPruneAutomaticSetups(t.Context(), tx, "server-a", "auto-1")
 		}); err != nil {
 			t.Fatal(err)
 		}

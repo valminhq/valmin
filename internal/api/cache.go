@@ -44,19 +44,30 @@ type cacheSummaryView struct {
 
 // cacheEntryView is one cache entry. Registry is set for mod archives and their partial
 // downloads; prunable_at is null while a server or saved setup uses the entry, and prunable
-// reports that a prune now removes it. GameVersion is the version of a game build the panel has read.
+// reports that a prune now removes it. For a game build, GameVersion is its version once the panel has
+// read it, HeldFor the servers it is kept for as one they ran before, and Versions the saved setups made
+// on it, newest first, whether or not anything keeps it.
 type cacheEntryView struct {
-	Kind             string            `json:"kind"`
-	Name             string            `json:"name"`
-	Registry         *string           `json:"registry"`
-	SizeBytes        int64             `json:"size_bytes"`
-	ReclaimableBytes int64             `json:"reclaimable_bytes"`
-	InUse            bool              `json:"in_use"`
-	Prunable         bool              `json:"prunable"`
-	Servers          []cacheServerView `json:"servers"`
-	Setups           int               `json:"setups"`
-	PrunableAt       *time.Time        `json:"prunable_at"`
-	GameVersion      *string           `json:"game_version"`
+	Kind             string             `json:"kind"`
+	Name             string             `json:"name"`
+	Registry         *string            `json:"registry"`
+	SizeBytes        int64              `json:"size_bytes"`
+	ReclaimableBytes int64              `json:"reclaimable_bytes"`
+	InUse            bool               `json:"in_use"`
+	Prunable         bool               `json:"prunable"`
+	Servers          []cacheServerView  `json:"servers"`
+	Setups           int                `json:"setups"`
+	PrunableAt       *time.Time         `json:"prunable_at"`
+	GameVersion      *string            `json:"game_version"`
+	HeldFor          []cacheServerView  `json:"held_for"`
+	Versions         []cacheVersionView `json:"versions"`
+}
+
+// cacheVersionView names a saved setup and the server it was saved from.
+type cacheVersionView struct {
+	ID     string          `json:"id"`
+	Name   string          `json:"name"`
+	Server cacheServerView `json:"server"`
 }
 
 // cacheServerView names a server using an entry.
@@ -105,7 +116,8 @@ func toCacheInventoryView(entries []control.CacheEntry) cacheInventoryView {
 		item := cacheEntryView{
 			Kind: string(e.Kind), Name: e.Name, SizeBytes: e.SizeBytes,
 			ReclaimableBytes: e.ReclaimableBytes, InUse: e.InUse(), Prunable: e.Prunable, Setups: e.Setups,
-			Servers: make([]cacheServerView, 0, len(e.Servers)), GameVersion: optional(e.GameVersion),
+			Servers: toCacheServerViews(e.Servers), GameVersion: optional(e.GameVersion),
+			HeldFor: toCacheServerViews(e.HeldFor), Versions: make([]cacheVersionView, 0, len(e.Versions)),
 		}
 		if e.Registry != "" {
 			item.Registry = &e.Registry
@@ -114,8 +126,10 @@ func toCacheInventoryView(entries []control.CacheEntry) cacheInventoryView {
 			at := e.PrunableAt.UTC()
 			item.PrunableAt = &at
 		}
-		for _, s := range e.Servers {
-			item.Servers = append(item.Servers, cacheServerView{ID: s.ID, Name: s.Name})
+		for _, v := range e.Versions {
+			item.Versions = append(item.Versions, cacheVersionView{
+				ID: v.ID, Name: v.Name, Server: cacheServerView{ID: v.Server.ID, Name: v.Server.Name},
+			})
 		}
 		items = append(items, item)
 		if t := totals[e.Kind]; t != nil {
@@ -126,6 +140,15 @@ func toCacheInventoryView(entries []control.CacheEntry) cacheInventoryView {
 	}
 	view.Page = NewPage(items, nil)
 	return view
+}
+
+// toCacheServerViews renders servers, never as null.
+func toCacheServerViews(servers []control.CacheServer) []cacheServerView {
+	views := make([]cacheServerView, 0, len(servers))
+	for _, s := range servers {
+		views = append(views, cacheServerView{ID: s.ID, Name: s.Name})
+	}
+	return views
 }
 
 // prune submits a cache prune. It is refused with job_in_progress while any job or sequence

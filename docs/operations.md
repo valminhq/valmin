@@ -325,10 +325,12 @@ newest setup for every mod whose files are unchanged since, as long as that copy
 
 Each server keeps its newest ten automatic setups, from restores and changes together, and the
 newest three of those that link a world snapshot keep it. Both numbers are set under **Before
-mod changes** (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). Lowering one
-applies when saved. Delete an automatic setup like any other setup. A pruned automatic setup, or
-one past the world count, releases its snapshot to normal retention. If the current setup cannot
-be saved, for example because an installed mod's files are missing, the restore or change goes
+mod changes** (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). On top of
+them, on each older game version the server keeps, the last setup stays, and the last one with a
+world snapshot keeps it (see [Older game versions](#older-game-versions)). Lowering one applies
+when saved. Delete an automatic setup like any other setup. A pruned automatic setup, or one
+past the world count, releases its snapshot to normal retention. If the current setup cannot be
+saved, for example because an installed mod's files are missing, the restore or change goes
 ahead and its job log says so.
 
 Every backup records the managed mods its world was last played with: each mod's name, version
@@ -827,9 +829,10 @@ and how much a prune would free, then select **Prune cache**.
 A prune removes:
 
 - a mod archive no server has installed and no saved setup holds, light or not, in any version;
-- a game build no server runs, has recorded, or was installing when an update was
-  interrupted. A build that only saved setups name is removed, since restoring a setup never
-  reinstalls a build;
+- a game build no server runs, has recorded, was installing when an update was interrupted, or keeps
+  as one of its [older game versions](#older-game-versions). A build that only saved setups name is
+  removed. The confirmation names every game build that goes, with up to three of the setups saved on
+  it;
 - a saved setup file no saved setup holds any more, such as one left by a deleted setup;
 - an unfinished download.
 
@@ -845,11 +848,32 @@ removing one of the two frees nothing while the other remains; **Cache** counts 
 bytes once. On btrfs or XFS, a server's game files share blocks with the build they were
 copied from, so freeing a build can free less than its listed size.
 
-A pruned item is downloaded again when it is needed, which costs bandwidth and, for a game
-build, a few minutes. An old game build may be gone for good: Steam serves only the current build
-of each branch, so a build no branch points to any more cannot be downloaded again. A mod version its registry no longer lists cannot be downloaded again
-once its archive is gone: save a setup that keeps package files for any server you may need
-to rebuild offline.
+A pruned mod is downloaded again when it is needed. An old game build usually cannot be: Steam
+serves only the current build of each branch, so a build no branch points to any more is gone
+for good. A mod version its registry no longer lists cannot be downloaded again once its archive
+is gone: save a setup that keeps package files for any server you may need to rebuild offline.
+
+### Older game versions
+
+After a game update, the server's previous game build stays in the cache, because Steam rarely
+offers it again. Each server keeps the last two builds it ran before the one it runs now, in the
+order it ran them and not by their numbers. Set **Older game versions to keep** under **Mod
+history** on the server's **Settings** page (`game_builds_kept`, 0 to 10) to change that; it
+needs the right to manage setups.
+
+On each of those builds, the last setup stays, and the last one with a world snapshot keeps it,
+even when the counts for automatic setups would remove them. Valmin does not put an older game
+back yet: the files are kept so that they are not lost.
+
+A build takes about 2 GB, once for all servers that keep it. Builds beyond that number stay on
+disk until someone prunes the cache, so lower the number and prune to free space. With 0, a
+server keeps no older build, and a copy made to test an update never does. When you delete a
+server, its older builds are no longer kept for it.
+
+When you upgrade from a release without this setting, Valmin finds the builds a server ran
+before in its setups, its backups and its past game updates. It cannot know every one: a release
+up to v1.12 did not record the build with a backup. Before the first prune after such an
+upgrade, read which game builds the confirmation names.
 
 ### Delete what a deleted server left
 
@@ -921,10 +945,10 @@ What each mode keeps:
 | Local world backups                                             | no    | yes  |
 | Package files of saved setups                                   | no    | yes  |
 
-Neither mode includes the game logs, the downloaded caches the servers do not use, or
-Caddy's certificates. The new host gets new certificates, and with `--local` every device
-has to trust its new local CA. Neither mode includes `deploy/.env` either: the installer
-writes a new one from its options.
+Neither mode includes the game logs, the downloaded caches the servers do not use, the
+[older game versions](#older-game-versions) a server keeps, or Caddy's certificates. The new
+host gets new certificates, and with `--local` every device has to trust its new local CA.
+Neither mode includes `deploy/.env` either: the installer writes a new one from its options.
 
 A light export is usually tens of megabytes. Restoring it needs Steam and the mod
 registries, and has these limits:

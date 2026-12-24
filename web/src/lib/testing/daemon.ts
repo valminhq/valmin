@@ -114,6 +114,7 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
 		setup_before_update: 'full',
 		setup_versions_kept: 10,
 		setup_worlds_kept: 3,
+		game_builds_kept: 2,
 		remote_backup_enabled: false,
 		remote_keep_cold: 10,
 		remote_keep_hot: 5,

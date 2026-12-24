@@ -1117,10 +1117,12 @@ Undo never changes the game. After an update of both the game and the mods, it p
 back on the new game build, and old mods may not work there.
 
 Each server keeps its newest ten automatic setups, counting those a setup restore saves. The
-newest three that link a world backup keep it. A kept backup stays outside the backup retention
-counts until its setup is removed or lets it go, and **Backups** marks it **Kept with a version**,
-which opens the setup in Mod history. Saving the setup adds the time it takes to read every installed mod file
-to each change. Mods unchanged since the newest setup reuse the copy that setup kept.
+newest three that link a world backup keep it. The last ones saved on each [older game
+version](operations.md#older-game-versions) the server keeps stay on top of both. A kept backup
+stays outside the backup retention counts until its setup is removed or lets it go, and
+**Backups** marks it **Kept with a version**, which opens the setup in Mod history. Saving the
+setup adds the time it takes to read every installed mod file to each change. Mods unchanged
+since the newest setup reuse the copy that setup kept.
 
 Under **Mod history** on the **Settings** page, an administrator can:
 
@@ -1130,7 +1132,9 @@ Under **Mod history** on the **Settings** page, an administrator can:
   either way);
 - set **Automatic setups to keep** (1 to 100) and **Of those, with their world backup** (0 to
   100). Lowering a number removes the oldest automatic setups, or lets their backups go, when
-  you save. Setups saved by hand are never removed.
+  you save, except those of the older game versions below. Setups saved by hand are never removed;
+- set **Older game versions to keep** (0 to 10): how many of the game versions the server ran before
+  stay on disk (see [Older game versions](operations.md#older-game-versions)).
 
 A copy made by **Test an update on a copy** never saves one.
 

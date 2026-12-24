@@ -402,33 +402,26 @@ func (db *DB) setupConfigs(ctx context.Context, id string) ([]SetupConfigRef, er
 	return configs, nil
 }
 
-// TxPruneAutomaticSetups deletes an instance's automatic setups beyond its newest keep.Versions
-// and releases the world backup of each linked one beyond the newest keep.Worlds, back to normal
-// retention, sparing the setup with ID spare. Their blobs stay until the blob store's GC finds
-// them unreferenced.
-func TxPruneAutomaticSetups(
-	ctx context.Context,
-	ex execer,
-	instanceID string,
-	keep SetupRetention,
-	spare string,
-) error {
-	if keep.Versions < 1 || keep.Worlds < 0 {
-		return fmt.Errorf("prune automatic setups of %s: invalid retention %+v", instanceID, keep)
-	}
+// TxPruneAutomaticSetups deletes an instance's automatic setups beyond the newest its row says to keep
+// and releases the world backup of each linked one beyond the newest it says to keep linked, back to normal
+// retention. It spares the setup with ID spare and those kept with an older game build. Their blobs stay
+// until the blob store's GC finds them unreferenced.
+func TxPruneAutomaticSetups(ctx context.Context, ex execer, instanceID, spare string) error {
 	if _, err := ex.ExecContext(ctx, `
 		DELETE FROM saved_setups WHERE instance_id = ? AND automatic AND id <> ? AND id NOT IN (
 			SELECT id FROM saved_setups WHERE instance_id = ? AND automatic
-			ORDER BY created_at DESC, id DESC LIMIT ?)`,
-		instanceID, spare, instanceID, keep.Versions); err != nil {
+			ORDER BY created_at DESC, id DESC LIMIT (SELECT setup_versions_kept FROM instances WHERE id = ?)
+		) AND id NOT IN (`+heldSetups+`)`,
+		instanceID, spare, instanceID, instanceID); err != nil {
 		return fmt.Errorf("prune automatic setups of %s: %w", instanceID, err)
 	}
 	if _, err := ex.ExecContext(ctx, `
 		UPDATE saved_setups SET backup_id = NULL
 		WHERE instance_id = ? AND automatic AND backup_id IS NOT NULL AND id <> ? AND id NOT IN (
 			SELECT id FROM saved_setups WHERE instance_id = ? AND automatic AND backup_id IS NOT NULL
-			ORDER BY created_at DESC, id DESC LIMIT ?)`,
-		instanceID, spare, instanceID, keep.Worlds); err != nil {
+			ORDER BY created_at DESC, id DESC LIMIT (SELECT setup_worlds_kept FROM instances WHERE id = ?)
+		) AND id NOT IN (`+heldSetups+`)`,
+		instanceID, spare, instanceID, instanceID); err != nil {
 		return fmt.Errorf("release world backups of automatic setups of %s: %w", instanceID, err)
 	}
 	return nil

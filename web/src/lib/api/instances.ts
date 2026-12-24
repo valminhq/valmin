@@ -183,6 +183,8 @@ export interface Instance {
 	setup_versions_kept: number;
 	/** How many of those, newest first, keep their world backup. */
 	setup_worlds_kept: number;
+	/** How many game builds the server ran before this one stay, with the versions saved on them last. */
+	game_builds_kept: number;
 	remote_backup_enabled: boolean;
 	remote_keep_cold: number;
 	remote_keep_hot: number;
@@ -371,6 +373,8 @@ export interface PatchInstance {
 	setup_versions_kept?: number;
 	/** 0 to `SETUP_KEPT_MAX`; needs the right to manage saved setups. */
 	setup_worlds_kept?: number;
+	/** 0 to `GAME_BUILDS_KEPT_MAX`; needs the right to manage saved setups. */
+	game_builds_kept?: number;
 	/** The branch the next game update installs. Sent with the password for a password branch;
 	 * a branch sent without one clears the stored password. */
 	game_branch?: string;
@@ -391,6 +395,8 @@ export type SetupBeforeUpdate = 'full' | 'light' | 'off';
 /** The range of automatic setups a server may keep. */
 export const SETUP_KEPT_MIN = 1;
 export const SETUP_KEPT_MAX = 100;
+/** The most older game versions a server may keep. */
+export const GAME_BUILDS_KEPT_MAX = 10;
 
 /** The range of idle minutes auto-stop accepts when it is on. */
 export const AUTO_STOP_MIN = 5;

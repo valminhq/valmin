@@ -181,6 +181,57 @@
         "mods_match_current": null
       }
     },
+    "cache_entry": {
+      "full": {
+        "kind": "x",
+        "name": "x",
+        "registry": "x",
+        "size_bytes": 1,
+        "reclaimable_bytes": 1,
+        "in_use": true,
+        "prunable": true,
+        "servers": [
+          {
+            "id": "x",
+            "name": "x"
+          }
+        ],
+        "setups": 1,
+        "prunable_at": "0001-01-01T00:00:00Z",
+        "game_version": "x",
+        "held_for": [
+          {
+            "id": "x",
+            "name": "x"
+          }
+        ],
+        "versions": [
+          {
+            "id": "x",
+            "name": "x",
+            "server": {
+              "id": "x",
+              "name": "x"
+            }
+          }
+        ]
+      },
+      "zero": {
+        "kind": "",
+        "name": "",
+        "registry": null,
+        "size_bytes": 0,
+        "reclaimable_bytes": 0,
+        "in_use": false,
+        "prunable": false,
+        "servers": [],
+        "setups": 0,
+        "prunable_at": null,
+        "game_version": null,
+        "held_for": [],
+        "versions": []
+      }
+    },
     "capabilities": {
       "full": {
         "command_channel": "x",
@@ -565,6 +616,7 @@
         "setup_before_update": "x",
         "setup_versions_kept": 1,
         "setup_worlds_kept": 1,
+        "game_builds_kept": 1,
         "test_of": "x",
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
@@ -610,6 +662,7 @@
         "setup_before_update": "",
         "setup_versions_kept": 0,
         "setup_worlds_kept": 0,
+        "game_builds_kept": 0,
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": null,

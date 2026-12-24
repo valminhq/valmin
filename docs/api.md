@@ -1270,7 +1270,8 @@ a restore's, named `Before rolling back`, or a mod change's, named
 took first, when it took one: a restore that changes mods, an update, and an install that backs
 up the world first take one, while a plain install or a removal does not. The installs that
 create a server save none. Each server keeps its newest `setup_versions_kept` automatic setups, and the newest
-`setup_worlds_kept` of those that link a backup keep it. If that capture fails, the job goes
+`setup_worlds_kept` of those that link a backup keep it; those of the older game builds it keeps
+(`game_builds_kept`) stay on top of both. If that capture fails, the job goes
 ahead and its log says so. A `light`
 setup restores the packages it does not keep from the download cache or their registry; its
 preview lists, in `problems`, each such package that is not cached and that no enabled
@@ -1423,8 +1424,10 @@ takes its backup. It needs `setups.manage`, takes effect immediately without set
 `setup_versions_kept` (1 to 100, default 10) is how many automatic setups the server keeps, and
 `setup_worlds_kept` (0 to 100, default 3) how many of those, newest first, keep the world backup
 they link. Lowering either removes the oldest automatic setups, or releases their backups to
-normal retention, in the same request. Both need `setups.manage`, take effect without setting
-`restart_required`, and a value out of range returns `422`.
+normal retention, in the same request. `game_builds_kept` (0 to 10, default 2) is how many of the game
+builds the server ran before this one a cache prune spares. On each of them the newest setup, and the
+newest that links a backup, are kept beyond the other two counts. All three need `setups.manage`, take
+effect without setting `restart_required`, and a value out of range returns `422`.
 
 `join_host` is the host name or IP address players connect to, without a port: an IP address,
 or a DNS name of letters, digits and hyphens. Anything else, including a port, returns `422`.
@@ -1545,7 +1548,7 @@ is marked as pending a restart.
 | `auto_stop_minutes`                                                                     | `instance.settings` and `instance.stop` |
 | `watchdog` set to `off` or `alert`                                                      | `instance.settings`                     |
 | `watchdog` set to `restart`                                                             | `instance.settings` and `instance.restart` |
-| `setup_before_update`, `setup_versions_kept`, `setup_worlds_kept`                       | `setups.manage`                         |
+| `setup_before_update`, `setup_versions_kept`, `setup_worlds_kept`, `game_builds_kept`   | `setups.manage`                         |
 | `game_branch`, `game_branch_password`                                                   | `instance.update`                       |
 | `mem_limit_mb`, `cpu_limit`                                                             | `instance.limits`                       |
 | `extra_args`                                                                            | `instance.extra_args`                   |
@@ -2260,8 +2263,10 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   `partial_download`), `name`, `registry` (set for mod archives and their partial
   downloads), `size_bytes`, `reclaimable_bytes`, `in_use`, `prunable` (a prune now
   removes it), `servers` (`id` and `name` of the servers using it), `setups` (the saved
-  setups holding it), `prunable_at` (`null` while in use) and `game_version` (the version
-  of a game build, `null` for other kinds and when unknown). `reclaimable_bytes` is what
+  setups holding it), `prunable_at` (`null` while in use), `game_version` (the version
+  of a game build, `null` for other kinds and when unknown), `held_for` (the servers a game build is
+  kept for as one they ran before) and `versions` (the setups saved on a game build, newest first, each
+  with `id`, `name` and `server`; naming a build does not keep it). `reclaimable_bytes` is what
   a prune now would free: `0` for an entry in use or inside its grace period, and for a
   file whose bytes another name still links, so a mod archive and the saved setup file
   sharing its bytes count once.
@@ -2286,7 +2291,9 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
       "servers": [],
       "setups": 0,
       "prunable_at": "2026-11-24T10:00:00Z",
-      "game_version": null
+      "game_version": null,
+      "held_for": [],
+      "versions": []
     }
   ],
   "next_cursor": null,

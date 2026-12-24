@@ -573,7 +573,7 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	exec(t, db.Writer,
 		`UPDATE instances SET state = 'running', public = TRUE, crossplay = TRUE,
 			backup_on_restart = TRUE, watchdog = 'restart', setup_before_update = 'light',
-			backup_keep_daily = 3, backup_keep_weekly = 9 WHERE id = ?`,
+			backup_keep_daily = 3, backup_keep_weekly = 9, game_builds_kept = 5 WHERE id = ?`,
 		sourceID)
 
 	clone := func(n *NewInstance) error {
@@ -622,6 +622,9 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 		t.Errorf("a test copy has backup_on_restart %v, watchdog %q and setup_before_update %q, "+
 			"want off for all: it is thrown away", got.BackupOnRestart, got.Watchdog, got.SetupBeforeUpdate)
 	}
+	if got.GameBuildsKept != 0 {
+		t.Errorf("a test copy keeps %d older game builds, want none", got.GameBuildsKept)
+	}
 
 	exec(t, db.Writer, `UPDATE instances SET state = 'stopped' WHERE id = ?`, sourceID)
 	if err := clone(ordinary); err != nil {
@@ -634,6 +637,9 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	if !kept.BackupOnRestart || kept.Watchdog != "restart" || kept.SetupBeforeUpdate != "light" {
 		t.Errorf("an ordinary clone has backup_on_restart %v, watchdog %q and setup_before_update %q, "+
 			"want the source's (true, restart, light)", kept.BackupOnRestart, kept.Watchdog, kept.SetupBeforeUpdate)
+	}
+	if kept.GameBuildsKept != 5 {
+		t.Errorf("an ordinary clone keeps %d older game builds, want the source's 5", kept.GameBuildsKept)
 	}
 }
 

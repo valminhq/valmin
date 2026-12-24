@@ -39,6 +39,13 @@ type CacheServer struct {
 	Name string
 }
 
+// CacheVersion names a saved setup and the server it was saved from.
+type CacheVersion struct {
+	ID     string
+	Name   string
+	Server CacheServer
+}
+
 // CacheEntry is one item of the panel's caches and who still uses it. An entry nothing uses
 // may be pruned from PrunableAt on, which is zero while it is in use; Prunable reports that a
 // prune now removes it, and ReclaimableBytes what that frees.
@@ -54,6 +61,10 @@ type CacheEntry struct {
 	Prunable         bool
 	// GameVersion is the version a game build states, empty when it is not known.
 	GameVersion string
+	// HeldFor are the servers a game build is kept for as one they ran before.
+	HeldFor []CacheServer
+	// Versions are the saved setups made on a game build, newest first. Naming it does not keep it.
+	Versions []CacheVersion
 
 	usage fsutil.Usage
 	// lastUsed is when the entry was last written or handed out.
@@ -62,8 +73,8 @@ type CacheEntry struct {
 	tree bool
 }
 
-// InUse reports whether a server or a saved setup still names the entry.
-func (e *CacheEntry) InUse() bool { return len(e.Servers) > 0 || e.Setups > 0 }
+// InUse reports whether a server or a saved setup still keeps the entry.
+func (e *CacheEntry) InUse() bool { return len(e.Servers) > 0 || len(e.HeldFor) > 0 || e.Setups > 0 }
 
 // CachePruner lists the mod archive, game build and setup blob caches against what servers and
 // saved setups use, and removes what nothing uses.
@@ -130,10 +141,14 @@ type cacheUse struct {
 	blobs    map[string]int
 	names    map[string]string
 	versions map[string]store.GameBuild
+	// held is the servers each older game build is kept for, and savedOn the setups made on each.
+	held    map[string][]string
+	savedOn map[string][]store.SetupName
 }
 
 // readUse reads what every server and saved setup uses. A server's build is the one its files
-// carry, the one its row records, and the one an interrupted update was installing.
+// carry, the one its row records, and the one an interrupted update was installing; the ones it ran
+// before are kept for it as many as it asks for.
 func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 	instances, err := p.DB.ListInstances(ctx, nil)
 	if err != nil {
@@ -151,9 +166,18 @@ func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 	if err != nil {
 		return nil, err
 	}
+	held, err := p.DB.HeldGameBuilds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	savedOn, err := p.DB.SetupsByGameBuild(ctx)
+	if err != nil {
+		return nil, err
+	}
 	u := &cacheUse{
 		archives: make(map[string]*store.ArchiveUse, len(archives)), blobs: blobs,
 		builds: map[string][]string{}, names: map[string]string{}, versions: versions,
+		held: held, savedOn: savedOn,
 	}
 	for a, use := range archives {
 		u.archives[archiveKey(a.Source, a.FullName+"-"+a.Version)] = use
@@ -180,11 +204,25 @@ func (p *CachePruner) readUse(ctx context.Context) (*cacheUse, error) {
 func (u *cacheUse) servers(ids []string) []CacheServer {
 	out := make([]CacheServer, 0, len(ids))
 	for _, id := range ids {
-		name, ok := u.names[id]
-		if !ok {
-			name = id
-		}
-		out = append(out, CacheServer{ID: id, Name: name})
+		out = append(out, u.server(id))
+	}
+	return out
+}
+
+// server names the server id, by its id when it is not known.
+func (u *cacheUse) server(id string) CacheServer {
+	name, ok := u.names[id]
+	if !ok {
+		name = id
+	}
+	return CacheServer{ID: id, Name: name}
+}
+
+// versionsOn names the saved setups made on the game build id.
+func (u *cacheUse) versionsOn(id string) []CacheVersion {
+	out := make([]CacheVersion, 0, len(u.savedOn[id]))
+	for _, s := range u.savedOn[id] {
+		out = append(out, CacheVersion{ID: s.ID, Name: s.Name, Server: u.server(s.InstanceID)})
 	}
 	return out
 }
@@ -266,6 +304,7 @@ func (u *cacheUse) buildEntry(b *instance.BuildEntry) CacheEntry {
 		e.Kind = CachePartialDownload
 	} else {
 		e.Servers = u.servers(u.builds[b.BuildID])
+		e.HeldFor, e.Versions = u.servers(u.held[b.BuildID]), u.versionsOn(b.BuildID)
 		e.GameVersion = u.versions[b.BuildID].GameVersion
 	}
 	return e
@@ -372,8 +411,24 @@ func (p *CachePruner) Run(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 	}
 	jh.Progress(ctx, 50, tally.String())
 
+	if err := p.pruneBuilds(ctx, jh, cutoff, &tally); err != nil {
+		return tally.failed(jh, err)
+	}
+	jh.Progress(ctx, 100, tally.String())
+	return jobs.Outcome{Status: jobs.StatusSucceeded}
+}
+
+// pruneBuilds removes the game builds nothing keeps that were last used at cutoff or before, and
+// leftover downloads. It reads what every server keeps itself, since that can change without the server's
+// lock.
+func (p *CachePruner) pruneBuilds(ctx context.Context, jh *jobs.Handle, cutoff time.Time, tally *pruneTally) error {
+	use, err := p.readUse(ctx)
+	if err != nil {
+		return err
+	}
 	builds, err := p.Builds.Prune(ctx, instance.CacheDir(p.DataRoot), func(b instance.BuildEntry) bool {
-		return prunable(!b.Partial && len(use.builds[b.BuildID]) > 0, b.Modified)
+		used := len(use.builds[b.BuildID]) > 0 || len(use.held[b.BuildID]) > 0
+		return !used && !b.Modified.After(cutoff)
 	})
 	if errors.Is(err, instance.ErrBuildCacheBusy) {
 		jh.Log("game builds skipped: a download is in progress")
@@ -382,11 +437,7 @@ func (p *CachePruner) Run(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 	for _, b := range builds {
 		tally.add(CacheGameBuild, b.Partial, b.SizeBytes)
 	}
-	if err != nil {
-		return tally.failed(jh, err)
-	}
-	jh.Progress(ctx, 100, tally.String())
-	return jobs.Outcome{Status: jobs.StatusSucceeded}
+	return err
 }
 
 // pruneTally counts what a prune removed and the space it freed.

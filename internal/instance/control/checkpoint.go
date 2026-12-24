@@ -153,6 +153,9 @@ type automaticSetup struct {
 	linked bool
 	// spare is an automatic setup pruning keeps whatever its age: the one being restored.
 	spare string
+	// prunesLater reports that the caller applies the server's setup retention itself, once it is known which
+	// build the server ends on.
+	prunesLater bool
 	// staging is a scratch directory for the capture.
 	staging string
 	// before names what is about to happen, for the job log: "restore", "update" or "change".
@@ -175,8 +178,8 @@ func (a *automaticSetup) warn(ctx context.Context, jh *jobs.Handle, inst *store.
 }
 
 // saveAutomatic retains current's package and config files as the automatic setup a describes,
-// and returns the finish step that publishes it and applies inst's setup retention, sparing
-// a.spare. It returns nil when the capture fails, which is logged on jh, or when inst's newest
+// and returns the finish step that publishes it and, unless a.prunesLater, applies inst's setup
+// retention, sparing a.spare. It returns nil when the capture fails, which is logged on jh, or when inst's newest
 // setup already holds the same setup and world.
 func (s *SetupJobs) saveAutomatic(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, current *SetupSnapshot, a *automaticSetup,
@@ -196,8 +199,10 @@ func (s *SetupJobs) saveAutomatic(
 		if err := store.TxSaveSetup(ctx, tx, row, refs); err != nil {
 			return err
 		}
-		keep := store.SetupRetention{Versions: inst.SetupVersionsKept, Worlds: inst.SetupWorldsKept}
-		return store.TxPruneAutomaticSetups(ctx, tx, inst.ID, keep, a.spare)
+		if a.prunesLater {
+			return nil
+		}
+		return store.TxPruneAutomaticSetups(ctx, tx, inst.ID, a.spare)
 	}
 }
 
