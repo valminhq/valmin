@@ -649,7 +649,7 @@ cookies, and the CSRF header. For example:
 
 `name` is the panel label; `server_name` is the game's server name. The password
 must have at least five characters and must not occur inside the server or world
-name. Use `/game/options` for the launch vocabulary and limits of this build.
+name. `world_name` becomes a file name: one with `/` or `\` in it answers `422`. Use `/game/options` for the launch vocabulary and limits of this build.
 
 Optional fields include `preset`, `modifiers`, `cpu_limit`, `mods`, `seed`, `game_branch`,
 `game_branch_password`, `backup_keep_cold`, `backup_keep_hot` and `backup_on_restart`.

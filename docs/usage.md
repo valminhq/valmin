@@ -132,7 +132,7 @@ at once, such as pausing a schedule, have no save button.
 1. Select **New server** from the server list.
 2. Enter a panel name, the server name players see, the world name, and the server
    password. The password must have at least five characters and must not appear
-   inside the server or world name.
+   inside the server or world name. The world name cannot contain `/` or `\`.
 3. Choose public listing and crossplay.
 4. Optionally change the gameplay settings and the memory limit, add mods, or
    import an existing world. Each of these is described below.

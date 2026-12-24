@@ -105,6 +105,45 @@ func TestCreateInstanceValidatesLaunchConfig(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceRefusesAWorldNameThatIsAPath asserts a world name that would put the world's files in
+// another folder is refused before a server exists, and one that only looks unusual is not.
+func TestCreateInstanceRefusesAWorldNameThatIsAPath(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := provisionWorld(t)
+	for i, tc := range []struct {
+		world string
+		want  int
+	}{
+		{"", http.StatusUnprocessableEntity},
+		{" ", http.StatusUnprocessableEntity},
+		{"a/b", http.StatusUnprocessableEntity},
+		{"../b", http.StatusUnprocessableEntity},
+		{"/b", http.StatusUnprocessableEntity},
+		{"b/", http.StatusUnprocessableEntity},
+		{`a\b`, http.StatusUnprocessableEntity},
+		{".", http.StatusUnprocessableEntity},
+		{"..", http.StatusUnprocessableEntity},
+		{"Old World v1.2", http.StatusAccepted},
+	} {
+		name := fmt.Sprintf("world-name-%d", i)
+		body := validCreateBody(name)
+		body["world_name"] = tc.world
+		rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances", jsonBody(t, body)))
+		if rec.Code != tc.want {
+			t.Errorf("world name %q = %d %s, want %d", tc.world, rec.Code, rec.Body, tc.want)
+		}
+		if tc.want == http.StatusAccepted {
+			continue
+		}
+		if !strings.Contains(rec.Body.String(), `"field":"world_name"`) {
+			t.Errorf("world name %q: %s does not name the field", tc.world, rec.Body)
+		}
+		if n := countInstancesNamed(t, db, name); n != 0 {
+			t.Errorf("world name %q left a server behind", tc.world)
+		}
+	}
+}
+
 func TestCreateInstanceRejectsUnsafeLimits(t *testing.T) {
 	t.Parallel()
 	rt, _, admin, _ := provisionWorld(t)

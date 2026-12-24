@@ -114,6 +114,7 @@ func (h *Instances) createInstance(
 	for _, v := range instance.ValidateLaunch(body.ServerName, body.WorldName, body.Password) {
 		addLaunchViolation(&val, v)
 	}
+	checkWorldName(&val, body.WorldName)
 	for _, v := range instance.ValidateResources(memLimitMB, body.CPULimit) {
 		addResourceViolation(&val, v)
 	}
@@ -345,6 +346,17 @@ func writeCreateInstanceError(w http.ResponseWriter, r *http.Request, err error)
 		apierr.Write(w, r, apierr.New(errcode.PortExhausted).Wrap(err))
 	default:
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+	}
+}
+
+// checkWorldName adds a violation for a missing world name, and for one that could not be a file of its own
+// among the server's worlds.
+func checkWorldName(val *apierr.Validation, name string) {
+	switch {
+	case strings.TrimSpace(name) == "":
+		val.Add("world_name", apierr.FieldRequired, "World name is required.")
+	case strings.Contains(name, `\`) || instance.CheckWorldName(name) != nil:
+		val.Add("world_name", apierr.FieldInvalid, `World name must be a plain file name, without / or \.`)
 	}
 }
 

@@ -157,16 +157,13 @@ func validateAdoptionRequest(body *adoptionRequest) (string, error) {
 	}{
 		{"name", body.Name},
 		{"server_name", body.ServerName},
-		{"world_name", body.WorldName},
 		{"password", body.Password},
 	} {
 		if strings.TrimSpace(field.value) == "" {
 			val.Add(field.name, apierr.FieldRequired, "This field is required.")
 		}
 	}
-	if strings.ContainsAny(body.WorldName, `/\`) {
-		val.Add("world_name", apierr.FieldInvalid, "World name must be a single safe file name.")
-	}
+	checkWorldName(&val, body.WorldName)
 	for _, field := range []struct {
 		name string
 		set  bool
