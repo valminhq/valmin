@@ -162,6 +162,11 @@ func TestAdminCommandsRefuseWhatTheServerCannotDo(t *testing.T) {
 			control.ErrNoWorld, "**Alpha** has no world on disk",
 		},
 		{
+			"restart onto a world the game cannot read", slash("restart", opt("server", "Bravo")),
+			&control.WorldTooNewError{World: 42, Reads: 37, Remedy: "Do this."},
+			"**Bravo** could not be restarted. This world was saved by a newer Valheim (world version 42).",
+		},
+		{
 			"discard with no copy",
 			slash("update", sub("discard", opt("server", "Bravo"))),
 			nil,

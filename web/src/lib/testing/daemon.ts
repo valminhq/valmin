@@ -207,6 +207,7 @@ export function backup(overrides: Partial<Backup> = {}): Backup {
 		world_bytes: 2 * 1024 * 1024,
 		world_version: null,
 		game_version: null,
+		fits_game: null,
 		world_attention: [],
 		world_check: overrides.world_attention?.length ? 'attention' : 'passed',
 		world_unchecked: null,
@@ -428,6 +429,8 @@ export function updateStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatu
 		older_build: false,
 		installed_version: null,
 		branch_version: null,
+		world_fits_installed: null,
+		world_fits_branch: null,
 		...overrides
 	};
 }

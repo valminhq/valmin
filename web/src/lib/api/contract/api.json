@@ -132,6 +132,7 @@
         "world_bytes": 1,
         "world_version": 1,
         "game_version": "x",
+        "fits_game": true,
         "world_attention": [
           {
             "code": "x",
@@ -171,6 +172,7 @@
         "world_bytes": null,
         "world_version": null,
         "game_version": null,
+        "fits_game": null,
         "world_attention": [],
         "world_check": "passed",
         "world_unchecked": null,
@@ -882,7 +884,8 @@
           "size_bytes": 1,
           "trigger": "x",
           "linked": true,
-          "mods_match": true
+          "mods_match": true,
+          "fits_game": true
         },
         "world_backups_count": 1,
         "world_backups_newest_at": "0001-01-01T00:00:00Z",
@@ -896,7 +899,8 @@
             "size_bytes": 1,
             "trigger": "x",
             "linked": true,
-            "mods_match": true
+            "mods_match": true,
+            "fits_game": true
           }
         ],
         "config_tree": true,

@@ -489,6 +489,39 @@ and running containers use. It cannot see a program on the host outside Docker, 
 container that publishes the port once started. Stop that program, then start the server
 again.
 
+## The world was saved by a newer game
+
+"This world was saved by a newer Valheim" means the installed game is older than the one that last
+saved the world. An older game does not say that it cannot open such a world. It starts a new, empty
+one in its place, and what is played there can be deleted at a later start. Valmin compares the two
+before anything changes:
+
+- **Start** is refused and the server stays stopped.
+- **Restart**, by hand or on a schedule, is refused and the server keeps running. A scheduled run is
+  listed as skipped, with the reason.
+- **Stop and back up** and a scheduled backup of a running server are refused, because it could not start
+  again afterwards. **Back up without stopping** still works, and so does any backup once the server is
+  stopped. Cloning a running server and starting it again is refused too, and so is a **Stop** step in a
+  scheduled sequence that starts the server again later.
+- **Update the game** to an older build is refused and the server keeps the build it has.
+- **Restoring a backup**, rolling back with its world, and **importing a world** are refused, and the
+  current world stays.
+
+It usually follows a switch to an older Steam branch, or a world brought from a server or a computer
+with a newer game. There are two ways out:
+
+- Install a game that reads the world: choose the newer branch under **Settings**, **Game version**,
+  then **Update the game** on the overview.
+- Keep the older game and [restore a backup](operations.md#restore-a-backup) it can read. **Backups**
+  shows the game each world was last played on, and does not offer **Restore** for one that is too new.
+
+A world folder that was only left beside the older game's `.db` and `.fwl` files counts too, because
+the game picks between the two by file date. Move the one you do not want out of `worlds_local`, or
+into a folder of its own there.
+
+A game that does not state which worlds it opens is never refused. When the server has a world, the
+start's job log then says that it was not checked.
+
 ## A game install or update fails on a branch
 
 `Failed to set beta '<branch>'` in the job's error means Steam refused the branch: its

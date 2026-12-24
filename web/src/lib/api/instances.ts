@@ -437,6 +437,10 @@ export interface UpdateStatus {
 	 * read. */
 	installed_version: string | null;
 	branch_version: string | null;
+	/** Whether each of the two builds reads the server's world. One that does not starts a new, empty
+	 * world, so the daemon refuses it. Null when that is not known. */
+	world_fits_installed: boolean | null;
+	world_fits_branch: boolean | null;
 }
 
 /** One of the game's recent patch posts, `GET /game/patch-notes`. `text` is plain lines. */

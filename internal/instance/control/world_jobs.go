@@ -16,8 +16,12 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// failureCode identifies a failed stop check in job outcomes.
+// failureCode identifies a failed stop check and a world the game cannot read in job outcomes.
 func failureCode(err error) errcode.Code {
+	var tooNew *WorldTooNewError
+	if errors.As(err, &tooNew) {
+		return tooNew.Code()
+	}
 	if errors.Is(err, instance.ErrServerRunning) {
 		return errcode.InstanceMustBeStopped
 	}
@@ -59,7 +63,8 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 }
 
 // RunWorldImport validates and publishes a staged world after a stopped-world snapshot, which is
-// recorded whether or not the world could be installed.
+// recorded whether or not the world could be installed. A world the installed game cannot read is
+// refused before the snapshot.
 func (h *Worlds) RunWorldImport(
 	inst *store.Instance,
 	staging string,
@@ -73,6 +78,11 @@ func (h *Worlds) RunWorldImport(
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: errcode.ValidationFailed.String(),
 				Error: violations[0].Error(),
+			}
+		}
+		if err := NewGameBuilds(h.DB, h.DataRoot).CheckImport(ctx, inst, int(world.Info.Version)); err != nil {
+			return jobs.Outcome{
+				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: err.Error(),
 			}
 		}
 		if jh.CancelRequested(ctx) {

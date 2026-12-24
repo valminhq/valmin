@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { rollbackBlocked, rollbackDescription } from '#lib/blocked.js';
+	import { rollbackBlocked, rollbackDescription, worldTooNew } from '#lib/blocked.js';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { backupAge } from '#lib/backup-points.js';
-	import { warningBox } from '#lib/tone.js';
+	import { warningBox, warningText } from '#lib/tone.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { hasCode } from '#lib/api/errors.js';
 	import { latestCall } from '#lib/latest.js';
-	import { setups, type SetupPreview } from '#lib/api/setups.js';
+	import { setups, type LinkedWorldBackup, type SetupPreview } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -71,8 +71,13 @@
 	const worldBackups = $derived(preview?.setup.world_backups ?? []);
 	const shownWorlds = $derived(allWorlds ? worldBackups : worldBackups.slice(0, worldsShown));
 	const chosenWorld = $derived(
-		worldBackups.find((backup) => backup.id === worldId && backup.available !== false) ?? null
+		worldBackups.find((backup) => backup.id === worldId && restorable(backup)) ?? null
 	);
+
+	/** Whether a rollback can restore the backup: its archive is there and the game reads its world. */
+	function restorable(backup: LinkedWorldBackup): boolean {
+		return backup.available !== false && backup.fits_game !== false;
+	}
 	const withWorld = $derived(chosenWorld !== null && canRestoreWorld);
 	const modsOnly = $derived(!(canManage && restoreSettings));
 
@@ -189,7 +194,7 @@
 					<label
 						class={[
 							'flex items-start gap-3 rounded-md border p-3 text-sm',
-							backup.available === false && 'opacity-60'
+							!restorable(backup) && 'opacity-60'
 						]}
 					>
 						<input
@@ -197,7 +202,7 @@
 							name="rollback-world-{setupId}"
 							value={backup.id}
 							class="mt-0.5"
-							disabled={backup.available === false}
+							disabled={!restorable(backup)}
 							bind:group={worldId}
 						/>
 						<span class="grid gap-1">
@@ -219,6 +224,9 @@
 								{#if backup.available === false}<Badge variant="destructive">Unavailable</Badge
 									>{/if}
 							</span>
+							{#if backup.fits_game === false}
+								<span class={['text-xs', warningText]}>{worldTooNew}</span>
+							{/if}
 						</span>
 					</label>
 				{/each}

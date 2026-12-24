@@ -23,6 +23,8 @@ const (
 type Restorer struct {
 	Worlds *Worlds
 	Engine *jobs.Engine
+	// GameBuilds refuses a world the installed game cannot read.
+	GameBuilds *GameBuilds
 }
 
 // Submit queues the restore of backup b over inst's world for requestedBy, claiming inst from
@@ -51,10 +53,24 @@ func (r *Restorer) Submit(
 // Run is the restore job: prove the archive, snapshot what is there, stage the archive
 // beside the world, swap it in.
 //
-// Every failure parks the instance in `error` (B7): 12 §2.2 gives `restoring` no other exit,
-// and for the one job that replaces a world, "it did not work and nothing is running" is the
-// state a human should have to acknowledge.
+// A world the installed game cannot read is refused before anything is written, which returns the
+// instance to stopped. Every other failure parks it in `error`: for the one job that replaces a world,
+// "it did not work and nothing is running" is the state a human should have to acknowledge.
 func (r *Restorer) Run(inst *store.Instance, b *store.Backup) jobs.Runner {
+	replace := r.replaceWorld(inst, b)
+	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+		if err := r.GameBuilds.CheckRestore(ctx, inst, b); err != nil {
+			return jobs.Outcome{
+				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: err.Error(),
+				OnFinish: finishTo(inst.ID, instance.StateRestoring, instance.StateStopped),
+			}
+		}
+		return replace(ctx, jh)
+	}
+}
+
+// replaceWorld is the part of Run that writes: it puts the world of b in place of inst's own.
+func (r *Restorer) replaceWorld(inst *store.Instance, b *store.Backup) jobs.Runner {
 	live := worldsLocalDir(inst)
 	staged := live + backup.StagedSuffix
 
@@ -210,9 +226,14 @@ func chainFinish(first, second func(context.Context, *sql.Tx) error) func(contex
 }
 
 func finishToError(instanceID string, from instance.State) func(context.Context, *sql.Tx) error {
+	return finishTo(instanceID, from, instance.StateError)
+}
+
+// finishTo returns the finish step that moves an instance still in from to the state to.
+func finishTo(instanceID string, from, to instance.State) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := instance.SetStateTx(ctx, tx, instanceID, from, instance.StateError); err != nil {
-			return fmt.Errorf("park instance %s in error: %w", instanceID, err)
+		if _, err := instance.SetStateTx(ctx, tx, instanceID, from, to); err != nil {
+			return fmt.Errorf("move instance %s to %s: %w", instanceID, to, err)
 		}
 		return nil
 	}

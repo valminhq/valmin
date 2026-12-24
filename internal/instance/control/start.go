@@ -33,6 +33,8 @@ type Starter struct {
 	ReadySettle      time.Duration
 	ReadyTimeout     time.Duration
 	PluginLoadWindow time.Duration
+	// GameBuilds refuses a start on a world the installed game cannot read.
+	GameBuilds *GameBuilds
 	// AfterStart runs once a start or restart has committed the server as running. It may be nil.
 	AfterStart func(context.Context)
 }
@@ -44,12 +46,19 @@ func (s *Starter) Run(instanceID, containerID string) jobs.Runner {
 	}
 }
 
-// startAndAwaitReady is shared by start and restart after the state enters starting.
+// startAndAwaitReady is shared by start and restart after the state enters starting. A server whose
+// game cannot read its world is not started and returns to stopped.
 func (s *Starter) startAndAwaitReady(
 	ctx context.Context,
 	jh *jobs.Handle,
 	instanceID, containerID string,
 ) jobs.Outcome {
+	if err := s.checkWorld(ctx, jh, instanceID); err != nil {
+		return jobs.Outcome{
+			Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: err.Error(),
+			OnFinish: finishTo(instanceID, instance.StateStarting, instance.StateStopped),
+		}
+	}
 	containerID, err := s.rebuildIfDrifted(ctx, jh, instanceID, containerID)
 	if err != nil {
 		return jobs.Outcome{
@@ -105,6 +114,23 @@ func (s *Starter) startAndAwaitReady(
 		},
 		AfterFinish: s.AfterStart,
 	}
+}
+
+// checkWorld refuses, with a WorldTooNewError, a world the installed game cannot read. A game that does
+// not state what it reads is noted on jh and passes.
+func (s *Starter) checkWorld(ctx context.Context, jh *jobs.Handle, instanceID string) error {
+	inst, err := s.DB.InstanceByID(ctx, instanceID)
+	if err != nil {
+		return fmt.Errorf("read instance %s: %w", instanceID, err)
+	}
+	if inst == nil {
+		return fmt.Errorf("instance %s no longer exists", instanceID)
+	}
+	unchecked, err := s.GameBuilds.checkStart(ctx, inst)
+	if unchecked {
+		jh.Log("the installed game does not state which worlds it reads, so this world was not checked against it")
+	}
+	return err
 }
 
 // willPlay is what a start of instanceID plays its world with: the installed mods and game build. One

@@ -74,31 +74,11 @@ func (r *SetupRollback) run(id string, p *RollbackPayload, requestedBy string) j
 		if out, ok := r.chosenWorldGone(ctx, id, p); ok {
 			return out
 		}
-		chain := trialChain(inst, requestedBy)
-		chainStep := func(typ string) func(context.Context, *jobs.Handle) error {
-			return func(ctx context.Context, jh *jobs.Handle) error {
-				return r.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
-			}
-		}
-		restoreSetup := func(ctx context.Context, jh *jobs.Handle) error {
-			return r.restoreSetup(ctx, jh, id, p, requestedBy)
-		}
-		restoreWorld := func(ctx context.Context, jh *jobs.Handle) error {
-			return r.restoreWorld(ctx, jh, id, p, requestedBy)
+		if err := r.Check(ctx, inst, p); err != nil {
+			return jobs.Failed(failureCode(err), err)
 		}
 		didStop := instance.State(inst.State) == instance.StateRunning
-		var steps []trialStep
-		if didStop {
-			steps = append(steps, trialStep{5, "stopping the server", "stop the server", chainStep(StepStop)})
-		}
-		steps = append(steps, trialStep{20, "restoring the setup", "restore the setup", restoreSetup})
-		if p.World {
-			steps = append(steps, trialStep{60, "restoring the world", "restore the world", restoreWorld})
-		}
-		if p.Start {
-			steps = append(steps, trialStep{85, "starting the server", "start the server", chainStep(StepStart)})
-		}
-		for i, step := range steps {
+		for i, step := range r.steps(inst, p, requestedBy, didStop) {
 			jh.Progress(ctx, step.progress, step.message)
 			if err := step.run(ctx, jh); err != nil {
 				if didStop && i > 0 {
@@ -110,6 +90,73 @@ func (r *SetupRollback) run(id string, p *RollbackPayload, requestedBy string) j
 		jh.Progress(ctx, 100, rollbackReport(p))
 		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
+}
+
+// steps are what the rollback p does to inst, in order. stop puts stopping the server first.
+func (r *SetupRollback) steps(inst *store.Instance, p *RollbackPayload, requestedBy string, stop bool) []trialStep {
+	chain := trialChain(inst, requestedBy)
+	chainStep := func(typ string) func(context.Context, *jobs.Handle) error {
+		return func(ctx context.Context, jh *jobs.Handle) error {
+			return r.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+		}
+	}
+	restoreSetup := func(ctx context.Context, jh *jobs.Handle) error {
+		return r.restoreSetup(ctx, jh, inst.ID, p, requestedBy)
+	}
+	restoreWorld := func(ctx context.Context, jh *jobs.Handle) error {
+		return r.restoreWorld(ctx, jh, inst.ID, p, requestedBy)
+	}
+	var steps []trialStep
+	if stop {
+		steps = append(steps, trialStep{5, "stopping the server", "stop the server", chainStep(StepStop)})
+	}
+	steps = append(steps, trialStep{20, "restoring the setup", "restore the setup", restoreSetup})
+	if p.World {
+		steps = append(steps, trialStep{60, "restoring the world", "restore the world", restoreWorld})
+	}
+	if p.Start {
+		steps = append(steps, trialStep{85, "starting the server", "start the server", chainStep(StepStart)})
+	}
+	return steps
+}
+
+// Check returns a WorldTooNewError when the rollback p would restore, or start inst on, a world its game
+// cannot read. A rollback keeps the installed game.
+func (r *SetupRollback) Check(ctx context.Context, inst *store.Instance, p *RollbackPayload) error {
+	switch {
+	case p.World:
+		b, err := r.world(ctx, inst.ID, p)
+		if err != nil {
+			return err
+		}
+		return r.Restorer.GameBuilds.CheckRestore(ctx, inst, b)
+	case p.Start:
+		return r.Restorer.GameBuilds.CheckStart(ctx, inst)
+	}
+	return nil
+}
+
+// world returns the backup p restores on instance id: the one it names, or the one its setup links.
+func (r *SetupRollback) world(ctx context.Context, id string, p *RollbackPayload) (*store.Backup, error) {
+	backupID := p.WorldBackupID
+	if backupID == "" {
+		row, _, err := r.Setups.DB.SetupByID(ctx, id, p.SetupID)
+		if err != nil {
+			return nil, fmt.Errorf("read the setup: %w", err)
+		}
+		if row == nil || row.BackupID == "" {
+			return nil, errors.New("the setup links no world backup")
+		}
+		backupID = row.BackupID
+	}
+	b, err := r.Setups.DB.BackupByID(ctx, id, backupID)
+	if err != nil {
+		return nil, fmt.Errorf("read the world backup: %w", err)
+	}
+	if b == nil {
+		return nil, errors.New("the chosen world backup no longer exists")
+	}
+	return b, nil
 }
 
 // chosenWorldGone returns the failed outcome, and true, when the world backup p names is no
@@ -170,23 +217,9 @@ func (r *SetupRollback) restoreWorld(
 	if err != nil {
 		return err
 	}
-	row, _, err := r.Setups.DB.SetupByID(ctx, id, p.SetupID)
+	b, err := r.world(ctx, id, p)
 	if err != nil {
 		return err
-	}
-	backupID := p.WorldBackupID
-	if backupID == "" && row != nil {
-		backupID = row.BackupID
-	}
-	if backupID == "" {
-		return errors.New("the setup links no world backup")
-	}
-	b, err := r.Setups.DB.BackupByID(ctx, id, backupID)
-	if err != nil {
-		return err
-	}
-	if b == nil {
-		return errors.New("the chosen world backup no longer exists")
 	}
 	job, err := submitStep(ctx, jh, func() (*store.Job, error) {
 		return r.Restorer.Submit(ctx, inst, b, requestedBy, nil)

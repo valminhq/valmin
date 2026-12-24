@@ -26,6 +26,10 @@ export function backupBusy(o: { running: boolean; state: InstanceState }): strin
 	return null;
 }
 
+/** Why a backup cannot be restored whatever the server is doing: its world was saved by a newer game
+ * than the installed one, which would start an empty world in its place. */
+export const worldTooNew = 'Saved by a newer game than this server runs. Update the game first.';
+
 /** Why a restore cannot start, or null. A running server is stopped first only when stopsFirst. */
 export function restoreBlocked(o: {
 	busy: string | null;

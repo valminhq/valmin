@@ -25,7 +25,8 @@ type BackupSubmission struct {
 }
 
 // Submit queues a backup with its state claim and durable resume intent. A stopped server with
-// no world on disk is refused with ErrNoWorld before any job exists.
+// no world on disk is refused with ErrNoWorld before any job exists, and a running one the backup
+// would stop for good with a WorldTooNewError.
 func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store.Job, error) {
 	if err := backupHasWorld(input.Instance); err != nil {
 		return nil, err
@@ -35,6 +36,11 @@ func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store
 	backupID := store.NewID()
 	dest := ArchivePath(b.DataRoot, input.Instance, backupID)
 	quiescing := input.Mode == BackupQuiesced && wasRunning
+	if quiescing {
+		if err := b.Starter.GameBuilds.CheckBackup(ctx, input.Instance); err != nil {
+			return nil, err
+		}
+	}
 	trigger := store.TriggerManual
 	if input.ScheduleID != "" {
 		trigger = store.TriggerScheduled
@@ -83,8 +89,12 @@ type RestartSubmission struct {
 	Audit      *store.AuditEntry
 }
 
-// Submit queues a restart with its running-to-stopping claim.
+// Submit queues a restart with its running-to-stopping claim. A server whose game cannot read its world
+// is refused with a WorldTooNewError and keeps running: the restart could only stop it.
 func (r *Restarter) Submit(ctx context.Context, input *RestartSubmission) (*store.Job, error) {
+	if err := r.Starter.GameBuilds.CheckStart(ctx, input.Instance); err != nil {
+		return nil, err
+	}
 	id := input.Instance.ID
 	plan := r.Backupper.planArchive(input.Instance, true)
 	job, err := r.Engine.Submit(ctx, &jobs.Spec{

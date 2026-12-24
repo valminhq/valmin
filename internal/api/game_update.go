@@ -73,6 +73,11 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.checkBranchBuild(r.Context(), inst); err != nil {
+		writeJobSubmitError(w, r, err)
+		return
+	}
+
 	var job *store.Job
 	var err error
 	if around {
@@ -90,6 +95,20 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Accepted(w, r, job.ID, toJobView(job))
+}
+
+// checkBranchBuild returns a WorldTooNewError when the build an update of inst would install cannot read
+// its world. A build that is not known passes, and the update checks it once it is downloaded.
+func (h *Instances) checkBranchBuild(ctx context.Context, inst *store.Instance) error {
+	status, err := observeBuild(ctx, h.DB, inst)
+	if err != nil {
+		return err
+	}
+	build := buildToInstall(inst, &status)
+	if build == "" {
+		return nil
+	}
+	return h.ctl.GameBuilds.CheckUpdate(ctx, inst, build)
 }
 
 // maxAddedGroups and maxAddedFiles cap what an update preview lists: the groups on each side, and

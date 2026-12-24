@@ -773,11 +773,17 @@ up the world first. Switching works in both directions, to an older build or bac
 branch's build is older than the installed one, the overview and the update's confirmation say
 so, and **Update available** is not raised for it.
 
-> **An older build may not load a world that a newer build has saved. It may then start a new,
-> empty world, while the server looks healthy.** This has been reported for the game but not tested
-> with Valmin. After a switch to an older build, join and look at the world
-> before you let others play. If it is not yours, stop the server, switch back to the newer build
-> and [restore the backup](operations.md#back-up-or-restore-a-world) the update took.
+An older game does not refuse a world that a newer one saved: it starts a new, empty world, and the
+server looks healthy. Valmin reads from the game's own files which worlds a build opens, and refuses
+such an update before it changes the server. A build it has not downloaded yet is checked once it has
+been: the job then fails, the server keeps the build it has, and one that was stopped for the update
+stays stopped. The same check runs
+[before every start, restart, restore and import](troubleshooting.md#the-world-was-saved-by-a-newer-game).
+
+A game that does not state which worlds it opens is not checked. The confirmation then warns that an
+older build may not load the world. After such a switch, join and look at the world before you let
+others play. If it is not yours, stop the server, switch back to the newer build and
+[restore the backup](operations.md#back-up-or-restore-a-world) the update took.
 
 Steam does not publish the builds of a password branch, so the overview cannot say whether
 a newer one exists, or whether its build is older than the installed one; the confirmation says
@@ -805,7 +811,8 @@ chunk files. The files are checked before anything is written and renamed to the
 server's world name. On an existing server, the current world is backed up first, so
 the import's result offers **Undo** to those who may restore backups, which restores that backup.
 The import then replaces the current world, also when one is a folder and the other a `.db` and
-`.fwl` pair.
+`.fwl` pair. A world [saved by a newer game](troubleshooting.md#the-world-was-saved-by-a-newer-game)
+than the server runs is refused, and the current world stays.
 
 The game keeps its own older saves, such as `.old` files. The importer refuses those
 unless you turn on **Import an older game backup**, which restores the world to that

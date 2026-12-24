@@ -388,6 +388,10 @@ func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request)
 			apierr.Write(w, r, err)
 			return
 		}
+		if err := h.checkDiskWorld(r.Context(), inst, name); err != nil {
+			writeJobSubmitError(w, r, err)
+			return
+		}
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
 			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit,
 			Payload: stopAndRestorePayload{World: name, Start: req.Start},
@@ -410,6 +414,16 @@ func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request)
 	default:
 		Accepted(w, r, job.ID, toJobView(job))
 	}
+}
+
+// checkDiskWorld returns a WorldTooNewError when inst's game cannot read the world name in its save
+// folder. One whose version cannot be read passes: the import reads it again.
+func (h *Instances) checkDiskWorld(ctx context.Context, inst *store.Instance, name string) error {
+	version, err := backup.SavedWorldVersion(instance.WorldsDir(inst.DataDir), name)
+	if err != nil {
+		return nil //nolint:nilerr // the import reads the world again and says what is wrong with it
+	}
+	return h.ctl.GameBuilds.CheckImport(ctx, inst, version)
 }
 
 // loadWorldFromDisk stages the world name from inst's save folder and submits the import that

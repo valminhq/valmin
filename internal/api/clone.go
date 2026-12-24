@@ -120,8 +120,9 @@ func cloneNameValid(val *apierr.Validation, name string) bool {
 }
 
 // submitStopAndClone queues run on the running source as one stop_and_clone job. The job records
-// the stop in the audit log and the clone job its own entry, as it does on its own. A name another server holds is refused now,
-// before anything stops; a name taken in between fails the clone step with the source stopped.
+// the stop in the audit log and the clone job its own entry, as it does on its own. A name another
+// server holds, and a source that could not be started again, are refused before anything stops; a name
+// taken in between fails the clone step with the source stopped.
 func (h *Instances) submitStopAndClone(
 	w http.ResponseWriter, r *http.Request, u *store.User, source *store.Instance, run *control.CloneRun, start bool,
 ) {
@@ -133,6 +134,12 @@ func (h *Instances) submitStopAndClone(
 	if taken {
 		writeCreateInstanceError(w, r, store.ErrInstanceNameTaken)
 		return
+	}
+	if start {
+		if err := h.ctl.GameBuilds.CheckStart(r.Context(), source); err != nil {
+			writeJobSubmitError(w, r, err)
+			return
+		}
 	}
 	job, err := h.submitAroundStop(r.Context(), source, &aroundStopJob{
 		Kind: jobs.KindStopAndClone, Start: start, RequestedBy: u.ID,

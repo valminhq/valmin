@@ -20,8 +20,9 @@ type GameBuilds struct {
 	CacheDir string
 }
 
-func newGameBuilds(d *Deps, dataRoot string) *GameBuilds {
-	return &GameBuilds{DB: d.DB, CacheDir: instance.CacheDir(dataRoot)}
+// NewGameBuilds returns the GameBuilds of the panel with its data under dataRoot.
+func NewGameBuilds(db *store.DB, dataRoot string) *GameBuilds {
+	return &GameBuilds{DB: db, CacheDir: instance.CacheDir(dataRoot)}
 }
 
 // Record reads the downloaded build id and records it, replacing an earlier reading.
@@ -108,11 +109,16 @@ func (g *GameBuilds) recorded(ctx context.Context, id string) store.GameBuild {
 
 // save records what the build id states, read from the panel's download or from a server's files.
 func (g *GameBuilds) save(ctx context.Context, id string, facts *gameversion.Facts, downloaded bool) {
-	if err := g.DB.SaveGameBuild(ctx, &store.GameBuild{
+	if err := g.DB.SaveGameBuild(ctx, gameBuild(id, facts, downloaded)); err != nil {
+		slog.WarnContext(ctx, "game build not recorded", slog.String("build_id", id), slog.Any("error", err))
+	}
+}
+
+// gameBuild is the row of the build id that states facts.
+func gameBuild(id string, facts *gameversion.Facts, downloaded bool) *store.GameBuild {
+	return &store.GameBuild{
 		BuildID: id, GameVersion: facts.Game, WorldVersion: facts.World,
 		NetworkVersion: facts.Network, ItemVersion: facts.Item, Downloaded: downloaded,
-	}); err != nil {
-		slog.WarnContext(ctx, "game build not recorded", slog.String("build_id", id), slog.Any("error", err))
 	}
 }
 

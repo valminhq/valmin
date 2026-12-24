@@ -26,6 +26,7 @@
   "insufficient_disk",
   "insufficient_memory",
   "unsupported",
+  "world_too_new",
   "world_pair_incomplete",
   "dependency_unresolved",
   "package_invalid",

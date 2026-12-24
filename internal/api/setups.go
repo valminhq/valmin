@@ -65,6 +65,9 @@ type setupBackupView struct {
 	// ModsMatch, in world_backups, is whether the world was played with the setup's mods: true for
 	// the linked backup, null when the backup or the setup recorded no mods.
 	ModsMatch *bool `json:"mods_match,omitempty"`
+	// FitsGame, in world_backups, is whether the installed game reads the world, absent when the version
+	// of either is not known.
+	FitsGame *bool `json:"fits_game,omitempty"`
 }
 
 type setupDetailView struct {
@@ -376,12 +379,13 @@ func (h *Instances) setupDetailWithWorlds(
 }
 
 // setupWorldBackups lists the backups a rollback to row can restore, newest first: every backup
-// of its server, marked with whether its world was played with row's mods.
+// of its server, marked with whether its world was played with row's mods and the installed game reads it.
 func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup) ([]setupBackupView, error) {
 	rows, err := h.DB.SetupWorldBackups(ctx, row)
 	if err != nil {
 		return nil, err
 	}
+	reads := h.ctl.GameBuilds.Installed(ctx, instance.DataDir(h.Cfg.Data.Root, row.InstanceID)).WorldVersion
 	out := make([]setupBackupView, 0, len(rows))
 	for i := range rows {
 		b := &rows[i]
@@ -392,7 +396,7 @@ func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup
 		out = append(out, setupBackupView{
 			ID: b.ID, WorldName: b.WorldName, CreatedAt: b.CreatedAt, Consistent: b.Consistent,
 			Available: available, SizeBytes: b.SizeBytes, Trigger: b.Trigger, Linked: b.ID == row.BackupID,
-			ModsMatch: worldModsMatch(b, row),
+			ModsMatch: worldModsMatch(b, row), FitsGame: instance.FitWorld(deref(b.WorldVersion), reads).Known(),
 		})
 	}
 	return out, nil

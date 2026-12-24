@@ -47,6 +47,13 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 		)
 		return
 	}
+	var tooNew *control.WorldTooNewError
+	if errors.As(err, &tooNew) {
+		apierr.Write(w, r, apierr.New(errcode.WorldTooNew).Msg(tooNew.Error()).
+			With("world_version", tooNew.World).With("reads_up_to", tooNew.Reads).
+			With("game_version", optional(tooNew.Game)).With("world_game_version", optional(tooNew.WorldGame)))
+		return
+	}
 	if errors.Is(err, jobs.ErrShuttingDown) {
 		apierr.Write(w, r, apierr.New(errcode.Unavailable))
 		return
@@ -178,6 +185,10 @@ func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
 	}
 	containerID, ok := h.mustHaveContainer(w, r, inst)
 	if !ok {
+		return
+	}
+	if err := h.ctl.GameBuilds.CheckStart(r.Context(), inst); err != nil {
+		writeJobSubmitError(w, r, err)
 		return
 	}
 

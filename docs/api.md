@@ -424,6 +424,19 @@ restore, clone, and game or mod updates) also ask Docker whether the game contai
 is running. If it was started outside the panel, the job fails with `error_code`
 `instance_must_be_stopped` and leaves the world unchanged.
 
+An older game starts a new, empty world in place of one a newer game saved, without an error. A start,
+a restart, a game update, a backup restore, a world restore, a setup rollback that restores a world or
+starts the server, and a world import therefore fail with `world_too_new` when the installed build, or
+the one an update installs, cannot open the world. So does a backup or a clone that would stop a running
+server and start it again; a backup with `mode=hot` does not. Where this is known at the request it is a
+`409`, and a running server keeps running; otherwise the job carries the code as `error_code` and the
+server's files are unchanged. A server that was already stopped for the job stays `stopped`, and one
+refused a restart, or a stop that a later step of the same sequence would undo, keeps running. The
+details hold `world_version`, `reads_up_to` (the highest
+version the build opens), `game_version` (the build's) and `world_game_version` (of the game that saved
+the world), the last two `null` when not known. A world or build whose version is not known is not
+refused.
+
 Some actions that need a stopped server can stop a running one first. Their body takes
 `"stop": true` to allow that and `"start": true` to start the server again once the action is
 done. On a running server without `stop` they answer `409 instance_must_be_stopped`, as
@@ -518,7 +531,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
-| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. |
+| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. `world_fits_installed` and `world_fits_branch` say whether the installed build and the branch's build open the server's world, each `null` when that is not known. The second is also `null` when the last update check is over three hours old, and for a server still to be rebuilt from an installation export. |
 | `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
 | `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |
@@ -1231,7 +1244,8 @@ and its preview add `world_backups`, every backup of the server newest first, fi
 each with `id`, `world_name`, `created_at`, `consistent`, `available` (the archive is on disk),
 `size_bytes`, `trigger`, `linked` (the backup the setup links) and `mods_match`: `true` when it
 fits, `false` when its world was played with other mods, left out when the backup or the setup
-recorded no mods. Best-effort backups are included. Backups taken before backups recorded their mods fit
+recorded no mods, and `fits_game`: whether the installed game opens the world, left out when that is
+not known. Best-effort backups are included. Backups taken before backups recorded their mods fit
 only the setup that links them.
 `created_by` is the username of whoever saved the setup or made the change an automatic one
 comes before, `null` for the panel's own change or a deleted account. `config_tree` is
@@ -1876,7 +1890,8 @@ does not resolve it for a flagged one that was checked, so the flagged archive n
 newest. In the backup catalog, `world_bytes` is the size of the world
 inside the archive (`null` when never measured), `world_version` its save version and
 `game_version` the version of the game it was last played with, such as `1.0.32` (each `null` when
-not known), and `world_attention` is a list of
+not known), `fits_game` whether the installed game opens it (`null` when that is not known), and
+`world_attention` is a list of
 `{code, message}` findings, empty when there are none. The codes are `world_shrunk`,
 `db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing`,
 `db2_damaged` and `two_layouts`; `message` is written for people. A finding never refuses an archive.

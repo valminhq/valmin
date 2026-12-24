@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backup, BackupRemoval } from '#lib/api/backups.js';
+import { worldTooNew } from '#lib/blocked.js';
 import { actions, type Instance, type WorldOnDisk } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click, flush, text } from '#lib/testing/interact.js';
@@ -722,6 +723,31 @@ describe('the backups panel', () => {
 		expect(screen.getAllByTestId('played-on').map((el) => el.textContent)).toEqual([
 			'Valheim 1.0.32 (world 42)'
 		]);
+	});
+
+	it('holds back a restore of a world the installed game cannot read', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=newer');
+		try {
+			await open([actions.backupsList, actions.backupsRestore], {
+				archives: [
+					backup({ id: 'newer', fits_game: false }),
+					backup({ id: 'fits', fits_game: true, created_at: '2026-09-19T12:00:00Z' }),
+					backup({ id: 'unknown', created_at: '2026-09-18T12:00:00Z' })
+				]
+			});
+
+			const restores = await screen.findAllByRole<HTMLButtonElement>('button', {
+				name: /^Restore the backup/
+			});
+			expect(restores.map((b) => b.disabled)).toEqual([true, false, false]);
+			const reason = document.getElementById(restores[0].getAttribute('aria-describedby') ?? '');
+			expect(reason?.textContent).toBe(worldTooNew);
+			// The link to it says the same instead of opening the restore.
+			expect(screen.getByRole('status').textContent).toBe(worldTooNew);
+			expect(screen.queryByRole('dialog')).toBeNull();
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
 	});
 
 	it('leaves acknowledging to whoever may restore', async () => {

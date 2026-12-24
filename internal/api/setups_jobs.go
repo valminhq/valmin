@@ -333,8 +333,13 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 	req.ModsOnly = req.ModsOnly || !h.Authz.Can(r.Context(), u, authz.SetupsManage, id)
 	req.World = req.World || req.WorldBackupID != ""
 	row, payload, err := h.checkRollback(r, u, inst, &req)
+	var answered *apierr.Error
+	if errors.As(err, &answered) {
+		apierr.Write(w, r, answered)
+		return
+	}
 	if err != nil {
-		apierr.Write(w, r, err)
+		writeJobSubmitError(w, r, err)
 		return
 	}
 	job, err := h.ctl.SetupRollback.Submit(r.Context(), &control.RollbackSubmission{
@@ -353,8 +358,8 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 
 // checkRollback checks a rollback of the setup the request names onto inst and returns that setup
 // and the job's payload: the rights to stop, start and restore the world as req needs them, a
-// linked world backup that is still there, a ready preview, and a current If-Match on a stopped
-// server.
+// linked world backup that is still there, a ready preview, a current If-Match on a stopped server, and
+// a world the installed game reads.
 func (h *Instances) checkRollback(
 	r *http.Request, u *store.User, inst *store.Instance, req *setupRollbackRequest,
 ) (*store.SavedSetup, *control.RollbackPayload, error) {
@@ -388,6 +393,9 @@ func (h *Instances) checkRollback(
 			return nil, nil, apierr.New(errcode.StaleWrite)
 		}
 		payload.ETag = match
+	}
+	if err := h.ctl.SetupRollback.Check(ctx, inst, payload); err != nil {
+		return nil, nil, err
 	}
 	return row, payload, nil
 }

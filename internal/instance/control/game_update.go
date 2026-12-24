@@ -12,6 +12,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/config"
 	"github.com/valminhq/valmin/internal/crypto"
+	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/mods/installer"
@@ -205,7 +206,11 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 					return err
 				}
 				r.g.GameBuilds.Record(ctx, r.buildID)
-				return nil
+				if r.restoring {
+					// A rebuild puts back the game the server had, and its start is checked.
+					return nil
+				}
+				return r.g.GameBuilds.CheckUpdate(ctx, r.inst, r.buildID)
 			},
 		},
 		{35, "cloning the new build", updateCloned, func() error { return r.cloneBuild(ctx) }},
@@ -441,12 +446,19 @@ func (r *gameUpdateRun) abandon() jobs.Outcome {
 // resolves itself: a tree that was being replaced is one a human should look at, even when
 // nothing was replaced.
 //
+// A build that cannot read the world is refused before any file changes, so that server returns to
+// stopped.
+//
 // The pre-update archive is recorded whatever happens next. It is the world the operator had,
 // and a failed update is when they are most likely to want it.
 func (r *gameUpdateRun) fail(err error) jobs.Outcome {
+	code, to := failureCode(err), instance.StateError
+	if code == errcode.WorldTooNew {
+		to = instance.StateStopped
+	}
 	return jobs.Outcome{
-		Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: err.Error(),
-		OnFinish: chainFinish(r.archived, finishUpdateTo(r.inst.ID, instance.StateError)),
+		Status: jobs.StatusFailed, ErrorCode: code.String(), Error: err.Error(),
+		OnFinish: chainFinish(r.archived, finishUpdateTo(r.inst.ID, to)),
 	}
 }
 

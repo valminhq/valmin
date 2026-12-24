@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { worldTooNew } from '#lib/blocked.js';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import type { SetupDetail, SetupPreview } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
@@ -594,6 +595,28 @@ describe('Saved setups', () => {
 		expect(within(group).queryByTestId('rollback-world-mods-warning')).toBeNull();
 		await fireEvent.click(radios[3]);
 		expect(within(group).getByTestId('rollback-world-mods-warning')).toBeTruthy();
+	});
+
+	it('offers no world the installed game cannot read', async () => {
+		session.permissions = permissions('inst-a', [actions.setupsManage, actions.backupsRestore]);
+		const [first] = saved.world_backups ?? [];
+		serve({
+			result: preview({
+				setup: {
+					...saved,
+					world_backups: [
+						{ ...first, id: 'newer', fits_game: false },
+						{ ...first, id: 'fits', fits_game: true }
+					]
+				}
+			})
+		});
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		const group = await screen.findByTestId('rollback-world');
+		const radios = within(group).getAllByRole<HTMLInputElement>('radio');
+		expect(radios.map((r) => r.disabled)).toEqual([false, true, false]);
+		expect(within(group).getAllByText(worldTooNew)).toHaveLength(1);
 	});
 
 	it('opens the setup and world backup a link names', async () => {

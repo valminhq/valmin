@@ -8,6 +8,8 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 RUN addgroup -g 10000 valmin && adduser -D -u 10000 -G valmin valmin
 
 COPY app-info.vdf /usr/local/share/app-info.vdf
+# The code each build's version is read from: up to world version 42, and up to 37.
+COPY --from=builds one-zero.dll pre-one-zero.dll /usr/local/share/
 COPY entrypoint.sh /usr/local/bin/steamcmd
 RUN chmod 0755 /usr/local/bin/steamcmd
 

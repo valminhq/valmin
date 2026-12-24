@@ -11,6 +11,7 @@
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import type { Snippet } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
@@ -68,6 +69,10 @@
 		installed && gameBuildLabel(status?.installed_version ?? null, installed)
 	);
 	const headLabel = $derived(head && gameBuildLabel(status?.branch_version ?? null, head));
+	/** The installed game cannot read the server's world, so the server cannot start. */
+	const unreadable = $derived(status?.world_fits_installed === false);
+	/** The branch's build cannot read it, so the update is refused. */
+	const branchUnreadable = $derived(status?.world_fits_branch === false);
 	const older = $derived(status?.older_build === true);
 	/** Another branch whose build cannot be compared, so it may be an older one. */
 	const maybeOlder = $derived(branch !== 'public' && (status?.older_build ?? null) === null);
@@ -97,6 +102,9 @@
 	 * server is stopped first, which only a member who may stop it can ask for. */
 	const blocked = $derived.by(() => {
 		if (jobRunning) return 'An update is running.';
+		if (branchUnreadable) {
+			return `${headLabel} cannot read this server's world and would start a new, empty one.`;
+		}
 		if (instance.state !== 'stopped' && !stopsFirst) return 'Stop this server to update it.';
 		return null;
 	});
@@ -141,6 +149,28 @@
 	}
 </script>
 
+{#if unreadable}
+	<div role="alert" class={['grid gap-1 rounded-md border p-3 text-sm', warningBox]}>
+		<p class="font-medium">The installed game cannot read this server's world</p>
+		<p>
+			A newer game saved it. {installedLabel ?? 'The installed game'} would start a new, empty world,
+			so Valmin does not start this server. {#if !branchUnreadable}
+				Update the game,
+			{:else if canUpdate}
+				Choose a newer game version under <a
+					class="underline"
+					href={resolve('/instances/[id]/settings#game-version', { id: instance.id })}>Settings</a
+				>, then update,
+			{:else}
+				Ask an administrator to install a newer game version,
+			{/if} or restore an older backup{#if allowed.includes(actions.backupsList)}&nbsp;from
+				<a class="underline" href={resolve('/instances/[id]/backups', { id: instance.id })}
+					>Backups</a
+				>{/if}.
+		</p>
+	</div>
+{/if}
+
 <!-- The test on a copy is rendered once, outside the branches that follow the status, so a
      status read never rebuilds it. -->
 {#if settled && newsworthy}
@@ -172,7 +202,7 @@
 			{#if branch !== 'public'}
 				<p>Players need the same branch: in Steam, open Valheim's Properties, then Betas.</p>
 			{/if}
-			{#if older || maybeOlder}
+			{#if (older || maybeOlder) && !branchUnreadable && status?.world_fits_branch !== true}
 				<p>
 					An older build may not load a world a newer one saved, and may start a new, empty one. The
 					archive taken first restores it.
@@ -199,9 +229,14 @@
 				This server's game build is unknown.
 			{/if}
 		</p>
-		<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
-			{stopsFirst ? `Stop and ${verb.toLowerCase()}` : verb}
-		</Button>
+		<div class="flex flex-wrap items-center gap-3">
+			{#if branchUnreadable}
+				<span class="text-sm text-muted-foreground">{blocked}</span>
+			{/if}
+			<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
+				{stopsFirst ? `Stop and ${verb.toLowerCase()}` : verb}
+			</Button>
+		</div>
 	</div>
 {/if}
 
@@ -255,7 +290,7 @@
 		confirmLabel={confirmStops ? `Stop and ${verb.toLowerCase()}` : verb}
 		onconfirm={update}
 	>
-		{#if older || maybeOlder}
+		{#if (older || maybeOlder) && status?.world_fits_branch !== true}
 			<p class={['rounded-md border p-3 text-sm', warningBox]} data-testid="older-build">
 				{older
 					? 'This build is older than the one installed. It may'

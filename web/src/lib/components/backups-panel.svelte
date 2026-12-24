@@ -15,7 +15,7 @@
 		removalNote,
 		worldCheckNote
 	} from '#lib/backup-points.js';
-	import { backupBusy, restoreBlocked as whyNoRestore } from '#lib/blocked.js';
+	import { backupBusy, restoreBlocked as whyNoRestore, worldTooNew } from '#lib/blocked.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -44,6 +44,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
 	import { latestCall } from '#lib/latest.js';
+	import { warningText } from '#lib/tone.js';
 	import { reveal } from '#lib/reveal.js';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
@@ -293,6 +294,10 @@
 	}
 
 	function askRestore(archive: Backup) {
+		if (archive.fits_game === false) {
+			restoreMissing = worldTooNew;
+			return;
+		}
 		restoring = archive;
 		restoreStops = stopsFirst;
 		// A world played with other mods is better checked before players join it.
@@ -524,6 +529,11 @@
 												>{playedOn(archive)}</span
 											>
 										{/if}
+										{#if archive.fits_game === false}
+											<span id="too-new-{archive.id}" class={['text-xs', warningText]}
+												>{worldTooNew}</span
+											>
+										{/if}
 									</div>
 									<div class="grid justify-items-start gap-0.5">
 										<span class="text-xs text-muted-foreground md:hidden">Consistency</span>
@@ -615,8 +625,11 @@
 											<Button
 												variant="ghost"
 												size="sm"
-												disabled={restoreBlocked !== null}
+												disabled={restoreBlocked !== null || archive.fits_game === false}
 												aria-label="{stopsFirst ? 'Stop and restore' : 'Restore'} {name}"
+												aria-describedby={archive.fits_game === false
+													? `too-new-${archive.id}`
+													: undefined}
 												onclick={() => askRestore(archive)}
 											>
 												<History />

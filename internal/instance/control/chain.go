@@ -401,6 +401,8 @@ type chainRun struct {
 	// stopSeen is set once the run reaches a stop step, run or skipped; a scheduled start after
 	// one leaves a server that was stopped before the run stopped.
 	stopSeen bool
+	// after is what follows the step being run.
+	after []ChainStep
 }
 
 // Submit queues the chain. A person's game update step is refused for a modded server unless they
@@ -428,12 +430,16 @@ func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, 
 
 // SubmitAfterPlayers submits step against the running inst. Given minutes, it warns the players
 // first and waits up to that long for them to leave, all as one chain job; without, the step is
-// its own job, as SubmitStep submits it.
+// its own job, as SubmitStep submits it. A restart or backup the server would not come back from is
+// refused with a WorldTooNewError before any player is warned.
 func (c *Chainer) SubmitAfterPlayers(
 	ctx context.Context, inst *store.Instance, step *ChainStep, minutes int, origin StepOrigin,
 ) (*store.Job, error) {
 	if minutes <= 0 {
 		return c.SubmitStep(ctx, inst, step, origin)
+	}
+	if err := c.returnsFrom(ctx, inst, step.Type); err != nil {
+		return nil, err
 	}
 	left := time.Duration(minutes) * time.Minute
 	steps := []ChainStep{
@@ -445,6 +451,18 @@ func (c *Chainer) SubmitAfterPlayers(
 		Instance: inst, Steps: steps, Kind: jobs.KindChain, From: instance.StateRunning,
 		RequestedBy: origin.RequestedBy, Audit: origin.Audit, Payload: ChainPayload{Steps: steps},
 	})
+}
+
+// returnsFrom returns a WorldTooNewError when a step of type typ would stop the running inst and could
+// not start it again.
+func (c *Chainer) returnsFrom(ctx context.Context, inst *store.Instance, typ string) error {
+	switch typ {
+	case StepRestart:
+		return c.Starter.GameBuilds.CheckStart(ctx, inst)
+	case StepBackup:
+		return c.Starter.GameBuilds.CheckBackup(ctx, inst)
+	}
+	return nil
 }
 
 // ChainCancelPolicy lets a chain be cancelled at any point but the apply of a tested update: the
@@ -485,6 +503,7 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 				return jobs.Outcome{Status: jobs.StatusCancelled}
 			}
 			jh.Progress(ctx, i*100/len(steps), fmt.Sprintf("step %d of %d: %s", i+1, len(steps), step))
+			run.after = steps[i+1:]
 			err := c.runChainStep(ctx, jh, in, run, step)
 			switch {
 			case err == nil:
@@ -545,6 +564,6 @@ func chainFailureCode(err error) string {
 	case errors.Is(err, errUnsavedStop):
 		return errcode.BackupUnverifiable.String()
 	default:
-		return errcode.Internal.String()
+		return failureCode(err).String()
 	}
 }

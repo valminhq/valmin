@@ -17,7 +17,7 @@ import (
 // stopped server's world. With "stop" in the optional body, a running server is stopped first and
 // started again afterwards when "start" is set, as one stop_and_restore job. The restore itself
 // is never cancellable and parks the instance in `error` on any failure, and nothing starts the
-// server after a failed one.
+// server after a failed one. A world the installed game cannot read is refused first.
 func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -47,6 +47,10 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	b, ok := h.mustLoadBackup(w, r, id)
 	if !ok {
+		return
+	}
+	if err := h.ctl.GameBuilds.CheckRestore(r.Context(), inst, b); err != nil {
+		writeJobSubmitError(w, r, err)
 		return
 	}
 

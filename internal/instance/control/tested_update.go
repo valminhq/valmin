@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,8 +35,8 @@ type runTest struct {
 
 // runChainStep carries out one step of a chain's run. It skips a step whose only_if conditions do
 // not all hold, runs the update test step and a scheduled update step, keeps a scheduled start
-// from waking a server that was stopped before the run began, and leaves every other step to
-// runStep.
+// from waking a server that was stopped before the run began, refuses with a WorldTooNewError to stop a
+// running server on a schedule that a later step could not start again, and leaves every other step to runStep.
 func (c *Chainer) runChainStep(
 	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun, step *ChainStep,
 ) error {
@@ -58,8 +59,22 @@ func (c *Chainer) runChainStep(
 		return c.testedUpdateStep(ctx, jh, in, run)
 	case step.Type == StepStart && scheduled && run.stopSeen && run.stoppedBefore && stopped:
 		return fmt.Errorf("%w: the server was stopped before this run began, so it stays stopped", errStepSkipped)
+	case step.Type == StepStop && scheduled:
+		if err := c.returnsFromStop(ctx, inst, run.after); err != nil {
+			return err
+		}
 	}
 	return c.runStep(ctx, jh, in, step)
+}
+
+// returnsFromStop returns a WorldTooNewError when stopping the running inst would take it down for good: a
+// step of after is to start it again, and cannot.
+func (c *Chainer) returnsFromStop(ctx context.Context, inst *store.Instance, after []ChainStep) error {
+	starts := slices.ContainsFunc(after, func(s ChainStep) bool { return s.Type == StepStart })
+	if !starts || instance.State(inst.State) != instance.StateRunning {
+		return nil
+	}
+	return c.Starter.GameBuilds.CheckStart(ctx, inst)
 }
 
 // requireOnlyIf skips step, with the first failing condition's reason, unless every condition of

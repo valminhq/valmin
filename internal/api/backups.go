@@ -15,6 +15,7 @@ import (
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/errcode"
+	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -45,6 +46,9 @@ type backupView struct {
 	// GameVersion is the version of the game the world was last played with, such as 1.0.32, null
 	// when it is not known.
 	GameVersion *string `json:"game_version"`
+	// FitsGame is whether the installed game reads that world, null when the version of either is not
+	// known.
+	FitsGame *bool `json:"fits_game"`
 	// WorldAttention is what the world check asks the operator to look at, empty when nothing.
 	WorldAttention []backup.Attention `json:"world_attention"`
 	// WorldCheck is what the world check says about the archive, and WorldUnchecked why it did not
@@ -187,10 +191,12 @@ func (h *Instances) backupList(
 	if err != nil {
 		return nil, fmt.Errorf("backups of instance %s: %w", inst.ID, err)
 	}
+	reads := h.ctl.GameBuilds.Installed(ctx, inst.DataDir).WorldVersion
 	views := make([]backupView, 0, len(rows))
 	for i := range rows {
 		v := toBackupView(&rows[i])
 		v.GameVersion = optional(builds[rows[i].GameBuild].GameVersion)
+		v.FitsGame = instance.FitWorld(deref(rows[i].WorldVersion), reads).Known()
 		v.PrunesNext = doomed[v.ID]
 		views = append(views, v)
 	}

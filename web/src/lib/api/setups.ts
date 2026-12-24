@@ -17,6 +17,9 @@ export interface LinkedWorldBackup {
 	/** In `world_backups`, whether the world was played with the setup's mods; absent when the
 	 * backup or the setup recorded none. */
 	mods_match?: boolean;
+	/** In `world_backups`, whether the installed game reads the world; absent when that is not
+	 * known. */
+	fits_game?: boolean;
 }
 
 export interface SavedSetup {

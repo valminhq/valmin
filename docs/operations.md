@@ -26,7 +26,8 @@ history it links to the version, or to Mod history when several keep it. Which m
 was played with is told when you restore it.
 Below the time is the game the world was last played with and the version of its save format, such
 as **Valheim 1.0.32 (world 42)**. A game opens worlds up to its own world version; an older game
-starts a new, empty world instead. A row shows only what Valmin knows: for a backup made by an
+starts a new, empty world instead, so **Restore** is not available for a backup whose world the
+installed game cannot open, and the row says so. A row shows only what Valmin knows: for a backup made by an
 earlier release, Valmin reads the world version from the archive in the background after it starts.
 Below the archive size is the size of the world inside it, and an archive whose world needs
 a look carries a **Needs a look** box. Under **Consistent** or **Best-effort**, every other row

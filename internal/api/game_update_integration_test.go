@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/mods/installer"
@@ -208,5 +210,124 @@ func TestGameUpdateSwitchesBranch(t *testing.T) {
 				t.Fatalf("installed branch = %q, %v; want %s", branch, err, tc.branch)
 			}
 		})
+	}
+}
+
+// TestAnOlderGameIsNeverPutOnANewerWorld downloads an older build for a server with a 1.0 world and
+// asserts the update is refused with the server and its world as they were, that the build it had still
+// starts, and that a second try is refused at once.
+func TestAnOlderGameIsNeverPutOnANewerWorld(t *testing.T) {
+	if os.Getuid() != instance.WantCloneUID {
+		t.Skip("downloading a build requires uid 10000; run make test-integration-as-panel")
+	}
+	rt, db, docker, admin := lifecycleRouter(t)
+	seedRealInstance(t, rt, db, docker, seededInstanceID)
+	dataDir := instance.DataDir(rt.instances.Cfg.Data.Root, seededInstanceID)
+	installGame(t, instance.ServerDir(dataDir), newerGame)
+	writeWorldDir(t, filepath.Join(worldsDirOf(t, db), "worlds_local", seededWorldName), 7, "played on 1.0")
+	seed(t, db, `UPDATE instances SET game_branch = 'default_old', game_build_id = ? WHERE id = ?`,
+		newerGame, seededInstanceID)
+	before := filesUnder(t, dataDir)
+	update := func() *httptest.ResponseRecorder {
+		return as(rt, admin, httptest.NewRequest(http.MethodPost, updatePath(seededInstanceID),
+			jsonBody(t, map[string]bool{"confirm_modded": true})))
+	}
+
+	rec := update()
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("update = %d (%s)", rec.Code, rec.Body)
+	}
+	var accepted jobView
+	decodeInto(t, rec, &accepted)
+	final := waitForJobTerminal(t, rt, admin, accepted.JobID)
+	if final.Status != "failed" || deref(final.ErrorCode) != "world_too_new" {
+		t.Fatalf("update = %s %q: %s, want failed world_too_new",
+			final.Status, deref(final.ErrorCode), deref(final.Error))
+	}
+	if got := instanceState(t, rt, admin, seededInstanceID); got != "stopped" {
+		t.Errorf("the refused update left the server %q, want stopped", got)
+	}
+	if !maps.Equal(filesUnder(t, dataDir), before) {
+		t.Error("the refused update changed the server's files")
+	}
+	const olderBuild = "20460518"
+	want := store.GameBuild{
+		BuildID: olderBuild, GameVersion: "0.221.12", WorldVersion: 37, NetworkVersion: 36, ItemVersion: 106,
+		Downloaded: true,
+	}
+	if got, err := db.GameBuild(t.Context(), olderBuild); err != nil || got != want {
+		t.Errorf("the downloaded build = %+v, %v, want %+v", got, err, want)
+	}
+
+	if err := db.KVSet(t.Context(), instance.PublicBuildKey, instance.PublicBuild{
+		BuildID:    newerGame,
+		Branches:   []instance.SteamBranch{{Name: "default_old", BuildID: olderBuild}},
+		ObservedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := update(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "world_too_new") {
+		t.Errorf("a second update = %d (%s), want 409 world_too_new", rec.Code, rec.Body)
+	}
+
+	rec = as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/start", http.NoBody))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("start = %d (%s)", rec.Code, rec.Body)
+	}
+	decodeInto(t, rec, &accepted)
+	if final := waitForJobTerminal(t, rt, admin, accepted.JobID); final.Status != "succeeded" {
+		t.Errorf("start on the build it kept = %+v", final)
+	}
+}
+
+// TestAnUpdateTestReportsAGameThatCannotReadTheWorld asserts a test of an older build on a copy of a
+// server with a 1.0 world fails with the refusal's code, with the server as it was.
+func TestAnUpdateTestReportsAGameThatCannotReadTheWorld(t *testing.T) {
+	if os.Getuid() != instance.WantCloneUID {
+		t.Skip("cloning a server requires uid 10000; run make test-integration-as-panel")
+	}
+	rt, db, docker, admin := lifecycleRouter(t)
+	seedRealInstance(t, rt, db, docker, seededInstanceID)
+	dataDir := instance.DataDir(rt.instances.Cfg.Data.Root, seededInstanceID)
+	installGame(t, instance.ServerDir(dataDir), newerGame)
+	writeWorldDir(t, filepath.Join(worldsDirOf(t, db), "worlds_local", seededWorldName), 7, "played on 1.0")
+	seed(t, db, `UPDATE instances SET game_branch = 'default_old', game_build_id = ? WHERE id = ?`,
+		newerGame, seededInstanceID)
+	if err := db.KVSet(t.Context(), instance.PublicBuildKey, instance.PublicBuild{
+		BuildID:    newerGame,
+		Branches:   []instance.SteamBranch{{Name: "default_old", BuildID: "20460518"}},
+		ObservedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := filesUnder(t, dataDir)
+
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(t.Context())
+		testCopy, err := db.InstanceTestCopy(ctx, seededInstanceID)
+		if err != nil || testCopy == nil || testCopy.ContainerID == nil {
+			t.Errorf("find the copy's container to remove: %+v, %v", testCopy, err)
+			return
+		}
+		if err := docker.Remove(ctx, *testCopy.ContainerID); err != nil {
+			t.Errorf("remove the copy's container: %v", err)
+		}
+	})
+	rec := sendUpdateTest(t, rt, admin, http.MethodPost, updateTestPath(), `{"game":true}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("update test = %d (%s)", rec.Code, rec.Body)
+	}
+	var accepted jobView
+	decodeInto(t, rec, &accepted)
+	final := waitForJobTerminal(t, rt, admin, accepted.JobID)
+	if final.Status != "failed" || deref(final.ErrorCode) != "world_too_new" {
+		t.Errorf("update test = %s %q: %s, want failed world_too_new",
+			final.Status, deref(final.ErrorCode), deref(final.Error))
+	}
+	if got := instanceState(t, rt, admin, seededInstanceID); got != "stopped" {
+		t.Errorf("the server is %q, want stopped", got)
+	}
+	if !maps.Equal(filesUnder(t, dataDir), before) {
+		t.Error("the update test changed the server's files")
 	}
 }

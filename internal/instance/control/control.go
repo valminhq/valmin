@@ -101,12 +101,12 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	d.Engine.Announce(func(_ context.Context, instanceID string) { states.notify(instanceID) })
 	builds, sandbox := instance.NewBuildCache(), instance.SandboxOf(cfg)
 	c := &Components{Worlds: d.Worlds, CachePruner: newCachePruner(d, dataRoot, builds)}
-	c.GameBuilds, c.WorldVersions = newGameBuilds(d, dataRoot), &WorldVersions{DB: d.DB}
+	c.GameBuilds, c.WorldVersions = NewGameBuilds(d.DB, dataRoot), &WorldVersions{DB: d.DB}
 	c.Starter = &Starter{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Streams: d.Streams, Keeper: d.Keeper,
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,
 		StopTimeout: stopTimeout, ReadySettle: cfg.Jobs.ReadySettle.Std(), ReadyTimeout: readyTimeout,
-		PluginLoadWindow: defaultPluginLoadWindow,
+		PluginLoadWindow: defaultPluginLoadWindow, GameBuilds: c.GameBuilds,
 	}
 	c.Stopper = &Stopper{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Streams: d.Streams, Logs: logs,
@@ -139,7 +139,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,
 		StopTimeout: stopTimeout, ReadMods: d.ReadMods,
 	}
-	c.Restorer = &Restorer{Worlds: d.Worlds, Engine: d.Engine}
+	c.Restorer = &Restorer{Worlds: d.Worlds, Engine: d.Engine, GameBuilds: c.GameBuilds}
 	c.SetupJobs = newSetupJobs(d, dataRoot, c.Backupper)
 	c.GameUpdater = &GameUpdater{
 		DB: d.DB, Keeper: d.Keeper, Engine: d.Engine, Runtime: d.Runtime, Builds: builds, Config: cfg,

@@ -26,6 +26,8 @@ async function open(held: string[], answer: UpdateStatus, row: Instance = instan
 	);
 }
 
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+
 const updates = () => daemon.requests('POST', '/instances/inst-a/update');
 
 beforeEach(() => {
@@ -151,6 +153,93 @@ describe('the update notice', () => {
 		expect(await screen.findByText('Recent game patch notes')).toBeTruthy();
 		const dialog = await confirmation('Update the game');
 		expect(within(dialog).queryByTestId('older-build')).toBeNull();
+	});
+
+	it('says the installed game cannot read the world, and where the ways out are', async () => {
+		await open(
+			[actions.view, actions.gameUpdate, actions.backupsList],
+			updateStatus({ installed_version: '0.221.12', world_fits_installed: false })
+		);
+
+		const alert = await screen.findByRole('alert');
+		expect(text(alert)).toContain(
+			'Valheim 0.221.12 (build 21981590) would start a new, empty world'
+		);
+		expect(text(alert)).toContain('Update the game, or restore an older backup from Backups.');
+		expect(within(alert).getByRole('link', { name: 'Backups' }).getAttribute('href')).toBe(
+			'/instances/inst-a/backups'
+		);
+		expect(button('Update the game').disabled).toBe(false);
+	});
+
+	it('sends to a newer game version when the branch cannot read the world either', async () => {
+		const neither = updateStatus({
+			installed_version: '0.221.12',
+			branch: 'default_old',
+			branch_build_id: '21981590',
+			branch_version: '0.221.12',
+			update_available: false,
+			world_fits_installed: false,
+			world_fits_branch: false
+		});
+		await open([actions.view, actions.gameUpdate, actions.backupsList], neither);
+
+		const alert = await screen.findByRole('alert');
+		expect(text(alert)).toContain(
+			'Choose a newer game version under Settings, then update, or restore an older backup from Backups.'
+		);
+		expect(within(alert).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
+			'/instances/inst-a/settings#game-version'
+		);
+		expect(button('Reinstall').disabled).toBe(true);
+		expect(screen.getByText(/^Valheim 0\.221\.12 .* cannot read this server's world/)).toBeTruthy();
+	});
+
+	it('offers no settings to someone who cannot change the game version', async () => {
+		await open(
+			[actions.view, actions.backupsList],
+			updateStatus({ world_fits_installed: false, world_fits_branch: false })
+		);
+
+		const alert = await screen.findByRole('alert');
+		expect(text(alert)).toContain(
+			'Ask an administrator to install a newer game version, or restore an older backup from Backups.'
+		);
+		expect(within(alert).queryByRole('link', { name: 'Settings' })).toBeNull();
+	});
+
+	it.each([true, null])('says nothing of the world when the game reads it: %s', async (fits) => {
+		await open([actions.view, actions.gameUpdate], updateStatus({ world_fits_installed: fits }));
+
+		await screen.findByRole('button', { name: 'Update the game' });
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('holds back an update to a build that cannot read the world, and says why', async () => {
+		await open(
+			[actions.view, actions.gameUpdate],
+			updateStatus({ older_build: true, branch_version: '0.221.12', world_fits_branch: false })
+		);
+
+		await vi.waitFor(() => expect(button('Update the game').disabled).toBe(true));
+		expect(
+			screen.getByText(
+				"Valheim 0.221.12 (build 22110001) cannot read this server's world and would start a new, empty one."
+			)
+		).toBeTruthy();
+		expect(screen.queryByText(/An older build may not load/)).toBeNull();
+	});
+
+	it('does not warn about an older build that is known to read the world', async () => {
+		await open(
+			[actions.view, actions.gameUpdate],
+			updateStatus({ older_build: true, world_fits_branch: true })
+		);
+
+		await click(await screen.findByRole('button', { name: 'Update the game' }));
+		await screen.findByRole('dialog');
+		expect(screen.queryByText(/An older build may not load/)).toBeNull();
+		expect(screen.queryByTestId('older-build')).toBeNull();
 	});
 
 	it('warns that a password branch may hold an older build', async () => {

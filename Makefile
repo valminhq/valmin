@@ -125,7 +125,7 @@ panel-image:
 # Stands in for game.steamcmd_image in provisioning's integration tests (08 §3.2), never
 # the real SteamCMD, which would need Steam egress and a ~1 GB download.
 steamcmd-stub-image:
-	docker build -t $(STEAMCMD) docker/steamcmd-stub
+	docker build -t $(STEAMCMD) --build-context builds=internal/gameversion/testdata docker/steamcmd-stub
 
 # The race detector over the boundaries where a data race costs world data rather than a
 # flake: the archive writer and its swap, the job engine's locks and leases, and the config
