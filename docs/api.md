@@ -437,6 +437,16 @@ version the build opens), `game_version` (the build's) and `world_game_version` 
 the world), the last two `null` when not known. A world or build whose version is not known is not
 refused.
 
+An administrator can go ahead with a start or a game update. `POST /instances/{id}/start` takes an
+optional body: `"allow_new_world": true` starts the server once on such a world, and
+`"back_up_first": true` with it runs a `chain` job that takes a backup, marks it kept, and starts the
+server only if the backup succeeded. `POST /instances/{id}/update` takes `allow_new_world` too; the
+start after it asks again, so with `start` that job ends in `world_too_new` with the server stopped.
+`allow_new_world` needs `instance.update`, and `back_up_first` without it is a `422`. Neither can be
+part of a schedule. A refused start's details also hold `backup`: the `id` and `created_at` of the
+newest consistent backup of the server's world that has no world warning and a recorded version the
+installed game opens. It is `null` when there is none or the caller may not restore one.
+
 Some actions that need a stopped server can stop a running one first. Their body takes
 `"stop": true` to allow that and `"start": true` to start the server again once the action is
 done. On a running server without `stop` they answer `409 instance_must_be_stopped`, as
@@ -527,7 +537,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/world-tools`             | Back up, start and run a world-maintenance mod's command; returns a job. |
 | `GET`    | `/instances/{id}/password`                | Game password. Needs `instance.view`; every read is audited.          |
 | `GET`    | `/instances/{id}/reachability`            | Whether players outside the host can find the server; needs `instance.view`. |
-| `POST`   | `/instances/{id}/start`                   | Start a server; returns a job.                                        |
+| `POST`   | `/instances/{id}/start`                   | Start a server; returns a job. Takes an optional `allow_new_world`.   |
 | `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |

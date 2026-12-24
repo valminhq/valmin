@@ -43,6 +43,8 @@ type BackupRun struct {
 	Trigger     string
 	// WasRunning is whether the server ran when the backup was submitted.
 	WasRunning bool
+	// Keep is whether the operator keeps the archive, or the earlier backup found holding its world.
+	Keep bool
 }
 
 // Run is the backup job's Runner (02 §4.4).
@@ -87,6 +89,8 @@ func (b *Backupper) Run(run *BackupRun) jobs.Runner {
 				Error: err.Error(), AfterFinish: resume,
 			})
 		}
+
+		row.Kept = run.Keep
 
 		jh.Progress(ctx, 90, "pruning old archives")
 		held, pruned := b.retention(ctx, jh, inst, row)

@@ -7,6 +7,8 @@
 		type UpdatePreview,
 		type UpdateStatus
 	} from '#lib/api/instances.js';
+	import { hasCode } from '#lib/api/errors.js';
+	import type { Job } from '#lib/api/types.js';
 	import { gameBuildLabel } from '#lib/format.js';
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -69,10 +71,19 @@
 		installed && gameBuildLabel(status?.installed_version ?? null, installed)
 	);
 	const headLabel = $derived(head && gameBuildLabel(status?.branch_version ?? null, head));
+	/** The server and branch of an update refused because its build cannot read the world, which is how a
+	 * build Steam does not list becomes known. */
+	let refusedBranch = $state<string | null>(null);
 	/** The installed game cannot read the server's world, so the server cannot start. */
 	const unreadable = $derived(status?.world_fits_installed === false);
-	/** The branch's build cannot read it, so the update is refused. */
-	const branchUnreadable = $derived(status?.world_fits_branch === false);
+	/** The branch's build cannot read it, so the update takes a confirmation of that. */
+	const branchUnreadable = $derived(
+		status?.world_fits_branch === false ||
+			((status?.world_fits_branch ?? null) === null && refusedBranch === `${instance.id} ${branch}`)
+	);
+	/** Whether the update starts the server again. It cannot on a build that does not read the world:
+	 * that start is confirmed on its own. */
+	const startsAfter = $derived(confirmStops && startAfter && canStart && !branchUnreadable);
 	const older = $derived(status?.older_build === true);
 	/** Another branch whose build cannot be compared, so it may be an older one. */
 	const maybeOlder = $derived(branch !== 'public' && (status?.older_build ?? null) === null);
@@ -102,12 +113,17 @@
 	 * server is stopped first, which only a member who may stop it can ask for. */
 	const blocked = $derived.by(() => {
 		if (jobRunning) return 'An update is running.';
-		if (branchUnreadable) {
-			return `${headLabel} cannot read this server's world and would start a new, empty one.`;
-		}
 		if (instance.state !== 'stopped' && !stopsFirst) return 'Stop this server to update it.';
 		return null;
 	});
+
+	/** What the branch's build would do to the world, null when it reads it or that is not known. A build is
+	 * named only when it is the one compared: an update may have been refused another. */
+	const worldWarning = $derived(
+		branchUnreadable
+			? `${(status?.world_fits_branch === false && headLabel) || `The latest build of branch ${branch}`} cannot read this server's world and would start a new, empty one.`
+			: null
+	);
 
 	function ask() {
 		confirmStops = stopsFirst;
@@ -133,17 +149,27 @@
 	async function update() {
 		failure = null;
 		try {
-			const around = confirmStops ? { stop: true, start: startAfter && canStart } : undefined;
-			const job = await instances.updateGame(instance.id, instance.modded, around);
+			const around = confirmStops ? { stop: true, start: startsAfter } : undefined;
+			const consent = branchUnreadable ? { allow_new_world: true as const } : undefined;
+			const choice = around || consent ? { ...around, ...consent } : undefined;
+			const job = await instances.updateGame(instance.id, instance.modded, choice);
 			jobId = job.job_id;
 			jobRunning = true;
 		} catch (err) {
 			failure = err;
+			if (hasCode(err, 'world_too_new')) refused();
 		}
 	}
 
-	function finished() {
+	/** Notes that the branch's build cannot read the world, so the next update asks to confirm it. */
+	function refused() {
+		refusedBranch = `${instance.id} ${branch}`;
+		void load(instance.id);
+	}
+
+	function finished(job: Job) {
 		jobRunning = false;
+		if (job.error_code === 'world_too_new') refused();
 		void load(instance.id);
 		onchange?.();
 	}
@@ -230,8 +256,8 @@
 			{/if}
 		</p>
 		<div class="flex flex-wrap items-center gap-3">
-			{#if branchUnreadable}
-				<span class="text-sm text-muted-foreground">{blocked}</span>
+			{#if worldWarning && !unreadable}
+				<span class="text-sm text-muted-foreground">{worldWarning}</span>
 			{/if}
 			<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
 				{stopsFirst ? `Stop and ${verb.toLowerCase()}` : verb}
@@ -249,6 +275,7 @@
 		</Button>
 		<span class="text-sm text-muted-foreground">
 			{blocked ??
+				worldWarning ??
 				(stopsFirst
 					? 'Players are disconnected while the server stops. The world is archived first.'
 					: 'The world is archived first, and this server is left stopped afterwards.')}
@@ -284,13 +311,21 @@
 			? headLabel
 			: `the current build of branch ${branch}`}. The world is archived first and is not touched by the update{instance.modded
 			? ', and every installed mod is put back onto the new build'
-			: ''}.{confirmStops && startAfter && canStart
+			: ''}.{startsAfter
 			? ''
 			: ' This server stays stopped afterwards so you can check it before starting.'}"
 		confirmLabel={confirmStops ? `Stop and ${verb.toLowerCase()}` : verb}
 		onconfirm={update}
 	>
-		{#if (older || maybeOlder) && status?.world_fits_branch !== true}
+		{#if worldWarning}
+			<p class={['rounded-md border p-3 text-sm', warningBox]} data-testid="unreadable-build">
+				{worldWarning}
+				{status?.world_fits_installed === true && installedLabel
+					? `${installedLabel}, which is installed now, reads it.`
+					: ''}
+				The world is backed up first, and Valmin asks again before the server starts on it.
+			</p>
+		{:else if (older || maybeOlder) && status?.world_fits_branch !== true}
 			<p class={['rounded-md border p-3 text-sm', warningBox]} data-testid="older-build">
 				{older
 					? 'This build is older than the one installed. It may'
@@ -305,7 +340,7 @@
 				Files you added outside the mods folder are removed. They could not be listed.
 			</p>
 		{/if}
-		{#if confirmStops && canStart}
+		{#if confirmStops && canStart && !branchUnreadable}
 			<div class="flex items-center gap-2">
 				<Switch id="update-start" bind:checked={startAfter} />
 				<Label for="update-start" class="font-normal">Start the server again when done</Label>

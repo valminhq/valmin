@@ -51,6 +51,8 @@ every server gets its own copy.
   and any backup you pick for as long as you want.
 - See on each backup whether the world inside was checked for damage. The last backup that
   passed is kept however many damaged ones follow.
+- Refuse to start an older game on a world it cannot read, which would silently start an
+  empty one.
 - Restore, download and delete backups, and copy them off the host over WebDAV or
   rclone (Google Drive, S3, OneDrive and others).
 - Save a named setup of mods, configuration and settings, and roll back to it later.

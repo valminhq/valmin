@@ -255,6 +255,56 @@ func TestTxRecordArchiveQueuesTheKeptBackupOnce(t *testing.T) {
 	}
 }
 
+// TestTxRecordArchiveKeepsForTheOperator asserts an archive to be kept leaves the backup that holds
+// the world kept, whether that is a new one or an earlier one, and that an archive nobody asked to
+// keep does not release an earlier one that is.
+func TestTxRecordArchiveKeepsForTheOperator(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// earlier is whether the backup already holding the world is kept, nil when there is none.
+		earlier *bool
+		keep    bool
+		want    bool
+	}{
+		{"a new backup", nil, false, false},
+		{"a new backup to keep", nil, true, true},
+		{"an earlier backup", new(false), false, false},
+		{"an earlier backup to keep", new(false), true, true},
+		{"an earlier kept backup", new(true), false, true},
+		{"an earlier kept backup to keep", new(true), true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "i1", 2456)
+			wantID := "new"
+			if tc.earlier != nil {
+				old := heldArchive("old", TriggerManual, false)
+				old.Kept = *tc.earlier
+				if err := db.CreateBackup(t.Context(), old); err != nil {
+					t.Fatal(err)
+				}
+				wantID = "old"
+			}
+			archive := heldArchive("new", TriggerManual, false)
+			archive.Kept = tc.keep
+
+			id := recordArchive(t, db, archive)
+
+			if id != wantID {
+				t.Fatalf("TxRecordArchive = %q, want %q", id, wantID)
+			}
+			got, err := db.BackupByID(t.Context(), "i1", id)
+			if err != nil || got == nil {
+				t.Fatalf("BackupByID(%s) = %+v, %v", id, got, err)
+			}
+			if got.Kept != tc.want {
+				t.Errorf("backup %s kept = %v, want %v", id, got.Kept, tc.want)
+			}
+		})
+	}
+}
+
 // TestTxRecordArchiveRecordsWhenTheHeldBackupIsGone asserts an archive is recorded when the
 // backup found holding its world was deleted before the finish.
 func TestTxRecordArchiveRecordsWhenTheHeldBackupIsGone(t *testing.T) {
@@ -773,5 +823,86 @@ func TestBackupsRecordTheirWorldVersion(t *testing.T) {
 		if version("old") != 41 {
 			t.Errorf("the kept backup's version = %d, want 41", version("old"))
 		}
+	}
+}
+
+// TestNewestReadableBackup asserts which backup is offered to a game that reads worlds up to
+// version 37, among backups taken a minute apart.
+func TestNewestReadableBackup(t *testing.T) {
+	type taken struct {
+		id      string
+		version *int
+		change  func(b *Backup)
+		// confirmed is how many minutes after the first backup a later archive confirmed this one,
+		// 0 for never.
+		confirmed int
+	}
+	for _, tc := range []struct {
+		name    string
+		backups []taken
+		want    string
+	}{
+		{"none at all", nil, ""},
+		{"the newest of those it reads", []taken{
+			{id: "a", version: new(36)}, {id: "b", version: new(37)}, {id: "c", version: new(38)},
+		}, "b"},
+		{"only newer worlds", []taken{{id: "a", version: new(38)}}, ""},
+		{"an unread version", []taken{{id: "a"}}, ""},
+		{"a world stating no version", []taken{{id: "a", version: new(0)}}, ""},
+		{"a best-effort copy", []taken{
+			{id: "a", version: new(37), change: func(b *Backup) { b.Consistent = false }},
+		}, ""},
+		{"a world that needs a look", []taken{
+			{id: "a", version: new(37), change: func(b *Backup) { b.WorldAttention = []backup.Attention{damaged} }},
+		}, ""},
+		{"another world", []taken{
+			{id: "a", version: new(37), change: func(b *Backup) { b.WorldName = "Another" }},
+		}, ""},
+		{"another server", []taken{
+			{id: "a", version: new(37), change: func(b *Backup) { b.InstanceID = "i2" }},
+		}, ""},
+		{"an older one confirmed later", []taken{
+			{id: "a", version: new(37), confirmed: 5}, {id: "b", version: new(37)},
+		}, "a"},
+		{"two equally fresh", []taken{
+			{id: "a", version: new(37), confirmed: 5},
+			{id: "c", version: new(37), confirmed: 5},
+			{id: "b", version: new(37), confirmed: 5},
+		}, "c"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "i1", 2456)
+			seedInstance(t, db, "i2", 2466)
+			for i, row := range tc.backups {
+				b := heldArchive(row.id, TriggerManual, false)
+				b.WorldVersion = row.version
+				if row.change != nil {
+					row.change(b)
+				}
+				if err := db.CreateBackup(t.Context(), b); err != nil {
+					t.Fatal(err)
+				}
+				exec(t, db.Writer, `UPDATE backups SET created_at = ? WHERE id = ?`,
+					FormatTime(worldCheckEpoch.Add(time.Duration(i)*time.Minute)), row.id)
+				if row.confirmed > 0 {
+					exec(t, db.Writer, `UPDATE backups SET confirmed_at = ? WHERE id = ?`,
+						FormatTime(worldCheckEpoch.Add(time.Duration(row.confirmed)*time.Minute)), row.id)
+				}
+			}
+
+			got, err := db.NewestReadableBackup(t.Context(), "i1", "Builders", 37)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := ""
+			if got != nil {
+				id = got.ID
+			}
+			if id != tc.want {
+				t.Errorf("NewestReadableBackup = %q, want %q", id, tc.want)
+			}
+		})
 	}
 }

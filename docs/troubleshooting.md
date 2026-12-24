@@ -496,24 +496,27 @@ saved the world. An older game does not say that it cannot open such a world. It
 one in its place, and what is played there can be deleted at a later start. Valmin compares the two
 before anything changes:
 
-- **Start** is refused and the server stays stopped.
+- **Start** is refused and the server stays stopped. An administrator can
+  [start it anyway](#start-a-server-on-a-world-its-game-cannot-read).
 - **Restart**, by hand or on a schedule, is refused and the server keeps running. A scheduled run is
   listed as skipped, with the reason.
 - **Stop and back up** and a scheduled backup of a running server are refused, because it could not start
   again afterwards. **Back up without stopping** still works, and so does any backup once the server is
   stopped. Cloning a running server and starting it again is refused too, and so is a **Stop** step in a
   scheduled sequence that starts the server again later.
-- **Update the game** to an older build is refused and the server keeps the build it has.
+- **Update the game** to an older build is refused and the server keeps the build it has, unless an
+  administrator confirms it. A scheduled update and an update test are never confirmed.
 - **Restoring a backup**, rolling back with its world, and **importing a world** are refused, and the
   current world stays.
 
 It usually follows a switch to an older Steam branch, or a world brought from a server or a computer
-with a newer game. There are two ways out:
+with a newer game. There are three ways out:
 
 - Install a game that reads the world: choose the newer branch under **Settings**, **Game version**,
   then **Update the game** on the overview.
 - Keep the older game and [restore a backup](operations.md#restore-a-backup) it can read. **Backups**
   shows the game each world was last played on, and does not offer **Restore** for one that is too new.
+- Start the server on it anyway, for example to play a new world on the older game.
 
 A world folder that was only left beside the older game's `.db` and `.fwl` files counts too, because
 the game picks between the two by file date. Move the one you do not want out of `worlds_local`, or
@@ -521,6 +524,23 @@ into a folder of its own there.
 
 A game that does not state which worlds it opens is never refused. When the server has a world, the
 start's job log then says that it was not checked.
+
+### Start a server on a world its game cannot read
+
+When **Start** is refused, a dialog names both games and, for someone who may restore backups, the newest
+consistent backup without a warning that the installed game can read. **Backups** may list others. An administrator can also choose **Start anyway** there, after typing
+the server's name.
+
+- **Back up the world first** is on. Valmin takes a backup, keeps it until you delete it, and starts the
+  server only if the backup succeeded.
+- The game then starts a new, empty world. What is played in it can be lost at the next start.
+- The confirmation counts for this one start. **Restart**, a scheduled start and every later start are
+  refused again, and a backup of the running server has to use **Back up without stopping**. Docker
+  restarts a server that crashed by itself, and Valmin cannot ask before that.
+
+To go back, stop the server, install the newer game and, before you start it, restore the backup taken
+before the first **Start anyway**. A later one can hold both worlds, which its **Needs a look** box says,
+and the game opens the one with the newer file date: the world made on the older game.
 
 ## A game install or update fails on a branch
 

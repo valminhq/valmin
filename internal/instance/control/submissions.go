@@ -22,6 +22,8 @@ type BackupSubmission struct {
 	// Trigger is why the archive is taken. Empty means scheduled for a schedule's backup and
 	// manual otherwise.
 	Trigger string
+	// Keep records the archive as one the operator keeps, which retention never removes.
+	Keep bool
 }
 
 // Submit queues a backup with its state claim and durable resume intent. A stopped server with
@@ -69,7 +71,7 @@ func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store
 		},
 	}, b.Run(&BackupRun{
 		Instance: input.Instance, ContainerID: input.ContainerID, Mode: input.Mode,
-		BackupID: backupID, Dest: dest, Trigger: trigger, WasRunning: wasRunning,
+		BackupID: backupID, Dest: dest, Trigger: trigger, WasRunning: wasRunning, Keep: input.Keep,
 	}))
 	if err != nil {
 		return nil, fmt.Errorf("submit backup for instance %s: %w", id, err)
@@ -120,6 +122,9 @@ type GameUpdateSubmission struct {
 	// BuildID, when set, is the cached build the update installs instead of the branch's
 	// current one. The update fails if that build is no longer in the cache.
 	BuildID string
+	// AllowNewWorld installs a build that cannot read the server's world, which an administrator
+	// confirmed for this one update.
+	AllowNewWorld bool
 	// SetupName, when set, saves the server's setup before the update as an automatic setup of
 	// that name, linked to the update's world backup.
 	SetupName string
@@ -164,6 +169,9 @@ type StartSubmission struct {
 	RequestedBy string
 	ScheduleID  string
 	Audit       *store.AuditEntry
+	// AllowNewWorld starts a game that cannot read the server's world, which an administrator confirmed
+	// for this one start.
+	AllowNewWorld bool
 }
 
 // Submit claims stopped to starting and queues the start. The endpoint, a definition chain's
@@ -175,7 +183,7 @@ func (s *Starter) Submit(ctx context.Context, input *StartSubmission) (*store.Jo
 		InstanceID: &id, InstanceName: input.Instance.Name, RequestedBy: input.RequestedBy,
 		ScheduleID: input.ScheduleID, Payload: struct{}{}, Audit: input.Audit,
 		OnClaim: transitionClaim(jobs.KindStart, id, instance.StateStopped, instance.StateStarting),
-	}, s.Run(id, input.ContainerID))
+	}, s.Run(input))
 	if err != nil {
 		return nil, fmt.Errorf("submit start for instance %s: %w", id, err)
 	}

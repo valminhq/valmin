@@ -150,6 +150,31 @@ describe('the update test card', () => {
 		expect(screen.getByText(/already has the newest public build/)).toBeTruthy();
 	});
 
+	it('tests only the mods when the new build cannot read the world', async () => {
+		daemon.on('GET', '/instances/inst-a/update-status', () =>
+			Response.json(updateStatus({ update_available: true, world_fits_branch: false }))
+		);
+		daemon.on('POST', '/instances/inst-a/update-test', () =>
+			Response.json(job({ kind: 'update_test' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
+		await open(admin, null);
+
+		const game = (await screen.findByLabelText(/Install the new game build/)) as HTMLInputElement;
+		await vi.waitFor(() => expect(game.disabled).toBe(true));
+		expect(game.checked).toBe(false);
+		expect(screen.getByText("It cannot read this server's world.")).toBeTruthy();
+
+		await click(screen.getByRole('button', { name: 'Test on a copy' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
+		);
+		expect(daemon.requests('POST', '/instances/inst-a/update-test')[0].body).toEqual({
+			game: false,
+			mods: true
+		});
+	});
+
 	it('offers a server without mods a test of the game build alone', async () => {
 		daemon.on('POST', '/instances/inst-a/update-test', () =>
 			Response.json(job({ kind: 'update_test' }), { status: 202 })

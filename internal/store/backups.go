@@ -93,8 +93,8 @@ const snapshotTriggers = `('pre_update','pre_restore','pre_import')`
 const insertBackup = `
 	INSERT INTO backups (id, instance_id, path, size_bytes, sha256, world_name, trigger, consistent,
 		world_bytes, world_attention, world_unchecked, contents_sha256, world_version,
-		mods_fingerprint, game_build, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		kept, mods_fingerprint, game_build, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		(SELECT world_mods_fingerprint FROM instances WHERE id = ?),
 		(SELECT world_game_build FROM instances WHERE id = ?), ?)`
 
@@ -131,7 +131,7 @@ func createBackup(ctx context.Context, ex execer, b *Backup) error {
 	if _, err := ex.ExecContext(ctx, insertBackup,
 		b.ID, b.InstanceID, b.Path, b.SizeBytes, b.SHA256, b.WorldName, b.Trigger, b.Consistent,
 		b.WorldBytes, attention, nullIfEmpty(uncheckedReason(b)), nullIfEmpty(b.ContentsSHA256),
-		b.WorldVersion, b.InstanceID, b.InstanceID, now,
+		b.WorldVersion, b.Kept, b.InstanceID, b.InstanceID, now,
 	); err != nil {
 		return fmt.Errorf("record backup for instance %s: %w", b.InstanceID, err)
 	}
@@ -195,10 +195,10 @@ func (db *DB) BackupHoldingWorld(ctx context.Context, b *Backup) (*Backup, error
 
 // TxRecordArchive records a finished archive inside a caller's transaction, or keeps heldID, the
 // backup BackupHoldingWorld found holding the same files, when that is given and still
-// catalogued. A kept backup is marked current now, takes the world's mods and game build and b's world
-// version where it recorded none, takes b's world check when b was checked and it was not, is queued
-// for upload to any destination that never had it, and has a failed upload tried again when its
-// instance uploads automatically. Either way a snapshot restarts the instance's world comparison. It
+// catalogued. The backup kept that way is marked current now, is marked Kept when b is, takes the
+// world's mods and game build and b's world version where it recorded none, takes b's world check
+// when b was checked and it was not, is queued for upload to any destination that never had it, and
+// has a failed upload tried again when its instance uploads automatically. Either way a snapshot restarts the instance's world comparison. It
 // returns the ID of the backup that holds the world, b.ID when b was recorded; the caller removes b's
 // file when it was not.
 func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) (string, error) {
@@ -208,9 +208,9 @@ func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) 
 		res, err := tx.ExecContext(ctx, `UPDATE backups SET confirmed_at = ?,
 			mods_fingerprint = COALESCE(mods_fingerprint, (SELECT world_mods_fingerprint FROM instances WHERE id = ?)),
 			game_build = COALESCE(game_build, (SELECT world_game_build FROM instances WHERE id = ?)),
-			world_version = COALESCE(world_version, ?)
+			world_version = COALESCE(world_version, ?), kept = kept OR ?
 			WHERE id = ? AND instance_id = ?`,
-			now, b.InstanceID, b.InstanceID, b.WorldVersion, heldID, b.InstanceID)
+			now, b.InstanceID, b.InstanceID, b.WorldVersion, b.Kept, heldID, b.InstanceID)
 		if err != nil {
 			return "", fmt.Errorf("keep backup %s for instance %s: %w", heldID, b.InstanceID, err)
 		}
@@ -523,6 +523,26 @@ func (db *DB) BackupByID(ctx context.Context, instanceID, id string) (*Backup, e
 	}
 	if err != nil {
 		return nil, fmt.Errorf("look up backup %s: %w", id, err)
+	}
+	return &b, nil
+}
+
+// NewestReadableBackup returns the freshest backup of an instance's world that a game reading worlds
+// up to version highest can open, or nil when there is none. The backup is consistent, needs no look
+// and states its world's version.
+func (db *DB) NewestReadableBackup(
+	ctx context.Context, instanceID, worldName string, highest int,
+) (*Backup, error) {
+	b, err := scanBackup(db.Reader.QueryRowContext(ctx, `SELECT `+backupColumns+` FROM backups
+		WHERE instance_id = ? AND world_name = ? AND consistent AND world_attention IS NULL
+		AND world_version BETWEEN 1 AND ?
+		ORDER BY `+freshness+` DESC, id DESC LIMIT 1`, instanceID, worldName, highest))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up a backup of instance %s with a world up to version %d: %w",
+			instanceID, highest, err)
 	}
 	return &b, nil
 }

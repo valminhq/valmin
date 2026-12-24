@@ -35,6 +35,24 @@ describe('summaries of recorded actions', () => {
 	const cases: [name: string, action: string, detail: unknown, expected: string][] = [
 		['start', 'instances.start', {}, 'Alex started Viking World'],
 		[
+			'start anyway',
+			'instances.start',
+			{ allow_new_world: true },
+			'Alex started Viking World with a world its game cannot read, without a backup'
+		],
+		[
+			'start anyway after a backup',
+			'instances.start',
+			{ allow_new_world: true, back_up_first: true },
+			'Alex started Viking World with a world its game cannot read, after a backup'
+		],
+		[
+			'update to a build that cannot read the world',
+			'instances.game.update',
+			{ allow_new_world: true },
+			'Alex updated the game on Viking World to a build that cannot read its world'
+		],
+		[
 			'a ban list edit',
 			'instances.players.bannedlist.txt.write',
 			{ entries: 3 },

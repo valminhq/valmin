@@ -217,6 +217,35 @@ func TestAnUpdateThatCannotReadTheWorldKeepsTheServer(t *testing.T) {
 	}
 }
 
+// TestAConfirmedUpdateIsNotRefusedItsBuild asserts an administrator's consent gets a build that cannot read
+// the world past the check after its download.
+func TestAConfirmedUpdateIsNotRefusedItsBuild(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	seedInstance(t, w, string(instance.StateStopped))
+	w.c.GameUpdater.Installer = &manager.Installer{DB: w.db}
+	putBuild(t, instance.ServerDir(instance.DataDir(w.cfg.Data.Root, seededInstanceID)), newBuild)
+	putWorld(t, w)
+	cached := filepath.Join(instance.CacheDir(w.cfg.Data.Root), oldBuild)
+	putBuild(t, cached, oldBuild)
+	putCode(t, cached, "pre-one-zero")
+	inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := w.c.GameUpdater.Submit(t.Context(), &GameUpdateSubmission{
+		Instance: inst, Confirmed: true, BuildID: oldBuild, AllowNewWorld: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Placing the build may fail outside the panel's own uid; what counts is that it was tried.
+	final := awaitJob(t, w, job.ID)
+	if failure := deref(final.Error); failure != "" && !strings.Contains(failure, "verify the staged clone") {
+		t.Errorf("update = %s %q %s, want the build placed", final.Status, deref(final.ErrorCode), failure)
+	}
+}
+
 // TestASequenceDoesNotStopWhatItCannotStart asserts a scheduled stop with a start after it is refused while
 // the game cannot read the world, leaving the server running, also when an update that may be skipped comes
 // between them. A stop alone runs, as does a stop a person's request puts before a job that may replace the

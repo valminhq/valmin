@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Backup } from '#lib/api/backups.js';
 import {
 	backupAge,
-	missingRestore,
 	pickTwo,
 	playedOn,
 	recoveryPoints,
@@ -174,12 +173,5 @@ describe('pickTwo', () => {
 		[['a'], { id: 'a', on: true }, ['a']]
 	])('%j then %j gives %j', (picks, change, want) => {
 		expect(pickTwo(picks, change)).toEqual(want);
-	});
-});
-
-describe('missingRestore', () => {
-	it('points to older pages while there are more', () => {
-		expect(missingRestore(true)).toMatch(/Load more/);
-		expect(missingRestore(false)).toMatch(/no longer kept/);
 	});
 });

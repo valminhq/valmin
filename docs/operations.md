@@ -222,6 +222,9 @@ result.
 
 The confirmation is a single click, because the world being replaced is backed up first. Once
 the restore finishes, its result offers **Undo**, which opens the restore of that backup.
+When the backup is not among the newest, the page loads older ones until it finds it, or says that
+the backup is no longer kept. If you have opened a dialog or are filling in a field by then, it only
+says that the backup is in the list.
 Undo is offered only when the server's own world was there to back up: a save folder holding
 only player lists or other worlds is still archived, but that archive cannot be restored.
 Importing a world, loading another world, deleting or resetting a world, and running a world

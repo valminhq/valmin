@@ -82,10 +82,3 @@ export function pickTwo(picks: string[], change: { id: string; on: boolean }): s
 	const rest = picks.filter((id) => id !== change.id);
 	return change.on ? [...rest, change.id].slice(-2) : rest;
 }
-
-/** Why a backup a restore link named is not shown: older than the pages loaded, or gone. */
-export function missingRestore(more: boolean): string {
-	return more
-		? 'That backup is older than the ones shown. Load more to find it.'
-		: 'That backup is no longer kept, so it cannot be restored.';
-}

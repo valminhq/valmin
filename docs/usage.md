@@ -684,7 +684,8 @@ list, and keeps the answer for an hour.
 would do before anything on the server changes. On a server without mods only the new game
 build can be tried. It needs permission to clone, update and manage
 mods, which administrators have. Choose whether to try the new game build, the pending mod
-updates, or both, and choose **Test on a copy**. When the chosen parts have nothing to try,
+updates, or both, and choose **Test on a copy**. A game build that cannot read the server's world
+cannot be chosen. When the chosen parts have nothing to try,
 the test is refused instead of copying the server for nothing.
 
 Valmin then:
@@ -775,7 +776,9 @@ so, and **Update available** is not raised for it.
 
 An older game does not refuse a world that a newer one saved: it starts a new, empty world, and the
 server looks healthy. Valmin reads from the game's own files which worlds a build opens, and refuses
-such an update before it changes the server. A build it has not downloaded yet is checked once it has
+such an update before it changes the server, unless an administrator confirms it: the dialog names the
+build that cannot read the world, and the server stays stopped afterwards, because
+[its start asks again](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read). A build it has not downloaded yet is checked once it has
 been: the job then fails, the server keeps the build it has, and one that was stopped for the update
 stays stopped. The same check runs
 [before every start, restart, restore and import](troubleshooting.md#the-world-was-saved-by-a-newer-game).

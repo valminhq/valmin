@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -578,6 +580,104 @@ func TestChainBacksUpAStoppedServerOnlyWithAWorld(t *testing.T) {
 				t.Errorf("%d backups recorded, want one only with a world", len(backups))
 			}
 		})
+	}
+}
+
+// TestChainKeepsABackupOutOfRetention asserts a backup step told to keep its archive records it kept
+// and leaves the only other archive retention allows, while one not told to replaces that archive.
+func TestChainKeepsABackupOutOfRetention(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keep %v", keep), func(t *testing.T) {
+			w, _ := chainWorld(t, instance.StateStopped)
+			seedWorldFiles(t, w)
+			seed(t, w.db, `UPDATE instances SET backup_keep_cold = 1, backup_keep_daily = 0, backup_keep_weekly = 0`)
+			old := filepath.Join(t.TempDir(), "old.tar.gz")
+			if err := os.WriteFile(old, []byte("archive"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.db.CreateBackup(t.Context(), &store.Backup{
+				ID: "old", InstanceID: seededInstanceID, Path: old, SHA256: "old",
+				WorldName: "World", Trigger: store.TriggerManual, Consistent: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			runChainStep(t, w, &ChainStep{Type: StepBackup, Keep: keep})
+
+			var oldStays, newKept bool
+			for _, b := range listBackups(t, w) {
+				if b.ID == "old" {
+					oldStays = true
+				} else {
+					newKept = b.Kept
+				}
+			}
+			if newKept != keep || oldStays != keep {
+				t.Errorf("new backup kept = %v, earlier one still there = %v, want both %v", newKept, oldStays, keep)
+			}
+		})
+	}
+}
+
+// TestChainKeepsTheBackupHoldingAnUnchangedWorld asserts a backup step told to keep its archive keeps
+// the earlier backup that already holds the world, and that a later step not told to leaves it kept.
+func TestChainKeepsTheBackupHoldingAnUnchangedWorld(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateStopped)
+	seedWorldFiles(t, w)
+	for _, run := range []struct{ keep, want bool }{{false, false}, {true, true}, {false, true}} {
+		runChainStep(t, w, &ChainStep{Type: StepBackup, Keep: run.keep})
+		rows := listBackups(t, w)
+		if len(rows) != 1 {
+			t.Fatalf("%d backups after a step with keep %v, want the first one alone", len(rows), run.keep)
+		}
+		if rows[0].Kept != run.want {
+			t.Errorf("after a step with keep %v the backup is kept = %v, want %v", run.keep, rows[0].Kept, run.want)
+		}
+	}
+}
+
+// runChainStep runs a chain of one step and fails the test unless it succeeds.
+func runChainStep(t *testing.T, w *world, step *ChainStep) {
+	t.Helper()
+	job, err := submitChain(t, w, *step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := awaitJob(t, w, job.ID); got.Status != jobs.StatusSucceeded {
+		t.Fatalf("chain status = %s (%v), want succeeded", got.Status, deref(got.Error))
+	}
+}
+
+// listBackups returns the seeded instance's backups, newest first.
+func listBackups(t *testing.T, w *world) []store.Backup {
+	t.Helper()
+	rows, err := w.db.ListBackups(t.Context(), seededInstanceID, "", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+// TestChainPayloadCarriesNoConfirmation asserts neither whether a backup is kept nor an administrator's
+// consent to a world the game cannot read is read from a stored chain or written to one.
+func TestChainPayloadCarriesNoConfirmation(t *testing.T) {
+	steps, err := ParseChainPayload(`{"steps":[
+		{"type":"backup","keep":true,"Keep":true},
+		{"type":"start","allow_new_world":true,"AllowNewWorld":true}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || steps[0].Keep || steps[1].AllowNewWorld {
+		t.Errorf("steps = %+v, want a backup that is not kept and an unconfirmed start", steps)
+	}
+	raw, err := json.Marshal(ChainPayload{Steps: []ChainStep{
+		{Type: StepBackup, Keep: true}, {Type: StepStart, AllowNewWorld: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"steps":[{"type":"backup"},{"type":"start"}]}`; string(raw) != want {
+		t.Errorf("payload = %s, want %s", raw, want)
 	}
 }
 

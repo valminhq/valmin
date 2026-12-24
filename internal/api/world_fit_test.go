@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -152,7 +154,9 @@ func TestAStartOnAWorldTheGameCannotReadIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job, err := w.rt.instances.submitStart(t.Context(), inst, w.containerID, "", nil)
+	job, err := w.rt.instances.ctl.Starter.Submit(t.Context(), &control.StartSubmission{
+		Instance: inst, ContainerID: w.containerID,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,4 +440,209 @@ func TestARollbackToAWorldTheGameCannotReadIsRefused(t *testing.T) {
 		t.Errorf("rollback job = %s %q, want failed world_too_new", final.Status, deref(final.ErrorCode))
 	}
 	wantUntouched(t, "rollback job", &w, "running", dataDir, before, "stop", "restore", "setup_restore")
+}
+
+// startAnyway posts a start of the seeded server as u, with the confirmation of a world its game cannot
+// read and with a backup first when backUp.
+func startAnyway(t *testing.T, w *backupWorld, u *store.User, backUp bool) *httptest.ResponseRecorder {
+	t.Helper()
+	return as(w.rt, u, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/start",
+		jsonBody(t, map[string]any{"allow_new_world": true, "back_up_first": backUp})))
+}
+
+// stopSeeded marks the seeded server stopped, as a stop job would leave it.
+func stopSeeded(t *testing.T, w *backupWorld) {
+	t.Helper()
+	if err := w.fake.Stop(t.Context(), w.containerID, "SIGINT", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, w.db, `UPDATE instances SET state = 'stopped' WHERE id = 'inst-a'`)
+}
+
+// TestAnAdministratorStartsAWorldTheGameCannotReadOnce asserts a confirmed start runs, is on record, and
+// confirms nothing for the restart or the start after it.
+func TestAnAdministratorStartsAWorldTheGameCannotReadOnce(t *testing.T) {
+	t.Parallel()
+	w, dataDir, before := unreadableWorld(t, "stopped")
+	var stub jobView
+	decodeInto(t, startAnyway(t, &w, w.admin, false), &stub)
+	if final := waitJob(t, w.rt, w.admin, stub.JobID); stub.Kind != "start" || final.Status != "succeeded" {
+		t.Fatalf("start anyway = %+v, want a start that succeeds", final)
+	}
+	wantUntouched(t, "start anyway", &w, "running", dataDir, before, "backup")
+	var detail string
+	if err := w.db.Reader.QueryRowContext(t.Context(),
+		`SELECT detail FROM audit_log WHERE action = 'instances.start'`).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail != `{"allow_new_world":true}` {
+		t.Errorf("audit detail = %s, want the confirmation", detail)
+	}
+
+	wantTooNew(t, "the restart after", postTo(t, &w, "/restart", nil))
+	stopSeeded(t, &w)
+	wantTooNew(t, "the next start", postTo(t, &w, "/start", nil))
+	wantUntouched(t, "the next start", &w, "stopped", dataDir, before, "restart")
+}
+
+// TestStartAnywayBacksUpFirst asserts the backup taken before a confirmed start holds the original world,
+// is kept, and is what the server is started after.
+func TestStartAnywayBacksUpFirst(t *testing.T) {
+	t.Parallel()
+	w, dataDir, before := unreadableWorld(t, "stopped")
+	var stub jobView
+	decodeInto(t, startAnyway(t, &w, w.admin, true), &stub)
+	if final := waitJob(t, w.rt, w.admin, stub.JobID); stub.Kind != "chain" || final.Status != "succeeded" {
+		t.Fatalf("start anyway = %+v, want a chain that succeeds", final)
+	}
+	items := listBackupsAs(t, w.rt, w.admin, "").Items
+	if len(items) != 1 || items[0]["kept"] != true || items[0]["world_version"] != 41.0 ||
+		items[0]["trigger"] != "manual" {
+		t.Errorf("backups = %+v, want one kept manual backup of the version 41 world", items)
+	}
+	wantUntouched(t, "start anyway", &w, "running", dataDir, before)
+}
+
+// TestAFailedBackupLeavesTheServerStopped asserts a confirmed start does not run when the backup asked for
+// before it fails.
+func TestAFailedBackupLeavesTheServerStopped(t *testing.T) {
+	t.Parallel()
+	w, dataDir, before := unreadableWorld(t, "stopped")
+	backups := filepath.Join(w.rt.instances.Cfg.Data.Root, "backups")
+	if err := os.RemoveAll(backups); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backups, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stub jobView
+	decodeInto(t, startAnyway(t, &w, w.admin, true), &stub)
+	if final := waitJob(t, w.rt, w.admin, stub.JobID); final.Status != "failed" {
+		t.Errorf("start anyway = %+v, want failed with its backup", final)
+	}
+	if got := len(jobsOfKind(t, w.db, "backup")); got != 1 {
+		t.Errorf("backup jobs = %d, want the one that failed", got)
+	}
+	wantUntouched(t, "start anyway", &w, "stopped", dataDir, before, "start")
+}
+
+// TestOnlyAnAdministratorStartsAnyway asserts a member who may start the server cannot confirm a world its
+// game cannot read, and that asking for the backup alone is refused.
+func TestOnlyAnAdministratorStartsAnyway(t *testing.T) {
+	t.Parallel()
+	w, dataDir, before := unreadableWorld(t, "stopped")
+	grantOperatorWith(t, w.db)
+	wantTooNew(t, "an operator's start", as(w.rt, w.member,
+		httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/start", http.NoBody)))
+	for _, backUp := range []bool{false, true} {
+		if rec := startAnyway(t, &w, w.member, backUp); rec.Code != http.StatusForbidden {
+			t.Errorf("an operator's start anyway = %d %s, want 403", rec.Code, rec.Body)
+		}
+	}
+	rec := postTo(t, &w, "/start", map[string]any{"back_up_first": true})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a backup without the confirmation = %d %s, want 422", rec.Code, rec.Body)
+	}
+	wantUntouched(t, "a refused start", &w, "stopped", dataDir, before, "start", "backup", "chain")
+}
+
+// TestARefusedStartNamesAReadableBackup asserts the refusal names the newest backup the game reads to
+// someone who may restore it, and null to anyone else or when there is none.
+func TestARefusedStartNamesAReadableBackup(t *testing.T) {
+	t.Parallel()
+	w, _, _ := unreadableWorld(t, "stopped")
+	grantOperatorWith(t, w.db)
+	named := func(u *store.User) any {
+		t.Helper()
+		rec := as(w.rt, u, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/start", http.NoBody))
+		wantTooNew(t, "start", rec)
+		var body struct {
+			Error struct{ Details map[string]any }
+		}
+		decodeInto(t, rec, &body)
+		b, given := body.Error.Details["backup"]
+		if !given {
+			t.Error("the refusal says nothing about a backup, want null at least")
+		}
+		if b, ok := b.(map[string]any); ok {
+			return b["id"]
+		}
+		return b
+	}
+	if got := named(w.admin); got != nil {
+		t.Errorf("backup = %v with none taken, want null", got)
+	}
+	for id, version := range map[string]int{"readable": 37, "too-new": 41} {
+		if err := w.db.CreateBackup(t.Context(), &store.Backup{
+			ID: id, InstanceID: seededInstanceID, Path: id, SHA256: id, WorldName: seededWorldName,
+			Trigger: store.TriggerManual, Consistent: true, WorldVersion: &version,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := named(w.admin); got != "readable" {
+		t.Errorf("backup = %v, want the readable one", got)
+	}
+	if got := named(w.member); got != nil {
+		t.Errorf("backup = %v for someone who may not restore, want null", got)
+	}
+}
+
+// TestAConfirmedUpdateDoesNotConfirmTheStartAfterIt asserts the start behind an action that stops a
+// running server is checked although the action itself was confirmed, and leaves the server stopped.
+func TestAConfirmedUpdateDoesNotConfirmTheStartAfterIt(t *testing.T) {
+	t.Parallel()
+	w, dataDir, before := unreadableWorld(t, "running")
+	h := w.rt.instances
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := h.submitAroundStop(t.Context(), inst, &aroundStopJob{
+		Kind: jobs.KindStopAndUpdate, Start: true, RequestedBy: w.admin.ID, Payload: stopAndUpdatePayload{Start: true},
+		Work: control.ChainStep{
+			Type: control.StepJob, Label: "stand in for the update", AllowNewWorld: true,
+			Job: func(ctx context.Context, stopped *store.Instance) (*store.Job, error) {
+				return h.submitBackup(ctx, stopped, "", control.BackupQuiesced, w.admin.ID, "")
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := waitJob(t, w.rt, w.admin, job.ID)
+	if final.Status != "failed" || deref(final.ErrorCode) != "world_too_new" {
+		t.Errorf("job = %s %q, want failed world_too_new at its start", final.Status, deref(final.ErrorCode))
+	}
+	wantUntouched(t, "the start after a confirmed update", &w, "stopped", dataDir, before)
+}
+
+// TestAnAdministratorConfirmsAnOlderBuild asserts a confirmed update is accepted for a build known not to
+// read the world, on a stopped and on a running server, and is on record.
+func TestAnAdministratorConfirmsAnOlderBuild(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"stopped", "running"} {
+		w, dataDir, _ := unreadableWorld(t, state)
+		installGame(t, instance.ServerDir(dataDir), newerGame)
+		installGame(t, filepath.Join(instance.CacheDir(w.rt.instances.Cfg.Data.Root), olderGame), olderGame)
+		seed(t, w.db, `UPDATE instances SET game_build_id = ? WHERE id = 'inst-a'`, newerGame)
+		if err := w.db.KVSet(t.Context(), instance.PublicBuildKey,
+			instance.PublicBuild{BuildID: olderGame, ObservedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		body := map[string]any{"confirm_modded": true, "stop": state == "running"}
+		wantTooNew(t, state+" update", postTo(t, &w, "/update", body))
+		body["allow_new_world"] = true
+		if rec := postTo(t, &w, "/update", body); rec.Code != http.StatusAccepted {
+			t.Errorf("%s: confirmed update = %d %s, want it queued", state, rec.Code, rec.Body)
+		}
+		var detail string
+		if err := w.db.Reader.QueryRowContext(t.Context(),
+			`SELECT detail FROM audit_log WHERE action = 'instances.game.update'`).Scan(&detail); err != nil {
+			t.Fatal(err)
+		}
+		if detail != `{"allow_new_world":true}` {
+			t.Errorf("%s: audit detail = %s, want the confirmation", state, detail)
+		}
+	}
 }

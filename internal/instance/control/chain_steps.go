@@ -38,16 +38,16 @@ func (c *Chainer) SubmitStep(
 		return c.Backupper.Submit(ctx, &BackupSubmission{
 			Instance: inst, ContainerID: deref(inst.ContainerID), Mode: BackupQuiesced,
 			RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Trigger: step.Trigger,
-			Audit: origin.Audit,
+			Keep: step.Keep, Audit: origin.Audit,
 		})
 	case StepStop:
 		return c.submitStop(ctx, inst, origin)
 	case StepStart:
-		return c.submitStart(ctx, inst, origin)
+		return c.submitStart(ctx, inst, step.AllowNewWorld, origin)
 	case StepRestart:
 		return c.submitRestart(ctx, inst, origin)
 	case StepGameUpdate:
-		return c.submitGameUpdate(ctx, inst, step.Confirmed, origin)
+		return c.submitGameUpdate(ctx, inst, step, origin)
 	case StepJob:
 		if step.Job == nil {
 			return nil, errors.New("a job step carries no job")
@@ -88,8 +88,11 @@ func (c *Chainer) submitStop(ctx context.Context, inst *store.Instance, origin S
 	})
 }
 
-// submitStart starts a stopped server. A running one satisfies the step.
-func (c *Chainer) submitStart(ctx context.Context, inst *store.Instance, origin StepOrigin) (*store.Job, error) {
+// submitStart starts a stopped server, on a world its game cannot read when allowNewWorld. A running one
+// satisfies the step.
+func (c *Chainer) submitStart(
+	ctx context.Context, inst *store.Instance, allowNewWorld bool, origin StepOrigin,
+) (*store.Job, error) {
 	state, containerID := instance.State(inst.State), deref(inst.ContainerID)
 	if state == instance.StateRunning {
 		return nil, fmt.Errorf("%w: the server is already running", errSatisfied)
@@ -98,7 +101,7 @@ func (c *Chainer) submitStart(ctx context.Context, inst *store.Instance, origin 
 		return nil, fmt.Errorf("%w: it is %s", errWrongState, state)
 	}
 	return c.Starter.Submit(ctx, &StartSubmission{
-		Instance: inst, ContainerID: containerID,
+		Instance: inst, ContainerID: containerID, AllowNewWorld: allowNewWorld,
 		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Audit: origin.Audit,
 	})
 }
@@ -118,16 +121,16 @@ func (c *Chainer) submitRestart(ctx context.Context, inst *store.Instance, origi
 	})
 }
 
-// submitGameUpdate updates the game on a stopped server; confirmed carries a person's consent to
-// update a modded one.
+// submitGameUpdate updates the game on a stopped server; step carries a person's consent to update a
+// modded one, and to a build that cannot read the world.
 func (c *Chainer) submitGameUpdate(
-	ctx context.Context, inst *store.Instance, confirmed bool, origin StepOrigin,
+	ctx context.Context, inst *store.Instance, step *ChainStep, origin StepOrigin,
 ) (*store.Job, error) {
 	if state := instance.State(inst.State); state != instance.StateStopped {
 		return nil, fmt.Errorf("%w: a game update needs a stopped server, and it is %s", errWrongState, state)
 	}
 	return c.GameUpdater.Submit(ctx, &GameUpdateSubmission{
-		Instance: inst, Confirmed: confirmed, RequestedBy: origin.RequestedBy,
+		Instance: inst, Confirmed: step.Confirmed, AllowNewWorld: step.AllowNewWorld, RequestedBy: origin.RequestedBy,
 		ScheduleID: origin.ScheduleID, Audit: origin.Audit,
 	})
 }

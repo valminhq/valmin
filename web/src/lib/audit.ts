@@ -273,6 +273,13 @@ const playerList =
 	(d, _, on) =>
 		`edited the ${list}${on}${typeof d.entries === 'number' ? ` (${count(d.entries, 'entry', 'entries')})` : ''}`;
 
+/** What a start confirmed about a world its game cannot read, "" for an ordinary start. */
+function unreadableWorld(d: Record<string, unknown>): string {
+	if (d.allow_new_world !== true) return '';
+	const backup = d.back_up_first === true ? ', after a backup' : ', without a backup';
+	return ` with a world its game cannot read${backup}`;
+}
+
 /** The sentence for each action the daemon writes. */
 const PHRASES: Record<AuditActionName, Phrase> = {
 	'orphans.remove': (d) =>
@@ -283,7 +290,7 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 		const name = text(d.name) || 'a server';
 		return d.source === 'manifest' ? `created ${name} from a template` : `created ${name}`;
 	},
-	'instances.start': (_, s) => `started ${s || 'a server'}`,
+	'instances.start': (d, s) => `started ${s || 'a server'}${unreadableWorld(d)}`,
 	'instances.stop': (_, s) => `stopped ${s || 'a server'}`,
 	'instances.restart': (_, s) => `restarted ${s || 'a server'}`,
 	'instances.delete': (d, s) => {
@@ -295,7 +302,8 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 					: '';
 		return `deleted ${s || 'a server'}${worlds}`;
 	},
-	'instances.game.update': (_, __, on) => `updated the game${on}`,
+	'instances.game.update': (d, _, on) =>
+		`updated the game${on}${d.allow_new_world === true ? ' to a build that cannot read its world' : ''}`,
 	'instances.update_test.start': (_, __, on) => `started an update test on a copy${on}`,
 	'instances.update_test.apply': (_, __, on) => `applied the tested update${on}`,
 	'instances.backups.create': (_, __, on) => `created a backup${on}`,

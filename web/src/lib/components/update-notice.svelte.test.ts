@@ -191,8 +191,9 @@ describe('the update notice', () => {
 		expect(within(alert).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe(
 			'/instances/inst-a/settings#game-version'
 		);
-		expect(button('Reinstall').disabled).toBe(true);
-		expect(screen.getByText(/^Valheim 0\.221\.12 .* cannot read this server's world/)).toBeTruthy();
+		expect(button('Reinstall').disabled).toBe(false);
+		// The alert has said it, so the button does not repeat it.
+		expect(screen.queryByText(/^Valheim 0\.221\.12 .* cannot read this server's world/)).toBeNull();
 	});
 
 	it('offers no settings to someone who cannot change the game version', async () => {
@@ -215,20 +216,145 @@ describe('the update notice', () => {
 		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
-	it('holds back an update to a build that cannot read the world, and says why', async () => {
+	it('asks an administrator to confirm a build that cannot read the world', async () => {
 		await open(
-			[actions.view, actions.gameUpdate],
-			updateStatus({ older_build: true, branch_version: '0.221.12', world_fits_branch: false })
+			[actions.view, actions.gameUpdate, actions.stop, actions.start],
+			updateStatus({
+				older_build: true,
+				installed_version: '1.0.32',
+				branch_version: '0.221.12',
+				world_fits_installed: true,
+				world_fits_branch: false
+			}),
+			instance({ state: 'running' })
 		);
-
-		await vi.waitFor(() => expect(button('Update the game').disabled).toBe(true));
-		expect(
-			screen.getByText(
-				"Valheim 0.221.12 (build 22110001) cannot read this server's world and would start a new, empty one."
-			)
-		).toBeTruthy();
+		const warning =
+			"Valheim 0.221.12 (build 22110001) cannot read this server's world and would start a new, empty one.";
+		expect(await screen.findByText(warning)).toBeTruthy();
 		expect(screen.queryByText(/An older build may not load/)).toBeNull();
+
+		await click(button('Stop and update'));
+		const dialog = await screen.findByRole('dialog');
+		const told = text(within(dialog).getByTestId('unreadable-build'));
+		expect(told).toContain(warning);
+		expect(told).toContain('Valheim 1.0.32 (build 21981590), which is installed now, reads it.');
+		expect(within(dialog).queryByTestId('older-build')).toBeNull();
+		expect(within(dialog).queryByRole('switch')).toBeNull();
+		expect(text(dialog)).toContain('This server stays stopped afterwards');
+		expect(updates()).toHaveLength(0);
+
+		await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+			target: { value: instance().name }
+		});
+		await click(within(dialog).getByRole('button', { name: 'Stop and update' }));
+		await vi.waitFor(() => expect(updates()).toHaveLength(1));
+		expect(updates()[0].body).toEqual({
+			confirm_modded: false,
+			stop: true,
+			start: false,
+			allow_new_world: true
+		});
 	});
+
+	it.each(['the request', 'the job'])(
+		'offers the confirmation once %s was refused for a build Steam does not list',
+		async (refusedBy) => {
+			const tooNew = { code: 'world_too_new', message: 'Cannot read it.', request_id: 'r' };
+			daemon.on('POST', '/instances/inst-a/update', () =>
+				refusedBy === 'the request'
+					? Response.json({ error: tooNew }, { status: 409 })
+					: Response.json(job(), { status: 202 })
+			);
+			daemon.on('GET', '/jobs/job-1', () =>
+				Response.json(
+					job({ status: 'failed', error_code: 'world_too_new', error: 'Cannot read it.' })
+				)
+			);
+			await open(
+				[actions.view, actions.gameUpdate],
+				updateStatus({ branch: 'closed', branch_build_id: null, world_fits_branch: null })
+			);
+			const refused =
+				"The latest build of branch closed cannot read this server's world and would start a new, empty one.";
+			for (const consent of [undefined, true]) {
+				if (consent) await screen.findByText(refused);
+				const update = await screen.findByRole('button', { name: /^Update/ });
+				await vi.waitFor(() => expect((update as HTMLButtonElement).disabled).toBe(false));
+				await click(update);
+				const dialog = await screen.findByRole('dialog');
+				expect(within(dialog).queryByTestId('unreadable-build') !== null).toBe(consent === true);
+				await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+					target: { value: instance().name }
+				});
+				const before = updates().length;
+				await click(within(dialog).getByRole('button', { name: /^Update/ }));
+				await vi.waitFor(() => expect(updates()).toHaveLength(before + 1));
+				const sent = updates()[before].body;
+				expect(sent).toEqual({ confirm_modded: false, ...(consent && { allow_new_world: true }) });
+				await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			}
+		}
+	);
+
+	it('blames no build it has not compared, and drops the refusal with the branch', async () => {
+		daemon.on('POST', '/instances/inst-a/update', () =>
+			Response.json(job({ job_id: `job-${updates().length}` }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(
+				job({ status: 'failed', error_code: 'world_too_new', error: 'Cannot read it.' })
+			)
+		);
+		await open([actions.view, actions.gameUpdate], updateStatus({ world_fits_branch: null }));
+		const update = async () => {
+			await click(await screen.findByRole('button', { name: 'Update the game' }));
+			const dialog = await screen.findByRole('dialog');
+			await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+				target: { value: instance().name }
+			});
+			await click(within(dialog).getByRole('button', { name: 'Update' }));
+			await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		};
+		await update();
+		const refused = /^The latest build of branch public cannot read this server's world/;
+		expect(await screen.findByText(refused)).toBeTruthy();
+
+		daemon.on('GET', '/instances/inst-a/update-status', () =>
+			Response.json(updateStatus({ branch: 'other', world_fits_branch: null }))
+		);
+		for (const jobId of ['job-2', 'job-3']) {
+			daemon.on('GET', `/jobs/${jobId}`, () =>
+				Response.json(job({ job_id: jobId, status: 'succeeded' }))
+			);
+		}
+		await update();
+		await vi.waitFor(() =>
+			expect(screen.queryByText(/cannot read this server's world/)).toBeNull()
+		);
+		await update();
+		await vi.waitFor(() => expect(updates()).toHaveLength(3));
+		expect(updates().map((sent) => sent.body)).toEqual([
+			{ confirm_modded: false },
+			{ confirm_modded: false, allow_new_world: true },
+			{ confirm_modded: false }
+		]);
+	});
+
+	it.each([true, null])(
+		'confirms nothing about the world when the build reads it: %s',
+		async (fits) => {
+			await open([actions.view, actions.gameUpdate], updateStatus({ world_fits_branch: fits }));
+			await click(await screen.findByRole('button', { name: 'Update the game' }));
+			const dialog = await screen.findByRole('dialog');
+			expect(within(dialog).queryByTestId('unreadable-build')).toBeNull();
+			await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+				target: { value: instance().name }
+			});
+			await click(within(dialog).getByRole('button', { name: 'Update' }));
+			await vi.waitFor(() => expect(updates()).toHaveLength(1));
+			expect(updates()[0].body).toEqual({ confirm_modded: false });
+		}
+	);
 
 	it('does not warn about an older build that is known to read the world', async () => {
 		await open(

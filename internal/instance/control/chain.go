@@ -54,12 +54,19 @@ type ChainStep struct {
 	// Trigger names the backup trigger of a backup step. Set only by code that builds a chain
 	// itself, never read from a request.
 	Trigger string `json:"-"`
+	// Keep records a backup step's archive as one the operator keeps. Set only by code that builds a
+	// chain itself, never read from a request.
+	Keep bool `json:"-"`
 	// RequireSave fails a stop step whose server stopped without confirming its world was saved,
 	// so nothing after it acts on that world. Set only by code that builds a chain itself.
 	RequireSave bool `json:"-"`
 	// Confirmed lets a game_update step update a modded server: a person confirmed it. Set only
 	// by code that builds a chain itself, never read from a request.
 	Confirmed bool `json:"-"`
+	// AllowNewWorld lets a start or game_update step put a game on a world it cannot read: an
+	// administrator confirmed it. Set only by code that builds a chain itself, never read from a request,
+	// so no schedule can carry it.
+	AllowNewWorld bool `json:"-"`
 	// Job submits a StepJob step's job against the instance as it is when the step runs, and
 	// Label names the step in the chain's progress. Set only by code that builds a chain itself.
 	Job   func(ctx context.Context, inst *store.Instance) (*store.Job, error) `json:"-"`

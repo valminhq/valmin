@@ -73,22 +73,31 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.checkBranchBuild(r.Context(), inst); err != nil {
-		writeJobSubmitError(w, r, err)
-		return
+	if !body.AllowNewWorld {
+		if err := h.checkBranchBuild(r.Context(), inst); err != nil {
+			writeJobSubmitError(w, r, err)
+			return
+		}
 	}
 
+	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesGameUpdate,
+		gameUpdateAudit{AllowNewWorld: body.AllowNewWorld})
 	var job *store.Job
 	var err error
 	if around {
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
 			Kind: jobs.KindStopAndUpdate, Start: body.Start, RequestedBy: u.ID,
 			Payload: stopAndUpdatePayload{ConfirmModded: body.ConfirmModded, Start: body.Start},
-			Audit:   jobAudit(r.Context(), u.ID, id, store.AuditInstancesGameUpdate, struct{}{}),
-			Work:    control.ChainStep{Type: control.StepGameUpdate, Confirmed: body.ConfirmModded},
+			Audit:   audit,
+			Work: control.ChainStep{
+				Type: control.StepGameUpdate, Confirmed: body.ConfirmModded, AllowNewWorld: body.AllowNewWorld,
+			},
 		})
 	} else {
-		job, err = h.submitGameUpdate(r.Context(), inst, body.ConfirmModded, u.ID, "")
+		job, err = h.ctl.GameUpdater.Submit(r.Context(), &control.GameUpdateSubmission{
+			Instance: inst, Confirmed: body.ConfirmModded, AllowNewWorld: body.AllowNewWorld,
+			RequestedBy: u.ID, Audit: audit,
+		})
 	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
@@ -194,22 +203,19 @@ func addedGroupViews(groups []instance.AddedGroup) []addedGroupView {
 type gameUpdateRequest struct {
 	control.GameUpdatePayload
 	aroundStop
+	// AllowNewWorld installs a build that cannot read the server's world. The start after it asks again.
+	AllowNewWorld bool `json:"allow_new_world,omitempty"`
+}
+
+// gameUpdateAudit is what the audit log records of a game update.
+type gameUpdateAudit struct {
+	AllowNewWorld bool `json:"allow_new_world,omitempty"`
 }
 
 // stopAndUpdatePayload is what a stop_and_update job records.
 type stopAndUpdatePayload struct {
 	ConfirmModded bool `json:"confirm_modded"`
 	Start         bool `json:"start"`
-}
-
-// submitGameUpdate shares the domain submission path with scheduled updates.
-func (h *Instances) submitGameUpdate(
-	ctx context.Context, inst *store.Instance, confirmed bool, requestedBy, scheduleID string,
-) (*store.Job, error) {
-	return h.ctl.GameUpdater.Submit(ctx, &control.GameUpdateSubmission{
-		Instance: inst, Confirmed: confirmed, RequestedBy: requestedBy, ScheduleID: scheduleID,
-		Audit: jobAudit(ctx, requestedBy, inst.ID, store.AuditInstancesGameUpdate, struct{}{}),
-	})
 }
 
 // assertStopped asks Docker whether the server is down, for a job about to read or replace a

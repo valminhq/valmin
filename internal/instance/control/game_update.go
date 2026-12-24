@@ -87,6 +87,8 @@ type gameUpdateRun struct {
 	// setupName names the automatic setup saved with the world, "" for none, on behalf of
 	// requestedBy.
 	setupName, requestedBy string
+	// allowNewWorld installs a build that cannot read the server's world.
+	allowNewWorld bool
 	// pinned is the build the update must install, or "" for the branch's current one.
 	pinned string
 	// buildID is the build the fetch resolved, carried to the clone and to the Finish
@@ -210,6 +212,10 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 					// A rebuild puts back the game the server had, and its start is checked.
 					return nil
 				}
+				if r.allowNewWorld {
+					jh.Log("an administrator confirmed this update, so the build was not checked against the world")
+					return nil
+				}
 				return r.g.GameBuilds.CheckUpdate(ctx, r.inst, r.buildID)
 			},
 		},
@@ -236,7 +242,7 @@ func (g *GameUpdater) Run(sub *GameUpdateSubmission) jobs.Runner {
 	stage := instance.UpdateStaging(inst.DataDir)
 	run := &gameUpdateRun{
 		g: g, inst: inst, cacheDir: instance.CacheDir(g.Config.Data.Root), pinned: sub.BuildID,
-		setupName: sub.SetupName, requestedBy: sub.RequestedBy,
+		setupName: sub.SetupName, requestedBy: sub.RequestedBy, allowNewWorld: sub.AllowNewWorld,
 	}
 
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {

@@ -1,4 +1,5 @@
 import { api } from './client';
+import { ApiError } from './errors';
 import type { Job } from './types';
 import { topics } from '#lib/socket/messages.js';
 import type { Socket } from '#lib/socket/client.js';
@@ -31,6 +32,15 @@ export const getJob = (id: string) => api.get<Job>(`/jobs/${encodeURIComponent(i
 
 /** Asks a running job to stop at its next boundary; the job's own events report the outcome. */
 export const cancelJob = (id: string) => api.post<void>(`/jobs/${encodeURIComponent(id)}/cancel`);
+
+/** A failed job's own error, in the shape a refused request has; fallback stands in for a missing text. */
+export function jobError(job: Job, fallback: string): ApiError {
+	return new ApiError(0, {
+		code: job.error_code ?? 'internal',
+		message: job.error ?? fallback,
+		request_id: ''
+	});
+}
 
 function fromMessage(current: Job | null, message: JobMessage): Job {
 	return {

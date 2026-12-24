@@ -1,4 +1,5 @@
 import { api, apiUrl } from './client';
+import { ApiError } from './errors';
 import type { ModSource } from './mods';
 import type { AroundStop, Job, Page, PlayerWait } from './types';
 
@@ -443,6 +444,44 @@ export interface UpdateStatus {
 	world_fits_branch: boolean | null;
 }
 
+/** Why a start is refused when the installed game cannot read the server's world. Save versions
+ * count up with the game; a game reads worlds up to its own. */
+export interface WorldTooNew {
+	/** The save version of the server's world. */
+	world_version: number;
+	/** The newest save version the installed game reads. */
+	reads_up_to: number;
+	/** The version of the installed game, null when it is not known. */
+	game_version: string | null;
+	/** The version of the game the world was last played with, null when it is not known. */
+	world_game_version: string | null;
+	/** The newest backup the installed game can read, null when there is none. */
+	backup: { id: string; created_at: string } | null;
+}
+
+/** The refusal of a start whose game cannot read the server's world, null for any other failure. */
+export function worldTooNewRefusal(err: unknown): WorldTooNew | null {
+	if (!(err instanceof ApiError) || err.code !== 'world_too_new') return null;
+	const { world_version, reads_up_to, game_version, world_game_version, backup } = err.details;
+	if (typeof world_version !== 'number' || typeof reads_up_to !== 'number') return null;
+	return {
+		world_version,
+		reads_up_to,
+		game_version: typeof game_version === 'string' ? game_version : null,
+		world_game_version: typeof world_game_version === 'string' ? world_game_version : null,
+		backup: readableBackup(backup)
+	};
+}
+
+/** The backup a refusal names, null when it names none. */
+function readableBackup(value: unknown): WorldTooNew['backup'] {
+	if (typeof value !== 'object' || value === null || !('id' in value) || !('created_at' in value)) {
+		return null;
+	}
+	const { id, created_at } = value;
+	return typeof id === 'string' && typeof created_at === 'string' ? { id, created_at } : null;
+}
+
 /** One of the game's recent patch posts, `GET /game/patch-notes`. `text` is plain lines. */
 export interface PatchNote {
 	title: string;
@@ -653,8 +692,14 @@ export const instances = {
 	/** `confirm_modded` is the operator answering for a modded server, which the daemon
 	 * refuses without (`03 §8`). Replaying mods onto a new build is what makes the update
 	 * risky, so the question is asked rather than inferred. */
-	updateGame: (id: string, confirmModded: boolean, around?: AroundStop) =>
-		api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded, ...around }),
+	updateGame: (
+		id: string,
+		confirmModded: boolean,
+		choice?: AroundStop & {
+			/** Installs a build that cannot read the server's world, once confirmed. */
+			allow_new_world?: true;
+		}
+	) => api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded, ...choice }),
 	patchNotes: () => api.get<{ notes: PatchNote[] }>('/game/patch-notes'),
 	/** The server's update-test copy, or null when it has none. */
 	updateTest: async (id: string) =>
@@ -667,6 +712,13 @@ export const instances = {
 	 * running and deletes the copy. */
 	applyUpdateTest: (id: string) => api.post<Job>(`/instances/${id}/update-test/apply`),
 	start: (id: string) => api.post<Job>(`/instances/${id}/start`),
+	/** Starts the server once although its game cannot read its world, which takes an administrator.
+	 * With a backup first, the server is started only when that succeeds. */
+	startAnyway: (id: string, backUpFirst: boolean) =>
+		api.post<Job>(`/instances/${id}/start`, {
+			allow_new_world: true,
+			back_up_first: backUpFirst
+		}),
 	stop: (id: string, wait?: PlayerWait) => api.post<Job>(`/instances/${id}/stop`, wait),
 	restart: (id: string, wait?: PlayerWait) => api.post<Job>(`/instances/${id}/restart`, wait),
 	clone: (id: string, name: string, around?: AroundStop) =>

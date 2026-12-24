@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/authz"
@@ -49,9 +50,7 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	var tooNew *control.WorldTooNewError
 	if errors.As(err, &tooNew) {
-		apierr.Write(w, r, apierr.New(errcode.WorldTooNew).Msg(tooNew.Error()).
-			With("world_version", tooNew.World).With("reads_up_to", tooNew.Reads).
-			With("game_version", optional(tooNew.Game)).With("world_game_version", optional(tooNew.WorldGame)))
+		apierr.Write(w, r, worldTooNew(tooNew))
 		return
 	}
 	if errors.Is(err, jobs.ErrShuttingDown) {
@@ -70,6 +69,13 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+}
+
+// worldTooNew is the answer to a request that would put a game on a world it cannot read.
+func worldTooNew(e *control.WorldTooNewError) *apierr.Error {
+	return apierr.New(errcode.WorldTooNew).Msg(e.Error()).
+		With("world_version", e.World).With("reads_up_to", e.Reads).
+		With("game_version", optional(e.Game)).With("world_game_version", optional(e.WorldGame))
 }
 
 // aroundStop is the part of a request that lets an action which needs a stopped server stop a
@@ -157,6 +163,22 @@ func (h *Instances) submitAfterPlayers(
 		control.StepOrigin{RequestedBy: requestedBy, Audit: jobAudit(ctx, requestedBy, inst.ID, action, req)})
 }
 
+// startRequest is the optional body of POST /instances/{id}/start.
+type startRequest struct {
+	// AllowNewWorld starts the server once although its game cannot read its world and would start a new,
+	// empty one. It takes an administrator.
+	AllowNewWorld bool `json:"allow_new_world,omitempty"`
+	// BackUpFirst backs up the world before such a start, and keeps that backup. The server is not started
+	// when the backup fails.
+	BackUpFirst bool `json:"back_up_first,omitempty"`
+}
+
+// readableBackupView is a backup offered in place of a world the game cannot read.
+type readableBackupView struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // start is POST /instances/{id}/start (04 §3, ADR-028): `stopped` only — `start` from
 // `error` is not permitted (12 §2.4), because a parked instance has probable world damage.
 func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +195,10 @@ func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Forbidden))
 		return
 	}
+	body, ok := h.decodeStart(w, r, u, id)
+	if !ok {
+		return
+	}
 	inst, ok := h.mustLoadInstance(w, r, id)
 	if !ok {
 		return
@@ -187,13 +213,24 @@ func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.ctl.GameBuilds.CheckStart(r.Context(), inst); err != nil {
-		writeJobSubmitError(w, r, err)
-		return
+	if !body.AllowNewWorld {
+		if err := h.ctl.GameBuilds.CheckStart(r.Context(), inst); err != nil {
+			h.writeStartRefusal(w, r, u, inst, err)
+			return
+		}
 	}
 
-	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesStart, struct{}{})
-	job, err := h.submitStart(r.Context(), inst, containerID, u.ID, audit)
+	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesStart, body)
+	var job *store.Job
+	var err error
+	if body.BackUpFirst {
+		job, err = h.submitBackupAndStart(r.Context(), inst, u.ID, audit)
+	} else {
+		job, err = h.ctl.Starter.Submit(r.Context(), &control.StartSubmission{
+			Instance: inst, ContainerID: containerID, RequestedBy: u.ID, Audit: audit,
+			AllowNewWorld: body.AllowNewWorld,
+		})
+	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)
 		return
@@ -201,15 +238,63 @@ func (h *Instances) start(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
-// submitStart claims `stopped → starting` and dispatches the start job. Its three callers are
-// POST /instances/{id}/start, start_after_provision (ADR-033) and a resume intent (12 §9.3), so
-// all of them enter `starting` through one claim. audit is the trail entry the claim writes; the
-// endpoint supplies it and the other two pass nil, since they continue work already on record.
-func (h *Instances) submitStart(
-	ctx context.Context, inst *store.Instance, containerID, requestedBy string, audit *store.AuditEntry,
+// decodeStart reads the optional body of a start of id by u. A confirmation from anyone but an
+// administrator is answered 403 and a backup without one 422; ok is false then.
+func (h *Instances) decodeStart(
+	w http.ResponseWriter, r *http.Request, u *store.User, id string,
+) (body startRequest, ok bool) {
+	if err := DecodeOptional(r, &body); err != nil {
+		apierr.Write(w, r, err)
+		return body, false
+	}
+	if body.AllowNewWorld && !h.Authz.Can(r.Context(), u, authz.InstanceUpdate, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return body, false
+	}
+	if body.BackUpFirst && !body.AllowNewWorld {
+		writeFieldError(w, r, "back_up_first", apierr.FieldInvalid,
+			"Only a start with allow_new_world can back up first.")
+		return body, false
+	}
+	return body, true
+}
+
+// writeStartRefusal answers a start CheckStart refused with err. For a caller who may restore backups it
+// names the newest one the installed game reads, or null.
+func (h *Instances) writeStartRefusal(
+	w http.ResponseWriter, r *http.Request, u *store.User, inst *store.Instance, err error,
+) {
+	var tooNew *control.WorldTooNewError
+	if !errors.As(err, &tooNew) {
+		writeJobSubmitError(w, r, err)
+		return
+	}
+	var readable *readableBackupView
+	if h.Authz.Can(r.Context(), u, authz.BackupsRestore, inst.ID) {
+		b, err := h.DB.NewestReadableBackup(r.Context(), inst.ID, inst.WorldName, tooNew.Reads)
+		if err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+		if b != nil {
+			readable = &readableBackupView{ID: b.ID, CreatedAt: b.CreatedAt}
+		}
+	}
+	apierr.Write(w, r, worldTooNew(tooNew).With("backup", readable))
+}
+
+// submitBackupAndStart queues a kept backup of the stopped inst and then the start an administrator
+// confirmed on a world its game cannot read, as one chain job. A failed backup leaves it stopped.
+func (h *Instances) submitBackupAndStart(
+	ctx context.Context, inst *store.Instance, requestedBy string, audit *store.AuditEntry,
 ) (*store.Job, error) {
-	return h.ctl.Starter.Submit(ctx, &control.StartSubmission{
-		Instance: inst, ContainerID: containerID, RequestedBy: requestedBy, Audit: audit,
+	steps := []control.ChainStep{
+		{Type: control.StepBackup, Keep: true},
+		{Type: control.StepStart, AllowNewWorld: true},
+	}
+	return h.ctl.Chainer.Submit(ctx, &control.ChainSubmission{
+		Instance: inst, Steps: steps, Kind: jobs.KindChain, From: instance.StateStopped,
+		RequestedBy: requestedBy, Payload: control.ChainPayload{Steps: steps}, Audit: audit,
 	})
 }
 

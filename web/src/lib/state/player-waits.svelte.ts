@@ -1,5 +1,5 @@
-import { ApiError } from '#lib/api/errors.js';
-import { isTerminal, watchJob } from '#lib/api/jobs.js';
+import type { ApiError } from '#lib/api/errors.js';
+import { isTerminal, jobError, watchJob } from '#lib/api/jobs.js';
 import { socket } from '#lib/socket/index.svelte.js';
 import { topics, type ServerMessage } from '#lib/socket/messages.js';
 
@@ -46,13 +46,7 @@ export function followWait(
 		offJob();
 		delete releases[jobId];
 		if (job.status === 'failed') {
-			onfail?.(
-				new ApiError(0, {
-					code: job.error_code ?? 'internal',
-					message: job.error ?? 'The sequence that waited for players failed.',
-					request_id: ''
-				})
-			);
+			onfail?.(jobError(job, 'The sequence that waited for players failed.'));
 		}
 	});
 }

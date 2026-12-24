@@ -39,10 +39,15 @@ type Starter struct {
 	AfterStart func(context.Context)
 }
 
-func (s *Starter) Run(instanceID, containerID string) jobs.Runner {
+// Run is the start job of in, whose instance is already starting.
+func (s *Starter) Run(in *StartSubmission) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		jh.Progress(ctx, 20, "starting container")
-		return s.startAndAwaitReady(ctx, jh, instanceID, containerID)
+		if in.AllowNewWorld {
+			jh.Log("an administrator confirmed this start, so the game was not checked against the world")
+			return s.launch(ctx, jh, in.Instance.ID, in.ContainerID)
+		}
+		return s.startAndAwaitReady(ctx, jh, in.Instance.ID, in.ContainerID)
 	}
 }
 
@@ -59,6 +64,11 @@ func (s *Starter) startAndAwaitReady(
 			OnFinish: finishTo(instanceID, instance.StateStarting, instance.StateStopped),
 		}
 	}
+	return s.launch(ctx, jh, instanceID, containerID)
+}
+
+// launch starts a starting instance's container on whatever world it has and waits until it is ready.
+func (s *Starter) launch(ctx context.Context, jh *jobs.Handle, instanceID, containerID string) jobs.Outcome {
 	containerID, err := s.rebuildIfDrifted(ctx, jh, instanceID, containerID)
 	if err != nil {
 		return jobs.Outcome{

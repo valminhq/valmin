@@ -331,3 +331,72 @@ func TestAnUpdateTestReportsAGameThatCannotReadTheWorld(t *testing.T) {
 		t.Error("the update test changed the server's files")
 	}
 }
+
+// TestAnAdministratorPlaysAnOlderGame walks a server with a 1.0 world to an older build and back into
+// play: the confirmed update installs the build on a running server and again on a stopped one, the start
+// asked for with it and the next one are refused, and a start confirmed with a backup runs.
+func TestAnAdministratorPlaysAnOlderGame(t *testing.T) {
+	if os.Getuid() != instance.WantCloneUID {
+		t.Skip("downloading a build requires uid 10000; run make test-integration-as-panel")
+	}
+	rt, db, docker, admin := lifecycleRouter(t)
+	seedRealInstance(t, rt, db, docker, seededInstanceID)
+	dataDir := instance.DataDir(rt.instances.Cfg.Data.Root, seededInstanceID)
+	installGame(t, instance.ServerDir(dataDir), newerGame)
+	world := filepath.Join(worldsDirOf(t, db), "worlds_local", seededWorldName)
+	writeWorldDir(t, world, 7, "played on 1.0")
+	before := filesUnder(t, world)
+	seed(t, db, `UPDATE instances SET game_branch = 'default_old', game_build_id = ? WHERE id = ?`,
+		newerGame, seededInstanceID)
+	finish := func(what, path string, body map[string]any) jobView {
+		t.Helper()
+		rec := as(rt, admin, httptest.NewRequest(http.MethodPost, path, jsonBody(t, body)))
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("%s = %d (%s)", what, rec.Code, rec.Body)
+		}
+		var accepted jobView
+		decodeInto(t, rec, &accepted)
+		return waitForJobTerminal(t, rt, admin, accepted.JobID)
+	}
+	run := func(what, path string, body map[string]any) {
+		t.Helper()
+		if final := finish(what, path, body); final.Status != "succeeded" {
+			t.Fatalf("%s = %s %q: %s", what, final.Status, deref(final.ErrorCode), deref(final.Error))
+		}
+	}
+	start := "/api/v1/instances/" + seededInstanceID + "/start"
+
+	run("start on the build it has", start, nil)
+	final := finish("update of a running server", updatePath(seededInstanceID),
+		map[string]any{"confirm_modded": true, "stop": true, "start": true, "allow_new_world": true})
+	if deref(final.ErrorCode) != "world_too_new" || !strings.Contains(deref(final.Error), "step 3 of 3 (start)") {
+		t.Fatalf("update of a running server = %s %q: %s, want only its start refused",
+			final.Status, deref(final.ErrorCode), deref(final.Error))
+	}
+	run("update of a stopped server", updatePath(seededInstanceID),
+		map[string]any{"confirm_modded": true, "allow_new_world": true})
+	if got, err := instance.InstalledBuildID(dataDir); err != nil || got != "20460518" {
+		t.Errorf("installed build = %q, %v, want 20460518", got, err)
+	}
+	if !maps.Equal(filesUnder(t, world), before) {
+		t.Error("the update changed the world")
+	}
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, start, http.NoBody))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "world_too_new") {
+		t.Errorf("start after the update = %d (%s), want 409 world_too_new", rec.Code, rec.Body)
+	}
+	run("start anyway", start, map[string]any{"allow_new_world": true, "back_up_first": true})
+	if got := instanceState(t, rt, admin, seededInstanceID); got != "running" {
+		t.Errorf("the server is %q after a confirmed start, want running", got)
+	}
+	kept := 0
+	for _, b := range listBackupsAs(t, rt, admin, "").Items {
+		if b["kept"] == true {
+			kept++
+		}
+	}
+	if kept != 1 {
+		t.Errorf("%d kept backups, want the one taken before the confirmed start", kept)
+	}
+}
