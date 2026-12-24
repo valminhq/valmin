@@ -55,7 +55,7 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 		finish := snapshot
 		if world.Name == inst.WorldName {
 			msg += "; the server will generate a new world on its next start"
-			finish = chainFinish(snapshot, h.unplayedWorld(ctx, inst.ID))
+			finish = chainFinish(snapshot, unplayedWorld(ctx, h.DB, inst.ID))
 		}
 		jh.Progress(ctx, 100, msg)
 		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: finish}
@@ -63,8 +63,8 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 }
 
 // RunWorldImport validates and publishes a staged world after a stopped-world snapshot, which is
-// recorded whether or not the world could be installed. A world the installed game cannot read is
-// refused before the snapshot.
+// recorded before anything is replaced. A world the installed game cannot read, and one a kept copy is
+// in the way of, are refused before the snapshot.
 func (h *Worlds) RunWorldImport(
 	inst *store.Instance,
 	staging string,
@@ -81,56 +81,138 @@ func (h *Worlds) RunWorldImport(
 			}
 		}
 		if err := NewGameBuilds(h.DB, h.DataRoot).CheckImport(ctx, inst, int(world.Info.Version)); err != nil {
-			return jobs.Outcome{
-				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: err.Error(),
-			}
+			return importFailed("", err)
+		}
+		if err := checkNothingInTheWay(inst, world); err != nil {
+			return importFailed("", err)
 		}
 		if jh.CancelRequested(ctx) {
 			return jobs.Outcome{Status: jobs.StatusCancelled}
 		}
-		jh.Progress(ctx, 35, "backing up the world already there")
-		snapshot, err := h.Snapshot(ctx, jh, inst, store.TriggerPreImport)
-		if err != nil {
-			return jobs.Outcome{
-				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
-				Error: fmt.Sprintf("could not back up the existing world: %v", err),
-			}
-		}
-		if jh.CancelRequested(ctx) {
-			return jobs.Outcome{Status: jobs.StatusCancelled}
-		}
-		jh.Progress(ctx, 75, "installing the world")
-		if err := h.InstallWorld(ctx, inst, world, staging); err != nil {
-			return jobs.Outcome{
-				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
-				Error:    fmt.Sprintf("could not install the world: %v", err),
-				OnFinish: snapshot,
-			}
-		}
-		finish := chainFinish(snapshot, h.unplayedWorld(ctx, inst.ID))
-		if err := h.removeReplaced(ctx, inst, world); err != nil {
-			return jobs.Outcome{
-				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
-				Error: fmt.Sprintf("the world was imported, but any older copy of it could not be removed, "+
-					"and the game may open that copy instead: %v", err),
-				OnFinish: finish,
-			}
-		}
-		msg := "world imported"
-		if world.Info.Name != inst.WorldName {
-			msg = fmt.Sprintf("world imported (its internal name is %q, the instance loads %q)",
-				world.Info.Name, inst.WorldName)
-		}
-		jh.Progress(ctx, 100, msg)
-		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: finish}
+		return h.replaceWorld(ctx, jh, inst, world, staging)
 	}
 }
 
-// unplayedWorld returns the finish step for a world the panel did not see played: it records
+// replaceWorld backs up inst's worlds, records the backup and puts world in place of its own.
+func (h *Worlds) replaceWorld(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, world *instance.UploadedWorld, staging string,
+) jobs.Outcome {
+	jh.Progress(ctx, 35, "backing up the world already there")
+	snapshot, err := h.Snapshot(ctx, jh, inst, store.TriggerPreImport)
+	if err != nil {
+		return importFailed("could not back up the existing world: ", err)
+	}
+	if jh.CancelRequested(ctx) {
+		return jobs.Outcome{Status: jobs.StatusCancelled}
+	}
+	// Recorded now, not when the job ends: a panel stopped in between would delete the replaced world
+	// at its next start with no backup in the list.
+	if snapshot != nil {
+		if err := h.DB.InTx(ctx, snapshot); err != nil {
+			return importFailed("could not record the backup of the existing world: ", err)
+		}
+	}
+	jh.Progress(ctx, 75, "installing the world")
+	if world.Directory {
+		if err := jh.Checkpoint(ctx, importReplacing); err != nil {
+			return importFailed("could not install the world: ", err)
+		}
+	}
+	err = h.InstallWorld(ctx, inst, world, staging)
+	leftover := errors.Is(err, backup.ErrSupersededLeft)
+	if err != nil && !leftover {
+		return importFailed("could not install the world: ", err)
+	}
+	if leftover {
+		slog.WarnContext(ctx, "import: the replaced world was not deleted",
+			slog.String("instance_id", inst.ID), slog.Any("error", err))
+	}
+	// The new world is in place, so a panel that is shutting down still records that.
+	record := context.WithoutCancel(ctx)
+	if err := h.DB.InTx(record, unplayedWorld(record, h.DB, inst.ID)); err != nil {
+		return importFailed("the world was imported, but the panel could not record that it is a new one: ", err)
+	}
+	if err := h.removeReplaced(ctx, inst, world); err != nil {
+		return importFailed("the world was imported, but any older copy of it could not be removed, "+
+			"and the game may open that copy instead: ", err)
+	}
+	jh.Progress(ctx, 100, importedMessage(inst, world, leftover))
+	return jobs.Outcome{Status: jobs.StatusSucceeded}
+}
+
+// importFailed is the outcome of an import that failed with err, which what introduces.
+func importFailed(what string, err error) jobs.Outcome {
+	return jobs.Outcome{
+		Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: what + err.Error(),
+	}
+}
+
+// importedMessage says what an import of world into inst did; leftover is whether the world it replaced
+// is still on disk.
+func importedMessage(inst *store.Instance, world *instance.UploadedWorld, leftover bool) string {
+	msg := "world imported"
+	if world.Info.Name != inst.WorldName {
+		msg = fmt.Sprintf("world imported (its internal name is %q, the instance loads %q)",
+			world.Info.Name, inst.WorldName)
+	}
+	if leftover {
+		msg += fmt.Sprintf("; the world it replaced could not be deleted, so delete %s before the next import",
+			filepath.Join(instance.WorldsLocalDir, inst.WorldName+backup.SupersededSuffix))
+	}
+	return msg
+}
+
+// importSwapDir is the directory an import of a 1.0 world into inst publishes.
+func importSwapDir(inst *store.Instance) string {
+	return filepath.Join(instance.WorldsDir(inst.DataDir), instance.WorldsLocalDir, inst.WorldName)
+}
+
+// importReplacing is the checkpoint of an import that has begun to replace a 1.0 world's folder.
+const importReplacing = "replacing"
+
+// checkNothingInTheWay refuses an import of a 1.0 world while something has a name the import uses beside
+// the world for its own folders, which it would delete. It may be a copy somebody keeps.
+func checkNothingInTheWay(inst *store.Instance, world *instance.UploadedWorld) error {
+	if !world.Directory {
+		return nil
+	}
+	if err := instance.CheckWorldName(inst.WorldName); err != nil {
+		return fmt.Errorf("the server's world name: %w", err)
+	}
+	live := importSwapDir(inst)
+	for _, suffix := range []string{backup.SupersededSuffix, backup.StagedSuffix} {
+		found, err := present(live + suffix)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		advice := "Rename or delete it"
+		if there, err := present(live); err == nil && !there && suffix == backup.SupersededSuffix {
+			advice = fmt.Sprintf("Rename it to %s if it is the server's world, or move it away", inst.WorldName)
+		}
+		return fmt.Errorf("%s is in the way: an import uses that name and deletes what has it. %s, then import again",
+			filepath.Join(instance.WorldsLocalDir, inst.WorldName+suffix), advice)
+	}
+	return nil
+}
+
+// present reports whether anything, a link included, has the name path.
+func present(path string) (bool, error) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("look for %s: %w", filepath.Base(path), err)
+	}
+	return true, nil
+}
+
+// unplayedWorld returns the write for a world the panel did not see played: it records
 // instanceID's installed mods, which the world will be played with, or none when they cannot be
 // read, and no game build.
-func (h *Worlds) unplayedWorld(ctx context.Context, instanceID string) func(context.Context, *sql.Tx) error {
-	fingerprint, err := (&SetupState{DB: h.DB}).ModsFingerprint(ctx, instanceID)
+func unplayedWorld(ctx context.Context, db *store.DB, instanceID string) func(context.Context, *sql.Tx) error {
+	fingerprint, err := (&SetupState{DB: db}).ModsFingerprint(ctx, instanceID)
 	if err != nil {
 		fingerprint = ""
 	}
@@ -171,7 +253,7 @@ func (h *Worlds) InstallWorld(
 		}
 		return nil
 	}
-	live := filepath.Join(instance.WorldsDir(inst.DataDir), instance.WorldsLocalDir, inst.WorldName)
+	live := importSwapDir(inst)
 	if err := backup.DiscardStaged(live); err != nil {
 		return fmt.Errorf("clear a previous staging: %w", err)
 	}
@@ -192,6 +274,10 @@ func (h *Worlds) InstallWorld(
 		return err
 	}
 	if err := backup.Swap(live); err != nil {
+		// While a world is still set aside, the staged one is kept too: neither is in place.
+		if aside, asideErr := present(live + backup.SupersededSuffix); asideErr == nil && !aside {
+			discardStaged(ctx, live)
+		}
 		return fmt.Errorf("publish the imported world: %w", err)
 	}
 	return nil

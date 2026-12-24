@@ -207,15 +207,21 @@ func DiscardStaged(live string) error {
 	return nil
 }
 
-// stagedIsComplete reports whether the tree staged beside live says it holds a complete world.
-func stagedIsComplete(live string) bool {
+// StagedIsComplete reports whether the tree staged beside live says it holds a complete world.
+func StagedIsComplete(live string) bool {
 	_, err := os.Stat(stagedComplete(live))
 	return err == nil
 }
 
+// ErrSupersededLeft reports a swap that published its tree and could not delete the one it replaced, which
+// is still beside it under SupersededSuffix.
+var ErrSupersededLeft = errors.New("the replaced files could not be deleted")
+
 // Swap publishes the staged world: live is set aside as `.old`, `.new` becomes live, and `.old`
 // is removed (12 §9.4). Two renames rather than a copy, so at no point is there a partly
 // written world under the name the server loads.
+//
+// When `.new` cannot become live, the tree set aside is put back.
 //
 // A missing live directory is not an error: a restore into an instance that never had a world
 // has nothing to set aside.
@@ -225,13 +231,19 @@ func Swap(live string) error { return SwapKeeping(live, nil) }
 // reports true into the published one, before the superseded tree is removed. An entry the
 // published tree already holds is left as published. A nil keep carries nothing.
 func SwapKeeping(live string, keep func(name string) bool) error {
+	setAside := false
 	if _, err := os.Stat(live); err == nil {
 		if err := os.Rename(live, live+SupersededSuffix); err != nil {
 			return fmt.Errorf("set the current world aside: %w", err)
 		}
+		setAside = true
 	}
 	if err := os.Rename(live+StagedSuffix, live); err != nil {
-		return fmt.Errorf("publish the restored world: %w", err)
+		err = fmt.Errorf("publish the restored world: %w", err)
+		if setAside {
+			err = errors.Join(err, os.Rename(live+SupersededSuffix, live))
+		}
+		return err
 	}
 	if err := fsutil.SyncDir(filepath.Dir(live)); err != nil {
 		return err
@@ -245,7 +257,7 @@ func SwapKeeping(live string, keep func(name string) bool) error {
 		return err
 	}
 	if err := os.RemoveAll(live + SupersededSuffix); err != nil {
-		return fmt.Errorf("remove the superseded world: %w", err)
+		return fmt.Errorf("%w: %w", ErrSupersededLeft, err)
 	}
 	return nil
 }
@@ -323,7 +335,7 @@ func RecoverSwapKeeping(live string, keep func(name string) bool) (string, error
 		}
 		return "discarded a restore that had not started swapping", nil
 
-	case exists(staged) && stagedIsComplete(live):
+	case exists(staged) && StagedIsComplete(live):
 		return publishStaged(live, keep)
 
 	case exists(staged):

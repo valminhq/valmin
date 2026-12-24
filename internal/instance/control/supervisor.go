@@ -234,6 +234,7 @@ func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
 	switch j.Kind {
 	case jobs.KindWorldImport.String():
 		recovery.sweepImportStaging(ctx, j)
+		recovery.sweepImportSwap(ctx, j)
 	case jobs.KindModInstall.String():
 		modRecovery.SweepModInstall(ctx, j)
 	case jobs.KindModUninstall.String():

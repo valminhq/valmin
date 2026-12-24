@@ -260,6 +260,19 @@ func TestSwapPublishesWhenThereIsNoWorldToDisplace(t *testing.T) {
 	}
 }
 
+// TestSwapPutsTheWorldBackWhenItCannotPublish asserts a swap with nothing to publish leaves the live tree
+// where it was.
+func TestSwapPutsTheWorldBackWhenItCannotPublish(t *testing.T) {
+	root := worldsWith(t, "worlds_local")
+
+	if err := Swap(filepath.Join(root, "worlds_local")); err == nil || errors.Is(err, ErrSupersededLeft) {
+		t.Fatalf("Swap = %v, want a failure to publish", err)
+	}
+	if got := marker(t, root); got != "worlds_local" {
+		t.Errorf("worlds_local holds %q, want the tree that was there", got)
+	}
+}
+
 // keptFixture lays out a superseded and a staged worlds_local for the keeping swaps: the
 // superseded tree, under old, holds auto-saves and an ordinary world, and the staged tree holds
 // its own copy of one of those auto-saves.

@@ -814,7 +814,9 @@ chunk files. The files are checked before anything is written and renamed to the
 server's world name. On an existing server, the current world is backed up first, so
 the import's result offers **Undo** to those who may restore backups, which restores that backup.
 The import then replaces the current world, also when one is a folder and the other a `.db` and
-`.fwl` pair. A world [saved by a newer game](troubleshooting.md#the-world-was-saved-by-a-newer-game)
+`.fwl` pair. If the replaced folder cannot be deleted, the import still succeeds and its result
+names the folder to delete. An import of a world folder is refused while `worlds_local` holds a folder
+named like the server's world with `.old` or `.new` added: rename a copy you keep there. A world [saved by a newer game](troubleshooting.md#the-world-was-saved-by-a-newer-game)
 than the server runs is refused, and the current world stays.
 
 The game keeps its own older saves, such as `.old` files. The importer refuses those
