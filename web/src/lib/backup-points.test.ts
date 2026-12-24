@@ -4,6 +4,7 @@ import {
 	backupAge,
 	missingRestore,
 	pickTwo,
+	playedOn,
 	recoveryPoints,
 	removalNote,
 	worldCheckNote
@@ -33,6 +34,17 @@ describe('worldCheckNote', () => {
 		['unchecked', null, 'Not checked']
 	] as const)('reads %s because %s as %s', (world_check, world_unchecked, want) => {
 		expect(worldCheckNote({ world_check, world_unchecked })).toBe(want);
+	});
+});
+
+describe('playedOn', () => {
+	it.each([
+		['1.0.32', 42, 'Valheim 1.0.32 (world 42)'],
+		['1.0.32', null, 'Valheim 1.0.32'],
+		[null, 42, 'World version 42'],
+		[null, null, '']
+	] as const)('reads game %s and world %s as "%s"', (game_version, world_version, want) => {
+		expect(playedOn({ game_version, world_version })).toBe(want);
 	});
 });
 

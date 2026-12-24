@@ -10,6 +10,7 @@
 	import {
 		missingRestore,
 		pickTwo,
+		playedOn,
 		recoveryPoints,
 		removalNote,
 		worldCheckNote
@@ -516,6 +517,11 @@
 										{#if archive.world_name !== instance.world_name}
 											<span class="font-mono text-xs text-muted-foreground"
 												>{archive.world_name}</span
+											>
+										{/if}
+										{#if playedOn(archive)}
+											<span class="text-xs text-muted-foreground" data-testid="played-on"
+												>{playedOn(archive)}</span
 											>
 										{/if}
 									</div>

@@ -44,6 +44,13 @@ export function worldCheckNote(archive: Pick<Backup, 'world_check' | 'world_unch
 		: label;
 }
 
+/** The game an archived world was last played with and its save version, as much as is known, or ''. */
+export function playedOn(archive: Pick<Backup, 'game_version' | 'world_version'>): string {
+	const { game_version: game, world_version: world } = archive;
+	if (game === null) return world === null ? '' : `World version ${world}`;
+	return world === null ? `Valheim ${game}` : `Valheim ${game} (world ${world})`;
+}
+
 const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
 	['day', 86400],
 	['hour', 3600],

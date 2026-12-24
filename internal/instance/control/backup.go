@@ -202,7 +202,7 @@ func (b *Backupper) quiesce(
 // archiveAndVerify writes the archive and proves it is one before any row names it
 // (02 §4.4 steps 4 and 5). A verification failure removes the file: an archive nothing
 // vouches for must not be left where a later operator reads it as a backup. A verified archive
-// also records its world's size and what the world check found, which never refuses it.
+// also records its world's size and version and what the world check found, which never refuses it.
 func (b *Backupper) archiveAndVerify(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance,
 	backupID, dest, trigger string, consistent bool,
@@ -223,6 +223,7 @@ func (b *Backupper) archiveAndVerify(
 	// A snapshot is the copy taken of the world about to be changed. A world worth going back to
 	// is often one that would fail verification, so a snapshot is kept as it was copied.
 	if store.SnapshotTrigger(trigger) {
+		row.WorldVersion = savedWorldVersion(ctx, inst.ID, inst.DataDir, inst.WorldName)
 		return row, nil
 	}
 	found, err := backup.Verify(dest, inst.WorldName)
@@ -246,6 +247,7 @@ func (b *Backupper) archiveAndVerify(
 		jh.Log("attention required, check the server log around this save: " + a.Message)
 	}
 	row.WorldBytes, row.WorldAttention, row.WorldUnchecked = &found.WorldBytes, attention, found.Unchecked
+	row.WorldVersion = &found.WorldVersion
 	return row, nil
 }
 

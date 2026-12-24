@@ -33,6 +33,8 @@ const (
 	AttentionChunkMissing AttentionCode = "chunk_missing"
 	// AttentionDB2Damaged is a 1.0 `.db2` whose compressed body is cut short or corrupt.
 	AttentionDB2Damaged AttentionCode = "db2_damaged"
+	// AttentionTwoLayouts is a 1.0 world directory beside a whole pre-1.0 pair of the same name.
+	AttentionTwoLayouts AttentionCode = "two_layouts"
 )
 
 // Attention is one finding of the world check. It never refuses an archive; it tells the
@@ -90,7 +92,7 @@ type worldCheck struct {
 	world string
 	// dirs are the 1.0 world directories named after the world, by their archive path.
 	dirs map[string]*worldDir
-	// pairs are the pre-1.0 `.db` and `.db.old` sizes, by the directory holding them.
+	// pairs are the pre-1.0 pairs named after the world, by the directory holding them.
 	pairs map[string]*pairSizes
 }
 
@@ -118,8 +120,11 @@ type chunkFile struct {
 	head []byte
 }
 
+// pairSizes are the sizes of a pair's `.db` and `.db.old`, -1 for one that is absent, and whether its
+// `.fwl` is there.
 type pairSizes struct {
 	db, dbOld int64
+	fwl       bool
 }
 
 func newWorldCheck(world string) *worldCheck {
@@ -138,6 +143,9 @@ func (c *worldCheck) add(rel string, size int64, r io.Reader) error {
 		return nil
 	case c.world + ".db.old":
 		c.pair(parent).dbOld = size
+		return nil
+	case c.world + ".fwl":
+		c.pair(parent).fwl = true
 		return nil
 	}
 	if path.Base(parent) != c.world {
@@ -262,11 +270,22 @@ func (c *worldCheck) attention(dir string, directory bool) (found []Attention, u
 		}
 		return found, ""
 	}
-	wd := c.dirs[path.Join(dir, c.world)]
-	if wd == nil || len(wd.gens) == 0 {
-		return nil, ""
+	if wd := c.dirs[path.Join(dir, c.world)]; wd != nil && len(wd.gens) > 0 {
+		found, unchecked = wd.attention()
 	}
-	return wd.attention()
+	if c.heldTwice() {
+		found = append(found, Attention{AttentionTwoLayouts, fmt.Sprintf(
+			"it holds the world twice: the folder %[1]s of Valheim 1.0 and later, and %[1]s.db with %[1]s.fwl "+
+				"of an older game. A restore puts both back, and the game opens the one with the newer file date",
+			c.world)})
+	}
+	return found, unchecked
+}
+
+// heldTwice reports whether the folder the game loads worlds from holds the world in both formats.
+func (c *worldCheck) heldTwice() bool {
+	wd, p := c.dirs[path.Join(worldsLocalDir, c.world)], c.pairs[worldsLocalDir]
+	return wd != nil && len(wd.gens) > 0 && p != nil && p.db >= 0 && p.fwl
 }
 
 // attention checks the newest save generation of a 1.0 world directory.

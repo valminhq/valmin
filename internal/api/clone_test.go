@@ -591,6 +591,9 @@ func TestCloneCopiesWorldConfigurationAndModManifest(t *testing.T) {
 		t.Errorf("seed archive records build %q and reads %s, want the source world's 100 and unchecked",
 			b.GameBuild, b.WorldCheck())
 	}
+	if v := destinationBackups[0].WorldVersion; v == nil || *v != 37 {
+		t.Errorf("seed archive records world version %v, want the source world's 37", v)
+	}
 
 	destinationConfig := filepath.Join(destination.DataDir, "server", "BepInEx", "config", "example.cfg")
 	if err := os.WriteFile(destinationConfig, []byte("setting = destination"), 0o664); err != nil {

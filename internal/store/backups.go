@@ -26,6 +26,9 @@ type Backup struct {
 	CreatedAt  time.Time `json:"created_at"`
 	// WorldBytes is the size of the world inside the archive, nil when it was never measured.
 	WorldBytes *int64 `json:"world_bytes"`
+	// WorldVersion is the highest version the archived world's files state, 0 when they state none and
+	// nil when they were never read for it.
+	WorldVersion *int `json:"world_version"`
 	// WorldAttention is what the world check asked the operator to look at. Empty when the world
 	// passed, was acknowledged, or was never checked.
 	WorldAttention []backup.Attention `json:"world_attention"`
@@ -89,9 +92,9 @@ const snapshotTriggers = `('pre_update','pre_restore','pre_import')`
 
 const insertBackup = `
 	INSERT INTO backups (id, instance_id, path, size_bytes, sha256, world_name, trigger, consistent,
-		world_bytes, world_attention, world_unchecked, contents_sha256, mods_fingerprint, game_build,
-		created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		world_bytes, world_attention, world_unchecked, contents_sha256, world_version,
+		mods_fingerprint, game_build, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		(SELECT world_mods_fingerprint FROM instances WHERE id = ?),
 		(SELECT world_game_build FROM instances WHERE id = ?), ?)`
 
@@ -128,7 +131,7 @@ func createBackup(ctx context.Context, ex execer, b *Backup) error {
 	if _, err := ex.ExecContext(ctx, insertBackup,
 		b.ID, b.InstanceID, b.Path, b.SizeBytes, b.SHA256, b.WorldName, b.Trigger, b.Consistent,
 		b.WorldBytes, attention, nullIfEmpty(uncheckedReason(b)), nullIfEmpty(b.ContentsSHA256),
-		b.InstanceID, b.InstanceID, now,
+		b.WorldVersion, b.InstanceID, b.InstanceID, now,
 	); err != nil {
 		return fmt.Errorf("record backup for instance %s: %w", b.InstanceID, err)
 	}
@@ -192,20 +195,22 @@ func (db *DB) BackupHoldingWorld(ctx context.Context, b *Backup) (*Backup, error
 
 // TxRecordArchive records a finished archive inside a caller's transaction, or keeps heldID, the
 // backup BackupHoldingWorld found holding the same files, when that is given and still
-// catalogued. A kept backup is marked current now, takes the world's mods and game build when it
-// recorded none, takes b's world check when b was checked and it was not, is queued for upload to
-// any destination that never had it, and has a failed upload tried again when its instance uploads
-// automatically. Either way a snapshot restarts the instance's world comparison. It returns the ID
-// of the backup that holds the world, b.ID when b was recorded; the caller removes b's file when it
-// was not.
+// catalogued. A kept backup is marked current now, takes the world's mods and game build and b's world
+// version where it recorded none, takes b's world check when b was checked and it was not, is queued
+// for upload to any destination that never had it, and has a failed upload tried again when its
+// instance uploads automatically. Either way a snapshot restarts the instance's world comparison. It
+// returns the ID of the backup that holds the world, b.ID when b was recorded; the caller removes b's
+// file when it was not.
 func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) (string, error) {
 	now := Now()
 	kept := false
 	if heldID != "" {
 		res, err := tx.ExecContext(ctx, `UPDATE backups SET confirmed_at = ?,
 			mods_fingerprint = COALESCE(mods_fingerprint, (SELECT world_mods_fingerprint FROM instances WHERE id = ?)),
-			game_build = COALESCE(game_build, (SELECT world_game_build FROM instances WHERE id = ?))
-			WHERE id = ? AND instance_id = ?`, now, b.InstanceID, b.InstanceID, heldID, b.InstanceID)
+			game_build = COALESCE(game_build, (SELECT world_game_build FROM instances WHERE id = ?)),
+			world_version = COALESCE(world_version, ?)
+			WHERE id = ? AND instance_id = ?`,
+			now, b.InstanceID, b.InstanceID, b.WorldVersion, heldID, b.InstanceID)
 		if err != nil {
 			return "", fmt.Errorf("keep backup %s for instance %s: %w", heldID, b.InstanceID, err)
 		}
@@ -288,7 +293,7 @@ func TxPruneBackup(ctx context.Context, tx *sql.Tx, instanceID, id, confirmed st
 // backupColumns is the row, in the order scanBackup reads it.
 const backupColumns = `id, instance_id, path, size_bytes, sha256, world_name, trigger,
 	consistent, created_at, world_bytes, world_attention, mods_fingerprint, contents_sha256,
-	confirmed_at, world_unchecked, game_build, kept`
+	confirmed_at, world_unchecked, game_build, kept, world_version`
 
 // scanBackup reads one row in backupColumns order.
 func scanBackup(s scanner) (Backup, error) {
@@ -298,7 +303,7 @@ func scanBackup(s scanner) (Backup, error) {
 	var attention, fingerprint, contents, confirmedAt, unchecked, build sql.NullString
 	if err := s.Scan(&b.ID, &b.InstanceID, &b.Path, &b.SizeBytes, &b.SHA256,
 		&b.WorldName, &b.Trigger, &b.Consistent, &createdAt, &worldBytes, &attention,
-		&fingerprint, &contents, &confirmedAt, &unchecked, &build, &b.Kept); err != nil {
+		&fingerprint, &contents, &confirmedAt, &unchecked, &build, &b.Kept, &b.WorldVersion); err != nil {
 		return Backup{}, fmt.Errorf("scan backup row: %w", err)
 	}
 	b.ModsFingerprint, b.ContentsSHA256 = fingerprint.String, contents.String
@@ -520,6 +525,37 @@ func (db *DB) BackupByID(ctx context.Context, instanceID, id string) (*Backup, e
 		return nil, fmt.Errorf("look up backup %s: %w", id, err)
 	}
 	return &b, nil
+}
+
+// BackupsWithoutWorldVersion returns every backup whose world version was never read, newest first.
+func (db *DB) BackupsWithoutWorldVersion(ctx context.Context) ([]Backup, error) {
+	rows, err := db.Reader.QueryContext(ctx, `SELECT `+backupColumns+` FROM backups
+		WHERE world_version IS NULL ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list backups without a world version: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Backup
+	for rows.Next() {
+		b, err := scanBackup(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list backups without a world version: %w", err)
+	}
+	return out, nil
+}
+
+// SetBackupWorldVersion records the version of the world in a backup unless it has one.
+func (db *DB) SetBackupWorldVersion(ctx context.Context, id string, version int) error {
+	if _, err := db.Writer.ExecContext(ctx,
+		`UPDATE backups SET world_version = ? WHERE id = ? AND world_version IS NULL`, version, id); err != nil {
+		return fmt.Errorf("record the world version of backup %s: %w", id, err)
+	}
+	return nil
 }
 
 // SetBackupKept sets whether the operator keeps one archive and records audit with it. It reports

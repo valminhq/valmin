@@ -24,6 +24,10 @@ archive that retention will remove at the next prune is marked **Pending deletio
 mod history version keeps is marked **Kept with a version**; for those who may see the mod
 history it links to the version, or to Mod history when several keep it. Which mods the world
 was played with is told when you restore it.
+Below the time is the game the world was last played with and the version of its save format, such
+as **Valheim 1.0.32 (world 42)**. A game opens worlds up to its own world version; an older game
+starts a new, empty world instead. A row shows only what Valmin knows: for a backup made by an
+earlier release, Valmin reads the world version from the archive in the background after it starts.
 Below the archive size is the size of the world inside it, and an archive whose world needs
 a look carries a **Needs a look** box. Under **Consistent** or **Best-effort**, every other row
 says **Checked** or **Not checked** with the reason (see [World check](#world-check)). Each row has
@@ -151,6 +155,11 @@ What the check looks for:
   backup finds the world unchanged and keeps one of them, which then takes the new result.
   A backup made before this result was shown reads **Checked** unless nothing was measured, so
   one of a newer version made back then reads so too.
+- **The world is there twice**, as the folder of Valheim 1.0 and later and as the `.db` and `.fwl`
+  files of an older game. This happens when an older game was started on a newer world: it does not
+  see the folder and starts an empty world beside it. A restore puts both back, and the game opens
+  the one with the newer file date, so check which of the two you want. A backup that an earlier
+  release already checked keeps its result, even when a later backup finds the same world.
 
 Restoring, importing, updating mods and running a world tool each take a snapshot first, and
 the size comparison starts again after a snapshot, even one that kept an earlier backup of the

@@ -77,6 +77,7 @@ type Components struct {
 	SetupRollback *SetupRollback
 	SetupState    *SetupState
 	GameBuilds    *GameBuilds
+	WorldVersions *WorldVersions
 	Worlds        *Worlds
 	Operations    *Operations
 	Supervisor    *Supervisor
@@ -100,7 +101,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	d.Engine.Announce(func(_ context.Context, instanceID string) { states.notify(instanceID) })
 	builds, sandbox := instance.NewBuildCache(), instance.SandboxOf(cfg)
 	c := &Components{Worlds: d.Worlds, CachePruner: newCachePruner(d, dataRoot, builds)}
-	c.GameBuilds = &GameBuilds{DB: d.DB, CacheDir: instance.CacheDir(dataRoot)}
+	c.GameBuilds, c.WorldVersions = newGameBuilds(d, dataRoot), &WorldVersions{DB: d.DB}
 	c.Starter = &Starter{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Streams: d.Streams, Keeper: d.Keeper,
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,

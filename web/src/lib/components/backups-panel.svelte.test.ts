@@ -711,6 +711,19 @@ describe('the backups panel', () => {
 		expect(screen.getAllByText('Needs a look')).toHaveLength(1);
 	});
 
+	it('says which game a backup was played on, on the rows that know', async () => {
+		await open([actions.backupsList], {
+			archives: [
+				backup({ id: 'known', game_version: '1.0.32', world_version: 42 }),
+				backup({ id: 'unknown' })
+			]
+		});
+
+		expect(screen.getAllByTestId('played-on').map((el) => el.textContent)).toEqual([
+			'Valheim 1.0.32 (world 42)'
+		]);
+	});
+
 	it('leaves acknowledging to whoever may restore', async () => {
 		await open([actions.backupsList], {
 			archives: [backup({ world_attention: [{ code: 'chunk_missing', message: 'a chunk' }] })]

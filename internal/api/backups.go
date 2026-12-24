@@ -40,6 +40,11 @@ type backupView struct {
 	PrunesNext bool `json:"prunes_next"`
 	// WorldBytes is the size of the world inside the archive, null when it was never measured.
 	WorldBytes *int64 `json:"world_bytes"`
+	// WorldVersion is the save version of that world, null when it is not known.
+	WorldVersion *int `json:"world_version"`
+	// GameVersion is the version of the game the world was last played with, such as 1.0.32, null
+	// when it is not known.
+	GameVersion *string `json:"game_version"`
 	// WorldAttention is what the world check asks the operator to look at, empty when nothing.
 	WorldAttention []backup.Attention `json:"world_attention"`
 	// WorldCheck is what the world check says about the archive, and WorldUnchecked why it did not
@@ -95,6 +100,9 @@ func toBackupView(b *store.Backup) backupView {
 	}
 	if b.WorldUnchecked != "" {
 		v.WorldUnchecked = &b.WorldUnchecked
+	}
+	if b.WorldVersion != nil && *b.WorldVersion > 0 {
+		v.WorldVersion = b.WorldVersion
 	}
 	if v.WorldAttention == nil {
 		v.WorldAttention = []backup.Attention{}
@@ -175,9 +183,14 @@ func (h *Instances) backupList(
 	for _, a := range retention.Now {
 		doomed[a.ID] = true
 	}
+	builds, err := h.DB.GameBuilds(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("backups of instance %s: %w", inst.ID, err)
+	}
 	views := make([]backupView, 0, len(rows))
 	for i := range rows {
 		v := toBackupView(&rows[i])
+		v.GameVersion = optional(builds[rows[i].GameBuild].GameVersion)
 		v.PrunesNext = doomed[v.ID]
 		views = append(views, v)
 	}

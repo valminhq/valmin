@@ -27,6 +27,11 @@ export interface Backup {
 	prunes_next: boolean;
 	/** Size of the world inside the archive; null when it was never measured. */
 	world_bytes: number | null;
+	/** The save version of the world inside; null when it is not known. */
+	world_version: number | null;
+	/** The version of the game the world was last played with, such as 1.0.32; null when it is not
+	 * known. */
+	game_version: string | null;
 	/** What the world check asks the operator to look at; empty when nothing. The daemon writes
 	 * the messages, so the SPA holds no knowledge of world files. */
 	world_attention: WorldAttention[];

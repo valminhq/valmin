@@ -20,6 +20,10 @@ type GameBuilds struct {
 	CacheDir string
 }
 
+func newGameBuilds(d *Deps, dataRoot string) *GameBuilds {
+	return &GameBuilds{DB: d.DB, CacheDir: instance.CacheDir(dataRoot)}
+}
+
 // Record reads the downloaded build id and records it, replacing an earlier reading.
 func (g *GameBuilds) Record(ctx context.Context, id string) {
 	facts, err := gameversion.Read(filepath.Join(g.CacheDir, id))

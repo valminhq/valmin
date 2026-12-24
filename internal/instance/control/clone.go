@@ -75,12 +75,13 @@ func (c *Cloner) executeClone(ctx context.Context, jh *jobs.Handle, run *CloneRu
 	if out != nil {
 		return *out
 	}
-	var played store.WorldPlayed
+	var seed *cloneSeed
 	if worldPresent {
-		var err error
-		if played, err = c.DB.WorldPlayed(ctx, run.Source.ID); err != nil {
+		played, err := c.DB.WorldPlayed(ctx, run.Source.ID)
+		if err != nil {
 			return cloneFailed(run.Destination.ID, err)
 		}
+		seed = &cloneSeed{played: played, backup: cloneBackup(ctx, run, &archiveResult)}
 	}
 	containerID, buildID, err := c.createCloneContainer(ctx, jh, run)
 	if err != nil {
@@ -93,7 +94,7 @@ func (c *Cloner) executeClone(ctx context.Context, jh *jobs.Handle, run *CloneRu
 	jh.Progress(ctx, 100, "clone ready")
 	return jobs.Outcome{
 		Status:   jobs.StatusSucceeded,
-		OnFinish: finishClone(run, mods, archiveResult, worldPresent, played, containerID, buildID),
+		OnFinish: finishClone(run, mods, seed, containerID, buildID),
 	}
 }
 
@@ -217,9 +218,26 @@ func (c *Cloner) createCloneContainer(
 	return containerID, buildID, err
 }
 
+// cloneSeed is the world a clone starts with: how its source last played it, and the backup it was
+// copied through.
+type cloneSeed struct {
+	played store.WorldPlayed
+	backup *store.Backup
+}
+
+// cloneBackup returns the row of archive, the copy of the source's world just restored into the clone.
+func cloneBackup(ctx context.Context, run *CloneRun, archive *backup.Result) *store.Backup {
+	return &store.Backup{
+		ID: run.ArchiveID, InstanceID: run.Destination.ID, Path: archive.Path,
+		SizeBytes: archive.SizeBytes, SHA256: archive.SHA256, ContentsSHA256: archive.ContentsSHA256,
+		WorldName: run.Source.WorldName, Trigger: store.TriggerManual, Consistent: !run.liveSource(),
+		WorldVersion: savedWorldVersion(ctx, run.Destination.ID, run.Destination.DataDir, run.Source.WorldName),
+	}
+}
+
+// finishClone returns the finish step that publishes the clone. A nil seed is a source without a world.
 func finishClone(
-	run *CloneRun, mods []store.InstanceMod, archiveResult backup.Result, worldPresent bool,
-	played store.WorldPlayed, containerID, buildID string,
+	run *CloneRun, mods []store.InstanceMod, seed *cloneSeed, containerID, buildID string,
 ) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if err := instance.FinishProvisioningTx(ctx, tx, run.Destination.ID,
@@ -239,18 +257,13 @@ func finishClone(
 		); err != nil {
 			return fmt.Errorf("copy config history: %w", err)
 		}
-		if !worldPresent {
+		if seed == nil {
 			return nil
 		}
-		if err := store.TxSetWorldPlayed(ctx, tx, run.Destination.ID, played); err != nil {
+		if err := store.TxSetWorldPlayed(ctx, tx, run.Destination.ID, seed.played); err != nil {
 			return err
 		}
-		if err := store.TxCreateBackup(ctx, tx, &store.Backup{
-			ID: run.ArchiveID, InstanceID: run.Destination.ID, Path: archiveResult.Path,
-			SizeBytes: archiveResult.SizeBytes, SHA256: archiveResult.SHA256,
-			ContentsSHA256: archiveResult.ContentsSHA256, WorldName: run.Source.WorldName,
-			Trigger: store.TriggerManual, Consistent: !run.liveSource(),
-		}); err != nil {
+		if err := store.TxCreateBackup(ctx, tx, seed.backup); err != nil {
 			return fmt.Errorf("catalogue clone seed backup: %w", err)
 		}
 		return nil

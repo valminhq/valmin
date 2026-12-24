@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -702,6 +703,75 @@ func TestMigrationSaysWhichOldBackupsWereNotChecked(t *testing.T) {
 		}
 		if reason != want {
 			t.Errorf("backup %s reads unchecked because %q, want %q", id, reason, want)
+		}
+	}
+}
+
+// TestBackupsRecordTheirWorldVersion asserts a backup keeps the version it was recorded with, one
+// recorded without is listed as unread until it is given one, and a version is never replaced.
+func TestBackupsRecordTheirWorldVersion(t *testing.T) {
+	t.Parallel()
+	db, instanceID := remoteBackupFixture(t)
+	version := func(id string) int {
+		t.Helper()
+		b, err := db.BackupByID(t.Context(), instanceID, id)
+		if err != nil || b == nil {
+			t.Fatalf("BackupByID(%s) = %+v, %v", id, b, err)
+		}
+		if b.WorldVersion == nil {
+			return -1
+		}
+		return *b.WorldVersion
+	}
+	unread := func() []string {
+		t.Helper()
+		list, err := db.BackupsWithoutWorldVersion(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(list))
+		for i := range list {
+			ids = append(ids, list[i].ID)
+		}
+		return ids
+	}
+	known, none := 42, 0
+	for i, b := range []struct {
+		id      string
+		version *int
+	}{{"old", nil}, {"known", &known}, {"none", &none}, {"new", nil}} {
+		row := heldArchive(b.id, TriggerManual, false)
+		row.InstanceID, row.ContentsSHA256, row.WorldVersion = instanceID, b.id, b.version
+		if err := db.CreateBackup(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, db.Writer, `UPDATE backups SET created_at = ? WHERE id = ?`,
+			FormatTime(worldCheckEpoch.Add(time.Duration(i)*time.Minute)), b.id)
+	}
+	if got := unread(); !slices.Equal(got, []string{"new", "old"}) {
+		t.Errorf("unread backups = %v, want new then old", got)
+	}
+	if version("known") != 42 || version("none") != 0 || version("old") != -1 {
+		t.Errorf("versions = %d, %d, %d, want 42, 0 and unread", version("known"), version("none"), version("old"))
+	}
+	for _, id := range []string{"known", "new"} {
+		if err := db.SetBackupWorldVersion(t.Context(), id, 37); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if version("known") != 42 || version("new") != 37 {
+		t.Errorf("versions = %d and %d, want 42 kept and 37 recorded", version("known"), version("new"))
+	}
+
+	// A later archive of the same files gives a kept backup the version it lacked.
+	for _, given := range []int{41, 42} {
+		fresh := heldArchive("fresh", TriggerManual, false)
+		fresh.InstanceID, fresh.ContentsSHA256, fresh.WorldVersion = instanceID, "old", &given
+		if got := recordArchive(t, db, fresh); got != "old" {
+			t.Fatalf("TxRecordArchive kept %q, want old", got)
+		}
+		if version("old") != 41 {
+			t.Errorf("the kept backup's version = %d, want 41", version("old"))
 		}
 	}
 }

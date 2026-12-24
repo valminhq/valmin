@@ -534,7 +534,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/operation/resume`        | Continue an interrupted operation; returns a job.                     |
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
 | `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
-| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes`, `world_attention` and `world_check`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
+| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes`, `world_version`, `game_version`, `world_attention` and `world_check`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
 | `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. A stopped server with no world on disk is `409 invalid_state`. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
@@ -1874,10 +1874,12 @@ and resolves when a newer archive has no findings, an archive without findings i
 holding the world, or the flagged one is acknowledged or gone. A newer archive that is `unchecked`
 does not resolve it for a flagged one that was checked, so the flagged archive need not be the
 newest. In the backup catalog, `world_bytes` is the size of the world
-inside the archive (`null` when never measured) and `world_attention` is a list of
+inside the archive (`null` when never measured), `world_version` its save version and
+`game_version` the version of the game it was last played with, such as `1.0.32` (each `null` when
+not known), and `world_attention` is a list of
 `{code, message}` findings, empty when there are none. The codes are `world_shrunk`,
-`db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing` and
-`db2_damaged`; `message` is written for people. A finding never refuses an archive.
+`db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing`,
+`db2_damaged` and `two_layouts`; `message` is written for people. A finding never refuses an archive.
 `world_check` sums it up: `attention` while there are findings, `unchecked` when the world's files
 were not read, otherwise `passed`. `world_unchecked` says in a few words why they were not read
 and is `null` when they were; it stays set beside findings of an archive that has both.

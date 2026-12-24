@@ -50,6 +50,8 @@ type Verified struct {
 	// WorldBytes is everything the world owns in the archive: the pair, or the whole 1.0
 	// directory with its chunks. The engine's `.old` fallbacks and rolling saves are not counted.
 	WorldBytes int64
+	// WorldVersion is what ArchiveWorldVersion returns for the archive.
+	WorldVersion int
 	// Attention is what the world check found. It never fails verification.
 	Attention []Attention
 	// Unchecked says why the 1.0 world check did not run, empty when it did or did not apply.
@@ -95,6 +97,7 @@ func Verify(archivePath, worldName string) (Verified, error) {
 	// questions: whether this world is here, and — when it is not — what is (ADR-179).
 	scan := WorldScan{}
 	check := newWorldCheck(worldName)
+	version := worldVersion{world: worldName}
 	var files []scannedFile
 	tr := tar.NewReader(gz)
 	for {
@@ -114,7 +117,11 @@ func Verify(archivePath, worldName string) (Verified, error) {
 		// their own world and so cannot satisfy this one's pair check (03 §4.1 rule 5).
 		scan.Add(hdr.Name, hdr.Size)
 		files = append(files, scannedFile{rel: cleanRel(hdr.Name), size: hdr.Size})
-		if err := check.add(hdr.Name, hdr.Size, tr); err != nil {
+		body, err := version.peek(hdr.Name, tr)
+		if err == nil {
+			err = check.add(hdr.Name, hdr.Size, body)
+		}
+		if err != nil {
 			return Verified{}, fmt.Errorf("%w: %w", ErrArchiveUnreadable, err)
 		}
 	}
@@ -141,6 +148,7 @@ func Verify(archivePath, worldName string) (Verified, error) {
 			found.WorldBytes += f.size
 		}
 	}
+	found.WorldVersion = version.highest()
 	found.Attention, found.Unchecked = check.attention(world.Dir, world.Directory)
 	return found, nil
 }

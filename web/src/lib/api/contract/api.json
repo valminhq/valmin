@@ -130,6 +130,8 @@
         "filename": "x",
         "prunes_next": true,
         "world_bytes": 1,
+        "world_version": 1,
+        "game_version": "x",
         "world_attention": [
           {
             "code": "x",
@@ -167,6 +169,8 @@
         "filename": ".",
         "prunes_next": false,
         "world_bytes": null,
+        "world_version": null,
+        "game_version": null,
         "world_attention": [],
         "world_check": "passed",
         "world_unchecked": null,

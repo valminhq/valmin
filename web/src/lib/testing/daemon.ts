@@ -205,6 +205,8 @@ export function backup(overrides: Partial<Backup> = {}): Backup {
 		filename: 'inst-a-MyWorld-20260920T120000Z-bk-1.tar.gz',
 		prunes_next: false,
 		world_bytes: 2 * 1024 * 1024,
+		world_version: null,
+		game_version: null,
 		world_attention: [],
 		world_check: overrides.world_attention?.length ? 'attention' : 'passed',
 		world_unchecked: null,

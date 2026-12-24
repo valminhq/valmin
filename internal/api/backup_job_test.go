@@ -1164,3 +1164,46 @@ func TestRetentionKeepsYesterdaysBackup(t *testing.T) {
 		t.Errorf("catalogue = %v, want the new backup and yesterday's", items)
 	}
 }
+
+// TestBackupsStateWhatTheirWorldWasSavedBy asserts a backup and a safety copy carry their world's save
+// version and the game version it was last played with, and null for what is not known.
+func TestBackupsStateWhatTheirWorldWasSavedBy(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = ?`, seededInstanceID)
+	id := takeBackup(t, w.rt, w.admin)
+	corruptTheWorld(t, w.db)
+	if job := runRestoreJob(t, w.rt, w.admin, id); job.Status != "succeeded" {
+		t.Fatalf("restore job = %+v", job)
+	}
+	list := func() map[string]map[string]any {
+		t.Helper()
+		out := map[string]map[string]any{}
+		for _, item := range listBackupsAs(t, w.rt, w.admin, "").Items {
+			trigger, _ := item["trigger"].(string)
+			out[trigger] = item
+		}
+		if len(out) != 2 {
+			t.Fatalf("backups = %v, want one manual and one safety copy", out)
+		}
+		return out
+	}
+	for trigger, item := range list() {
+		if item["world_version"] != 37.0 || item["game_version"] != nil {
+			t.Errorf("%s: world_version = %v, game_version = %v, want 37 and null",
+				trigger, item["world_version"], item["game_version"])
+		}
+	}
+
+	if err := w.db.SaveGameBuild(t.Context(), &store.GameBuild{
+		BuildID: "100", GameVersion: "0.221.12", WorldVersion: 37, NetworkVersion: 36, Downloaded: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, w.db, `UPDATE backups SET world_version = 0 WHERE id = ?`, id)
+	got := list()[store.TriggerManual]
+	if got["world_version"] != nil || got["game_version"] != "0.221.12" {
+		t.Errorf("world_version = %v, game_version = %v, want null and 0.221.12",
+			got["world_version"], got["game_version"])
+	}
+}

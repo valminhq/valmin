@@ -78,7 +78,8 @@ func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger 
 		SizeBytes: res.SizeBytes, SHA256: res.SHA256, ContentsSHA256: res.ContentsSHA256,
 		WorldName: inst.WorldName, Trigger: trigger,
 		// ArchiveStoppedWorlds saw the server down on both sides of the copy.
-		Consistent: true,
+		Consistent:   true,
+		WorldVersion: savedWorldVersion(ctx, inst.ID, inst.DataDir, inst.WorldName),
 	}, nil
 }
 
