@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -222,5 +223,36 @@ func TestPublicBuildBuildUpdatedAtFindsTheBranch(t *testing.T) {
 	}
 	if got := p.BuildUpdatedAt("missing"); !got.IsZero() {
 		t.Errorf("missing = %v, want zero", got)
+	}
+}
+
+// TestInstalledBuildIDDoesNotWaitForAPipe asserts a named pipe in place of the build manifest, which a mod can
+// put there, is refused instead of holding the reader forever.
+func TestInstalledBuildIDDoesNotWaitForAPipe(t *testing.T) {
+	dataDir := t.TempDir()
+	apps := filepath.Join(ServerDir(dataDir), "steamapps")
+	if err := os.MkdirAll(apps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(apps, "appmanifest_"+AppID+".acf"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, read := range map[string]func() (string, error){
+		"InstalledBuildID": func() (string, error) { return InstalledBuildID(dataDir) },
+		"ServerBranch":     func() (string, error) { return ServerBranch(ServerDir(dataDir)) },
+	} {
+		done := make(chan error, 1)
+		go func() {
+			_, err := read()
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s read a pipe, want an error", name)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s waits for the pipe", name)
+		}
 	}
 }

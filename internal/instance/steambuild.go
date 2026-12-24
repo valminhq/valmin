@@ -10,6 +10,8 @@ import (
 	"strings"
 	"text/scanner"
 	"time"
+
+	"github.com/valminhq/valmin/internal/mods/fsutil"
 )
 
 const steamMetadataLimit = 1 << 20
@@ -182,8 +184,10 @@ func readBuildManifest(root *os.Root) (string, error) {
 	return ManifestBuildID(data)
 }
 
+// readManifestFile reads the manifest of the server or cache directory root. The game server can write there,
+// so anything but a regular file is refused.
 func readManifestFile(root *os.Root) (string, error) {
-	f, err := root.Open("steamapps/appmanifest_" + AppID + ".acf")
+	f, _, err := fsutil.OpenRegularIn(root, "steamapps/appmanifest_"+AppID+".acf")
 	if err != nil {
 		return "", fmt.Errorf("open installed manifest: %w", err)
 	}
