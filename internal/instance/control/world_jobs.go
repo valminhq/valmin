@@ -24,7 +24,8 @@ func failureCode(err error) errcode.Code {
 	return errcode.Internal
 }
 
-// RunWorldDelete archives the savedir before removing a named world.
+// RunWorldDelete archives the savedir before removing a named world. The archive is recorded whether
+// or not the world could be removed.
 func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		jh.Progress(ctx, 25, "backing up the worlds already there")
@@ -42,7 +43,8 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 		if err := instance.RemoveWorld(inst.DataDir, world); err != nil {
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: errcode.Internal.String(),
-				Error: fmt.Sprintf("could not remove the world: %v", err),
+				Error:    fmt.Sprintf("could not remove the world: %v", err),
+				OnFinish: snapshot,
 			}
 		}
 		msg := world.Name + " removed"
@@ -56,7 +58,8 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 	}
 }
 
-// RunWorldImport validates and publishes a staged world after a stopped-world snapshot.
+// RunWorldImport validates and publishes a staged world after a stopped-world snapshot, which is
+// recorded whether or not the world could be installed.
 func (h *Worlds) RunWorldImport(
 	inst *store.Instance,
 	staging string,
@@ -90,7 +93,17 @@ func (h *Worlds) RunWorldImport(
 		if err := h.InstallWorld(ctx, inst, world, staging); err != nil {
 			return jobs.Outcome{
 				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
-				Error: fmt.Sprintf("could not install the world: %v", err),
+				Error:    fmt.Sprintf("could not install the world: %v", err),
+				OnFinish: snapshot,
+			}
+		}
+		finish := chainFinish(snapshot, h.unplayedWorld(ctx, inst.ID))
+		if err := h.removeReplaced(ctx, inst, world); err != nil {
+			return jobs.Outcome{
+				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
+				Error: fmt.Sprintf("the world was imported, but any older copy of it could not be removed, "+
+					"and the game may open that copy instead: %v", err),
+				OnFinish: finish,
 			}
 		}
 		msg := "world imported"
@@ -99,10 +112,7 @@ func (h *Worlds) RunWorldImport(
 				world.Info.Name, inst.WorldName)
 		}
 		jh.Progress(ctx, 100, msg)
-		return jobs.Outcome{
-			Status:   jobs.StatusSucceeded,
-			OnFinish: chainFinish(snapshot, h.unplayedWorld(ctx, inst.ID)),
-		}
+		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: finish}
 	}
 }
 
@@ -119,12 +129,30 @@ func (h *Worlds) unplayedWorld(ctx context.Context, instanceID string) func(cont
 	}
 }
 
+// removeReplaced deletes what the world just installed leaves of the one before it: given both, the
+// game may later open the replaced one. A server started meanwhile keeps its files.
+func (h *Worlds) removeReplaced(ctx context.Context, inst *store.Instance, world *instance.UploadedWorld) error {
+	if err := AssertStopped(ctx, h.Runtime, inst); err != nil {
+		return err
+	}
+	if err := instance.RemoveReplacedWorld(inst.DataDir, inst.WorldName, world.Directory); err != nil {
+		return fmt.Errorf("clean up after the import: %w", err)
+	}
+	return nil
+}
+
 // InstallWorld publishes a validated world under the instance's configured name.
 func (h *Worlds) InstallWorld(
 	ctx context.Context, inst *store.Instance, world *instance.UploadedWorld, staging string,
 ) error {
+	if err := instance.CheckWorldName(inst.WorldName); err != nil {
+		return fmt.Errorf("the server's world name: %w", err)
+	}
 	files := world.Install(staging, inst.WorldName)
 	if !world.Directory {
+		if err := AssertStopped(ctx, h.Runtime, inst); err != nil {
+			return err
+		}
 		for _, f := range files {
 			rel := filepath.Join(instance.WorldsLocalDir, f.Name)
 			if err := installStagedWorldFile(inst.DataDir, rel, f.Path); err != nil {

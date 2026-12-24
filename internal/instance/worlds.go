@@ -208,26 +208,98 @@ type World struct {
 // Loadable reports whether this is a world a server could be pointed at.
 func (w *World) Loadable() bool { return w.DataBytes >= 0 && w.HeaderBytes >= 0 }
 
-// RemoveWorld deletes one world from the instance's savedir, in either of 03 §4's layouts.
-// A world that is already gone is not an error.
-//
-// A pair takes its `.old` fallbacks with it: those classify as no world at all, so leaving
-// them behind leaves the world's bytes on disk under names nothing lists.
+// RemoveWorld deletes one world from the instance's savedir, in both formats: a copy left in the
+// other one is the world the next start would open. A world that is already gone is not an error.
 func RemoveWorld(dataDir string, w *World) error {
-	path, err := WorldPath(dataDir, filepath.Join(w.Dir, w.Name))
-	if err != nil {
-		return err
-	}
-	if w.Directory {
-		if err := os.RemoveAll(path); err != nil {
-			return fmt.Errorf("remove %s: %w", w.Name, err)
+	return inWorldDir(dataDir, w.Dir, w.Name, func(root *os.Root, world string) error {
+		if err := removeWorldFolder(root, world); err != nil {
+			return err
 		}
+		return removeFiles(root, world, ".db", ".fwl", ".db.old", ".fwl.old")
+	})
+}
+
+// RemoveReplacedWorld deletes what is left of the world name in worlds_local/ after an import wrote
+// another under its name, as a folder or as a pair: the other format, and the `.old` files of the
+// save before.
+func RemoveReplacedWorld(dataDir, name string, importedFolder bool) error {
+	return inWorldDir(dataDir, WorldsLocalDir, name, func(root *os.Root, world string) error {
+		if importedFolder {
+			return removeFiles(root, world, ".db", ".fwl", ".db.old", ".fwl.old")
+		}
+		if err := removeWorldFolder(root, world); err != nil {
+			return err
+		}
+		return removeFiles(root, world, ".db.old", ".fwl.old")
+	})
+}
+
+// removeWorldFolder deletes folder when it is a world as 1.0 saves it, one that holds a `_main.`
+// file, and leaves any other. A link is judged by the folder it leads to, and one that leads out of
+// root is left.
+func removeWorldFolder(root *os.Root, folder string) error {
+	entry, err := root.Lstat(folder)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	for _, ext := range []string{".db", ".fwl", ".db.old", ".fwl.old"} {
-		if err := os.Remove(path + ext); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove %s%s: %w", w.Name, ext, err)
+	if err != nil {
+		return fmt.Errorf("look for its folder: %w", err)
+	}
+	info, err := root.Stat(folder)
+	if err != nil && entry.Mode()&fs.ModeSymlink != 0 || err == nil && !info.IsDir() {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look for its folder: %w", err)
+	}
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(folder))
+	if err != nil {
+		return fmt.Errorf("list its folder: %w", err)
+	}
+	if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.HasPrefix(e.Name(), "_main.") }) {
+		return nil
+	}
+	if err := root.RemoveAll(folder); err != nil {
+		return fmt.Errorf("its folder: %w", err)
+	}
+	return nil
+}
+
+// removeFiles deletes the files world plus each extension that exist.
+func removeFiles(root *os.Root, world string, extensions ...string) error {
+	for _, ext := range extensions {
+		if err := root.Remove(world + ext); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("its %s file: %w", ext, err)
 		}
+	}
+	return nil
+}
+
+// CheckWorldName returns ErrOutsideWorlds for a name that is not a single path element, which would
+// place the world's files somewhere other than beside the server's other worlds.
+func CheckWorldName(name string) error {
+	if name == "." || filepath.Base(name) != name || !filepath.IsLocal(name) {
+		return fmt.Errorf("%q: %w", name, ErrOutsideWorlds)
+	}
+	return nil
+}
+
+// inWorldDir runs remove on the world name in dir, as a path in a root that no link the game left
+// leads out of. dir is relative to worlds/, and a worlds/ that does not exist holds nothing to remove.
+func inWorldDir(dataDir, dir, name string, remove func(root *os.Root, world string) error) error {
+	if err := CheckWorldName(name); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(WorldsDir(dataDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open the worlds directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := remove(root, filepath.Join(dir, name)); err != nil {
+		return fmt.Errorf("remove %s: %w", name, err)
 	}
 	return nil
 }

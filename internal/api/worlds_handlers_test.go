@@ -1,8 +1,11 @@
 package api
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -20,6 +24,7 @@ import (
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -561,6 +566,307 @@ func TestImportingAOneZeroWorldLeavesNoTraceOfTheOldOne(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(existing, "_main.17.db2")); err != nil {
 		t.Errorf("the imported world is not there: %v", err)
+	}
+}
+
+// TestImportReplacesTheWorldInEitherFormat asserts an import leaves one copy of the server's world
+// whatever format each has, and that the backup taken first still holds the replaced one. Given
+// both, the game opens the copy with the highest save number at a later start.
+func TestImportReplacesTheWorldInEitherFormat(t *testing.T) {
+	t.Parallel()
+	pair := map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}
+	for _, tc := range []struct {
+		name   string
+		seed   func(t *testing.T, db *store.DB)
+		upload map[string][]byte
+		want   []string
+		backup string
+	}{
+		{
+			"an older pair over a 1.0 folder",
+			func(t *testing.T, db *store.DB) {
+				t.Helper()
+				writeWorldDir(t, filepath.Join(worldsDirOf(t, db), "worlds_local", "World"), 99, "")
+			},
+			pair,
+			[]string{"World.db", "World.fwl"},
+			"worlds_local/World/_main.99.db2",
+		},
+		{
+			"a 1.0 folder over an older pair",
+			func(t *testing.T, db *store.DB) {
+				t.Helper()
+				seedExistingWorld(t, db)
+				local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+				if err := os.WriteFile(filepath.Join(local, "World.db.old"), dbBytes(), 0o664); err != nil {
+					t.Fatal(err)
+				}
+			},
+			oneZeroUpload("Old"),
+			[]string{"World"},
+			"worlds_local/World.db",
+		},
+		{
+			"an older pair over another",
+			func(t *testing.T, db *store.DB) {
+				t.Helper()
+				seedExistingWorld(t, db)
+				local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+				for _, name := range []string{"World.db.old", "World.fwl.old"} {
+					if err := os.WriteFile(filepath.Join(local, name), dbBytes(), 0o664); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+			pair,
+			[]string{"World.db", "World.fwl"},
+			"worlds_local/World.db",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			tc.seed(t, db)
+			local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+			writeWorldDir(t, filepath.Join(local, "Neighbour"), 3, "")
+
+			rec := as(rt, admin, uploadRequest(t, importPath, tc.upload))
+			var stub jobView
+			decodeInto(t, rec, &stub)
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+				t.Fatalf("import = %+v", final)
+			}
+
+			want := append([]string{"Neighbour"}, tc.want...)
+			if got := namesIn(t, local); !slices.Equal(got, want) {
+				t.Errorf("worlds_local holds %v, want %v", got, want)
+			}
+			if held := archivedNames(t, db); !slices.Contains(held, tc.backup) {
+				t.Errorf("the pre-import backup holds %v, not the replaced %s", held, tc.backup)
+			}
+		})
+	}
+}
+
+// TestDeletingAWorldRemovesBothFormats asserts no copy of a deleted world is left for the next start
+// to open.
+func TestDeletingAWorldRemovesBothFormats(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	seedExistingWorld(t, db)
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a/worlds/World", http.NoBody))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+		t.Fatalf("delete = %+v", final)
+	}
+	if left := namesIn(t, local); len(left) != 0 {
+		t.Errorf("worlds_local still holds %v", left)
+	}
+}
+
+// TestAFailedImportKeepsItsBackup asserts the backup taken before an import is in the list even when
+// the world could not be installed.
+func TestAFailedImportKeepsItsBackup(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	blockPair(t, local)
+
+	rec := as(rt, admin, uploadRequest(t, importPath, map[string][]byte{
+		"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old"),
+	}))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "failed" {
+		t.Fatalf("import = %+v, want failed", final)
+	}
+	if held := archivedNames(t, db); !slices.Contains(held, "worlds_local/World/_main.99.db2") {
+		t.Errorf("the pre-import backup holds %v, not the world that was there", held)
+	}
+	if _, err := os.Stat(filepath.Join(local, "World", "_main.99.db2")); err != nil {
+		t.Errorf("the world a failed import should leave alone is gone: %v", err)
+	}
+}
+
+// blockPair puts a folder where the pair's .db file goes, which can be neither replaced nor removed as
+// a file.
+func blockPair(t *testing.T, local string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(local, "World.db", "in the way"), 0o775); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAFailedDeleteKeepsItsBackup asserts a delete that stops halfway still lists the backup that
+// holds what it had removed by then.
+func TestAFailedDeleteKeepsItsBackup(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	blockPair(t, local)
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a/worlds/World", http.NoBody))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "failed" {
+		t.Fatalf("delete = %+v, want failed", final)
+	}
+	if held := archivedNames(t, db); !slices.Contains(held, "worlds_local/World/_main.99.db2") {
+		t.Errorf("the backup holds %v, not the deleted world", held)
+	}
+}
+
+// TestAnImportThatCannotRemoveTheOldWorldSaysSo asserts a world that was imported counts as the
+// server's world, never played, when the one it replaced could not be removed.
+func TestAnImportThatCannotRemoveTheOldWorldSaysSo(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	blockPair(t, local)
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	seed(t, db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+
+	rec := as(rt, admin, uploadRequest(t, importPath, oneZeroUpload("Old")))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	final := waitJob(t, rt, admin, stub.JobID)
+	if final.Status != "failed" || final.Error == nil ||
+		!strings.HasPrefix(*final.Error, "the world was imported, but") {
+		t.Fatalf("import = %+v, want a failure that says the world was imported", final)
+	}
+	if _, err := os.Stat(filepath.Join(local, "World", "_main.17.db2")); err != nil {
+		t.Errorf("the imported world is not there: %v", err)
+	}
+	if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.GameBuild != "" {
+		t.Errorf("the imported world's build = %q, %v, want unknown", got.GameBuild, err)
+	}
+	if held := archivedNames(t, db); !slices.Contains(held, "worlds_local/World/_main.99.db2") {
+		t.Errorf("the backup holds %v, not the replaced world", held)
+	}
+}
+
+// startedOnce reports the server as running from the moment path exists.
+type startedOnce struct {
+	runtime.Runtime
+	path string
+}
+
+func (r *startedOnce) Inspect(ctx context.Context, id string) (runtime.Container, error) {
+	c, err := r.Runtime.Inspect(ctx, id)
+	if _, statErr := os.Stat(r.path); statErr == nil {
+		c.Running = true
+	}
+	return c, err
+}
+
+// TestAnImportNeverRemovesTheWorldOfARunningServer asserts a server started outside the panel while
+// the import copies its files keeps the world it may have opened.
+func TestAnImportNeverRemovesTheWorldOfARunningServer(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	worlds := rt.instances.ctl.Worlds
+	worlds.Runtime = &startedOnce{Runtime: worlds.Runtime, path: filepath.Join(local, "World.db")}
+
+	rec := as(rt, admin, uploadRequest(t, importPath, map[string][]byte{
+		"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old"),
+	}))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	final := waitJob(t, rt, admin, stub.JobID)
+	if final.Status != "failed" || final.ErrorCode == nil || *final.ErrorCode != "instance_must_be_stopped" {
+		t.Errorf("import = %+v, want instance_must_be_stopped", final)
+	}
+	if _, err := os.Stat(filepath.Join(local, "World", "_main.99.db2")); err != nil {
+		t.Errorf("the world of the running server is gone: %v", err)
+	}
+}
+
+// TestAnImportRefusesAWorldNameThatIsAPath asserts a server whose world name is not one file name is
+// refused before anything is written.
+func TestAnImportRefusesAWorldNameThatIsAPath(t *testing.T) {
+	t.Parallel()
+	for format, upload := range map[string]map[string][]byte{
+		"pair":   {"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")},
+		"folder": oneZeroUpload("Old"),
+	} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			seedExistingWorld(t, db)
+			seed(t, db, `UPDATE instances SET world_name = 'a/b' WHERE id = 'inst-a'`)
+
+			rec := as(rt, admin, uploadRequest(t, importPath, upload))
+			var stub jobView
+			decodeInto(t, rec, &stub)
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "failed" {
+				t.Errorf("import = %+v, want failed", final)
+			}
+			local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+			if got, want := namesIn(t, local), []string{"World.db", "World.fwl"}; !slices.Equal(got, want) {
+				t.Errorf("worlds_local holds %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// namesIn lists dir's entries, sorted.
+func namesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// archivedNames lists the files in the only catalogued backup of inst-a.
+func archivedNames(t *testing.T, db *store.DB) []string {
+	t.Helper()
+	var path string
+	if err := db.Reader.QueryRowContext(t.Context(),
+		`SELECT path FROM backups WHERE instance_id = 'inst-a'`).Scan(&path); err != nil {
+		t.Fatalf("no backup row: %v", err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tr := tar.NewReader(gz); ; {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return names
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Typeflag == tar.TypeReg {
+			names = append(names, hdr.Name)
+		}
 	}
 }
 

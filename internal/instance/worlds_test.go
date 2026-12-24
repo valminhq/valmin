@@ -350,3 +350,94 @@ func TestHasWorldFiles(t *testing.T) {
 		})
 	}
 }
+
+// TestRemoveWorldStaysInsideTheWorldsDirectory asserts a name that is not a world's own never deletes
+// the folder that holds the worlds, and that a planted link is not followed.
+func TestRemoveWorldStaysInsideTheWorldsDirectory(t *testing.T) {
+	t.Parallel()
+	dataDir, outside := t.TempDir(), t.TempDir()
+	local := filepath.Join(WorldsDir(dataDir), WorldsLocalDir)
+	for _, path := range []string{filepath.Join(local, "Kept", "_main.1.db2"), filepath.Join(outside, "World", "file")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(WorldsDir(dataDir), "linked")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"", ".", "..", "../Kept", "Kept/_main.1.db2"} {
+		if err := RemoveWorld(dataDir, &World{Name: name, Dir: WorldsLocalDir}); !errors.Is(err, ErrOutsideWorlds) {
+			t.Errorf("RemoveWorld(%q) = %v, want ErrOutsideWorlds", name, err)
+		}
+	}
+	if err := RemoveWorld(dataDir, &World{Name: "World", Dir: "linked"}); err == nil {
+		t.Error("RemoveWorld followed a link out of worlds/")
+	}
+	for _, path := range []string{filepath.Join(local, "Kept", "_main.1.db2"), filepath.Join(outside, "World", "file")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was deleted: %v", path, err)
+		}
+	}
+	if err := RemoveWorld(filepath.Join(dataDir, "never-started"), &World{Name: "World"}); err != nil {
+		t.Errorf("removing a world from a server that never started = %v, want nil", err)
+	}
+}
+
+// TestRemoveWorldPassesALinkThatLeadsOut asserts a link the server could not follow either does not
+// keep the world beside it from being deleted, and that what it points to stays.
+func TestRemoveWorldPassesALinkThatLeadsOut(t *testing.T) {
+	t.Parallel()
+	dataDir, outside := t.TempDir(), t.TempDir()
+	local := filepath.Join(WorldsDir(dataDir), WorldsLocalDir)
+	if err := os.MkdirAll(local, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	kept, pair := filepath.Join(outside, "_main.1.db2"), filepath.Join(local, "World.db")
+	for _, path := range []string{kept, pair} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(local, "World")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveWorld(dataDir, &World{Name: "World", Dir: WorldsLocalDir}); err != nil {
+		t.Errorf("RemoveWorld = %v, want nil", err)
+	}
+	if _, err := os.Stat(pair); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the deleted pair is still there: %v", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("a file outside worlds/ was deleted: %v", err)
+	}
+}
+
+// TestRemoveWorldKeepsAFolderThatIsNoWorld asserts a pair that shares its name with the folder the
+// server's worlds are in is deleted without them.
+func TestRemoveWorldKeepsAFolderThatIsNoWorld(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	kept := filepath.Join(WorldsDir(dataDir), WorldsLocalDir, "World", "_main.1.db2")
+	stray := filepath.Join(WorldsDir(dataDir), WorldsLocalDir+".db")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{kept, stray} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveWorld(dataDir, &World{Name: WorldsLocalDir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("the server's world was deleted: %v", err)
+	}
+	if _, err := os.Stat(stray); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the deleted pair is still there: %v", err)
+	}
+}
