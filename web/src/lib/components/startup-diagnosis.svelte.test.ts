@@ -150,7 +150,7 @@ describe('what changed before the start', () => {
 				finished_at: '2026-10-10T12:00:00Z'
 			})
 		);
-		changes.configs = [{ file: 'thing.cfg', saved_at: '2026-10-10T11:00:00Z', saved_by: 'kim' }];
+		changes.configs = [{ file: 'thing.cfg', saved_at: '2026-10-10T11:00:00Z', saved_by: 'Odin' }];
 		changes.more = 2;
 		await open('stopped', [actions.view, actions.modsManage], changes);
 
@@ -158,7 +158,7 @@ describe('what changed before the start', () => {
 		expect(box.getByText('Changed before this start')).toBeTruthy();
 		const lines = box.getAllByRole('listitem').map((li) => text(li).trim());
 		expect(lines[0]).toMatch(/^Game update Schedule, /);
-		expect(lines[1]).toMatch(/^Edited thing.cfg kim, /);
+		expect(lines[1]).toMatch(/^Edited thing.cfg Odin, /);
 		expect(lines[2]).toMatch(/^Updated Example-Thing 1.0 to 1.1 sam, /);
 		expect(box.getByText('And 2 earlier.')).toBeTruthy();
 		expect(text(screen.getByTestId('start-changes'))).toContain(
@@ -202,6 +202,32 @@ describe('what changed before the start', () => {
 		const undo = { setup_id: 'auto-1', name: 'Before updating Example-Thing', partial: true };
 		await open('stopped', may, changed({ undo }));
 		expect(screen.getByText(/Changes made before that version stay/)).toBeTruthy();
+	});
+
+	it('says that a game update alone cannot be undone yet', async () => {
+		const game = job({ job_id: 'game', kind: 'game_update', status: 'succeeded' });
+		const may = [actions.view, actions.modsManage];
+		const yet = 'Valmin cannot put the old game back yet.';
+
+		await open('stopped', may, changed({ jobs: [game], undo: null }));
+		expect(screen.getByText(yet)).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Open mod history' })).toBeNull();
+		cleanup();
+
+		const others: Partial<StartChanges>[] = [
+			{ jobs: [game, ...changed().jobs] },
+			{
+				jobs: [game],
+				configs: [{ file: 'a.cfg', saved_at: '2026-10-10T11:00:00Z', saved_by: 'Odin' }]
+			},
+			{ jobs: [game], more: 1 }
+		];
+		for (const other of others) {
+			await open('stopped', may, changed({ ...other, undo: null }));
+			expect(screen.queryByText(yet)).toBeNull();
+			expect(screen.getByRole('link', { name: 'Open mod history' })).toBeTruthy();
+			cleanup();
+		}
 	});
 
 	it('undoes the changes and reads the explanation again', async () => {

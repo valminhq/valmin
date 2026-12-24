@@ -469,7 +469,8 @@ Config files count for 30 days, and other changes for as long as the panel keeps
 **Compare first** opens it in **Mod history**. Launch and backup settings stay as they are unless you
 turn on **Also restore launch and backup settings**, which needs the right to manage setups.
 
-- The game build stays: undoing brings back mods and config files, not an earlier Valheim.
+- The game build stays: undoing brings back mods and config files, not an earlier Valheim. When only the
+  game changed, there is nothing to undo, and the overview says so.
 - Enabling or disabling a mod, updating the game alone and saving a config file do not save a
   version.
   When such a change came first, undo goes back to the oldest version saved after it: changes made
@@ -1098,16 +1099,19 @@ holds the server's setup: an install or a removal then needs nothing more, and a
 its world backup to that setup when it was saved to wait for one. The dialog before the change
 says what is saved.
 
-To undo a change, use **Last mod change** above the installed mods. It says when and by whom
-the newest automatic version was saved, with **Undo** and **Compare first** beside it, and under
-it what changed in the mods since. A version you saved yourself after it, or without any
-automatic version, takes its place when it holds other mods than the installed ones; the title
-then reads **Since** and its name. Choose **Undo** to roll back right there: the same choices as
-on **Mod history** open under it, then **Roll back to this version**. **Compare first** opens that version on **Mod history**
-instead. The line is shown to those who may manage mods, and only while the mods differ from
-that version. You can also open **Mod history** and choose any version. The mods, their configuration files and settings go back as they were (see
-[Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the
-world, choose one of the backups under **World** to put the world back in the same step.
+To undo a change, use **Last mod change** above the installed mods. It is about the newest
+version that holds other mods than the installed ones: it says when and by whom that version was
+saved, with **Undo** and **Compare first** beside it, and under it what changed in the mods
+since. When you saved that version yourself, the title reads **Since** and its name. Choose
+**Undo** to roll back right there: the same choices as on **Mod history** open under it, then
+**Roll back to this version**. **Compare first** opens that version on **Mod history** instead.
+When a newer version with the same mods was saved since, such as the one of an update that
+failed, the line also says whether config files changed, and **Undo** leaves the launch and
+backup settings unless you turn them on. The line is shown to those who may manage mods, and
+only while the mods differ from that version. You can also open **Mod history** and choose any
+version. The mods, their configuration files and settings go back as they were (see [Save and
+restore a setup](#save-and-restore-a-setup)). If the update also changed the world, choose one
+of the backups under **World** to put the world back in the same step.
 
 Undo never changes the game. After an update of both the game and the mods, it puts the old mods
 back on the new game build, and old mods may not work there.

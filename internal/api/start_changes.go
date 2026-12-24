@@ -30,8 +30,8 @@ type startChangesView struct {
 	StartedSince bool `json:"started_since"`
 	// ChangedAfter is whether something changed after the start, so it may no longer apply.
 	ChangedAfter bool `json:"changed_after"`
-	// Undo is the version to roll back to, null when none was saved or the caller may not roll back
-	// to one.
+	// Undo is the version to roll back to, null when none was saved, when only the game changed or
+	// when the caller may not roll back to one.
 	Undo *undoView `json:"undo"`
 }
 

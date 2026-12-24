@@ -37,6 +37,13 @@
 	const unchecked = $derived(instance.state === 'error');
 	const settled = $derived(instance.state === 'stopped' || instance.state === 'running');
 	const gameChanged = $derived(changes.jobs.some((job) => job.kind === 'game_update'));
+	/** Whether everything listed is a game update, which no version undoes. */
+	const onlyGame = $derived(
+		gameChanged &&
+			changes.jobs.every((job) => job.kind === 'game_update') &&
+			changes.configs.length === 0 &&
+			changes.more === 0
+	);
 
 	/** What a job changed: its packages by name, or the job itself when it names none. */
 	function jobLine(job: Job): string {
@@ -136,6 +143,8 @@
 				/>
 			</section>
 		{/if}
+	{:else if onlyGame}
+		<p class="text-muted-foreground">Valmin cannot put the old game back yet.</p>
 	{:else if seesVersions && lines.length > 0}
 		<p class="text-muted-foreground">
 			No saved version undoes these changes in one step.

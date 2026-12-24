@@ -734,8 +734,8 @@ no change is on record:
   `POST /instances/{id}/setups/{sid}/rollback`. When there is none, it is the oldest one saved
   between them and `partial` is `true`: rolling back to it keeps the changes before it. A setup older
   than the last successful start counts only when no change is on record between the two. Null when
-  there is neither, when the newest change was a restore of that setup, or for a caller who cannot
-  list saved setups.
+  there is neither, when the newest change was a restore of that setup, when every change is a game
+  update, which a rollback leaves as it is, or for a caller who cannot list saved setups.
 
 ### Test updates on a copy
 

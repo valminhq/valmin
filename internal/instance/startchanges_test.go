@@ -267,6 +267,20 @@ func TestUndoVersion(t *testing.T) {
 			h.edited("a.cfg", 4)
 			return []store.SavedSetup{byHand(h, "hand", 3)}
 		}, "hand", false},
+		{"a game update alone", func(h *history) []store.SavedSetup {
+			h.ran("game", jobs.KindGameUpdate, ok, 7)
+			return []store.SavedSetup{byHand(h, "hand", 4)}
+		}, "", false},
+		{"a game update and a config save", func(h *history) []store.SavedSetup {
+			h.edited("a.cfg", 5)
+			h.ran("game", jobs.KindGameUpdate, ok, 7)
+			return []store.SavedSetup{byHand(h, "hand", 4)}
+		}, "hand", false},
+		{"a game and a mod update", func(h *history) []store.SavedSetup {
+			h.ran("game", jobs.KindGameUpdate, ok, 5)
+			h.ran("m1", jobs.KindModInstall, ok, 7)
+			return []store.SavedSetup{byHand(h, "hand", 3)}
+		}, "hand", false},
 		{"already gone back to", func(h *history) []store.SavedSetup {
 			h.ran("m1", jobs.KindModInstall, ok, 5)
 			h.ran("undo", jobs.KindSetupRestore, ok, 8)

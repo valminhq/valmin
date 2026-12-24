@@ -152,7 +152,8 @@ func startBefore(history []store.Job, change, boot time.Time) (since time.Time, 
 
 // UndoVersion is the version of the server from before the changes. When none was saved then it is
 // the oldest one saved between them, and partial is true: rolling back to it keeps the changes
-// before it. It is nil when there is neither, or when the last change was going back to it.
+// before it. It is nil when there is neither, when the last change was going back to it, and when only the
+// game changed, which going back to a version leaves as it is.
 func (c *StartChanges) UndoVersion(versions []store.SavedSetup) (undo *store.SavedSetup, partial bool) {
 	var before, between *store.SavedSetup
 	var beforeAt, betweenAt time.Time
@@ -173,10 +174,17 @@ func (c *StartChanges) UndoVersion(versions []store.SavedSetup) (undo *store.Sav
 	if before == nil {
 		undo, partial = between, between != nil
 	}
-	if undo == nil || c.wentBackTo(undo.ID) {
+	if undo == nil || c.wentBackTo(undo.ID) || c.onlyGameChanged() {
 		return nil, false
 	}
 	return undo, partial
+}
+
+// onlyGameChanged reports whether every change is a game update.
+func (c *StartChanges) onlyGameChanged() bool {
+	return len(c.Configs) == 0 && !slices.ContainsFunc(c.Jobs, func(j store.Job) bool {
+		return j.Kind != jobs.KindGameUpdate.String()
+	})
 }
 
 // changedBetween reports whether something changed between at and the start before the changes, or
