@@ -7,6 +7,7 @@ import {
 	explainModError,
 	installedUpdateTarget,
 	keptText,
+	leftVersionsText,
 	listedMod,
 	mainSource,
 	modOffer,
@@ -223,5 +224,22 @@ describe('enabledAfterQueue', () => {
 	});
 	it('a queued enable turns a disabled mod on', () => {
 		expect(enabledAfterQueue({ ...mod, enabled: false }, [queued('A', 'enable')])).toBe(true);
+	});
+});
+
+describe('leftVersionsText', () => {
+	const left = (n: number) =>
+		Array.from({ length: n }, (_, i) => ({ full_name: `Odin-Mod${i + 1}`, version: '1.0.0' }));
+
+	it.each([
+		[0, ''],
+		[1, 'skip Odin-Mod1 1.0.0'],
+		[3, 'skip Odin-Mod1 1.0.0, Odin-Mod2 1.0.0 and Odin-Mod3 1.0.0'],
+		[4, 'skip the versions of 4 mods this moves away from']
+	])('names up to three of %i versions', (n, want) => {
+		const text = leftVersionsText(left(n));
+		if (n === 0) expect(text).toBe('');
+		else
+			expect(text).toBe(`Update all and schedules will ${want}, but still install newer versions.`);
 	});
 });

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/valminhq/valmin/internal/jobs"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
 	"github.com/valminhq/valmin/internal/mods/installer"
+	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/mods/source"
 	"github.com/valminhq/valmin/internal/setupblob"
 	"github.com/valminhq/valmin/internal/store"
@@ -288,6 +290,9 @@ type setupRestorePlan struct {
 	TargetPaths  SetupFiles
 	Journal      SetupJournal
 	ModsChanged  bool
+	// Moves is the mods the restore puts in place, and Undone the names of those it lowers or removes.
+	Moves  []store.ModMove
+	Undone []string
 }
 
 // restoreTarget decodes the setup row restores inst to, checking its launch and backup settings
@@ -367,6 +372,7 @@ func (s *SetupJobs) prepareSetupRestore(
 		Instance: fresh, Snapshot: snap, Current: current, CurrentPaths: currentPaths,
 		TargetPaths: targetPaths, Journal: unionSetupPaths(currentPaths, targetPaths),
 		ModsChanged: setupModsChanged(current.Mods, snap.Mods),
+		Moves:       RestoreMoves(current.Mods, snap.Mods), Undone: undoneMods(current.Mods, snap.Mods),
 	}, nil
 }
 
@@ -398,7 +404,8 @@ func (s *SetupJobs) applyStagedSetup(
 
 // RunRestore applies a saved setup to a stopped instance for requestedBy: it snapshots the world
 // when mods change, saves the current setup as an automatic one linked to that snapshot and the
-// current files for rollback, applies the staged files, and commits the rows in the job's finish.
+// current files for rollback, applies the staged files, and commits the rows in the job's finish,
+// with a skip of each mod version the restore lowered.
 // A failed apply rolls the files back. With payload.ModsOnly the launch and backup settings stay
 // as they are.
 //
@@ -465,20 +472,17 @@ func (s *SetupJobs) RunRestore(
 		if err != nil {
 			return rollback(err)
 		}
+		settings := &store.SetupSettings{Launch: launch, Backup: backup}
+		if payload.ModsOnly {
+			settings = nil
+		}
+		manager.LogSkips(jh, plan.Moves)
+		s.logUnqueued(ctx, jh, &plan)
 		jh.Progress(ctx, 100, "setup restored; server remains stopped")
 		out := jobs.Outcome{
 			Status: jobs.StatusSucceeded,
 			OnFinish: joinFinish(func(ctx context.Context, tx *sql.Tx) error {
-				settings := &store.SetupSettings{Launch: launch, Backup: backup}
-				if payload.ModsOnly {
-					settings = nil
-				}
-				write := func() error { return store.TxApplySetupState(ctx, tx, inst.ID, mods, settings) }
-				apply := write
-				if !plan.ModsChanged {
-					apply = func() error { return store.TxKeepingSetupsWaiting(ctx, tx, inst.ID, write) }
-				}
-				if err := apply(); err != nil {
+				if err := txRestoreRows(ctx, tx, &plan, mods, settings); err != nil {
 					return err
 				}
 				return store.TxRecordConfigRevisions(ctx, tx, written)
@@ -487,6 +491,79 @@ func (s *SetupJobs) RunRestore(
 		}
 		return out.PrependFinish(archived)
 	}
+}
+
+// txRestoreRows writes the mods of the restore plan and its launch and backup settings unless they are nil, inside
+// the restore job's finish transaction. The versions the restore lowers are skipped, and an install still queued
+// for a mod it lowers or removes leaves the queue, so that neither brings back what it undid.
+func txRestoreRows(
+	ctx context.Context, tx *sql.Tx, plan *setupRestorePlan,
+	mods []store.InstanceMod, settings *store.SetupSettings,
+) error {
+	id := plan.Instance.ID
+	write := func() error { return store.TxApplySetupState(ctx, tx, id, mods, settings) }
+	apply := write
+	if !plan.ModsChanged {
+		apply = func() error { return store.TxKeepingSetupsWaiting(ctx, tx, id, write) }
+	}
+	if err := apply(); err != nil {
+		return err
+	}
+	if err := store.TxSettleModSkips(ctx, tx, id, plan.Moves); err != nil {
+		return fmt.Errorf("record the skipped mod versions: %w", err)
+	}
+	if err := store.TxUnqueueInstalls(ctx, tx, id, plan.Undone); err != nil {
+		return fmt.Errorf("drop the queued installs of undone mods: %w", err)
+	}
+	return nil
+}
+
+// logUnqueued names in the job log each queued install that the restore drops.
+func (s *SetupJobs) logUnqueued(ctx context.Context, jh *jobs.Handle, plan *setupRestorePlan) {
+	queued, err := s.DB.QueuedModInstalls(ctx, plan.Instance.ID)
+	if err != nil {
+		jh.Log(fmt.Sprintf("warning: could not read the queued mod changes: %v", err))
+		return
+	}
+	for i := range queued {
+		if queued[i].Action == store.ModQueueInstall && slices.Contains(plan.Undone, queued[i].FullName) {
+			jh.Log(fmt.Sprintf("dropped the queued install of %s %s", queued[i].FullName, queued[i].Version))
+		}
+	}
+}
+
+// undoneMods names the mods that a restore from current to target lowers or removes.
+func undoneMods(current, target []SetupMod) []string {
+	next := make(map[string]string, len(target))
+	for i := range target {
+		next[target[i].FullName] = target[i].Version
+	}
+	var out []string
+	for i := range current {
+		version, kept := next[current[i].FullName]
+		if !kept || manager.Newer(current[i].Version, version) {
+			out = append(out, current[i].FullName)
+		}
+	}
+	return out
+}
+
+// RestoreMoves is what a restore from the mods current to those of target puts in place. Every mod it lowers
+// counts, a modpack's members too.
+func RestoreMoves(current, target []SetupMod) []store.ModMove {
+	have := make(map[string]string, len(current))
+	for i := range current {
+		have[current[i].FullName] = current[i].Version
+	}
+	out := make([]store.ModMove, 0, len(target))
+	for i := range target {
+		m := store.ModMove{FullName: target[i].FullName, Version: target[i].Version}
+		if left := have[m.FullName]; manager.Newer(left, m.Version) {
+			m.LoweredFrom = left
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // saveBeforeRestore takes what a restore of row saves before it changes anything: a pre-update

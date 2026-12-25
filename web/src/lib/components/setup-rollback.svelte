@@ -6,6 +6,7 @@
 	import { actions, type Instance } from '#lib/api/instances.js';
 	import { hasCode } from '#lib/api/errors.js';
 	import { latestCall } from '#lib/latest.js';
+	import { leftVersionsText } from '#lib/mod-catalogue.js';
 	import { gameOf, gamesApart, alreadyApplied } from '#lib/versions.js';
 	import { setups, type LinkedWorldBackup, type SetupPreview } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
@@ -310,6 +311,11 @@
 			This server already has this version's {modsOnly
 				? 'mods and config files'
 				: 'mods, config files and settings'}. Rolling back only writes the same files again.
+		</p>
+	{/if}
+	{#if preview && preview.skips.length > 0}
+		<p class="text-sm text-muted-foreground" data-testid="rollback-skips">
+			{leftVersionsText(preview.skips)}
 		</p>
 	{/if}
 	{#if games}

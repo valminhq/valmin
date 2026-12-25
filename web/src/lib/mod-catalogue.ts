@@ -8,6 +8,7 @@ import {
 	type ModInstallTarget,
 	type ModSource,
 	type ModSummary,
+	type PackageVersion,
 	type QueuedMod,
 	type RegistryStatus
 } from '#lib/api/mods.js';
@@ -161,4 +162,21 @@ export function enabledAfterQueue(mod: InstalledMod, queue: readonly QueuedMod[]
 		(q) => q.full_name === mod.full_name && (q.action === 'enable' || q.action === 'disable')
 	);
 	return queued ? queued.action === 'enable' : mod.enabled;
+}
+
+/** How many of the versions a change lowers are named before only their number is given. */
+const namedVersions = 3;
+
+/** What Update all and schedules do about the mod versions a change moves away from, '' when there are none. */
+export function leftVersionsText(left: readonly PackageVersion[]): string {
+	if (left.length === 0) return '';
+	const names = left.map((mod) => `${mod.full_name} ${mod.version}`);
+	const last = names.pop();
+	const skipped =
+		left.length > namedVersions
+			? `the versions of ${left.length} mods this moves away from`
+			: names.length > 0
+				? `${names.join(', ')} and ${last}`
+				: last;
+	return `Update all and schedules will skip ${skipped}, but still install newer versions.`;
 }

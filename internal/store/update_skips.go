@@ -230,6 +230,64 @@ func TxSkipModVersion(ctx context.Context, tx *sql.Tx, instanceID, fullName, ver
 	return nil
 }
 
+// ModMove is a package a finished change installed at Version.
+type ModMove struct {
+	FullName string
+	Version  string
+	// LoweredFrom is the newer version a person moved the package away from, or empty.
+	LoweredFrom string
+}
+
+// TxSettleModSkips brings the skips of the server instanceID in line with moves, inside the transaction that
+// finishes the change: a skip of the version a package now has, or of an older one, ends, and the version it was
+// lowered from is skipped.
+func TxSettleModSkips(ctx context.Context, tx *sql.Tx, instanceID string, moves []ModMove) error {
+	for _, m := range moves {
+		if err := txEndModSkips(ctx, tx, instanceID, m.FullName, m.Version); err != nil {
+			return err
+		}
+		if m.LoweredFrom == "" {
+			continue
+		}
+		if err := TxSkipModVersion(ctx, tx, instanceID, m.FullName, m.LoweredFrom); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// txEndModSkips ends the skips of the package fullName that installing version overtakes.
+func txEndModSkips(ctx context.Context, tx *sql.Tx, instanceID, fullName, version string) error {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT version FROM update_skips WHERE instance_id = ? AND full_name = ?`, instanceID, fullName)
+	if err != nil {
+		return fmt.Errorf("read the skips of %s on instance %s: %w", fullName, instanceID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ended []string
+	for rows.Next() {
+		var skipped string
+		if err := rows.Scan(&skipped); err != nil {
+			return fmt.Errorf("scan a skip of %s on instance %s: %w", fullName, instanceID, err)
+		}
+		if skipCovers(version, skipped) {
+			ended = append(ended, skipped)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read the skips of %s on instance %s: %w", fullName, instanceID, err)
+	}
+	for _, v := range ended {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM update_skips WHERE instance_id = ? AND full_name = ? AND version = ?`,
+			instanceID, fullName, v,
+		); err != nil {
+			return fmt.Errorf("end the skip of %s %s on instance %s: %w", fullName, v, instanceID, err)
+		}
+	}
+	return nil
+}
+
 // AllowModVersions ends every skip of the package fullName on the server instanceID, or of every package when
 // fullName is empty. entry is recorded in the audit log when there was one.
 func (db *DB) AllowModVersions(ctx context.Context, instanceID, fullName string, entry *AuditEntry) error {

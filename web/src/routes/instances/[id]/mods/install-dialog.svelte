@@ -1,7 +1,7 @@
 <script lang="ts">
 	import SourceBadge from '#lib/components/source-badge.svelte';
 	import { sourceText, type ModInstallTarget, type ResolveResult } from '#lib/api/mods.js';
-	import { conflictText, explainModError, keptText } from '#lib/mod-catalogue.js';
+	import { conflictText, explainModError, keptText, leftVersionsText } from '#lib/mod-catalogue.js';
 	import { preUpdateNotice } from '#lib/pre-update.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -23,6 +23,7 @@
 		open = $bindable(),
 		pending,
 		installedVersion,
+		isPack,
 		versions,
 		resolving,
 		failure,
@@ -35,6 +36,8 @@
 		open: boolean;
 		pending: (ResolveResult & { target: ModInstallTarget; version: string }) | null;
 		installedVersion: string | undefined;
+		/** Whether the installed mod is a modpack, which Update all and schedules never move. */
+		isPack: boolean;
 		versions: string[];
 		resolving: boolean;
 		failure: unknown;
@@ -182,6 +185,12 @@
 				<p class="text-sm text-muted-foreground">
 					A downgrade changes mod files only. It does not restore the world or config files, and a
 					world or setting a newer version changed may not load in the older one.
+				</p>
+			{/if}
+			{#if requested?.change === 'downgrade' && !isPack}
+				<p class="text-sm text-muted-foreground" data-testid="downgrade-skips">
+					{leftVersionsText([{ full_name: requested.full_name, version: requested.from_version }])} To
+					stay at {requested.version}, lock the mod.
 				</p>
 			{/if}
 			{#if queued}

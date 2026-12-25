@@ -140,6 +140,20 @@ func (db *DB) UnqueueModToggle(ctx context.Context, instanceID, fullName string)
 	return nil
 }
 
+// TxUnqueueInstalls removes the queued install of each named package inside the caller's transaction, leaving any
+// other queued change.
+func TxUnqueueInstalls(ctx context.Context, tx *sql.Tx, instanceID string, fullNames []string) error {
+	for _, name := range fullNames {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM queued_mod_installs
+			WHERE instance_id = ? AND full_name = ? AND action = 'install'`, instanceID, name,
+		); err != nil {
+			return fmt.Errorf("unqueue the install of %s on instance %s: %w", name, instanceID, err)
+		}
+	}
+	return nil
+}
+
 // UnqueueModInstalls removes the queued changes of every named package.
 func (db *DB) UnqueueModInstalls(ctx context.Context, instanceID string, fullNames []string) error {
 	return db.inTx(ctx, "unqueue mod installs", func(tx *sql.Tx) error {

@@ -312,7 +312,8 @@ updates follow the mod again.
 Before it changes anything, a restore saves the server's current setup as an
 **Automatic** one named **Before rolling back**, linked to the pre-update
 snapshot the restore takes of the world when it changes mods. Restore that setup to undo the
-restore.
+restore. The restore also [skips the mod versions](usage.md#undo-a-mod-update) it lowers, so no schedule installs
+them again.
 
 Every mod change saves one the same way, named after the change and the person who made it. An
 install or a removal saves the setup alone. An update first takes its pre-update snapshot of the

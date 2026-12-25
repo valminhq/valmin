@@ -95,10 +95,12 @@ func (i *Installer) commitInstall(
 		h.Log(fmt.Sprintf("warning: the new config files are not in their history: %v", err))
 	}
 
+	moves := movesOf(pkgs)
+	LogSkips(h, moves)
 	h.Progress(ctx, 100, "Installed "+packageCount(len(pkgs)))
 	out := jobs.Outcome{
 		Status:   jobs.StatusSucceeded,
-		OnFinish: finishInstall(inst.ID, i.installedBepInEx(ctx, inst, pkgs), removedNames(pkgs)),
+		OnFinish: finishInstall(inst.ID, i.installedBepInEx(ctx, inst, pkgs), removedNames(pkgs), moves),
 		// The console key is flipped only after the install commits. The edit is in no manifest,
 		// so a crash between it and the commit would undo every file and leave the edit standing.
 		AfterFinish: func(ctx context.Context) {
@@ -194,13 +196,12 @@ func (i *Installer) ensureConsoleLogging(ctx context.Context, serverRoot string,
 	}
 }
 
-// finishInstall records that this instance now runs BepInEx, and deletes the rows of the
-// packages the install removed. It lands in the job's Finish transaction from data already in
+// finishInstall records that this instance now runs BepInEx, deletes the rows of the packages the
+// install removed, and brings the skipped versions in line with moves. It lands in the job's Finish transaction from data already in
 // memory, so it is written only once the files are settled and never survives a rollback.
-func finishInstall(instanceID, bepinex string, removed []string) func(context.Context, *sql.Tx) error {
-	if bepinex == "" && len(removed) == 0 {
-		return nil
-	}
+func finishInstall(
+	instanceID, bepinex string, removed []string, moves []store.ModMove,
+) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if bepinex != "" {
 			if err := store.TxSetModded(ctx, tx, instanceID, bepinex); err != nil {
@@ -210,8 +211,37 @@ func finishInstall(instanceID, bepinex string, removed []string) func(context.Co
 		if err := store.TxDeleteInstanceMods(ctx, tx, instanceID, removed); err != nil {
 			return fmt.Errorf("delete the removed mods' rows: %w", err)
 		}
+		if err := store.TxSettleModSkips(ctx, tx, instanceID, moves); err != nil {
+			return fmt.Errorf("record the skipped mod versions: %w", err)
+		}
 		return nil
 	}
+}
+
+// LogSkips names in the job log each version that moves makes the server skip.
+func LogSkips(h *jobs.Handle, moves []store.ModMove) {
+	for _, m := range moves {
+		if m.LoweredFrom != "" {
+			h.Log(fmt.Sprintf("Update all and schedules now skip %s %s", m.FullName, m.LoweredFrom))
+		}
+	}
+}
+
+// movesOf is what the install puts in place. Only a package the change names counts as lowered: a modpack moves
+// its members along, and its own version is the one to skip.
+func movesOf(pkgs []*stagedPackage) []store.ModMove {
+	out := make([]store.ModMove, 0, len(pkgs))
+	for _, p := range pkgs {
+		if p.remove {
+			continue
+		}
+		m := store.ModMove{FullName: p.fullName, Version: p.version}
+		if p.requested && downgrades(p) {
+			m.LoweredFrom = p.prev.Version
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // removedNames is the packages an install uninstalls.

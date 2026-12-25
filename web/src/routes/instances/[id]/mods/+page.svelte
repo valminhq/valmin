@@ -1598,6 +1598,7 @@
 	installedVersion={confirming
 		? installedByName.get(confirming.target.full_name)?.version
 		: undefined}
+	isPack={confirming !== null && installedByName.get(confirming.target.full_name)?.is_pack === true}
 	{versions}
 	resolving={resolvingName !== null}
 	failure={confirmFailure}

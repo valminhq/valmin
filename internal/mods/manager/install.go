@@ -173,6 +173,8 @@ type stagedPackage struct {
 	src        source.Source
 	version    string
 	transitive bool
+	// requested is whether the change names this package, rather than moving it along with one it names.
+	requested bool
 	// remove is a package the change uninstalls: nothing is downloaded or placed, its row goes
 	// in the job's Finish transaction, and its files come off as an update's stale files do.
 	remove      bool

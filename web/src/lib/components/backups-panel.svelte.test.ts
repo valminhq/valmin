@@ -84,6 +84,7 @@ function mockPreview() {
 			ready: true,
 			stop_required: false,
 			problems: [],
+			skips: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: {
 				id: 'setup-1',

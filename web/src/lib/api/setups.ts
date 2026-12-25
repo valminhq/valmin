@@ -1,7 +1,7 @@
 import { api, request } from './client';
 import type { Job } from './types';
 import type { ManifestLaunch } from './manifest';
-import type { InstalledMod } from './mods';
+import type { InstalledMod, PackageVersion } from './mods';
 
 export interface LinkedWorldBackup {
 	id: string;
@@ -111,6 +111,8 @@ export interface SetupPreview {
 	/** The server is not stopped: a restore refuses it, and a rollback stops a running one. */
 	stop_required: boolean;
 	problems: string[];
+	/** The mod versions the rollback lowers, which Update all and schedules then skip. */
+	skips: PackageVersion[];
 	current: {
 		build: string;
 		game_version: string | null;

@@ -73,6 +73,7 @@ function preview(overrides: Partial<SetupPreview> = {}): SetupPreview {
 		ready: true,
 		stop_required: false,
 		problems: [],
+		skips: [],
 		current: {
 			build: '200',
 			game_version: null,
@@ -696,6 +697,22 @@ describe('Saved setups', () => {
 		expect(screen.getByText('Game 1.0.21 is no longer on this host.')).toBeTruthy();
 	});
 
+	it('says which mod versions a rollback skips from then on', async () => {
+		serve({
+			result: preview({
+				skips: [
+					{ full_name: 'Author-Plugin', version: '2.0.0' },
+					{ full_name: 'Author-Lib', version: '1.1.0' }
+				]
+			})
+		});
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		expect((await screen.findByTestId('rollback-skips')).textContent?.trim()).toBe(
+			'Update all and schedules will skip Author-Plugin 2.0.0 and Author-Lib 1.1.0, but still install newer versions.'
+		);
+	});
+
 	it('says that a rollback leaves the game alone', async () => {
 		serve();
 		await open();
@@ -704,6 +721,7 @@ describe('Saved setups', () => {
 			'The game stays at build 200. This version was saved on build 100, which Valmin cannot put back yet.'
 		);
 		expect(screen.queryByTestId('already-applied')).toBeNull();
+		expect(screen.queryByTestId('rollback-skips')).toBeNull();
 	});
 
 	/** Opens the version on a server that differs from it in the game and in current. */

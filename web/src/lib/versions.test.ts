@@ -191,6 +191,7 @@ describe('alreadyApplied', () => {
 				ready: true,
 				stop_required: false,
 				problems: [],
+				skips: [],
 				current: { ...current, ...over },
 				setup: saved
 			},

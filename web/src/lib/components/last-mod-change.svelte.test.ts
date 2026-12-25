@@ -40,6 +40,7 @@ function answerPreview() {
 			ready: true,
 			stop_required: false,
 			problems: [],
+			skips: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: { ...setup({}), instance: {}, configs: [], world_backups: [] }
 		})

@@ -1069,8 +1069,11 @@ change already running.
 and scheduled updates; `{"skip_version": ""}` allows the mod's updates again. A version that is not newer
 than the installed one answers `422`. Both answer the row and work while the server runs.
 `DELETE /instances/{id}/mods/skips` allows every mod's updates again and answers `204`. The audit log
-records them as `instances.mods.skip` and `instances.mods.allow`. A skip refuses no install, but an install
-does not raise BepInEx to a skipped version by itself, and a queued install the skip covers is removed from the
+records them as `instances.mods.skip` and `instances.mods.allow`.
+
+An install job that lowers a mod named in the request makes the server skip the version the mod leaves, which
+the job log names. Installing the skipped version or a newer one ends the skip. A failed job changes no skip.
+A skip refuses no install, but an install does not raise BepInEx to a skipped version by itself, and a queued install the skip covers is removed from the
 queue. A queued install of another mod that would raise one to a version skipped since is dropped when the server
 stops.
 
@@ -1333,13 +1336,16 @@ config routes, and the current one from `GET /instances/{id}/configs/{file}/raw`
 current server and checks whether its packages, config files and settings can be applied.
 For a setup whose `config_tree` is `false`, `current.configs` lists only the files that
 restore would change. `game_version` in `setup` and `current` is the version of each one's
-build, `null` when unknown. The response contains `etag`, `ready`, `problems`, `current`, and
-`setup`, and `stop_required`, which is `true` while the server is not stopped: a restore
+build, `null` when unknown. The response contains `etag`, `ready`, `problems`, `current`,
+`setup`, `skips`, the `{full_name, version}` of each mod version the restore lowers, and
+`stop_required`, which is `true` while the server is not stopped: a restore
 refuses it, and a rollback stops a running one first. Send that `etag` as `If-Match` to
 `POST /instances/{id}/setups/{sid}/restore` while the server is stopped. Missing or stale
 fingerprints return `412 stale_write`. A restore
 removes config files the setup does not hold and keeps each file it replaces or removes in
-that file's history. A failed installation rolls back its changes, and the restore never
+that file's history. A finished restore makes the server skip the versions in `skips`, as `skip_version`
+does, and ends the skips of the versions it installs and of older ones. It also takes
+queued installs of the mods it lowers or removes off the queue. A failed installation rolls back its changes, and the restore never
 starts the server.
 
 `POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`,

@@ -63,6 +63,7 @@ function answerPreview() {
 			ready: true,
 			stop_required: false,
 			problems: [],
+			skips: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: {
 				...savedSetup({ id: 'auto-1', mods: [installedMod({ full_name: 'Example-Thing' })] }),

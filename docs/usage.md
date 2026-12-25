@@ -1009,7 +1009,9 @@ downgrade below what that mod needs, Valmin names the mod and will not apply the
 A downgrade puts back the older version's files, including the config files it ships (see
 [Config files a mod ships](#config-files-a-mod-ships)). It does not restore the world or the
 settings a mod writes itself, and a world or setting that a newer version changed may not
-work with the older one. Valmin backs up the world and saves the current setup first, so
+work with the older one. The version you leave is [skipped](#skip-a-mod-version), so **Update all mods** and
+schedules do not install it again, but they do install a newer one; [lock](#lock-a-mod-version) the mod to keep
+the older version. Valmin backs up the world and saves the current setup first, so
 you can go back completely (see [Undo a mod update](#undo-a-mod-update)).
 
 ### Lock a mod version
@@ -1039,10 +1041,11 @@ While a version is skipped:
 - [Update from code](#update-mods-from-a-code) lists the version unticked.
 
 You can still install it: **Update** stays on the row. An install that raises a dependency to a skipped
-version goes ahead as well, and its preview marks it **skipped version**. **Allow again** ends the skip,
-and **Allow all again**, shown when more than one update is skipped, ends them all. A copy of the server skips
-the same versions. Every skip is recorded in the audit log. A skip stays while its mod is not
-installed and counts again when the mod is back.
+version goes ahead as well, and its preview marks it **skipped version**. Installing the skipped version or a
+newer one ends the skip, and so does **Allow again**. **Allow all again**, shown when more than one update is
+skipped, ends them all. A copy of the server skips the same versions. Every skip you make is recorded in the audit log. [Undoing an update](#undo-a-mod-update) and
+[moving a mod to an older version](#choose-a-mod-version) skip the version they leave by themselves. A skip stays while its mod is not installed and counts again when
+the mod is back.
 
 ### Modpacks
 
@@ -1171,6 +1174,12 @@ mods, and only while the mods differ from that version. You can also open **Mod 
 choose any version. The mods, their configuration files and settings go back as they were (see
 [Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the world,
 choose one of the backups under **World** to put the world back in the same step.
+
+A rollback also [skips](#skip-a-mod-version) every mod version it lowers, so that **Update all mods** and
+schedules do not bring back what you undid; the rollback names them before you confirm. A newer version is
+offered as usual. You can still update the mods one at a time, for example to find the one that broke the
+server, and undoing the rollback ends the skips. An install of a mod that the rollback lowers or removes, still
+waiting for the server to stop, is taken off the queue; other queued changes stay.
 
 Undo never changes the game. After an update of both the game and the mods, it puts the old mods
 back on the new game build, and old mods may not work there.

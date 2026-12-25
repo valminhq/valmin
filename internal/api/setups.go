@@ -19,6 +19,7 @@ import (
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/mods/fsutil"
+	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/setupblob"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -134,10 +135,12 @@ type setupPreviewView struct {
 	Ready bool   `json:"ready"`
 	// StopRequired reports that the server is not stopped: a restore refuses it, and a rollback
 	// stops a running one first.
-	StopRequired bool            `json:"stop_required"`
-	Problems     []string        `json:"problems"`
-	Current      setupStateView  `json:"current"`
-	Setup        setupDetailView `json:"setup"`
+	StopRequired bool     `json:"stop_required"`
+	Problems     []string `json:"problems"`
+	// Skips is the mod versions the restore lowers, which automatic updates then leave alone.
+	Skips   []manager.PackageVersion `json:"skips"`
+	Current setupStateView           `json:"current"`
+	Setup   setupDetailView          `json:"setup"`
 }
 
 func setupModsView(mods []control.SetupMod) []setupModView {
@@ -515,6 +518,17 @@ func (h *Instances) previewSetup(w http.ResponseWriter, r *http.Request) {
 	JSON(w, r, http.StatusOK, preview)
 }
 
+// restoreSkips is the versions a restore from the mods current to those of target makes the server skip.
+func restoreSkips(current, target []control.SetupMod) []manager.PackageVersion {
+	out := []manager.PackageVersion{}
+	for _, m := range control.RestoreMoves(current, target) {
+		if m.LoweredFrom != "" {
+			out = append(out, manager.PackageVersion{FullName: m.FullName, Version: m.LoweredFrom})
+		}
+	}
+	return out
+}
+
 // setupPreview compares row with inst's current setup and lists what keeps a restore of it from
 // running. A mods-only restore keeps the current launch and backup settings, so the saved ones
 // are not checked.
@@ -535,7 +549,7 @@ func (h *Instances) setupPreview(
 	}
 	p := setupPreviewView{
 		ETag: etag, Problems: []string{},
-		Current: current, Setup: detail,
+		Skips: restoreSkips(currentSnap.Mods, snap.Mods), Current: current, Setup: detail,
 	}
 	p.StopRequired = inst.State != string(instance.StateStopped)
 	if !p.StopRequired {

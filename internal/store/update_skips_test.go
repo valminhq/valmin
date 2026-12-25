@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"testing"
 	"time"
 )
@@ -330,6 +331,77 @@ func TestQueueingAgainAfterASkipCountsAsNew(t *testing.T) {
 	if again := queue("1.4.0"); !again.Equal(second) {
 		t.Errorf("a replacement moved from %v to %v for a skip older than both", second, again)
 	}
+}
+
+// TestAFinishedChangeSettlesModSkips asserts which skips are left once a change installed a version, on the
+// package and the server it names.
+func TestAFinishedChangeSettlesModSkips(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		skipped []string
+		move    ModMove
+		want    []string
+	}{
+		"the skipped version":      {[]string{"2.0.0"}, ModMove{Version: "2.0.0"}, nil},
+		"a newer one":              {[]string{"1.5.0", "2.0.0"}, ModMove{Version: "2.1.0"}, nil},
+		"one between two skips":    {[]string{"1.5.0", "2.0.0"}, ModMove{Version: "1.9.0"}, []string{"2.0.0"}},
+		"lowered":                  {nil, ModMove{Version: "1.0.0", LoweredFrom: "2.0.0"}, []string{"2.0.0"}},
+		"lowered to a skipped one": {[]string{"1.5.0"}, ModMove{Version: "1.5.0", LoweredFrom: "2.0.0"}, []string{"2.0.0"}},
+		"lowered below a newer skip": {
+			[]string{"3.0.0"}, ModMove{Version: "1.0.0", LoweredFrom: "2.0.0"}, []string{"2.0.0", "3.0.0"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "a", 2456)
+			seedInstance(t, db, "b", 2466)
+			skipBuild(t, db, "a", "200")
+			skipMod(t, db, "a", "Ns-Two", "1.0.0")
+			for _, v := range tt.skipped {
+				skipMod(t, db, "a", "Ns-One", v)
+				skipMod(t, db, "b", "Ns-One", v)
+			}
+			tt.move.FullName = "Ns-One"
+			if err := db.InTx(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+				return TxSettleModSkips(ctx, tx, "a", []ModMove{tt.move})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got := skipRows(t, db, "a", "Ns-One"); !slices.Equal(got, tt.want) {
+				t.Errorf("skips %v, want %v", got, tt.want)
+			}
+			if got := skipRows(t, db, "b", "Ns-One"); !slices.Equal(got, tt.skipped) {
+				t.Errorf("the other server skips %v, want %v", got, tt.skipped)
+			}
+			if len(skipRows(t, db, "a", "Ns-Two")) != 1 || len(skipRows(t, db, "a", "")) != 1 {
+				t.Error("a skip of another mod or of the game is gone")
+			}
+		})
+	}
+}
+
+// skipRows is the versions of a package that the server id skips, oldest version first.
+func skipRows(t *testing.T, db *DB, id, name string) []string {
+	t.Helper()
+	rows, err := db.Reader.QueryContext(t.Context(),
+		`SELECT version FROM update_skips WHERE instance_id = ? AND full_name = ? ORDER BY version`, id, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // TestAllowingModVersions asserts one mod or all of them can be allowed again, apart from the game.

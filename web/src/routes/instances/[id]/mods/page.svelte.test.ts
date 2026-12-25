@@ -1114,6 +1114,9 @@ describe('the mod screen', () => {
 		await within(dialog).findByText('Downgrade Sailing?');
 		expect(text(dialog)).toContain('1.2.0 → 1.0.0');
 		expect(text(dialog)).toContain('It does not restore the world or config files');
+		expect(text(within(dialog).getByTestId('downgrade-skips')).trim()).toBe(
+			'Update all and schedules will skip Author-Sailing 1.2.0, but still install newer versions. To stay at 1.0.0, lock the mod.'
+		);
 		await click(within(dialog).getByRole('button', { name: 'Downgrade mod' }));
 		await vi.waitFor(() => expect(daemon.requests('POST', base)).toHaveLength(1));
 		expect(daemon.requests('POST', base)[0].body).toEqual({
@@ -1121,6 +1124,24 @@ describe('the mod screen', () => {
 			version: '1.0.0',
 			source: 'thunderstore'
 		});
+	});
+
+	it('promises no skip when a modpack goes down, since nothing updates one by itself', async () => {
+		await open(manage, { mods: [installed({ version: '1.2.0', is_pack: true })] });
+		daemon.on('GET', '/mods/Author/Sailing', () =>
+			Response.json({
+				...modSummary({ full_name: 'Author-Sailing', name: 'Sailing' }),
+				versions: [{ version: '1.2.0', source: 'thunderstore', dependencies: [] }]
+			})
+		);
+		const sailing = { full_name: 'Author-Sailing', from_version: '1.2.0', version: '1.0.0' };
+		daemon.on('POST', `${base}/resolve`, () =>
+			Response.json({ ...noChange, nodes: [node({ ...sailing, change: 'downgrade' })] })
+		);
+		await click(await rowAction('Author-Sailing', 'Change version'));
+		const dialog = await screen.findByRole('dialog');
+		await within(dialog).findByText('Downgrade Sailing?');
+		expect(within(dialog).queryByTestId('downgrade-skips')).toBeNull();
 	});
 
 	it('reads the changelog of the version now picked, not the one picked before', async () => {
@@ -1580,6 +1601,7 @@ describe('the mod screen', () => {
 			expect(text(screen.getByTestId('code-skipped'))).toContain(
 				'Hex-Held 1.0.0 → 2.0.0: this version is not in the registry it is installed from.'
 			);
+			expect(screen.queryByTestId('code-skips')).toBeNull();
 			expect(daemon.requests('POST', `${base}/code/preview`)[0].body).toEqual({ code: key });
 		});
 
@@ -1603,6 +1625,27 @@ describe('the mod screen', () => {
 			expect((screen.getByLabelText('Author-Sailing') as HTMLInputElement).checked).toBe(false);
 			expect(text(screen.getByRole('dialog'))).toContain(
 				'Author-Lib 1.1.0 (Thunderstore, a skipped version)'
+			);
+		});
+
+		it('says which versions a chosen downgrade leaves', async () => {
+			const lowered = {
+				change: 'downgrade',
+				installed_version: '1.2.0',
+				version: '1.0.0'
+			} as const;
+			await paste(
+				manage,
+				instance(),
+				codePreview({
+					rows: [
+						row({ ...lowered, selected: true }),
+						row({ ...lowered, full_name: 'Author-Old', selected: false })
+					]
+				})
+			);
+			expect(text(screen.getByTestId('code-skips')).trim()).toBe(
+				'Update all and schedules will skip Author-Sailing 1.2.0, but still install newer versions.'
 			);
 		});
 

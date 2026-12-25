@@ -155,7 +155,9 @@ func stageNode(
 	if src == (source.Source{}) {
 		return nil, fmt.Errorf("%s-%s resolved without a registry", n.FullName, n.Version)
 	}
-	p := &stagedPackage{fullName: n.FullName, src: src, version: n.Version, transitive: n.Transitive}
+	p := &stagedPackage{
+		fullName: n.FullName, src: src, version: n.Version, transitive: n.Transitive, requested: !n.Transitive,
+	}
 	if current == nil {
 		return p, nil
 	}
