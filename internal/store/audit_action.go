@@ -85,6 +85,8 @@ var (
 	AuditInstancesModsUninstall             = newAuditAction("instances.mods.uninstall")
 	AuditInstancesModsEnable                = newAuditAction("instances.mods.enable")
 	AuditInstancesModsDisable               = newAuditAction("instances.mods.disable")
+	AuditInstancesModsSkip                  = newAuditAction("instances.mods.skip")
+	AuditInstancesModsAllow                 = newAuditAction("instances.mods.allow")
 	AuditInstancesModsLock                  = newAuditAction("instances.mods.lock")
 	AuditInstancesModsUnlock                = newAuditAction("instances.mods.unlock")
 	AuditInstancesConfigsWrite              = newAuditAction("instances.configs.write")

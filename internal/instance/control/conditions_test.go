@@ -164,7 +164,7 @@ func TestCheckModReleased(t *testing.T) {
 				observeBuild(t, w, "100", tt.live)
 			}
 			if !tt.released.IsZero() {
-				installDatedMod(t, w, "A-Mod", tt.released)
+				installDatedMod(t, w, tt.released)
 			}
 			ok, reason := checkCondition(t, w, ConditionModReleased, nil, &chainRun{})
 			if ok != tt.want || !strings.Contains(reason, tt.wantReason) || (reason == "") != (tt.wantReason == "") {

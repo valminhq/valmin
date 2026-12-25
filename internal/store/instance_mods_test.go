@@ -171,6 +171,9 @@ func TestInstanceModsCataloguedCarriesTheUnlistedStamp(t *testing.T) {
 	}
 }
 
+// noneHeldBack is the heldBack of a server that installs every update.
+func noneHeldBack(string) bool { return false }
+
 // TestLatestModReleaseReadsOnlyTheInstalledRegistrysLatestVersion checks that the newest
 // release counts only each enabled, unlocked package's latest version on its own registry, on
 // this server: an older version, another registry's copy, a disabled or locked mod, another
@@ -212,7 +215,7 @@ func TestLatestModReleaseReadsOnlyTheInstalledRegistrysLatestVersion(t *testing.
 		[]ModVersion{version("A-Undated", source.Thunderstore, "2.0.0", time.Time{})}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := db.LatestModRelease(ctx, "inst-a"); err != nil || ok {
+	if _, ok, err := db.LatestModRelease(ctx, "inst-a", noneHeldBack); err != nil || ok {
 		t.Fatalf("only undated mods: ok = %v, err = %v, want false, nil", ok, err)
 	}
 
@@ -241,12 +244,25 @@ func TestLatestModReleaseReadsOnlyTheInstalledRegistrysLatestVersion(t *testing.
 		t.Fatal(err)
 	}
 
-	at, ok, err := db.LatestModRelease(ctx, "inst-a")
+	at, ok, err := db.LatestModRelease(ctx, "inst-a", noneHeldBack)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !ok || !at.Equal(day(10)) {
 		t.Errorf("latest release = %v, ok = %v, want %v, true", at, ok, day(10))
+	}
+
+	held := func(name string) bool { return name == "C-Newest" }
+	if at, ok, err := db.LatestModRelease(ctx, "inst-a", held); err != nil || !ok || !at.Equal(day(5)) {
+		t.Errorf("with the newest held back = %v, %v, %v, want %v", at, ok, err, day(5))
+	}
+	skipMod(t, db, "inst-a", "C-Newest", "2.0.0")
+	if at, ok, err := db.LatestModRelease(ctx, "inst-a", noneHeldBack); err != nil || !ok || !at.Equal(day(5)) {
+		t.Errorf("with the newest skipped = %v, %v, %v, want %v", at, ok, err, day(5))
+	}
+	skipMod(t, db, "inst-a", "B-Older", "2.0.0")
+	if at, ok, err := db.LatestModRelease(ctx, "inst-a", noneHeldBack); err != nil || ok {
+		t.Errorf("with every release skipped = %v, %v, %v, want none", at, ok, err)
 	}
 }
 

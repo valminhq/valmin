@@ -42,14 +42,19 @@ const queueModInstallSQL = `
 	ON CONFLICT (instance_id, full_name) DO UPDATE SET
 		action = excluded.action, version = excluded.version, source = excluded.source,
 		remove_orphans = excluded.remove_orphans, remove_configs = excluded.remove_configs,
-		requested_by = excluded.requested_by`
+		requested_by = excluded.requested_by,
+		created_at = CASE WHEN EXISTS (
+			SELECT 1 FROM update_skips s
+			WHERE s.instance_id = excluded.instance_id AND s.created_at >= queued_mod_installs.created_at
+		) THEN excluded.created_at ELSE queued_mod_installs.created_at END`
 
 // queueModUpdateSQL is queueModInstallSQL that leaves a queued uninstall, enable or disable alone.
 const queueModUpdateSQL = queueModInstallSQL + `
 	WHERE queued_mod_installs.action = 'install'`
 
 // QueueModInstall records q, replacing any change queued for the same package. The replacement
-// keeps the package's place in the queue.
+// keeps the package's place in the queue, unless the server skipped an update since: then it goes last, as a
+// change asked for in spite of the skip.
 func (db *DB) QueueModInstall(ctx context.Context, q *QueuedModInstall) error {
 	return queueModInstall(ctx, db.Writer, queueModInstallSQL, q)
 }

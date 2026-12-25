@@ -53,6 +53,7 @@ function node(overrides: Partial<ResolvedNode> = {}): ResolvedNode {
 		change: 'install',
 		transitive: false,
 		no_op: false,
+		skipped: false,
 		...overrides
 	};
 }
@@ -859,7 +860,8 @@ describe('the mod screen', () => {
 					from_version: '1.0.0',
 					version: '1.2.0',
 					change: 'upgrade',
-					transitive: false
+					transitive: false,
+					skipped: false
 				},
 				{
 					full_name: 'Author-Lib',
@@ -867,7 +869,8 @@ describe('the mod screen', () => {
 					from_version: '',
 					version: '0.3.0',
 					change: 'install',
-					transitive: true
+					transitive: true,
+					skipped: false
 				}
 			],
 			conflicts: [],
@@ -1232,6 +1235,148 @@ describe('the mod screen', () => {
 		expect(within(dialog).getByRole('button', { name: 'Back up and update' })).toBeTruthy();
 	});
 
+	describe('skipped updates', () => {
+		const update = { update_version: '1.2.0' };
+		const skip = { skipped_version: '1.2.0' };
+		const patches = () =>
+			daemon.requests('PATCH', `${base}/Author-Sailing`).map((sent) => sent.body);
+		/** Answers the next list reads with mods, as the daemon does once a change is saved. */
+		const thenList = (mods: InstalledMod[]) =>
+			daemon.on('GET', base, () => Response.json({ mods, plugin_load: boot }));
+
+		it('skips an update, moves focus to allowing it, and offers it again', async () => {
+			await open(manage, { mods: [installed(update)], row: instance({ state: 'running' }) });
+			expect(button('Update all mods (1)')).toBeTruthy();
+			daemon.on('PATCH', `${base}/Author-Sailing`, () => {
+				thenList([installed(skip)]);
+				return Response.json(installed(skip));
+			});
+
+			const press = await rowAction('Author-Sailing', 'Skip this update');
+			press.focus();
+			await click(press);
+
+			const allow = await rowAction('Author-Sailing', 'Allow again');
+			await vi.waitFor(() => expect(document.activeElement).toBe(allow));
+			expect(screen.getByText('1.2.0 skipped')).toBeTruthy();
+			expect(button('Update')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: /^Update all mods/ })).toBeNull();
+			expect(screen.queryByRole('button', { name: /^Updates/ })).toBeNull();
+			expect(button(/^Skipped\s*1$/)).toBeTruthy();
+
+			daemon.on('PATCH', `${base}/Author-Sailing`, () => {
+				thenList([installed(update)]);
+				return Response.json(installed(update));
+			});
+			await click(allow);
+			await vi.waitFor(async () =>
+				expect(document.activeElement).toBe(await rowAction('Author-Sailing', 'Skip this update'))
+			);
+			expect(screen.getByText('1.2.0 available')).toBeTruthy();
+			expect(patches()).toEqual([{ skip_version: '1.2.0' }, { skip_version: '' }]);
+		});
+
+		it('moves focus to the filter when the row leaves the list', async () => {
+			await open(manage, {
+				mods: [installed(update), installedMod({ update_version: '2.0.0' })]
+			});
+			await click(button(/^Updates\s*2$/));
+			daemon.on('PATCH', `${base}/Author-Sailing`, () => {
+				thenList([installed(skip), installedMod({ update_version: '2.0.0' })]);
+				return Response.json(installed(skip));
+			});
+			const press = await rowAction('Author-Sailing', 'Skip this update');
+			press.focus();
+			await click(press);
+			await vi.waitFor(() => expect(document.activeElement).toBe(button(/^Updates\s*1$/)));
+		});
+
+		it('updates a skipped mod on request, to the skipped version', async () => {
+			await open(manage, { mods: [installed(skip)] });
+			daemon.on('POST', `${base}/resolve`, () =>
+				Response.json({
+					...noChange,
+					nodes: [
+						node({
+							full_name: 'Author-Sailing',
+							version: '1.2.0',
+							change: 'upgrade',
+							skipped: true
+						})
+					],
+					backup: true,
+					setup: true
+				})
+			);
+			await click(button('Update'));
+			const dialog = await screen.findByRole('dialog');
+			expect(within(dialog).getByText('skipped version')).toBeTruthy();
+			expect(daemon.requests('POST', `${base}/resolve`)[0].body).toMatchObject({
+				full_name: 'Author-Sailing',
+				version: '1.2.0'
+			});
+		});
+
+		it('says why an update waits for a skipped one, and leaves it out of the count', async () => {
+			await open(manage, {
+				mods: [
+					installed({
+						...update,
+						held_back_by: { full_name: 'Author-Farming', version: '2.0.0' }
+					}),
+					installedMod({ skipped_version: '2.0.0' }),
+					installed({ full_name: 'Author-Trading', name: 'Trading', update_version: '3.0.0' })
+				]
+			});
+			expect(button('Update all mods (1)')).toBeTruthy();
+			expect(
+				screen
+					.getByText(/Left out of Update all/)
+					.textContent?.replace(/\s+/g, ' ')
+					.trim()
+			).toBe('Left out of Update all: 1.2.0 needs Farming 2.0.0, which is skipped.');
+		});
+
+		it('allows every skipped update again', async () => {
+			const both = [installed(skip), installedMod({ skipped_version: '2.0.0' })];
+			await open(manage, { mods: both });
+			daemon.on('DELETE', `${base}/skips`, () => {
+				thenList([installed(update), installedMod({ update_version: '2.0.0' })]);
+				return new Response(null, { status: 204 });
+			});
+			expect(screen.getByText(/^2 updates are skipped/)).toBeTruthy();
+			const press = button('Allow all again');
+			press.focus();
+			await click(press);
+			expect(await screen.findByRole('button', { name: 'Update all mods (2)' })).toBeTruthy();
+			await vi.waitFor(() => expect(document.activeElement).toBe(button(/^All\s*2$/)));
+			expect(screen.queryByText(/updates are skipped/)).toBeNull();
+			expect(daemon.requests('DELETE', `${base}/skips`)).toHaveLength(1);
+		});
+
+		it.each<[string, Partial<InstalledMod>]>([
+			['locked', { locked: true }],
+			['disabled', { enabled: false }],
+			['a modpack', { is_pack: true }],
+			['kept by its modpack', { pack: 'Author-Pack', pack_version: '1.0.0' }]
+		])('offers no skip on a mod Update all leaves alone: %s', async (_, state) => {
+			await open(manage, { mods: [installed({ ...update, ...state })] });
+			expect(screen.getByText('1.2.0 available')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: /^Skip this update/ })).toBeNull();
+		});
+
+		it('shows a viewer what is skipped and no way to change it', async () => {
+			const mods = [
+				installed(skip),
+				installedMod({ skipped_version: '2.0.0' }),
+				installed({ full_name: 'Author-Trading', name: 'Trading', update_version: '3.0.0' })
+			];
+			await open([actions.modsList], { mods });
+			expect(screen.getByText('1.2.0 skipped')).toBeTruthy();
+			expect(screen.queryByRole('button', { name: /Allow (all )?again|Skip this/ })).toBeNull();
+		});
+	});
+
 	it('locks a mod and stops offering it an update', async () => {
 		await open(manage, { mods: [installed({ update_version: '1.2.0' })] });
 		daemon.on('PATCH', `${base}/Author-Sailing`, () =>
@@ -1359,6 +1504,7 @@ describe('the mod screen', () => {
 				version: '2.0.0',
 				source: 'thunderstore',
 				change: 'upgrade',
+				skipped: false,
 				selected: true,
 				...overrides
 			};
@@ -1435,6 +1581,29 @@ describe('the mod screen', () => {
 				'Hex-Held 1.0.0 → 2.0.0: this version is not in the registry it is installed from.'
 			);
 			expect(daemon.requests('POST', `${base}/code/preview`)[0].body).toEqual({ code: key });
+		});
+
+		it('marks a skipped version and the dependencies raised to one', async () => {
+			const preview = codePreview({
+				rows: [row({ skipped: true, selected: false })],
+				nodes: [
+					{
+						full_name: 'Author-Lib',
+						source: 'thunderstore',
+						from_version: '1.0.0',
+						version: '1.1.0',
+						change: 'upgrade',
+						transitive: true,
+						skipped: true
+					}
+				]
+			});
+			await paste(manage, instance(), preview);
+			expect(within(screen.getByTestId('code-rows')).getByText('skipped version')).toBeTruthy();
+			expect((screen.getByLabelText('Author-Sailing') as HTMLInputElement).checked).toBe(false);
+			expect(text(screen.getByRole('dialog'))).toContain(
+				'Author-Lib 1.1.0 (Thunderstore, a skipped version)'
+			);
 		});
 
 		it('asks again with the chosen rows when one is ticked', async () => {

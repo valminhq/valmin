@@ -30,6 +30,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Set memory and CPU limits                        | [Resource limits](usage.md#resource-limits)                                                         |
 | Update Valheim                                   | [Update the game](usage.md#update-the-game)                                                         |
 | Stay on this game version for now                | [Skip a game version](usage.md#skip-a-game-version)                                                 |
+| Pass over one release of a mod                   | [Skip a mod version](usage.md#skip-a-mod-version)                                                   |
 | Fix a world the installed game cannot open       | [The world was saved by a newer game](troubleshooting.md#the-world-was-saved-by-a-newer-game)       |
 | Start a server on such a world anyway            | [Start anyway](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read)                   |
 | Try an update before changing a server           | [Test an update on a copy](usage.md#test-an-update-on-a-copy)                                       |

@@ -774,7 +774,7 @@ it; its **Settings** can change that. A server has one copy at a time.
 A copy a schedule made (see
 [Update the game on a schedule](operations.md#update-the-game-on-a-schedule)) says so: the
 schedule's next run replaces it, or, when its test failed, waits for a newer game build or mod
-release first. The section then shows the copy's state, the game build before and after, and each mod
+release, or for you to [skip an update](#skip-a-mod-version), first. The section then shows the copy's state, the game build before and after, and each mod
 that moved to another version, with a **Changelog** under it (see
 [Read what changed in a mod](#read-what-changed-in-a-mod)). Mods the loader said it could
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is
@@ -917,8 +917,8 @@ same one.
 its version (with **Update** when a newer one exists), its status and its client requirement.
 The status names only what needs a look (disabled, failed to load, crashed while loading,
 deprecated and so on); a mod that loaded shows none. When mods come from more than one registry, a **Source** column marks
-those not from the registry most of them use. **All**, **Updates**, **Disabled**, **Problems**
-and **Log errors** above it show only those mods, with their counts (problems in red, log errors
+those not from the registry most of them use. **All**, **Updates**, **Skipped**, **Disabled**,
+**Problems** and **Log errors** above it show only those mods, with their counts (problems in red, log errors
 in amber), and **Filter by name** narrows it further. Icon buttons at the end of each row open the mod's config files and
 **Lock version**, **Change version**, **Disable** or **Enable**, and **Remove** it; a line above
 the table says what each icon on the rows does, and a screen reader reads each one's name. The dependencies other mods brought in
@@ -1019,7 +1019,30 @@ all mods** skips a locked mod, and an install never moves it: if another mod nee
 it, Valmin explains the conflict and does not apply the change. Choose **Unlock** to
 allow changes again. Locking works while the server is running, and every lock and unlock
 is recorded in the audit log. Installing a mod raises BepInEx to its newest version, so lock
-BepInEx if you need to keep an older one.
+BepInEx if you need to keep an older one, or [skip its update](#skip-a-mod-version) to pass over one release.
+
+### Skip a mod version
+
+Choose **Skip this update** (the forward arrow) beside a mod's new version to pass over that release,
+for example because it breaks your server. The server may be running. A skip covers that version and
+any older one; when the registry has a newer one, it is offered as usual. A lock instead keeps the mod
+where it is until you unlock it.
+
+While a version is skipped:
+
+- **Update all mods**, [scheduled updates and tests](operations.md#update-the-game-on-a-schedule), and
+  **Test on a copy** leave it out. An update of another mod that needs the skipped version is left out
+  too, and the mod's row says which version it waits for.
+- Installing another mod does not raise BepInEx to a skipped version, unless that mod needs it.
+- An install of that version waiting for the server to stop is taken off the queue. An install of another
+  mod queued before the skip is dropped when the server stops if it needs the skipped version.
+- [Update from code](#update-mods-from-a-code) lists the version unticked.
+
+You can still install it: **Update** stays on the row. An install that raises a dependency to a skipped
+version goes ahead as well, and its preview marks it **skipped version**. **Allow again** ends the skip,
+and **Allow all again**, shown when more than one update is skipped, ends them all. A copy of the server skips
+the same versions. Every skip is recorded in the audit log. A skip stays while its mod is not
+installed and counts again when the mod is back.
 
 ### Modpacks
 
@@ -1043,7 +1066,7 @@ any install. **Update all mods** leaves modpacks and the mods they manage alone.
 When any installed mod has a newer version, the **Installed** tab shows
 **Update all mods**. It lists every package that will change in one view: each
 mod's current and new version, plus any new dependencies the updates need. Locked mods,
-modpacks, and the mods a modpack manages are left out. After
+[skipped versions](#skip-a-mod-version), modpacks, and the mods a modpack manages are left out. After
 you confirm, one job backs up the world and saves the current setup, then updates the
 whole set. If any package fails, the job rolls back every package and keeps the backup. The
 backup appears on the **Backups** page as a pre-update backup, and the setup on **Saved

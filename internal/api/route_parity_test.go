@@ -129,6 +129,7 @@ B- POST /api/v1/instances/{id}/mods/sides
 B- POST /api/v1/instances/{id}/mods/updates
 B- POST /api/v1/instances/{id}/mods/updates/queue
 B- POST /api/v1/instances/{id}/mods/updates/resolve
+B- DELETE /api/v1/instances/{id}/mods/skips
 B- DELETE /api/v1/instances/{id}/mods/{full_name}
 B- PATCH /api/v1/instances/{id}/mods/{full_name}
 S- GET /api/v1/instances/{id}/mods/{full_name}/changelog

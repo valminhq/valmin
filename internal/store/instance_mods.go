@@ -38,28 +38,45 @@ func (db *DB) InstanceModVersion(
 	return version, src, true, nil
 }
 
-// LatestModRelease is when the newest of the catalogue's latest versions of instanceID's
-// enabled, unlocked packages was published: the releases an update could bring to the server.
-// ok is false when none of them has a known date.
-func (db *DB) LatestModRelease(ctx context.Context, instanceID string) (at time.Time, ok bool, err error) {
-	var latest sql.NullString
-	if err := db.Reader.QueryRowContext(ctx, `
-		SELECT MAX(v.published_at)
+// LatestModRelease is when the newest of the catalogue's latest versions of instanceID's enabled, unlocked
+// packages was published: the releases an update could bring to it. Versions the server skips and the packages
+// heldBack reports are left out. ok is false when none of the others has a known date.
+func (db *DB) LatestModRelease(
+	ctx context.Context, instanceID string, heldBack func(fullName string) bool,
+) (at time.Time, ok bool, err error) {
+	skips, err := db.UpdateSkips(ctx, instanceID)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	rows, err := db.Reader.QueryContext(ctx, `
+		SELECT v.full_name, v.version, v.published_at
 		FROM instance_mods im
 		JOIN mod_packages p ON p.full_name = im.full_name AND p.source = im.source
 		JOIN mod_versions v ON v.full_name = p.full_name AND v.source = p.source
 			AND v.version = p.latest_version
-		WHERE im.instance_id = ? AND im.enabled = TRUE AND im.locked = FALSE`, instanceID,
-	).Scan(&latest); err != nil {
+		WHERE im.instance_id = ? AND im.enabled = TRUE AND im.locked = FALSE AND v.published_at IS NOT NULL
+		ORDER BY v.published_at DESC`, instanceID)
+	if err != nil {
 		return time.Time{}, false, fmt.Errorf("read the latest mod release of %s: %w", instanceID, err)
 	}
-	if !latest.Valid {
-		return time.Time{}, false, nil
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var fullName, version, published string
+		if err := rows.Scan(&fullName, &version, &published); err != nil {
+			return time.Time{}, false, fmt.Errorf("scan a mod release of %s: %w", instanceID, err)
+		}
+		if skips.Mod(fullName, version) || heldBack(fullName) {
+			continue
+		}
+		if at, err = ParseTime(published); err != nil {
+			return time.Time{}, false, err
+		}
+		return at, true, nil
 	}
-	if at, err = ParseTime(latest.String); err != nil {
-		return time.Time{}, false, err
+	if err := rows.Err(); err != nil {
+		return time.Time{}, false, fmt.Errorf("read the latest mod release of %s: %w", instanceID, err)
 	}
-	return at, true, nil
+	return time.Time{}, false, nil
 }
 
 // EnabledModVersion reads the version of fullName on instanceID when it is installed and

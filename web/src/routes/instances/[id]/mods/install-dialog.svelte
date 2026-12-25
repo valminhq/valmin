@@ -126,6 +126,9 @@
 							{:else if node.transitive}
 								<Badge variant="outline">dependency</Badge>
 							{/if}
+							{#if node.skipped}
+								<Badge variant="warning-outline">skipped version</Badge>
+							{/if}
 						</span>
 						{#if replaces && node.change !== 'downgrade'}
 							<div class="basis-full">

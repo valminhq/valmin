@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 )
 
 // skipBuild skips a game build of a server, recorded as a person's.
@@ -161,5 +162,201 @@ func TestACloneAndADeletionTakeTheSkips(t *testing.T) {
 	exec(t, db.Writer, `DELETE FROM instances WHERE id = 'a'`)
 	if skipsOf(t, db, "a").Build("200") || !skipsOf(t, db, "b").Build("200") {
 		t.Error("want the copy to skip build 200 and the deleted server to leave no skip")
+	}
+}
+
+// installModRow records the package name as installed on the server id.
+func installModRow(t *testing.T, db *DB, id, name string) {
+	t.Helper()
+	exec(t, db.Writer, `INSERT INTO instance_mods (instance_id, full_name, source, version, installed_as,
+		file_manifest, installed_at) VALUES (?, ?, 'thunderstore', '1.0.0', 'explicit', '[]', ?)`, id, name, Now())
+}
+
+// skipMod skips version of the package name on the server id, recorded as a person's.
+func skipMod(t *testing.T, db *DB, id, name, version string) {
+	t.Helper()
+	if err := db.SkipModVersion(t.Context(), id, name, version, &AuditEntry{
+		InstanceID: id, Action: AuditInstancesModsSkip,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAModSkipCoversItsVersionAndOlder asserts which versions a skip leaves alone, on the package and the
+// server it names.
+func TestAModSkipCoversItsVersionAndOlder(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		skipped, version string
+		want             bool
+	}{
+		{"2.10.0", "2.10.0", true},
+		{"2.10.0", "2.9.0", true},
+		{"2.10.0", "2.10.1", false},
+		{"2.10.0", "2.10.0-beta.1", true},
+		{"2.10.0-beta.1", "2.10.0", false},
+		{"2.10.0", "nightly", false},
+		{"nightly", "nightly", true},
+		{"nightly", "1.0.0", false},
+		{"2.10.0", "", false},
+	} {
+		t.Run(tt.skipped+" and "+tt.version, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "a", 2456)
+			seedInstance(t, db, "b", 2466)
+			for _, id := range []string{"a", "b"} {
+				installModRow(t, db, id, "Ns-One")
+				installModRow(t, db, id, "Ns-Two")
+			}
+			skipMod(t, db, "a", "Ns-One", tt.skipped)
+			a, b := skipsOf(t, db, "a"), skipsOf(t, db, "b")
+			if got := a.Mod("Ns-One", tt.version); got != tt.want {
+				t.Errorf("Mod(%q) = %v, want %v", tt.version, got, tt.want)
+			}
+			if a.Mod("Ns-Two", tt.skipped) || b.Mod("Ns-One", tt.skipped) || a.BuildAfter("") || b.AnyMod() {
+				t.Error("the skip reaches another package, another server or the game")
+			}
+		})
+	}
+}
+
+// TestASkipOfARemovedModWaitsForIt asserts a skip has no effect while its mod is not installed, and the same
+// effect once it is back.
+func TestASkipOfARemovedModWaitsForIt(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedInstance(t, db, "a", 2456)
+	installModRow(t, db, "a", "Ns-One")
+	skipMod(t, db, "a", "Ns-One", "2.0.0")
+	installModRow(t, db, "a", "Ns-Two")
+	exec(t, db.Writer, `DELETE FROM instance_mods WHERE full_name = 'Ns-One'`)
+	if s := skipsOf(t, db, "a"); s.AnyMod() || s.Mod("Ns-One", "2.0.0") {
+		t.Errorf("a skip of a removed mod counts: %+v", s)
+	}
+	installModRow(t, db, "a", "Ns-One")
+	if !skipsOf(t, db, "a").Mod("Ns-One", "2.0.0") {
+		t.Error("the skip did not outlive the removal")
+	}
+}
+
+// TestAModSkipTakesItsInstallOffTheQueue asserts a skip removes a queued install of a version it covers, and
+// leaves a newer one, a downgrade, another package's and another kind of change.
+func TestAModSkipTakesItsInstallOffTheQueue(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		queued QueuedModInstall
+		kept   bool
+	}{
+		"the version":     {QueuedModInstall{FullName: "Ns-One", Version: "2.0.0"}, false},
+		"an older one":    {QueuedModInstall{FullName: "Ns-One", Version: "1.5.0"}, false},
+		"a newer one":     {QueuedModInstall{FullName: "Ns-One", Version: "2.1.0"}, true},
+		"a downgrade":     {QueuedModInstall{FullName: "Ns-One", Version: "0.9.0"}, true},
+		"another package": {QueuedModInstall{FullName: "Ns-Two", Version: "2.0.0"}, true},
+		"a removal":       {QueuedModInstall{FullName: "Ns-One", Action: ModQueueUninstall}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "a", 2456)
+			installModRow(t, db, "a", "Ns-One")
+			tt.queued.InstanceID = "a"
+			if err := db.QueueModInstall(t.Context(), &tt.queued); err != nil {
+				t.Fatal(err)
+			}
+			if tt.queued.Action != "" {
+				exec(t, db.Writer, `UPDATE queued_mod_installs SET action = ?, version = ''`, tt.queued.Action)
+			}
+			skipMod(t, db, "a", "Ns-One", "2.0.0")
+			queued, err := db.QueuedModInstalls(t.Context(), "a")
+			if err != nil || (len(queued) == 1) != tt.kept {
+				t.Errorf("queue = %+v, %v; want it kept: %v", queued, err, tt.kept)
+			}
+		})
+	}
+}
+
+// TestASkipKnowsWhenItWasAdded asserts skips can be asked for by time: a mod's own, and the newest of any.
+func TestASkipKnowsWhenItWasAdded(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedInstance(t, db, "a", 2456)
+	installModRow(t, db, "a", "Ns-One")
+	before := time.Now().Add(-time.Second)
+	if skipsOf(t, db, "a").AddedAfter(before) {
+		t.Error("a server without skips says one was added")
+	}
+	skipMod(t, db, "a", "Ns-One", "2.0.0")
+	after := time.Now().Add(time.Second)
+	s := skipsOf(t, db, "a")
+	if !s.ModSince("Ns-One", "1.5.0", before) || s.ModSince("Ns-One", "1.5.0", after) ||
+		s.ModSince("Ns-One", "2.1.0", before) {
+		t.Error("ModSince does not follow the time and the version of the skip")
+	}
+	if !s.AddedAfter(before) || s.AddedAfter(after) {
+		t.Error("AddedAfter does not follow the time of the skip")
+	}
+}
+
+// TestQueueingAgainAfterASkipCountsAsNew asserts a queued change keeps its place when it is replaced, and is
+// dated anew when the server skipped an update since.
+func TestQueueingAgainAfterASkipCountsAsNew(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	seedInstance(t, db, "a", 2456)
+	installModRow(t, db, "a", "Ns-Two")
+	queue := func(version string) time.Time {
+		t.Helper()
+		if err := db.QueueModInstall(t.Context(), &QueuedModInstall{
+			InstanceID: "a", FullName: "Ns-One", Version: version,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		queued, err := db.QueuedModInstalls(t.Context(), "a")
+		if err != nil || len(queued) != 1 || queued[0].Version != version {
+			t.Fatalf("queue = %+v, %v; want %s", queued, err, version)
+		}
+		return queued[0].CreatedAt
+	}
+	first := queue("1.1.0")
+	if again := queue("1.2.0"); !again.Equal(first) {
+		t.Errorf("a replacement moved from %v to %v", first, again)
+	}
+	skipMod(t, db, "a", "Ns-Two", "2.0.0")
+	second := queue("1.3.0")
+	if !second.After(first) {
+		t.Errorf("a replacement after a skip is still dated %v", second)
+	}
+	if again := queue("1.4.0"); !again.Equal(second) {
+		t.Errorf("a replacement moved from %v to %v for a skip older than both", second, again)
+	}
+}
+
+// TestAllowingModVersions asserts one mod or all of them can be allowed again, apart from the game.
+func TestAllowingModVersions(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		allow    string
+		one, two bool
+	}{"one mod": {"Ns-One", false, true}, "every mod": {"", false, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := open(t)
+			seedInstance(t, db, "a", 2456)
+			skipBuild(t, db, "a", "200")
+			for _, mod := range []string{"Ns-One", "Ns-Two"} {
+				installModRow(t, db, "a", mod)
+				skipMod(t, db, "a", mod, "2.0.0")
+			}
+			if err := db.AllowModVersions(t.Context(), "a", tt.allow, &AuditEntry{
+				InstanceID: "a", Action: AuditInstancesModsAllow,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			s := skipsOf(t, db, "a")
+			if s.Mod("Ns-One", "2.0.0") != tt.one || s.Mod("Ns-Two", "2.0.0") != tt.two || !s.Build("200") {
+				t.Errorf("skips = %+v, want one %v, two %v and the game's kept", s, tt.one, tt.two)
+			}
+		})
 	}
 }

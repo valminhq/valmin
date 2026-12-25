@@ -169,6 +169,9 @@
 								{#if row.source}
 									<SourceBadge source={row.source} />
 								{/if}
+								{#if row.skipped}
+									<Badge variant="warning-outline">skipped version</Badge>
+								{/if}
 							</li>
 						{/each}
 					{/key}
@@ -192,7 +195,10 @@
 				<p class="text-sm text-muted-foreground">
 					Also changes {added.length === 1 ? 'a dependency' : `${added.length} dependencies`}:
 					{added
-						.map((n) => `${n.full_name} ${n.version} (${sourceLabel[n.source] ?? n.source})`)
+						.map(
+							(n) =>
+								`${n.full_name} ${n.version} (${sourceLabel[n.source] ?? n.source}${n.skipped ? ', a skipped version' : ''})`
+						)
 						.join(', ')}.
 				</p>
 			{/if}

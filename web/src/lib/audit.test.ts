@@ -309,6 +309,24 @@ describe('summaries of recorded actions', () => {
 			'Alex unlocked ExampleMod on Viking World'
 		],
 		[
+			'mod skip',
+			'instances.mods.skip',
+			{ full_name: 'ExampleMod', version: '2.3.1' },
+			'Alex skipped ExampleMod 2.3.1 on Viking World'
+		],
+		[
+			'mod skip ended',
+			'instances.mods.allow',
+			{ full_name: 'ExampleMod' },
+			'Alex allowed ExampleMod updates again on Viking World'
+		],
+		[
+			'every mod skip ended',
+			'instances.mods.allow',
+			{},
+			'Alex allowed every mod update again on Viking World'
+		],
+		[
 			'one setting',
 			'instances.settings.update',
 			{ changes: [{ field: 'mem_limit_mb', from: 4096, to: 8192 }] },

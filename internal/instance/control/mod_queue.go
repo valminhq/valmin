@@ -166,7 +166,8 @@ func (q *ModQueue) applyNext(ctx context.Context, inst *store.Instance, next *st
 // An entry qualifies when the head's requester queued it, Update all would offer that mod, the
 // version is still a valid update, and no removal or switch is queued ahead of it. The result is
 // empty when the head itself doesn't qualify, so a new install, a downgrade, a modpack or a
-// change other than an install runs alone.
+// change other than an install runs alone, and when the updates together would raise a mod to a
+// skipped version, so that each is checked for that alone.
 func (q *ModQueue) updateBatch(
 	ctx context.Context, instanceID string, queued []store.QueuedModInstall,
 ) ([]manager.UpdateTarget, error) {
@@ -208,6 +209,13 @@ func (q *ModQueue) updateBatch(
 		return nil, fmt.Errorf("check queued updates: %w", err)
 	}
 	if !slices.ContainsFunc(checked, func(t manager.UpdateTarget) bool { return t.FullName == head.FullName }) {
+		return nil, nil
+	}
+	needSkipped, err := planner.UpdatesNeedSkipped(ctx, instanceID, checked)
+	if err != nil {
+		return nil, fmt.Errorf("check queued updates against the skipped versions: %w", err)
+	}
+	if needSkipped {
 		return nil, nil
 	}
 	return checked, nil
@@ -263,8 +271,21 @@ func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget)
 	}
 }
 
-// install submits one queued install.
+// install submits one queued install. One that would raise a mod to a version the server skipped after it was
+// queued drops the entry instead, and nothing is submitted.
 func (q *ModQueue) install(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) (bool, error) {
+	needs, skipped, err := q.Installer.Planner().QueuedInstallNeeds(ctx, inst, next)
+	if err != nil {
+		return false, fmt.Errorf("check the queued install against the skipped versions: %w", err)
+	}
+	if skipped {
+		return false, q.drop(
+			ctx,
+			inst.ID,
+			next,
+			"it needs "+needs.FullName+" "+needs.Version+", which the server skips",
+		)
+	}
 	audit, err := q.audit(ctx, next)
 	if err != nil {
 		return false, err

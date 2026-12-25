@@ -122,6 +122,12 @@ export interface LabelResult {
 	skipped: string[];
 }
 
+/** One version of a package. */
+export interface PackageVersion {
+	full_name: string;
+	version: string;
+}
+
 export interface InstalledMod {
 	full_name: string;
 	/** The registry the installed files came from. Recorded at install and never re-derived,
@@ -136,8 +142,13 @@ export interface InstalledMod {
 	version: string;
 	/** `explicit` if somebody asked for it, `dependency` if a closure pulled it in. */
 	installed_as: string;
-	/** A newer version from the enabled, installed registry, or an empty string. */
+	/** A newer version from the enabled, installed registry, or an empty string, also while the
+	 * server skips it: `skipped_version` names it then. */
 	update_version: string;
+	skipped_version: string;
+	/** The skipped version of another mod that this update needs, so Update all leaves it out;
+	 * null when it needs none. */
+	held_back_by: PackageVersion | null;
 	is_deprecated: boolean;
 	/** True for a mod its registry's last complete listing did not carry. Nothing about it can
 	 * be read any more, so the absence is stated rather than shown as a row with nothing to
@@ -260,6 +271,8 @@ export interface ResolvedNode {
 	change: ModChange;
 	transitive: boolean;
 	no_op: boolean;
+	/** Whether the change raises the package to a version this server skips. */
+	skipped: boolean;
 }
 
 /** An installed package a change uninstalls: a member a modpack's new version drops. */
@@ -356,6 +369,8 @@ export interface UpdateNode {
 	version: string;
 	change: ModChange;
 	transitive: boolean;
+	/** Whether the change raises the package to a version this server skips. */
+	skipped: boolean;
 }
 
 /** `GET /instances/{id}/mods/{full_name}/changelog`. `registry_url` is empty where the registry's
@@ -368,7 +383,8 @@ export interface Changelog {
 }
 
 /** `POST /instances/{id}/mods/updates/resolve`: everything "Update all" would change.
- * Locked mods, modpacks and the members following a modpack are never targets. */
+ * Locked mods, skipped versions, modpacks and the members following a modpack are never
+ * targets. */
 export interface UpdatePreview {
 	targets: UpdateTarget[];
 	nodes: UpdateNode[];
@@ -402,6 +418,8 @@ export interface CodeRow {
 	source: ModSource | '';
 	change?: 'install' | 'upgrade' | 'downgrade';
 	skip?: CodeSkip;
+	/** Whether this server skips the version, which is then not selected by itself. */
+	skipped: boolean;
 	selected: boolean;
 }
 
@@ -450,6 +468,14 @@ export const mods = {
 		}),
 	setLocked: (id: string, fullName: string, locked: boolean) =>
 		api.patch<InstalledMod>(`/instances/${id}/mods/${encodeURIComponent(fullName)}`, { locked }),
+	/** Leaves one version of a mod, and any older one, out of Update all and schedules. An empty
+	 * version allows the mod's updates again. */
+	setSkip: (id: string, fullName: string, version: string) =>
+		api.patch<InstalledMod>(`/instances/${id}/mods/${encodeURIComponent(fullName)}`, {
+			skip_version: version
+		}),
+	/** Allows every skipped mod version again. */
+	allowAll: (id: string) => api.del<void>(`/instances/${id}/mods/skips`),
 
 	/**
 	 * One package's catalogue row — what the index knows about a mod: its current version,

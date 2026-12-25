@@ -219,7 +219,8 @@ func (p *Planner) PlanInstall(
 
 // frameworkVersion is the BepInEx version an install asks for. BepInEx older than the game build
 // crashes the server on boot, so it is the newest version, unless the installed one is locked or
-// already newer. ok is false when no registry lists BepInEx and none is installed.
+// already newer. ok is false when no registry lists BepInEx and none is installed, and when the newest version
+// is skipped, which leaves an installed one where it is unless a mod needs a newer one.
 func (p *Planner) frameworkVersion(ctx context.Context, idx *Index) (version string, ok bool, err error) {
 	latest, ok, err := LatestBepInEx(ctx, p.DB, p.Enabled, idx.prefer)
 	if err != nil {
@@ -229,6 +230,9 @@ func (p *Planner) frameworkVersion(ctx context.Context, idx *Index) (version str
 	if present && (idx.Held(BepInExPack) || newer(installed, latest)) {
 		return installed, true, nil
 	}
+	if idx.RaisesSkipped(BepInExPack, latest) {
+		return "", false, nil
+	}
 	return latest, ok, nil
 }
 
@@ -236,14 +240,7 @@ func (p *Planner) frameworkVersion(ctx context.Context, idx *Index) (version str
 // dependency two changes share is raised once to the higher of their demands, not installed
 // twice in two jobs. A target that names a registry comes from that registry only.
 func PlanUpdates(targets []UpdateTarget, idx *Index) (ChangePlan, error) {
-	requests := make([]modresolver.Request, 0, len(targets))
-	for _, t := range targets {
-		requests = append(requests, modresolver.Request{FullName: t.FullName, Version: t.Version})
-		if src, ok := source.ByName(t.Source); ok {
-			idx.pinned[t.FullName] = src
-		}
-	}
-	closure, err := modresolver.Resolve(requests, idx)
+	closure, err := updateClosure(targets, idx)
 	if idx.err != nil {
 		// As in PlanInstall: report the store read error, not the verdict.
 		return ChangePlan{}, idx.err
@@ -254,6 +251,18 @@ func PlanUpdates(targets []UpdateTarget, idx *Index) (ChangePlan, error) {
 	plan := ChangePlan{Closure: closure}
 	plan.Conflicts = conflictsOf(closure, nil, installedPacks(idx), idx)
 	return plan, idx.err
+}
+
+// updateClosure resolves targets together, each from the registry it names.
+func updateClosure(targets []UpdateTarget, idx *Index) (modresolver.Closure, error) {
+	requests := make([]modresolver.Request, 0, len(targets))
+	for _, t := range targets {
+		requests = append(requests, modresolver.Request{FullName: t.FullName, Version: t.Version})
+		if src, ok := source.ByName(t.Source); ok {
+			idx.pinned[t.FullName] = src
+		}
+	}
+	return modresolver.Resolve(requests, idx)
 }
 
 // dropPlan decides the members a new modpack version no longer pins. One still at the old pin,

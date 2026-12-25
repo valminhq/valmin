@@ -214,7 +214,7 @@ func (s *Schedules) requireModRelease(ctx context.Context, inst *store.Instance,
 	if !gated {
 		return nil
 	}
-	ok, reason, err := control.ModReleasedSince(ctx, s.DB, inst)
+	ok, reason, err := s.Instances.ctl.UpdateTester.ModReleasedSince(ctx, inst)
 	if err != nil || ok {
 		return err
 	}

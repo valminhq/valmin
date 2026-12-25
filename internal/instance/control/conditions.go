@@ -97,5 +97,5 @@ func checkUpdateTestPassed(_ context.Context, env *conditionEnv) (ok bool, reaso
 // checkModReleased holds when a server without mods has nothing to wait for, or when one of the
 // server's mods has a release published after its branch's game build went live.
 func checkModReleased(ctx context.Context, env *conditionEnv) (ok bool, reason string, err error) {
-	return ModReleasedSince(ctx, env.chainer.DB, env.inst)
+	return env.chainer.Tester.ModReleasedSince(ctx, env.inst)
 }

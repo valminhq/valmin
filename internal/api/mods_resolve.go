@@ -49,6 +49,8 @@ type resolvedNode struct {
 	Change     string `json:"change"`
 	Transitive bool   `json:"transitive"`
 	NoOp       bool   `json:"no_op"`
+	// Skipped is whether the change raises the package to a version the server skips.
+	Skipped bool `json:"skipped"`
 }
 
 type resolveResponse struct {
@@ -137,7 +139,7 @@ func planResponse(plan *manager.ChangePlan, idx *manager.Index) resolveResponse 
 		resp.Nodes = append(resp.Nodes, resolvedNode{
 			FullName: n.FullName, Source: idx.SourceOf(n.FullName, n.Version).String(),
 			FromVersion: from, Version: n.Version, Change: changeOf(from, n.Version, n.NoOp),
-			Transitive: n.Transitive, NoOp: n.NoOp,
+			Transitive: n.Transitive, NoOp: n.NoOp, Skipped: idx.RaisesSkipped(n.FullName, n.Version),
 		})
 		if !n.NoOp && from != "" && from != n.Version {
 			resp.Backup = true

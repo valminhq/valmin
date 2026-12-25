@@ -218,7 +218,7 @@ comes; otherwise the step is skipped and the job log says which condition failed
 | `ready`                    | The server logged that its world loaded.                                                                                                                    | yes        | no        |
 | `empty`                    | Nobody can be on the server: it is stopped, or running with a player count of zero. In `only_if`, an unknown count follows the schedule's `unknown_players`. | yes        | yes       |
 | `update_test_passed`       | The chain's `test_update` step, earlier in the same run, came out clean.                                                                                   | no         | yes       |
-| `mod_released_since_build` | The server has no mods, or one of its enabled, unlocked mods has a release in the catalogue published after its branch's game build went live on Steam. | no         | yes       |
+| `mod_released_since_build` | The server has no mods, or one of its enabled, unlocked mods has a release in the catalogue, not a skipped one or one that needs a skipped version, published after its branch's game build went live on Steam. | no         | yes       |
 
 Writing, editing or deleting a chain needs `instance.stop` and every action its steps need, so
 `403` means the caller could not run a step by hand. A `command` outside the operator allowlist also needs
@@ -245,7 +245,7 @@ On a scheduled run, including **Run now**, a `game_update` step is tested on a c
 with or without mods. A `test_update` step, or a `game_update` with none before it, skips
 with its reason when the server's branch has no known newer build, when the server
 [skips that build](#skip-a-game-build), when the server already has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, or
-its mods did not load or newly crashed) and no newer build or mod release has come out since, or when the host has too little memory for the copy.
+its mods did not load or newly crashed) and since then no newer build or mod release has come out and no update was skipped, or when the host has too little memory for the copy.
 Otherwise it copies the server, installs the new build (and, for `update_mods`, the pending
 mod updates) on the copy, starts it and judges it as `POST /instances/{id}/update-test` does;
 a copy an earlier scheduled run made is deleted first. A copy that runs nothing newer than the
@@ -594,7 +594,8 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/mods/resolve`            | Preview the dependency closure an install would apply.                |
 | `POST`   | `/instances/{id}/mods`                    | Install a mod and its dependencies; returns a job.                    |
 | `DELETE` | `/instances/{id}/mods/{full_name}`        | Uninstall a mod; returns a job.                                       |
-| `PATCH`  | `/instances/{id}/mods/{full_name}`        | Change a mod's client tag or lock, or enable or disable it.           |
+| `PATCH`  | `/instances/{id}/mods/{full_name}`        | Change a mod's client tag or lock, skip a version, or enable or disable it. |
+| `DELETE` | `/instances/{id}/mods/skips`              | End every mod version skip of the server; returns `204`.              |
 | `GET`    | `/instances/{id}/mods/{full_name}/changelog` | The `CHANGELOG.md` a package version ships; `version` is required. |
 | `POST`   | `/instances/{id}/mods/code/preview`       | Preview applying a r2modman or Gale profile code.                     |
 | `POST`   | `/instances/{id}/mods/code/apply`         | Back up the world, then apply those changes; returns a job.           |
@@ -958,7 +959,8 @@ preferred, otherwise whichever enabled registry carries that version. A disabled
 registry never supplies a resolution, which is a `409`.
 
 Each node also has `from_version`, the installed version, empty when the package is not
-installed, and `change`: `none`, `install`, `upgrade`, or `downgrade`. The response also
+installed, `change`: `none`, `install`, `upgrade`, or `downgrade`, and `skipped`, `true` when it
+raises the package to a version the server skips. The response also
 has `removals` (installed packages the change uninstalls), `kept` (modpack members it
 leaves at another version, with a `reason`), and `conflicts`. A conflict is a dependency
 the change would leave unmet: `full_name` at `version` needs `dependency` at `requires`
@@ -1004,7 +1006,10 @@ from the pin on purpose.
 `GET /instances/{id}/mods` reports each installed mod's `source` and an
 `update_version`, which is empty unless a strictly newer version exists **in the
 registry the mod was installed from**. Installing the same mod from a second registry
-into one server is not possible; uninstall it first. Each row also has `enabled`, and a
+into one server is not possible; uninstall it first. While the server skips that version,
+`skipped_version` names it and `update_version` is empty. `held_back_by` is `null`, or the
+`{full_name, version}` of another mod's skipped version that this update needs; **Update all** then
+leaves the update out. Each row also has `enabled`, and a
 `load_status` of `loaded`, `not_seen`, `failed`, `crashed`, `pending`, or `null`. `crashed` is a
 plugin that threw while loading, which the mod loader itself counts as loaded. `pending` is a plugin
 installed after the server's last mod loader run, which could not have loaded it. When the status is `failed`,
@@ -1058,7 +1063,18 @@ all** skips a locked mod. An install that needs a locked mod at another version 
 a conflict instead of moving it. Resolving a locked mod at another version answers
 `409 mod_conflict` with `details.locked`; installing it is accepted, and the job fails
 with `mod_conflict`. A lock applies to changes planned after it is set, not to a mod
-change already running. With `{"enabled": false}` or `{"enabled": true}` it moves the
+change already running.
+
+`{"skip_version": "1.2.0"}` leaves that version, and any older one, out of **Update all**, update tests
+and scheduled updates; `{"skip_version": ""}` allows the mod's updates again. A version that is not newer
+than the installed one answers `422`. Both answer the row and work while the server runs.
+`DELETE /instances/{id}/mods/skips` allows every mod's updates again and answers `204`. The audit log
+records them as `instances.mods.skip` and `instances.mods.allow`. A skip refuses no install, but an install
+does not raise BepInEx to a skipped version by itself, and a queued install the skip covers is removed from the
+queue. A queued install of another mod that would raise one to a version skipped since is dropped when the server
+stops.
+
+With `{"enabled": false}` or `{"enabled": true}` it moves the
 mod's files out of or back into the server and returns a job. Send `enabled` on its own,
 and stop the server first. A request that matches the mod's current state answers the
 row. Disabling is refused (`409 mod_conflict`) for BepInEx itself and while an enabled
@@ -1095,7 +1111,8 @@ uninstall of a mod another one now needs, is dropped from the queue without a jo
 `POST /instances/{id}/mods/updates/resolve` takes no body and returns `targets` (each
 mod with a newer version in its own registry), `nodes` (every package that would
 change, with `from_version` empty for a new dependency), `conflicts`, `backup` and `setup`.
-`setup` is `true` unless the server's `setup_before_update` is `off`. Locked mods, modpacks, and members that follow their modpack are never targets; update
+`setup` is `true` unless the server's `setup_before_update` is `off`. Locked mods, skipped versions, updates that
+need a skipped version, modpacks, and members that follow their modpack are never targets; update
 a modpack by installing its new version. To apply, send `{"targets": [...]}` with the
 targets from the preview to `POST /instances/{id}/mods/updates`. The job backs up the
 world and, when `setup` is `true`, saves the current setup, then updates all targets together, rolling all of them back if one fails. It is
@@ -1104,11 +1121,11 @@ refused while the preview has conflicts.
 `POST /instances/{id}/mods/code/preview` takes `{"code": "<profile code>", "select": [...]}`
 and applies a r2modman or Gale profile code to this server as a dry run. It fetches the code
 as the import routes do. `select` names exactly the packages to apply; left out, installs and
-raised versions are chosen and lowered versions are not. The answer has `profile_name`,
+raised versions are chosen, and lowered and skipped versions are not. The answer has `profile_name`,
 `registry` (the one that served the code), `matching` (packages already at the code's
 version), `rows`, `targets`, `nodes`, `conflicts`, `problems`, `backup` and `setup`, which
 mean what they do for the update preview. Each row has
-`full_name`, `installed_version` (empty when not installed), `version`, `source`, `selected`,
+`full_name`, `installed_version` (empty when not installed), `version`, `source`, `selected`, `skipped`,
 and either `change` (`install`, `upgrade` or `downgrade`) or `skip`, one of `locked`,
 `disabled`, `modpack`, `framework`, `other_registry`, `not_in_registry`, `registry_disabled`,
 `unknown_registry` or `unavailable`. `problems` and `conflicts` stop the apply.

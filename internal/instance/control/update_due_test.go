@@ -29,6 +29,16 @@ func skipBuild(t *testing.T, w *world, build string) {
 	}
 }
 
+// skipMod makes the seeded server skip version 2.0.0 of a mod.
+func skipMod(t *testing.T, w *world, name string) {
+	t.Helper()
+	if err := w.db.SkipModVersion(t.Context(), seededInstanceID, name, "2.0.0", &store.AuditEntry{
+		InstanceID: seededInstanceID, Action: store.AuditInstancesModsSkip,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fresh reads the seeded server.
 func fresh(t *testing.T, w *world) *store.Instance {
 	t.Helper()
@@ -123,7 +133,7 @@ func TestAnUpdateTestTriesOnlyWhatIsPending(t *testing.T) {
 	seed(t, w.db, `UPDATE instances SET game_build_id = '100' WHERE id = ?`, seededInstanceID)
 	observeBuild(t, w, "200", time.Now().UTC())
 	skipBuild(t, w, "200")
-	installDatedMod(t, w, "A-Mod", time.Now().UTC())
+	installDatedMod(t, w, time.Now().UTC())
 	w.c.UpdateTester.Installer = &manager.Installer{
 		DB: w.db, Clients: map[source.Source]*thunderstore.Client{source.Thunderstore: nil},
 	}
@@ -136,6 +146,14 @@ func TestAnUpdateTestTriesOnlyWhatIsPending(t *testing.T) {
 	}
 	if !strings.Contains(job.Payload, `"game":false,"mods":true`) || sub.Game || !sub.Mods {
 		t.Errorf("payload %s, submission game %v, mods %v; want the mods alone", job.Payload, sub.Game, sub.Mods)
+	}
+
+	skipMod(t, w, "A-Mod")
+	var nothing *NothingToTestError
+	if err := w.c.UpdateTester.Narrow(t.Context(), &UpdateTestSubmission{
+		Instance: fresh(t, w), Game: true, Mods: true,
+	}); !errors.As(err, &nothing) {
+		t.Errorf("Narrow with the game and the mod skipped = %v, want a NothingToTestError", err)
 	}
 }
 
@@ -280,13 +298,19 @@ func TestAnApplyLeavesOutWhatWasSkippedSinceTheTest(t *testing.T) {
 		changes *TestChanges
 		want    string
 	}{
-		"by the test itself":                {&TestChanges{SourceBuildID: oldBuild, CopyBuildID: newBuild}, want},
+		"by the test itself": {&TestChanges{SourceBuildID: oldBuild, CopyBuildID: newBuild}, want},
+		"by the test itself, a mod": {&TestChanges{
+			SourceBuildID: oldBuild, CopyBuildID: oldBuild,
+			Mods: []manager.UpdateTarget{{FullName: "A-Mod", FromVersion: "1.0.0", Version: "2.0.0"}},
+		}, "A-Mod 2.0.0 is skipped for this server"},
 		"by a test that cannot be compared": {nil, "what the copy runs could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w, _ := setUp(t)
 			seed(t, w.db, `UPDATE instances SET state = 'stopped' WHERE id = ?`, seededInstanceID)
+			installDatedMod(t, w, time.Now().UTC())
+			skipMod(t, w, "A-Mod")
 			res := &UpdateTestResult{Verdict: &TestVerdict{NoMods: true}, Changes: tt.changes}
 			w.c.UpdateTester.applyTested(t.Context(), seededInstanceID, StepOrigin{}, res)
 			if res.Applying || res.NotApplied != tt.want {
@@ -330,16 +354,24 @@ func TestACloneSkipsWhatItsSourceDoes(t *testing.T) {
 	w := newWorld(t)
 	seedInstance(t, w, string(instance.StateStopped))
 	skipBuild(t, w, "200")
+	installDatedMod(t, w, time.Now().UTC())
+	skipMod(t, w, "A-Mod")
 	copyID := seedTestCopy(t, w, true, time.Now().UTC())
 	seed(t, w.db, `UPDATE instances SET state = 'provisioning' WHERE id = ?`, copyID)
+	mods, err := w.db.InstanceMods(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods[0].InstanceID = copyID
 
 	run := &CloneRun{Source: fresh(t, w), Destination: &store.Instance{ID: copyID}}
 	if err := w.db.InTx(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return finishClone(run, nil, nil, "container", "100")(ctx, tx)
+		return finishClone(run, mods, nil, "container", "100")(ctx, tx)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if skips, err := w.db.UpdateSkips(t.Context(), copyID); err != nil || !skips.Build("200") {
-		t.Errorf("the clone skips %+v, %v; want build 200", skips, err)
+	if skips, err := w.db.UpdateSkips(t.Context(), copyID); err != nil || !skips.Build("200") ||
+		!skips.Mod("A-Mod", "2.0.0") {
+		t.Errorf("the clone skips %+v, %v; want build 200 and A-Mod 2.0.0", skips, err)
 	}
 }

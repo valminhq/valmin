@@ -507,8 +507,8 @@ them hold, and otherwise is skipped with the reason in the job log:
 - **The update test passed**: the sequence's **Test the update on a copy** step, earlier in
   the same run, came out clean.
 - **A mod has a release newer than the game build**: the server has no mods, or one of its
-  enabled, unlocked mods has a release in the catalogue published after the server's game
-  build went live on Steam. The catalogue is refreshed every 6 hours, so a release can take
+  enabled, unlocked mods has a release in the catalogue, not a skipped one or one that needs a skipped version, published after the
+  server's game build went live on Steam. The catalogue is refreshed every 6 hours, so a release can take
   that long to count.
 
 Each step runs as the job it normally is and appears in the job history. The next step starts
@@ -547,7 +547,8 @@ The test is skipped, with nothing copied, when the server's branch has no newer 
 panel knows of, when the server has a copy a person made, which a schedule never touches, or
 when the host has too little memory for the copy. A copy an earlier scheduled run made is
 replaced, unless the copy did not boot, or its mods did not load or newly crashed while loading, and
-no newer game build or mod release has come out since; then the run waits and the copy stays for you to look at. A test that
+since then no newer game build or mod release has come out and you have not [skipped](usage.md#skip-a-mod-version)
+an update; then the run waits and the copy stays for you to look at. A test that
 only [needs a look](usage.md#test-an-update-on-a-copy), because the copy was slow to load, did
 not confirm its save, or ran a mod that crashed with no earlier start to compare it with, applies nothing and is tried again on the next run. A test
 that fails for another reason, such as a download error, deletes its copy, so the next run
@@ -592,7 +593,7 @@ waiting for players. Game update schedules made before this had waiting turned o
 their wait capped at an hour.
 
 Turn on **Also update mods** to put the pending mod updates on the copy and apply them with
-the game; locked mods keep their version. Turn on **Wait for a mod release** to skip runs
+the game; locked mods and [skipped versions](usage.md#skip-a-mod-version) are left out. Turn on **Wait for a mod release** to skip runs
 until one of the server's mods has a release newer than the game build, so a new game
 version is tried once mod authors have caught up. A server without mods never waits for it.
 
@@ -602,7 +603,8 @@ Choose **Test updates on a copy**, which administrators can schedule, to try pen
 mod updates without applying them unless you choose to. Each run does what [Test an update on a copy](usage.md#test-an-update-on-a-copy) does by hand: it
 copies the server, installs the new game build and the pending mod updates on the copy,
 starts it and reads what the mod loader said. The game is tried unless the panel's hourly
-update check found the server current or the server [skips the build](usage.md#skip-a-game-version), and the mods when any update is pending. A run with
+update check found the server current or the server [skips the build](usage.md#skip-a-game-version), and the mods when any update is pending that
+is not [skipped](usage.md#skip-a-mod-version). A run with
 no game or mod update to try is skipped, and so is one while the server still has a copy
 from an earlier test: apply or discard that copy first. **Wait for a mod release** works as
 for a game update schedule.

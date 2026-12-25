@@ -300,6 +300,8 @@ export function installedMod(overrides: Partial<InstalledMod> = {}): InstalledMo
 		version: '1.0.0',
 		installed_as: 'explicit',
 		update_version: '',
+		skipped_version: '',
+		held_back_by: null,
 		is_deprecated: false,
 		not_indexed: false,
 		side: 'unknown',

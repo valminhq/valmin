@@ -34,6 +34,8 @@ type updateNode struct {
 	// Change is install, upgrade or downgrade.
 	Change     string `json:"change"`
 	Transitive bool   `json:"transitive"`
+	// Skipped is whether the change raises the package to a version the server skips. Update all never does.
+	Skipped bool `json:"skipped"`
 }
 
 type updatePreview struct {

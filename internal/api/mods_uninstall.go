@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
@@ -112,6 +113,8 @@ type modPatchRequest struct {
 	Side    *string `json:"side"`
 	Enabled *bool   `json:"enabled"`
 	Locked  *bool   `json:"locked"`
+	// SkipVersion is a version to leave alone, with every older one, or "" to skip none.
+	SkipVersion *string `json:"skip_version"`
 }
 
 // sides is 04 §2's CHECK constraint, restated where the request is validated so a bad value
@@ -131,8 +134,8 @@ func decodeModPatch(w http.ResponseWriter, r *http.Request) (modPatchRequest, bo
 		return body, false
 	}
 	var val apierr.Validation
-	if body.Side == nil && body.Enabled == nil && body.Locked == nil {
-		val.Add("side", apierr.FieldRequired, "Give at least one of side, enabled or locked.")
+	if body.Side == nil && body.Enabled == nil && body.Locked == nil && body.SkipVersion == nil {
+		val.Add("side", apierr.FieldRequired, "Give at least one of side, enabled, locked or skip_version.")
 	}
 	if body.Side != nil && !sides[*body.Side] {
 		val.Add("side", apierr.FieldInvalid,
@@ -140,7 +143,7 @@ func decodeModPatch(w http.ResponseWriter, r *http.Request) (modPatchRequest, bo
 	}
 	// A label is a row edit answered with the row; enabling moves files and is answered with a
 	// job. One request cannot be both.
-	if body.Enabled != nil && (body.Side != nil || body.Locked != nil) {
+	if body.Enabled != nil && (body.Side != nil || body.Locked != nil || body.SkipVersion != nil) {
 		val.Add("enabled", apierr.FieldInvalid,
 			"Change enabled on its own: it moves the mod's files and runs as a job.")
 	}
@@ -165,6 +168,9 @@ func decodeModPatch(w http.ResponseWriter, r *http.Request) (modPatchRequest, bo
 // `locked` holds the mod at its installed version: Update all skips it, and an install that
 // would move it is refused with a conflict instead. It changes no file, so it is a label too,
 // and every change is written to the audit log.
+//
+// `skip_version` leaves one release, and any older one, out of Update all and scheduled updates; `""` ends
+// the skip. It changes no file either, and is audited too.
 //
 // `enabled` is not a label: it moves the package's files in or out of server/ (Q37), so it is
 // answered with a job, needs a stopped server, and is sent on its own.
@@ -196,32 +202,47 @@ func (m *Mods) patchMod(w http.ResponseWriter, r *http.Request) {
 		m.submitToggle(w, r, u, id, fullName, *body.Enabled)
 		return
 	}
+	if !m.checkSkip(w, r, id, fullName, body.SkipVersion) {
+		return
+	}
 	if body.Locked != nil && !m.setLocked(w, r, u, id, fullName, *body.Locked) {
+		return
+	}
+	if body.SkipVersion != nil && !m.setSkip(w, r, u, id, fullName, *body.SkipVersion) {
 		return
 	}
 	if body.Side != nil && !m.setSide(w, r, id, fullName, *body.Side) {
 		return
 	}
+	m.writeInstalledMod(w, r, id, fullName)
+}
+
+// writeInstalledMod answers with one installed mod's row, or a 404 when it is not installed. It carries no load
+// status, which only the installed list reads.
+func (m *Mods) writeInstalledMod(w http.ResponseWriter, r *http.Request, id, fullName string) {
 	mods, err := m.DB.InstanceMods(r.Context(), id)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	for i := range mods {
-		if mods[i].FullName == fullName {
-			// No load status on a PATCH response: it changes no file, so re-reading
-			// BepInEx's log to answer a tag edit would be work for an answer nobody asked
-			// this endpoint for. GET /instances/{id}/mods is where that lives.
-			pkg, err := m.indexedPackage(r.Context(), fullName, mods[i].Source, nil)
-			if err != nil {
-				apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-				return
-			}
-			JSON(w, r, http.StatusOK, toInstalledModView(&mods[i], pkg, nil))
-			return
-		}
+	i := slices.IndexFunc(mods, func(mod store.InstanceMod) bool { return mod.FullName == fullName })
+	if i < 0 {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
 	}
-	apierr.Write(w, r, apierr.New(errcode.NotFound))
+	pkg, err := m.indexedPackage(r.Context(), fullName, mods[i].Source, nil)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	skips, err := m.DB.UpdateSkips(r.Context(), id)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	view := toInstalledModView(&mods[i], pkg, nil)
+	withSkips(&view, skips)
+	JSON(w, r, http.StatusOK, view)
 }
 
 // setLocked writes a version lock and its audit entry. It writes the response and reports false
@@ -259,6 +280,79 @@ func (m *Mods) setLocked(
 		return false
 	}
 	return true
+}
+
+// checkSkip refuses to skip a version that is not newer than the installed one, or of a mod that is not
+// installed. Nil and "" skip nothing. It writes the response and reports false when it refuses.
+func (m *Mods) checkSkip(w http.ResponseWriter, r *http.Request, id, fullName string, version *string) bool {
+	if version == nil {
+		return true
+	}
+	installed, _, found, err := m.DB.InstanceModVersion(r.Context(), id, fullName)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return false
+	}
+	if !found {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return false
+	}
+	if *version != "" && !manager.Newer(*version, installed) {
+		writeFieldError(w, r, "skip_version", apierr.FieldInvalid,
+			"Skip a version newer than the installed "+installed+".")
+		return false
+	}
+	return true
+}
+
+// setSkip makes the server leave version of a mod alone, or skip none of its versions when version is empty. It
+// writes the response and reports false when that fails.
+func (m *Mods) setSkip(
+	w http.ResponseWriter, r *http.Request, u *store.User, id, fullName, version string,
+) bool {
+	entry := &store.AuditEntry{UserID: u.ID, InstanceID: id, IP: clientIP(r.Context())}
+	var err error
+	if version == "" {
+		entry.Action = store.AuditInstancesModsAllow
+		entry.Detail = store.AuditDetail(map[string]string{"full_name": fullName})
+		err = m.DB.AllowModVersions(r.Context(), id, fullName, entry)
+	} else {
+		entry.Action = store.AuditInstancesModsSkip
+		entry.Detail = store.AuditDetail(map[string]string{"full_name": fullName, "version": version})
+		err = m.DB.SkipModVersion(r.Context(), id, fullName, version, entry)
+	}
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return false
+	}
+	return true
+}
+
+// allowMods is DELETE /instances/{id}/mods/skips: the server skips no mod version any more.
+func (m *Mods) allowMods(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if !m.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !m.Authz.Can(r.Context(), u, authz.ModsManage, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	if !m.mustLoadTaggableInstance(w, r, id) {
+		return
+	}
+	if err := m.DB.AllowModVersions(r.Context(), id, "", &store.AuditEntry{
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesModsAllow, IP: clientIP(r.Context()),
+	}); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // setSide writes a side tag and raises it down the mod's dependency closure. It writes the

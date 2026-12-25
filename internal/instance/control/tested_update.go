@@ -11,6 +11,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -322,7 +323,7 @@ func (c *Chainer) nothingToTest(
 
 // clearLeftoverCopy makes room for a new test copy of src. A copy a person made is left alone and
 // its reason returned; a copy an earlier scheduled run made is deleted, unless its test failed and
-// nothing newer has come out since it was made, which is returned as the reason to wait.
+// nothing newer has come out and no update was skipped since it was made, which is returned as the reason to wait.
 func (c *Chainer) clearLeftoverCopy(
 	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, src *store.Instance,
 ) (string, error) {
@@ -334,7 +335,7 @@ func (c *Chainer) clearLeftoverCopy(
 		return "a person's update test copy exists; apply or discard it", nil
 	}
 	if testCopy.TestFailed {
-		newer, err := releasedSince(ctx, c.DB, src, testCopy.CreatedAt)
+		newer, err := c.Tester.changedSince(ctx, src, testCopy.CreatedAt)
 		if err != nil {
 			return "", err
 		}
@@ -479,8 +480,8 @@ func lastObservedBuild(ctx context.Context, db *store.DB) (*instance.PublicBuild
 // ModReleasedSince reports whether one of inst's mods has a release published after its branch's
 // game build went live, with the reason when not. A server without the mod framework has nothing
 // to wait for.
-func ModReleasedSince(
-	ctx context.Context, db *store.DB, inst *store.Instance,
+func (t *UpdateTester) ModReleasedSince(
+	ctx context.Context, inst *store.Instance,
 ) (ok bool, reason string, err error) {
 	modded, err := instance.HasDoorstop(inst.DataDir)
 	if err != nil {
@@ -489,7 +490,7 @@ func ModReleasedSince(
 	if !modded {
 		return true, "", nil
 	}
-	observed, err := lastObservedBuild(ctx, db)
+	observed, err := lastObservedBuild(ctx, t.DB)
 	if err != nil {
 		return false, "", err
 	}
@@ -500,7 +501,7 @@ func ModReleasedSince(
 	if live.IsZero() {
 		return false, "when this branch's game build went live is not known yet", nil
 	}
-	latest, dated, err := db.LatestModRelease(ctx, inst.ID)
+	latest, dated, err := t.latestModRelease(ctx, inst.ID)
 	if err != nil {
 		return false, "", err
 	}
@@ -514,17 +515,42 @@ func ModReleasedSince(
 	return true, "", nil
 }
 
-// releasedSince reports whether a game build of inst's branch went live, or one of its mods was
-// released, after since.
-func releasedSince(ctx context.Context, db *store.DB, inst *store.Instance, since time.Time) (bool, error) {
-	observed, err := lastObservedBuild(ctx, db)
+// latestModRelease is when the newest release an update could bring to the server id came out.
+func (t *UpdateTester) latestModRelease(ctx context.Context, id string) (at time.Time, ok bool, err error) {
+	var offered manager.OfferedUpdates
+	if t.Installer != nil {
+		if offered, err = t.Installer.Planner().OfferedUpdates(ctx, id); err != nil {
+			return time.Time{}, false, fmt.Errorf("find the pending mod updates: %w", err)
+		}
+	}
+	at, ok, err = t.DB.LatestModRelease(ctx, id, func(fullName string) bool {
+		_, held := offered.HeldBack[fullName]
+		return held
+	})
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("find the newest mod release: %w", err)
+	}
+	return at, ok, nil
+}
+
+// changedSince reports whether there is something new to test on inst after since: a game build of its branch
+// went live, one of its mods was released, or it skips one more update.
+func (t *UpdateTester) changedSince(ctx context.Context, inst *store.Instance, since time.Time) (bool, error) {
+	skips, err := t.DB.UpdateSkips(ctx, inst.ID)
+	if err != nil {
+		return false, fmt.Errorf("read what %s skips: %w", inst.ID, err)
+	}
+	if skips.AddedAfter(since) {
+		return true, nil
+	}
+	observed, err := lastObservedBuild(ctx, t.DB)
 	if err != nil {
 		return false, err
 	}
 	if observed != nil && observed.BuildUpdatedAt(inst.GameBranch).After(since) {
 		return true, nil
 	}
-	latest, dated, err := db.LatestModRelease(ctx, inst.ID)
+	latest, dated, err := t.latestModRelease(ctx, inst.ID)
 	if err != nil {
 		return false, err
 	}

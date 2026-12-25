@@ -113,7 +113,7 @@
 				{#if d.type === 'test_update'}
 					<p id="step-{d.id}-mods-help" class="text-sm text-muted-foreground">
 						Pending mod updates are tested on the copy with the game and applied with it. Locked
-						mods keep their version.
+						mods and skipped versions are left out.
 					</p>
 				{/if}
 				<div

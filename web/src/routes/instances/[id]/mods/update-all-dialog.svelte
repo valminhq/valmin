@@ -79,7 +79,8 @@
 				</Alert.Root>
 			{/if}
 			<p class="text-sm text-muted-foreground">
-				Locked mods and the mods a modpack manages are left out. Change a modpack from its own row.
+				Locked mods, skipped versions and the mods a modpack manages are left out. Change a modpack
+				from its own row.
 			</p>
 			{#if queued}
 				<p class="text-sm text-muted-foreground" data-testid="update-all-queue-notice">

@@ -94,6 +94,7 @@ var instanceRouteAccess = map[string]string{
 	"POST /api/v1/instances/{id}/mods/updates/queue":              "mods.manage",
 	"POST /api/v1/instances/{id}/mods/updates/resolve":            "mods.manage",
 	"DELETE /api/v1/instances/{id}/mods/{full_name}":              "mods.manage",
+	"DELETE /api/v1/instances/{id}/mods/skips":                    "mods.manage",
 	"PATCH /api/v1/instances/{id}/mods/{full_name}":               "mods.manage",
 	"GET /api/v1/instances/{id}/mods/{full_name}/changelog":       "mods.manage",
 	"GET /api/v1/instances/{id}/operation":                        accessView,

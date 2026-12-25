@@ -167,7 +167,7 @@ func describeCodePlan(p *codePreview, plan *manager.ChangePlan, idx *manager.Ind
 		p.Nodes = append(p.Nodes, updateNode{
 			FullName: n.FullName, Source: idx.SourceOf(n.FullName, n.Version).String(),
 			FromVersion: from, Version: n.Version, Change: changeOf(from, n.Version, false),
-			Transitive: n.Transitive,
+			Transitive: n.Transitive, Skipped: idx.RaisesSkipped(n.FullName, n.Version),
 		})
 	}
 	p.Conflicts = toConflictViews(plan.Conflicts, idx)

@@ -88,8 +88,14 @@ func skippedChange(ctx context.Context, db *store.DB, srcID string, changes *Tes
 	if err != nil {
 		return "", err
 	}
-	if p := newApplyPayload("", *changes); skips.Build(p.BuildID) {
+	p := newApplyPayload("", *changes)
+	if skips.Build(p.BuildID) {
 		return (&BuildSkippedError{BuildID: p.BuildID}).Error(), nil
+	}
+	for _, m := range p.Mods {
+		if skips.Mod(m.FullName, m.Version) {
+			return fmt.Sprintf("%s %s is skipped for this server", m.FullName, m.Version), nil
+		}
 	}
 	return "", nil
 }

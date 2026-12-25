@@ -514,6 +514,11 @@
         "name": "x",
         "version": "x",
         "update_version": "x",
+        "skipped_version": "x",
+        "held_back_by": {
+          "full_name": "x",
+          "version": "x"
+        },
         "is_deprecated": true,
         "not_indexed": true,
         "installed_as": "x",
@@ -554,6 +559,8 @@
         "name": "",
         "version": "",
         "update_version": "",
+        "skipped_version": "",
+        "held_back_by": null,
         "is_deprecated": false,
         "not_indexed": false,
         "installed_as": "",

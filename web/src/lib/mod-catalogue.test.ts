@@ -28,6 +28,11 @@ describe('mod offers', () => {
 		expect(modOffer(listing, sameSource)).toBe('installed');
 		expect(modOffer({ ...listing, latest_version: '3.0.0' }, sameSource)).toBe('update');
 	});
+	it('still offers a skipped update by hand', () => {
+		const skipping = { ...installed, source: 'hexium' as const, skipped_version: '3.0.0' };
+		expect(modOffer({ ...listing, latest_version: '3.0.0' }, skipping)).toBe('update');
+		expect(modOffer(listing, skipping)).toBe('installed');
+	});
 	it('offers an install when the package is absent', () => {
 		expect(modOffer(listing, undefined)).toBe('install');
 	});
@@ -111,6 +116,9 @@ describe('the installed mods list', () => {
 		['every mod', mod(), 'all', '', true],
 		['a mod with an update', mod({ update_version: '2.0.0' }), 'updates', '', true],
 		['a mod without one', mod(), 'updates', '', false],
+		['a skipped update apart', mod({ skipped_version: '2.0.0' }), 'updates', '', false],
+		['a skipped update', mod({ skipped_version: '2.0.0' }), 'skipped', '', true],
+		['an update that is not skipped', mod({ update_version: '2.0.0' }), 'skipped', '', false],
 		['a disabled mod', mod({ enabled: false }), 'disabled', '', true],
 		['an enabled one', mod(), 'disabled', '', false],
 		['a mod that failed to load', mod({ load_status: 'failed' }), 'problems', '', true],

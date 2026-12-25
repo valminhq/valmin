@@ -223,7 +223,7 @@ describe('the update test card', () => {
 		const result = await screen.findByTestId('boot-result');
 		expect(text(result).trim()).toBe('No mods to check: the copy started and reported ready.');
 		expect(text(document.getElementById('update-test'))).toContain(
-			'Made by a schedule. A scheduled game update replaces it on its next run, or, after a failed test, once a newer game build or mod release is out. A scheduled update test waits until you apply or discard it.'
+			'Made by a schedule. A scheduled game update replaces it on its next run, or, after a failed test, once a newer game build or mod release is out or you skip an update. A scheduled update test waits until you apply or discard it.'
 		);
 	});
 

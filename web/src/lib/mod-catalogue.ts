@@ -21,19 +21,23 @@ export function modOffer(mod: ModSummary, installed: InstalledMod | undefined) {
 	if (installed.source !== mod.source) return 'other-source';
 	// A sync between fetches can change the listing; hide the update until both reads
 	// agree on the version this row would install.
-	return installed.update_version && installed.update_version === mod.latest_version
-		? 'update'
-		: 'installed';
+	const newer = newerVersion(installed);
+	return newer && newer === mod.latest_version ? 'update' : 'installed';
 }
 
+/** The newer version a mod can be updated to by hand, skipped or not, or an empty string. */
+const newerVersion = (mod: InstalledMod) => mod.update_version || mod.skipped_version;
+
+/** The install that updates a mod by hand, null when it has no newer version. */
 export function installedUpdateTarget(mod: InstalledMod): ModInstallTarget | null {
-	if (!mod.update_version) return null;
+	const newer = newerVersion(mod);
+	if (!newer) return null;
 	return {
 		full_name: mod.full_name,
 		source: mod.source,
 		namespace: mod.namespace,
 		name: mod.name || mod.full_name,
-		latest_version: mod.update_version,
+		latest_version: newer,
 		is_deprecated: mod.is_deprecated
 	};
 }
@@ -99,14 +103,22 @@ export const hasProblem = (m: InstalledMod) => loadedBadly(m) || m.is_deprecated
 /** Whether errors in the loader log name a mod. It may still work, so this is no problem yet. */
 export const hasLogErrors = (m: InstalledMod) => m.log_error_count > 0;
 
-/** What the installed list shows: every mod, those with a newer version, disabled ones, those
- * that need a look, or those that errors in the loader log name. */
-export type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems' | 'log_errors';
+/** Whether Update all may move a mod when a newer version comes: it is enabled, unlocked, and
+ * neither a modpack nor a mod following one. */
+export const followsUpdates = (m: InstalledMod) =>
+	m.enabled && !m.locked && !m.is_pack && !(m.pack && !m.pack_override);
+
+/** What the installed list shows: every mod, those with a newer version, those whose newer
+ * version is skipped, disabled ones, those that need a look, or those that errors in the loader
+ * log name. */
+export type InstalledFilter =
+	'all' | 'updates' | 'skipped' | 'disabled' | 'problems' | 'log_errors';
 
 /** The mods each filter lists. */
 const filters: Record<InstalledFilter, (m: InstalledMod) => boolean> = {
 	all: () => true,
-	updates: (m) => installedUpdateTarget(m) !== null,
+	updates: (m) => m.update_version !== '',
+	skipped: (m) => m.skipped_version !== '',
 	disabled: (m) => !m.enabled,
 	problems: hasProblem,
 	log_errors: hasLogErrors

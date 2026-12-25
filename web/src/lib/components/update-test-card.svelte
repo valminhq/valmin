@@ -218,8 +218,8 @@
 				{#if test.made_by_schedule}
 					<p class="text-muted-foreground">
 						Made by a schedule. A scheduled game update replaces it on its next run, or, after a
-						failed test, once a newer game build or mod release is out. A scheduled update test
-						waits until you apply or discard it.
+						failed test, once a newer game build or mod release is out or you skip an update. A
+						scheduled update test waits until you apply or discard it.
 					</p>
 				{/if}
 			</div>

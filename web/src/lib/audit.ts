@@ -46,6 +46,8 @@ export const LABELS = {
 	'instances.mods.disable': 'Mod disabled',
 	'instances.mods.lock': 'Mod version locked',
 	'instances.mods.unlock': 'Mod version unlocked',
+	'instances.mods.skip': 'Mod version skipped',
+	'instances.mods.allow': 'Mod versions allowed again',
 	'instances.settings.update': 'Settings changed',
 	'instances.configs.write': 'Config file edited',
 	'instances.configs.delete': 'Config file deleted',
@@ -366,6 +368,10 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 		return `locked ${text(d.full_name) || 'a mod'}${version ? ` at ${version}` : ''}${on}`;
 	},
 	'instances.mods.unlock': (d, _, on) => `unlocked ${text(d.full_name) || 'a mod'}${on}`,
+	'instances.mods.skip': (d, _, on) =>
+		`skipped ${text(d.full_name) || 'a mod'} ${text(d.version) || '(unknown version)'}${on}`,
+	'instances.mods.allow': (d, _, on) =>
+		`allowed ${text(d.full_name) ? `${text(d.full_name)} updates` : 'every mod update'} again${on}`,
 	'instances.settings.update': (d, _, on) => {
 		const rows = objects(d.changes).map(rowOf);
 		return rows.length ? `changed ${listed(rows.map(changePhrase))}${on}` : `changed settings${on}`;

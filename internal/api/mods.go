@@ -78,6 +78,7 @@ func modRoutes(rt *routeTable, m *Mods) {
 	rt.Handle("POST /api/v1/instances/{id}/mods/resolve", http.HandlerFunc(m.resolve))
 	rt.Handle("GET /api/v1/instances/{id}/mods", http.HandlerFunc(m.listInstalledMods))
 	rt.Handle("POST /api/v1/instances/{id}/mods", http.HandlerFunc(m.installMods))
+	rt.Handle("DELETE /api/v1/instances/{id}/mods/skips", http.HandlerFunc(m.allowMods))
 	rt.Handle("DELETE /api/v1/instances/{id}/mods/{full_name}", http.HandlerFunc(m.uninstallMod))
 	rt.Handle("PATCH /api/v1/instances/{id}/mods/{full_name}", http.HandlerFunc(m.patchMod))
 	rt.Stream("GET /api/v1/instances/{id}/mods/{full_name}/changelog", http.HandlerFunc(m.changelog))
