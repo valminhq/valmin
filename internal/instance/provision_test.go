@@ -205,6 +205,33 @@ func TestCloneWithoutAReportStillClones(t *testing.T) {
 	}
 }
 
+// TestAGameFolderThatCannotBeFlushedIsNotPublished asserts a copied or downloaded game gets its final name,
+// which says that it is complete, only once its files are on the disk.
+func TestAGameFolderThatCannotBeFlushedIsNotPublished(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions, so the flush cannot be made to fail")
+	}
+	for name, publish := range map[string]func(dir, final string) error{
+		"copy":     func(dir, final string) error { return finishClone(nil, dir, final, func(int) {}) },
+		"download": func(dir, final string) error { return publishBuild(filepath.Dir(final), dir, filepath.Base(final)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dir, final := filepath.Join(root, "100.part"), filepath.Join(root, "100")
+			// Without the right to read it, the folder can be renamed but not opened.
+			if err := os.Mkdir(dir, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			if err := publish(dir, final); err == nil {
+				t.Error("published a game that could not be flushed")
+			}
+			if _, err := os.Stat(final); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the game is there under its final name: %v", err)
+			}
+		})
+	}
+}
+
 func TestCloneWithProgressSkipsAnAlreadyCompleteClone(t *testing.T) {
 	dst := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dst, binaryMarker), []byte("already here"), 0o755); err != nil {

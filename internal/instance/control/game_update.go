@@ -420,11 +420,15 @@ func (r *gameUpdateRun) stage(ctx context.Context, jh *jobs.Handle) *jobs.Outcom
 	return nil
 }
 
-// beginSwap closes cancellation and proves the server is still down, in that order: both run
-// before the checkpoint that closes cancellation, so the policy and the code agree about where
-// the point of no return is. The checkpoint is durable, so that a power cut after the swap leaves the
+// beginSwap finishes the staged server, which can take a while, then closes cancellation and proves the
+// server is still down, in that order: both run before the checkpoint that closes cancellation, so the
+// policy and the code agree about where the point of no return is. The checkpoint is durable, so that a power cut after the swap leaves the
 // backup of the replaced game's world in the list.
 func (r *gameUpdateRun) beginSwap(ctx context.Context, jh *jobs.Handle) *jobs.Outcome {
+	if err := instance.FinishStagedUpdate(r.inst.DataDir); err != nil {
+		outcome := r.fail(err)
+		return &outcome
+	}
 	if cancelled(ctx, jh) {
 		outcome := r.abandon()
 		return &outcome

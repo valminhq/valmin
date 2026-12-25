@@ -185,9 +185,12 @@ func writeExtracted(src io.Reader, dest string, size int64, modified time.Time) 
 	return nil
 }
 
-// MarkStaged records that the tree staged beside live holds a complete world. Call it only
-// once the staging is verified: it is the claim recovery acts on.
+// MarkStaged flushes the tree staged beside live and records that it holds a complete world. Call it
+// only once the staging is verified: it is the claim recovery acts on.
 func MarkStaged(live string) error {
+	if err := fsutil.SyncFS(live + StagedSuffix); err != nil {
+		return fmt.Errorf("mark the staged world complete: %w", err)
+	}
 	if err := os.WriteFile(stagedComplete(live), nil, fsutil.FileMode); err != nil {
 		return fmt.Errorf("mark the staged world complete: %w", err)
 	}
@@ -241,7 +244,7 @@ func SwapKeeping(live string, keep func(name string) bool) error {
 	if err := os.Rename(live+StagedSuffix, live); err != nil {
 		err = fmt.Errorf("publish the restored world: %w", err)
 		if setAside {
-			err = errors.Join(err, os.Rename(live+SupersededSuffix, live))
+			err = errors.Join(err, putBack(live))
 		}
 		return err
 	}
@@ -343,8 +346,8 @@ func RecoverSwapKeeping(live string, keep func(name string) bool) (string, error
 
 	default:
 		// The first rename landed and the staged world is gone. Put back what was displaced.
-		if err := os.Rename(old, live); err != nil {
-			return "", fmt.Errorf("put the previous world back: %w", err)
+		if err := putBack(live); err != nil {
+			return "", err
 		}
 		return "reversed a restore that lost its staged world", nil
 	}
@@ -381,10 +384,18 @@ func discardUnfinishedStaging(live string) (string, error) {
 	if !exists(old) {
 		return "discarded a staging that never finished", nil
 	}
-	if err := os.Rename(old, live); err != nil {
-		return "", fmt.Errorf("put the previous world back: %w", err)
+	if err := putBack(live); err != nil {
+		return "", err
 	}
 	return "discarded a staging that never finished and put the previous world back", nil
+}
+
+// putBack renames the superseded tree to live again.
+func putBack(live string) error {
+	if err := os.Rename(live+SupersededSuffix, live); err != nil {
+		return fmt.Errorf("put the previous world back: %w", err)
+	}
+	return fsutil.SyncDir(filepath.Dir(live))
 }
 
 func exists(dir string) bool {

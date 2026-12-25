@@ -439,6 +439,26 @@ func TestRecoverSwapRefusesAStagingItCannotShowIsComplete(t *testing.T) {
 	}
 }
 
+// TestAStagingThatCannotBeFlushedIsNotMarkedComplete asserts a staged tree says it is complete, which lets
+// recovery publish it, only once its files are on the disk.
+func TestAStagingThatCannotBeFlushedIsNotMarkedComplete(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions, so the flush cannot be made to fail")
+	}
+	live := filepath.Join(worldsWith(t, "worlds_local.new"), "worlds_local")
+	if err := os.Chmod(live+StagedSuffix, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(live+StagedSuffix, 0o775) })
+
+	if err := MarkStaged(live); err == nil {
+		t.Error("MarkStaged of a tree that could not be flushed = nil, want an error")
+	}
+	if StagedIsComplete(live) {
+		t.Error("the staging says it is complete")
+	}
+}
+
 // The same directory shape, with the marker its stager writes once the tree holds a complete
 // world, is the one state in which publishing is right: the first rename landed, so the
 // operator's choice is already the only world there is.

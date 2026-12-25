@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // DirMode and FileMode are 08 §2.1: instance directories are 2775 with setgid so files created
@@ -35,6 +37,20 @@ func SyncDir(path string) error {
 	defer func() { _ = dir.Close() }()
 	if err := dir.Sync(); err != nil {
 		return fmt.Errorf("sync directory %s: %w", path, err)
+	}
+	return nil
+}
+
+// SyncFS flushes everything written so far to the filesystem that holds the directory dir, for a tree of files
+// too many to flush one by one.
+func SyncFS(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("open directory %s: %w", dir, err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := unix.Syncfs(int(f.Fd())); err != nil {
+		return fmt.Errorf("flush the filesystem of %s: %w", dir, err)
 	}
 	return nil
 }

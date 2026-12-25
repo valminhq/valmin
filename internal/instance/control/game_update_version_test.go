@@ -197,6 +197,39 @@ func (b *swapBlocker) Inspect(ctx context.Context, id string) (runtime.Container
 	return b.Runtime.Inspect(ctx, id)
 }
 
+// lateStart shows the server at live running once an update has finished the new one beside it.
+type lateStart struct {
+	runtime.Runtime
+	live string
+}
+
+// Inspect answers as the wrapped runtime does until then.
+func (r *lateStart) Inspect(ctx context.Context, id string) (runtime.Container, error) {
+	c, err := r.Runtime.Inspect(ctx, id)
+	c.Running = c.Running || backup.StagedIsComplete(r.live)
+	return c, err
+}
+
+// TestAServerStartedWhileTheNewOneIsFlushedKeepsItsFiles asserts an update looks whether the server is stopped
+// after it has flushed the new one, which can take a while, and not only before.
+func TestAServerStartedWhileTheNewOneIsFlushedKeepsItsFiles(t *testing.T) {
+	w := newWorld(t)
+	dataDir := seedUpdatable(t, w)
+	containerID, err := w.fake.Create(t.Context(), &runtime.ContainerSpec{Name: "seeded", User: "10000:10000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, w.db, `UPDATE instances SET container_id = ?`, containerID)
+	w.c.GameUpdater.Runtime = &lateStart{Runtime: w.fake, live: instance.ServerDir(dataDir)}
+
+	if got := updateTo(t, w, &GameUpdateSubmission{}); got.Status != jobs.StatusFailed {
+		t.Fatalf("update = %s; want it refused while the server runs", got.Status)
+	}
+	if got, err := instance.InstalledBuildID(dataDir); err != nil || got != oldBuild {
+		t.Errorf("installed build = %s, %v; want the old %s", got, err, oldBuild)
+	}
+}
+
 // TestTheVersionIsOnTheDiskBeforeTheSwap asserts the version is saved with a commit a power cut cannot undo,
 // after the update can no longer be cancelled and before it touches the server's files.
 func TestTheVersionIsOnTheDiskBeforeTheSwap(t *testing.T) {

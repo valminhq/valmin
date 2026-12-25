@@ -265,8 +265,8 @@ func (b *BuildCache) download(ctx context.Context, in *BuildCacheInput, partName
 	return actual, nil
 }
 
-// publishBuild moves a verified download into the cache under the build id its own manifest
-// reports, which is not necessarily the one that was asked for: the public branch can advance
+// publishBuild moves a verified download, once its files are on the disk, into the cache under the build id
+// its own manifest reports, which is not necessarily the one that was asked for: the public branch can advance
 // between the lookup and the download. An entry already there is proof another caller published
 // the same bytes, so this one is discarded rather than overwriting an entry something may
 // already be cloning.
@@ -284,7 +284,13 @@ func publishBuild(cacheDir, partLocal, actual string) error {
 	case !errors.Is(err, os.ErrNotExist):
 		return fmt.Errorf("stat downloaded build: %w", err)
 	default:
+		if err := fsutil.SyncFS(partLocal); err != nil {
+			return fmt.Errorf("publish build %s: %w", actual, err)
+		}
 		if err := os.Rename(partLocal, final); err != nil {
+			return fmt.Errorf("publish build %s: %w", actual, err)
+		}
+		if err := fsutil.SyncDir(cacheDir); err != nil {
 			return fmt.Errorf("publish build %s: %w", actual, err)
 		}
 	}
@@ -683,15 +689,24 @@ func cloneCommand(ctx context.Context, srcDir, tmp string) *exec.Cmd {
 	return exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", srcDir+"/.", tmp) //nolint:gosec // see comment above
 }
 
+// finishClone publishes the copy in tmp as dstDir once its files are on the disk, or removes it when the copy,
+// which ended with waitErr, or the flush failed.
 func finishClone(waitErr error, tmp, dstDir string, report func(pct int)) error {
 	if waitErr != nil {
 		_ = os.RemoveAll(tmp)
 		return fmt.Errorf("clone to %s: %w", dstDir, waitErr)
 	}
+	if err := fsutil.SyncFS(tmp); err != nil {
+		_ = os.RemoveAll(tmp)
+		return fmt.Errorf("clone to %s: %w", dstDir, err)
+	}
 	if err := os.RemoveAll(dstDir); err != nil {
 		return fmt.Errorf("clear stale %s: %w", dstDir, err)
 	}
 	if err := os.Rename(tmp, dstDir); err != nil {
+		return fmt.Errorf("publish clone to %s: %w", dstDir, err)
+	}
+	if err := fsutil.SyncDir(filepath.Dir(dstDir)); err != nil {
 		return fmt.Errorf("publish clone to %s: %w", dstDir, err)
 	}
 	report(100)

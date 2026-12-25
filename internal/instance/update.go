@@ -359,17 +359,21 @@ func ApplyStagedFiles(dataDir string) error {
 	return nil
 }
 
+// FinishStagedUpdate flushes the staged server to the disk and records that it is complete, once the clone,
+// the mods and the configs are all in it. Recovery discards a staged server that does not say so.
+func FinishStagedUpdate(dataDir string) error {
+	if err := backup.MarkStaged(ServerDir(dataDir)); err != nil {
+		return fmt.Errorf("finish the new server: %w", err)
+	}
+	return nil
+}
+
 // SwapUpdate publishes the staged server through the same two renames a restore publishes a
 // world with: server/ aside, staged into place, aside removed. One implementation, so the
 // panel has one answer to being killed between the renames (12 §9.4).
+//
+// FinishStagedUpdate comes first.
 func SwapUpdate(dataDir string) error {
-	// The staged tree is complete before the first rename — the clone, the manifest replay and
-	// the configs all land ahead of this call — so this is where that is recorded. Recovery
-	// discards a staging that never said so, which is what keeps a half-written tree from
-	// being published as the server (ADR-177).
-	if err := backup.MarkStaged(ServerDir(dataDir)); err != nil {
-		return fmt.Errorf("replace the server: %w", err)
-	}
 	if err := backup.Swap(ServerDir(dataDir)); err != nil {
 		return fmt.Errorf("replace the server: %w", err)
 	}
