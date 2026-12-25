@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/valminhq/valmin/internal/export"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/mods/fsutil"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/setupblob"
@@ -217,16 +219,24 @@ func (s *Supervisor) Run(ctx context.Context) {
 // resume intent this build is allowed to honour.
 //
 // No kind is continued in place: every swept row is closed out as `interrupted` with its lock
-// released. Read-only update checks are resubmitted; instance jobs defer to reconciliation.
+// released, once the files the job left are repaired, so a sweep that is cut short repairs them
+// again at the next start. Read-only update checks are resubmitted; instance jobs defer to
+// reconciliation.
 func (s *Supervisor) Sweep(ctx context.Context) (resume []string, err error) {
 	stale, err := s.DB.StaleJobs(ctx, s.Engine.Owner())
 	if err != nil {
 		return nil, fmt.Errorf("sweep dead jobs: %w", err)
 	}
+	if err := fsutil.RemoveDiscarded(filepath.Join(s.DataRoot, "staging")); err != nil {
+		slog.WarnContext(ctx, "leftover staging folders not removed", slog.Any("error", err))
+	}
 	code := errcode.Interrupted.String()
-	message := "The panel stopped while this job was running."
 	for i := range stale {
 		j := &stale[i]
+		message := s.repair(ctx, j)
+		if message == "" {
+			message = "The panel stopped while this job was running."
+		}
 		if err := s.DB.FinishJob(
 			ctx, j.ID, jobs.StatusFailed, j.Progress, &code, &message, j.Log, j.Clean, time.Now(), nil,
 		); err != nil {
@@ -235,8 +245,6 @@ func (s *Supervisor) Sweep(ctx context.Context) (resume []string, err error) {
 		slog.InfoContext(ctx, "swept dead job",
 			slog.String("job_id", j.ID), slog.String("kind", j.Kind),
 			slog.String("instance_id", deref(j.InstanceID)), slog.Any("checkpoint", j.Checkpoint))
-
-		s.sweepStaging(ctx, j)
 
 		kind, known := jobs.ByName(j.Kind)
 		if kind == jobs.KindUpdateCheck && j.InstanceID == nil {
@@ -251,15 +259,15 @@ func (s *Supervisor) Sweep(ctx context.Context) (resume []string, err error) {
 	return resume, nil
 }
 
-// sweepStaging cleans up after a job the panel was killed in the middle of, per kind. It
-// is the only thing left that knows where an interrupted job's staging area was — the path
-// is on the job's payload for exactly this.
-func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
+// repair settles the files of a job the panel was killed in the middle of, per kind, from the paths on the
+// job's payload. It returns what the job's row should say when a person has to act, else "". It runs again
+// when the panel dies before the row is closed, so every kind's repair is safe to repeat.
+func (s *Supervisor) repair(ctx context.Context, j *store.Job) string {
 	recovery, modRecovery := s.recovery, s.modRecovery
 	switch j.Kind {
 	case jobs.KindWorldImport.String():
 		recovery.sweepImportStaging(ctx, j)
-		recovery.sweepImportSwap(ctx, j)
+		return recovery.sweepImportSwap(ctx, j)
 	case jobs.KindModInstall.String():
 		modRecovery.SweepModInstall(ctx, j)
 	case jobs.KindModUninstall.String():
@@ -271,7 +279,7 @@ func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
 	case jobs.KindStop.String(), jobs.KindRestart.String():
 		recovery.sweepPlannedArchive(ctx, j)
 	case jobs.KindRestore.String():
-		recovery.sweepRestoreSwap(ctx, j)
+		return recovery.sweepRestoreSwap(ctx, j)
 	case jobs.KindGameUpdate.String():
 		recovery.sweepUpdateSwap(ctx, j)
 	case jobs.KindClone.String():
@@ -286,6 +294,7 @@ func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
 				slog.String("job_id", j.ID), slog.Any("error", err))
 		}
 	}
+	return ""
 }
 
 // resumeIntents re-submits the starts a crash interrupted. It runs after reconciliation,

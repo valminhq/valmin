@@ -19,6 +19,7 @@ import (
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
+	"github.com/valminhq/valmin/internal/mods/fsutil"
 	"github.com/valminhq/valmin/internal/mods/installer"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/mods/source"
@@ -418,7 +419,7 @@ func (s *SetupJobs) RunRestore(
 		keepStaging := false
 		cleanup := func(context.Context) {
 			if !keepStaging {
-				_ = os.RemoveAll(payload.StagingDir)
+				_ = fsutil.Discard(payload.StagingDir)
 			}
 		}
 		fail := func(err error, archived func(context.Context, *sql.Tx) error) jobs.Outcome {

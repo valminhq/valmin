@@ -1837,11 +1837,14 @@ func TestRecoverDiscardsAnImportThatReplacedNothing(t *testing.T) {
 	if err := backup.MarkStaged(filepath.Join(local, "World")); err != nil {
 		t.Fatal(err)
 	}
+	seed(t, db, `UPDATE instances SET world_game_build = '100', world_mods_fingerprint = 'mods on 100'
+		WHERE id = 'inst-a'`)
 	seedStaleJob(t, db, "world_import", "replacing", `{}`)
 
 	if err := rt.supervisor.Recover(t.Context()); err != nil {
 		t.Fatalf("Recover: %v", err)
 	}
+	wantPlayedOn(t, db, "100")
 	if got, want := namesIn(t, local), []string{"World.db", "World.fwl"}; !slices.Equal(got, want) {
 		t.Errorf("worlds_local holds %v, want the pair alone", got)
 	}

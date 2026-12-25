@@ -92,10 +92,13 @@ or file copy never holds the database.
 
 The daemon holds an exclusive lock on `.valmind.lock` in the data directory, so a second
 daemon refuses to start against the same installation. The kernel releases the lock when
-the process exits, so a restart after a crash is never kept waiting. On startup, the supervisor removes helper containers a killed
-daemon left behind, closes out the jobs a crash interrupted, reconciles database records with
-Docker containers, and resumes starts that a crash cut short. Interrupted multi-step
-operations, such as provisioning, wait for an operator to resume or abandon them.
+the process exits, so a restart after a crash is never kept waiting. On startup, the
+supervisor removes helper containers a killed daemon left behind, closes out the jobs a
+crash interrupted, reconciles database records with Docker containers, and resumes
+starts that a crash cut short. It repairs the files of an interrupted job before it
+closes the job, and every repair can run again, so a second crash during a repair loses
+nothing. Interrupted multi-step operations, such as provisioning, wait for an operator
+to resume or abandon them.
 
 After startup, the supervisor runs the same reconciliation every 10 seconds. It joins
 containers to servers by their labels rather than by stored container IDs, so it also

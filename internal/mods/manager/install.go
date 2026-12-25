@@ -219,7 +219,7 @@ func writePrevRows(stagingDir string, pkgs []*stagedPackage) error {
 // moved.
 func (i *Installer) runModInstall(inst *store.Instance, payload *InstallPayload, requestedBy string) jobs.Runner {
 	return func(ctx context.Context, h *jobs.Handle) jobs.Outcome {
-		defer func() { _ = os.RemoveAll(payload.StagingDir) }()
+		defer func() { _ = fsutil.Discard(payload.StagingDir) }()
 
 		if len(payload.Updates) > 0 {
 			h.Log(updateSummary(payload.Updates))

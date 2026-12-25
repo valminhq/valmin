@@ -189,6 +189,8 @@ func rollbackSetupPaths(inst *store.Instance, staging string, journal SetupJourn
 	return errors.Join(errs...)
 }
 
+// sweepSetupRestore undoes an interrupted setup restore from the copies its journal lists. It is safe to
+// repeat.
 func (h *Recovery) sweepSetupRestore(ctx context.Context, job *store.Job) {
 	var payload SetupJobPayload
 	if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil || job.InstanceID == nil {
@@ -201,7 +203,7 @@ func (h *Recovery) sweepSetupRestore(ctx context.Context, job *store.Job) {
 	}
 	journal, err := readSetupJournal(payload.StagingDir)
 	if errors.Is(err, os.ErrNotExist) {
-		_ = os.RemoveAll(payload.StagingDir)
+		_ = fsutil.Discard(payload.StagingDir)
 		return
 	}
 	if err != nil {
@@ -233,7 +235,7 @@ func (h *Recovery) sweepSetupRestore(ctx context.Context, job *store.Job) {
 		_, _ = instance.SetState(ctx, h.DB, inst.ID, instance.StateStopped, instance.StateError)
 		return
 	}
-	_ = os.RemoveAll(payload.StagingDir)
+	_ = fsutil.Discard(payload.StagingDir)
 }
 
 func (h *Recovery) sweepSetupSave(ctx context.Context, job *store.Job) {

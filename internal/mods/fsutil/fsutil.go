@@ -39,6 +39,43 @@ func SyncDir(path string) error {
 	return nil
 }
 
+// discardSuffix names a directory Discard has taken out of use but not yet removed.
+const discardSuffix = ".trash"
+
+// Discard removes the directory dir, renaming it first: a removal cut short never leaves part of it under its
+// own name, and calling Discard again removes the rest. An absent directory is not an error.
+func Discard(dir string) error {
+	trash := dir + discardSuffix
+	if err := os.RemoveAll(trash); err != nil {
+		return fmt.Errorf("remove the rest of %s: %w", dir, err)
+	}
+	if err := os.Rename(dir, trash); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("take %s out of use: %w", dir, err)
+	}
+	if err := SyncDir(filepath.Dir(dir)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(trash); err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+	return nil
+}
+
+// RemoveDiscarded deletes what Discard calls that were cut short left in the folders directly inside root.
+func RemoveDiscarded(root string) error {
+	left, err := fs.Glob(os.DirFS(root), "*/*"+discardSuffix)
+	if err != nil {
+		return fmt.Errorf("list the leftovers in %s: %w", root, err)
+	}
+	var errs []error
+	for _, name := range left {
+		errs = append(errs, os.RemoveAll(filepath.Join(root, name)))
+	}
+	return errors.Join(errs...)
+}
+
 // ErrNotRegular is returned by OpenRegularIn for a name that is not a regular file.
 var ErrNotRegular = errors.New("not a regular file")
 

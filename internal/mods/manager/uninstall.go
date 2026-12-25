@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
+	"github.com/valminhq/valmin/internal/mods/fsutil"
 	"github.com/valminhq/valmin/internal/mods/installer"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -39,7 +41,7 @@ func runUninstall(
 	db *store.DB, version Version, inst *store.Instance, payload UninstallPayload, requestedBy string,
 ) jobs.Runner {
 	return func(ctx context.Context, h *jobs.Handle) jobs.Outcome {
-		defer func() { _ = os.RemoveAll(payload.StagingDir) }()
+		defer func() { _ = fsutil.Discard(payload.StagingDir) }()
 
 		pkgs, err := removalManifests(ctx, db, inst.ID, payload.FullNames)
 		if err != nil {
@@ -136,11 +138,12 @@ func configPaths(files []string) []string {
 }
 
 // savedCopies is the paths the backup directory holds a copy of, as entries Rollback restores.
-// A path without a copy was never removed and is left as it is.
+// A path without a copy was never removed and is left as it is. One that cannot be read is
+// included, so that Rollback reports it.
 func savedCopies(paths []string, backupDir string) []installer.ManifestEntry {
 	var saved []installer.ManifestEntry
 	for _, p := range paths {
-		if _, err := os.Lstat(filepath.Join(backupDir, filepath.FromSlash(p))); err == nil {
+		if _, err := os.Lstat(filepath.Join(backupDir, filepath.FromSlash(p))); !errors.Is(err, os.ErrNotExist) {
 			saved = append(saved, installer.ManifestEntry{Path: p})
 		}
 	}

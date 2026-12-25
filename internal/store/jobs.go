@@ -370,15 +370,6 @@ func (db *DB) SetJobSnapshot(ctx context.Context, jobID, backupID string) error 
 	return nil
 }
 
-// SetJobError replaces the error text of a job that has failed.
-func (db *DB) SetJobError(ctx context.Context, jobID, message string) error {
-	if _, err := db.Writer.ExecContext(ctx,
-		`UPDATE job_runs SET error = ? WHERE id = ?`, message, jobID); err != nil {
-		return fmt.Errorf("record the error of job %s: %w", jobID, err)
-	}
-	return nil
-}
-
 // JobByID reads one job row, for GET /jobs/{id} and for cancellation. A missing job is
 // (nil, nil), the same "not found is not a failure" shape as every other lookup.
 func (db *DB) JobByID(ctx context.Context, id string) (*Job, error) {

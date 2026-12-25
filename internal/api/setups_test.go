@@ -481,6 +481,19 @@ func TestInterruptedSetupRestoreRecoversOriginalFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A folder that cannot be emptied stands for a removal that is cut short.
+	locked := mkdirAllT(t, filepath.Join(staging, "target", "locked"))
+	if err := errors.Join(
+		os.WriteFile(filepath.Join(locked, "file"), nil, 0o644), os.Chmod(locked, 0o500),
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		left, _ := filepath.Glob(filepath.Join(filepath.Dir(staging), "*", "target", "locked"))
+		for _, dir := range left {
+			_ = os.Chmod(dir, 0o755)
+		}
+	})
 	jobID := seedStaleJob(t, db, "setup_restore", "applied", string(raw))
 	if _, err := rt.supervisor.Sweep(t.Context()); err != nil {
 		t.Fatal(err)

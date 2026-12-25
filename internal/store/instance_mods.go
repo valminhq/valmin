@@ -285,7 +285,8 @@ func TxDeleteInstanceMods(ctx context.Context, tx *sql.Tx, instanceID string, fu
 }
 
 // RollbackInstanceMods restores the rows an unfinished install had replaced and deletes the
-// ones it had added, in one transaction. It runs after the files are undone from the manifests.
+// ones it had added, in one transaction that a power cut does not undo. It runs after the files are
+// undone from the manifests.
 //
 // Both halves in one call: an update rewrites a row in place, so undoing it means restoring the
 // previous row. Deleting it instead would leave the old version's files on disk with no row
@@ -296,22 +297,12 @@ func (db *DB) RollbackInstanceMods(
 	if len(restore) == 0 && len(remove) == 0 {
 		return nil
 	}
-	tx, err := db.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin instance_mods rollback: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if err := TxUpsertInstanceMods(ctx, tx, restore); err != nil {
-		return err
-	}
-	if err := TxDeleteInstanceMods(ctx, tx, instanceID, remove); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit instance_mods rollback: %w", err)
-	}
-	return nil
+	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := TxUpsertInstanceMods(ctx, tx, restore); err != nil {
+			return err
+		}
+		return TxDeleteInstanceMods(ctx, tx, instanceID, remove)
+	})
 }
 
 // SetInstanceModSide writes the admin's own client-requirement label on an installed package

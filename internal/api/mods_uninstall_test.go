@@ -745,6 +745,64 @@ func TestTheSweepRestoresAnInterruptedUninstall(t *testing.T) {
 	}
 }
 
+// TestTheSweepRemovesNothingAnUninstallHadNotSaved asserts recovering an interrupted uninstall never deletes
+// a file: not one it had not copied yet, and not one an earlier recovery already put back.
+func TestTheSweepRemovesNothingAnUninstallHadNotSaved(t *testing.T) {
+	t.Parallel()
+	const first, second = "BepInEx/plugins/One.dll", "BepInEx/plugins/Two.dll"
+	for _, tt := range []struct {
+		name       string
+		checkpoint string
+		saved      []string
+		staging    bool
+	}{
+		{"killed before the first copy", "", nil, true},
+		{"killed between two copies", "", []string{first}, true},
+		{"killed after an earlier recovery", manager.CheckpointSaved, nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, _, _, dataDir := installWorld(t)
+			writeServerFile(t, dataDir, first, "one")
+			writeServerFile(t, dataDir, second, "two")
+			before := serverTree(t, dataDir)
+			manifest, err := json.Marshal([]installer.ManifestEntry{{Path: first}, {Path: second}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.WriteInstanceMods(t.Context(), "inst-a", []store.InstanceMod{{
+				Source: source.Thunderstore, InstanceID: "inst-a", FullName: "Ns-Two", Version: "1.0.0",
+				InstalledAs: store.InstalledExplicit, Side: store.SideUnknown, Enabled: true,
+				FileManifest: string(manifest),
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			staging := filepath.Join(modStagingRoot(rt.instances.Cfg.Data.Root), "uninstall-1")
+			if tt.staging {
+				mkdirAllT(t, staging)
+			}
+			for _, rel := range tt.saved {
+				writeBackupFile(t, staging, rel, "one")
+			}
+			payload, err := json.Marshal(manager.UninstallPayload{StagingDir: staging, FullNames: []string{"Ns-Two"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			seedStaleJob(t, db, "mod_uninstall", tt.checkpoint, string(payload))
+
+			if _, err := rt.supervisor.Sweep(t.Context()); err != nil {
+				t.Fatalf("sweep: %v", err)
+			}
+			if got := serverTree(t, dataDir); got != before {
+				t.Errorf("server/ after the sweep:\n%s\nwant:\n%s", got, before)
+			}
+			if _, err := os.Stat(staging); !os.IsNotExist(err) {
+				t.Errorf("the staging directory survived the sweep: %v", err)
+			}
+		})
+	}
+}
+
 // TestTheSweepRefusesAnUninstallStagingPathOutsideTheStagingRoot is B5 on the second
 // recovery path, for the same reason as the first: staging_dir comes out of a database
 // column and feeds a recursive delete.
