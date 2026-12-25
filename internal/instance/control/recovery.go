@@ -202,7 +202,7 @@ func (s *Recovery) sweepImportSwap(ctx context.Context, j *store.Job) {
 	s.sweepWorldSwap(ctx, j, inst, &worldSwap{
 		what: "interrupted import", live: live,
 		resolve: func() (string, error) { return recoverImport(live) },
-		record:  func() error { return recordImported(ctx, s.DB, inst.ID) },
+		record:  func() error { return recordUnplayed(ctx, s.DB, inst.ID) },
 	})
 }
 

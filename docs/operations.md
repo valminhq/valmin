@@ -205,9 +205,9 @@ built, explored or destroyed.
   kept for 30 days, so for an older period this section says it is not covered.
 - **Operations**: every job that finished on the server in the period, or started and is
   still running, such as starts, stops, restarts, mod changes, game updates and restores,
-  with who started it and how it ended. A restore, import or game update records the
-  snapshot it took first before it replaces anything, so that job is listed in the period that
-  starts at its snapshot, not the one that ends there.
+  with who started it and how it ended. A restore, import, world deletion or game update
+  records the snapshot it took first before it changes anything, so that job is listed in the
+  period that starts at its snapshot, not the one that ends there.
   Finished jobs are kept for 30 days by default (`jobs.retention_days`) and at most the
   newest 500 of each kind per server, so an old period, or a long one on a busy server, may
   be incomplete.
@@ -228,7 +228,8 @@ stopped, because it would delete that folder: rename a copy you keep there. If t
 the restore when it starts again and leaves the server in the error state for you to check.
 
 A restore and an import put the backup of the world they replace in the list before they replace
-it, so it is there even if the panel stops or the power fails in between.
+it, and deleting a world does so before it removes anything. The backup is there even if the panel
+stops or the power fails in between.
 
 The confirmation is a single click, because the world being replaced is backed up first. Once
 the restore finishes, its result offers **Undo**, which opens the restore of that backup.

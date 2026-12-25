@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
 	"github.com/valminhq/valmin/internal/backup"
@@ -1621,40 +1623,66 @@ func TestImportRecordsItsBackupBeforeItReplacesTheWorld(t *testing.T) {
 	}
 }
 
-// TestAReplacedWorldIsRecordedDurably asserts a restore and an import commit the backup of the world they replace
-// with the full flush, and after it what the new world was played with, so a power cut cannot undo either.
+// changeWorld submits a job that replaces or deletes the server's world and waits for it.
+type changeWorld func(*testing.T, *Server, *store.User) jobView
+
+// importing is an import of files.
+func importing(files map[string][]byte) changeWorld {
+	return func(t *testing.T, rt *Server, admin *store.User) jobView {
+		t.Helper()
+		var stub jobView
+		decodeInto(t, as(rt, admin, uploadRequest(t, importPath, files)), &stub)
+		return waitJob(t, rt, admin, stub.JobID)
+	}
+}
+
+// restoring is a restore of the backup id.
+func restoring(id string) changeWorld {
+	return func(t *testing.T, rt *Server, admin *store.User) jobView {
+		t.Helper()
+		return runRestoreJob(t, rt, admin, id)
+	}
+}
+
+// deleting deletes the server's world.
+func deleting(t *testing.T, rt *Server, admin *store.User) jobView {
+	t.Helper()
+	return waitJob(t, rt, admin, submitWorldDelete(t, rt, admin, seededWorldName))
+}
+
+// submitWorldDelete asks for world to be deleted and returns the job's id.
+func submitWorldDelete(t *testing.T, rt *Server, admin *store.User, world string) string {
+	t.Helper()
+	var stub jobView
+	decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodDelete,
+		"/api/v1/instances/inst-a/worlds/"+world, http.NoBody)), &stub)
+	return stub.JobID
+}
+
+// TestAReplacedWorldIsRecordedDurably asserts a restore, an import and a delete commit the backup of the world
+// they replace with the full flush, and after it what the next world was played with, so a power cut cannot
+// undo either.
 func TestAReplacedWorldIsRecordedDurably(t *testing.T) {
 	t.Parallel()
 	const normal, full = "1", "2"
-	upload := func(files map[string][]byte) func(*testing.T, *Server, *store.User) jobView {
-		return func(t *testing.T, rt *Server, admin *store.User) jobView {
-			t.Helper()
-			var stub jobView
-			decodeInto(t, as(rt, admin, uploadRequest(t, importPath, files)), &stub)
-			return waitJob(t, rt, admin, stub.JobID)
-		}
-	}
 	for name, tt := range map[string]struct {
-		replace func(*testing.T, *Server, *store.User) jobView
-		want    []string
+		change changeWorld
+		want   []string
 	}{
 		"a restore": {
-			func(t *testing.T, rt *Server, admin *store.User) jobView {
-				t.Helper()
-				return runRestoreJob(t, rt, admin, "b-1")
-			},
-			[]string{
+			restoring("b-1"), []string{
 				"pre_restore " + normal, "pre_backup_taken " + normal, "staged " + full,
 				"played " + full, "swapped " + normal,
 			},
 		},
 		"an import of a folder": {
-			upload(oneZeroUpload("Old")), []string{"pre_import " + full, "replacing " + full, "played " + full},
+			importing(oneZeroUpload("Old")), []string{"pre_import " + full, "replacing " + full, "played " + full},
 		},
 		"an import of a pair": {
-			upload(map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}),
+			importing(map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}),
 			[]string{"pre_import " + full, "played " + full},
 		},
+		"a delete": {deleting, []string{"pre_import " + full, "played " + full}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1672,7 +1700,7 @@ func TestAReplacedWorldIsRecordedDurably(t *testing.T) {
 					INSERT INTO commits SELECT `+line+` || ' ' || synchronous FROM pragma_synchronous; END`)
 			}
 
-			if final := tt.replace(t, w.rt, w.admin); final.Status != "succeeded" {
+			if final := tt.change(t, w.rt, w.admin); final.Status != "succeeded" {
 				t.Fatalf("job = %s %q", final.Status, deref(final.Error))
 			}
 			var got string
@@ -1687,8 +1715,8 @@ func TestAReplacedWorldIsRecordedDurably(t *testing.T) {
 	}
 }
 
-// TestAWorldStaysWhenItsBackupCannotBeRecorded asserts a restore and an import touch no file of the world they
-// were to replace when the panel cannot record its backup, or that the replacement begins.
+// TestAWorldStaysWhenItsBackupCannotBeRecorded asserts a restore, an import and a delete touch no file of the
+// world they were to replace when the panel cannot record its backup, or that the replacement begins.
 func TestAWorldStaysWhenItsBackupCannotBeRecorded(t *testing.T) {
 	t.Parallel()
 	const (
@@ -1700,30 +1728,24 @@ func TestAWorldStaysWhenItsBackupCannotBeRecorded(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		refused string
-		upload  map[string][]byte
+		change  changeWorld
 	}{
-		{"a restore, its checkpoint", staged, nil},
-		{"an import of a folder, its backup", backupRow, oneZeroUpload("Old")},
-		{"an import of a folder, its checkpoint", replacing, oneZeroUpload("Old")},
-		{"an import of a pair, its backup", backupRow, pair},
+		{"a restore, its checkpoint", staged, restoring("b-1")},
+		{"an import of a folder, its backup", backupRow, importing(oneZeroUpload("Old"))},
+		{"an import of a folder, its checkpoint", replacing, importing(oneZeroUpload("Old"))},
+		{"an import of a pair, its backup", backupRow, importing(pair)},
+		{"a delete, its backup", backupRow, deleting},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newBackupWorld(t, "stopped")
-			backupID := takeBackup(t, w.rt, w.admin)
+			seed(t, w.db, `UPDATE backups SET id = 'b-1' WHERE id = ?`, takeBackup(t, w.rt, w.admin))
 			playWorld(t, w.db, "played since the backup")
 			local := filepath.Join(worldsDirOf(t, w.db), "worlds_local")
 			before := filesUnder(t, local)
 			seed(t, w.db, `CREATE TRIGGER refuse BEFORE `+tt.refused+` BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 
-			var final jobView
-			if tt.upload == nil {
-				final = runRestoreJob(t, w.rt, w.admin, backupID)
-			} else {
-				var stub jobView
-				decodeInto(t, as(w.rt, w.admin, uploadRequest(t, importPath, tt.upload)), &stub)
-				final = waitJob(t, w.rt, w.admin, stub.JobID)
-			}
+			final := tt.change(t, w.rt, w.admin)
 			if final.Status != "failed" || !strings.Contains(deref(final.Error), "refused") {
 				t.Fatalf("job = %s %q, want it to fail on the refused record", final.Status, deref(final.Error))
 			}
@@ -1731,6 +1753,76 @@ func TestAWorldStaysWhenItsBackupCannotBeRecorded(t *testing.T) {
 				t.Errorf("the world's files are %v, want %v", after, before)
 			}
 		})
+	}
+}
+
+// TestADeleteCutShortKeepsItsBackup asserts a world deleted by a job the panel did not live to finish has its
+// backup in the list and on that job once the panel starts again, where it can be restored.
+func TestADeleteCutShortKeepsItsBackup(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+	local := filepath.Join(worldsDirOf(t, w.db), "worlds_local")
+	before := filesUnder(t, local)
+	// Only the sweep of a panel that starts again can end the job.
+	seed(t, w.db, `CREATE TRIGGER die BEFORE UPDATE OF status ON job_runs
+		WHEN NEW.kind = 'world_delete' AND NEW.status <> 'running' AND NEW.error_code IS NOT 'interrupted'
+		BEGIN SELECT RAISE(ABORT, 'the panel stopped'); END`)
+
+	jobID := submitWorldDelete(t, w.rt, w.admin, seededWorldName)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		played, err := w.db.WorldPlayed(t.Context(), "inst-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if played.GameBuild == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job did not record that the next world is a new one")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(local, seededWorldName+".db")); !os.IsNotExist(err) {
+		t.Fatalf("the world was not deleted: %v", err)
+	}
+	seed(t, w.db, `UPDATE job_runs SET lease_owner = 'panel:a-boot-that-died' WHERE id = ?`, jobID)
+
+	if err := w.rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	var status string
+	var snapshot sql.NullString
+	if err := w.db.Reader.QueryRowContext(t.Context(),
+		`SELECT status, snapshot_backup_id FROM job_runs WHERE id = ?`, jobID).Scan(&status, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	listed := backupsWithTrigger(t, w.rt, w.admin, store.TriggerPreImport)
+	if status != "failed" || len(listed) != 1 || snapshot.String != listed[0] {
+		t.Fatalf("the job is %s with backup %q; the list has %v", status, snapshot.String, listed)
+	}
+	if final := runRestoreJob(t, w.rt, w.admin, listed[0]); final.Status != "succeeded" {
+		t.Fatalf("restore = %s %q", final.Status, deref(final.Error))
+	}
+	if after := filesUnder(t, local); !maps.Equal(before, after) {
+		t.Errorf("the restored world's files are %v, want %v", after, before)
+	}
+}
+
+// TestDeletingAnotherWorldKeepsWhatTheServersWasPlayedWith asserts the record of what the server's world was
+// last played with outlives the deletion of a world the server does not load.
+func TestDeletingAnotherWorldKeepsWhatTheServersWasPlayedWith(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+	other := filepath.Join(worldsDirOf(t, w.db), "worlds_local", "Midgard")
+	writeWorldDir(t, other, 22, "another world")
+
+	final := waitJob(t, w.rt, w.admin, submitWorldDelete(t, w.rt, w.admin, "Midgard"))
+	if _, err := os.Stat(other); final.Status != "succeeded" || !os.IsNotExist(err) {
+		t.Fatalf("delete = %s %q; the world's folder: %v", final.Status, deref(final.Error), err)
+	}
+	if played, err := w.db.WorldPlayed(t.Context(), "inst-a"); err != nil || played.GameBuild != "100" {
+		t.Errorf("the server's world is recorded as played with %+v, %v; want build 100", played, err)
 	}
 }
 

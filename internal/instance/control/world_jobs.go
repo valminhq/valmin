@@ -49,37 +49,36 @@ func failureCode(err error) errcode.Code {
 	return errcode.Internal
 }
 
-// RunWorldDelete archives the savedir before removing a named world. The archive is recorded whether
-// or not the world could be removed.
+// RunWorldDelete removes a named world after a stopped-world snapshot, which is recorded before anything is
+// removed. Without the server's own world, the next start generates a new one.
 func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		jh.Progress(ctx, 25, "backing up the worlds already there")
 		snapshot, err := h.Snapshot(ctx, jh, inst, store.TriggerPreImport)
 		if err != nil {
-			return jobs.Outcome{
-				Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(),
-				Error: fmt.Sprintf("could not back up the existing world: %v", err),
-			}
+			return worldJobFailed("could not back up the existing world: ", err)
 		}
 		if jh.CancelRequested(ctx) {
 			return jobs.Outcome{Status: jobs.StatusCancelled}
 		}
+		if err := h.recordSnapshot(ctx, snapshot); err != nil {
+			return worldJobFailed("", err)
+		}
 		jh.Progress(ctx, 75, "removing "+world.Name)
 		if err := instance.RemoveWorld(inst.DataDir, world); err != nil {
-			return jobs.Outcome{
-				Status: jobs.StatusFailed, ErrorCode: errcode.Internal.String(),
-				Error:    fmt.Sprintf("could not remove the world: %v", err),
-				OnFinish: snapshot,
-			}
+			return worldJobFailed("could not remove the world: ", err)
 		}
 		msg := world.Name + " removed"
-		finish := snapshot
 		if world.Name == inst.WorldName {
+			// The world is gone, so a panel that is shutting down still records that.
+			if err := recordUnplayed(context.WithoutCancel(ctx), h.DB, inst.ID); err != nil {
+				return worldJobFailed("the world was removed, but the panel could not record that the next one "+
+					"is new: ", err)
+			}
 			msg += "; the server will generate a new world on its next start"
-			finish = chainFinish(snapshot, unplayedWorld(ctx, h.DB, inst.ID))
 		}
 		jh.Progress(ctx, 100, msg)
-		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: finish}
+		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
 }
 
@@ -102,10 +101,10 @@ func (h *Worlds) RunWorldImport(
 			}
 		}
 		if err := NewGameBuilds(h.DB, h.DataRoot).CheckImport(ctx, inst, int(world.Info.Version)); err != nil {
-			return importFailed("", err)
+			return worldJobFailed("", err)
 		}
 		if err := CheckNothingInTheWay(inst, world.Directory); err != nil {
-			return importFailed("", err)
+			return worldJobFailed("", err)
 		}
 		if jh.CancelRequested(ctx) {
 			return jobs.Outcome{Status: jobs.StatusCancelled}
@@ -121,47 +120,56 @@ func (h *Worlds) replaceWorld(
 	jh.Progress(ctx, 35, "backing up the world already there")
 	snapshot, err := h.Snapshot(ctx, jh, inst, store.TriggerPreImport)
 	if err != nil {
-		return importFailed("could not back up the existing world: ", err)
+		return worldJobFailed("could not back up the existing world: ", err)
 	}
 	if jh.CancelRequested(ctx) {
 		return jobs.Outcome{Status: jobs.StatusCancelled}
 	}
-	// Recorded and flushed now, not when the job ends: a panel stopped or a power cut in between would
-	// leave the replaced world deleted with no backup in the list.
-	if snapshot != nil {
-		if err := h.DB.InDurableTx(ctx, snapshot); err != nil {
-			return importFailed("could not record the backup of the existing world: ", err)
-		}
+	if err := h.recordSnapshot(ctx, snapshot); err != nil {
+		return worldJobFailed("", err)
 	}
 	jh.Progress(ctx, 75, "installing the world")
 	if world.Directory {
 		if err := jh.CheckpointDurably(ctx, importReplacing); err != nil {
-			return importFailed("could not install the world: ", err)
+			return worldJobFailed("could not install the world: ", err)
 		}
 	}
 	err = h.InstallWorld(ctx, inst, world, staging)
 	leftover := errors.Is(err, backup.ErrSupersededLeft)
 	if err != nil && !leftover {
-		return importFailed("could not install the world: ", err)
+		return worldJobFailed("could not install the world: ", err)
 	}
 	if leftover {
 		slog.WarnContext(ctx, "import: the replaced world was not deleted",
 			slog.String("instance_id", inst.ID), slog.Any("error", err))
 	}
 	// The new world is in place, so a panel that is shutting down still records that.
-	if err := recordImported(context.WithoutCancel(ctx), h.DB, inst.ID); err != nil {
-		return importFailed("the world was imported, but the panel could not record that it is a new one: ", err)
+	if err := recordUnplayed(context.WithoutCancel(ctx), h.DB, inst.ID); err != nil {
+		return worldJobFailed("the world was imported, but the panel could not record that it is a new one: ", err)
 	}
 	if err := h.removeReplaced(ctx, inst, world); err != nil {
-		return importFailed("the world was imported, but any older copy of it could not be removed, "+
+		return worldJobFailed("the world was imported, but any older copy of it could not be removed, "+
 			"and the game may open that copy instead: ", err)
 	}
 	jh.Progress(ctx, 100, importedMessage(inst, world, leftover))
 	return jobs.Outcome{Status: jobs.StatusSucceeded}
 }
 
-// importFailed is the outcome of an import that failed with err, which what introduces.
-func importFailed(what string, err error) jobs.Outcome {
+// recordSnapshot runs snapshot, the step that records the backup of a world about to be replaced or removed,
+// and flushes it to the disk. A panel stopped or a power cut after the world is gone then leaves its backup
+// in the list. A nil snapshot has nothing to record.
+func (h *Worlds) recordSnapshot(ctx context.Context, snapshot func(context.Context, *sql.Tx) error) error {
+	if snapshot == nil {
+		return nil
+	}
+	if err := h.DB.InDurableTx(ctx, snapshot); err != nil {
+		return fmt.Errorf("could not record the backup of the existing world: %w", err)
+	}
+	return nil
+}
+
+// worldJobFailed is the outcome of an import or a delete that failed with err, which what introduces.
+func worldJobFailed(what string, err error) jobs.Outcome {
 	return jobs.Outcome{
 		Status: jobs.StatusFailed, ErrorCode: failureCode(err).String(), Error: what + err.Error(),
 	}
@@ -262,9 +270,9 @@ func unplayedWorld(ctx context.Context, db *store.DB, instanceID string) func(co
 	}
 }
 
-// recordImported records that the world now in place on instanceID is one the panel did not see played. A
-// power cut does not undo the record.
-func recordImported(ctx context.Context, db *store.DB, instanceID string) error {
+// recordUnplayed records that instanceID's world, an imported one or the one its next start generates, is one
+// the panel did not see played. A power cut does not undo the record.
+func recordUnplayed(ctx context.Context, db *store.DB, instanceID string) error {
 	return db.InDurableTx(ctx, unplayedWorld(ctx, db, instanceID))
 }
 
