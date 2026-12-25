@@ -167,15 +167,16 @@ func (r *Restorer) prepare(
 }
 
 // confirmStaged marks the verified staging complete, so that recovery may publish it rather than throw it
-// away, and asks Docker again whether the server is down: unpacking is the long part, and a server started
-// during it would have the world renamed out from under it.
+// away, and flushes the job's records to the disk before the swap. It then asks Docker again whether the
+// server is down: unpacking is the long part, and a server started during it would have the world renamed
+// out from under it.
 func (r *Restorer) confirmStaged(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, live string,
 ) error {
 	if err := backup.MarkStaged(live); err != nil {
 		return fmt.Errorf("mark the staged world complete: %w", err)
 	}
-	if err := jh.Checkpoint(ctx, restoreStaged); err != nil {
+	if err := jh.CheckpointDurably(ctx, restoreStaged); err != nil {
 		return fmt.Errorf("record the staging step: %w", err)
 	}
 	return AssertStopped(ctx, r.Worlds.Runtime, inst)
@@ -208,7 +209,7 @@ func stageRestore(b *store.Backup, staged string) error {
 
 // recordRestored records what b's world, now the one in place, was last played with. Mods b did not record
 // are taken to be the instance's installed ones, which the world will be played with. With b nil, a backup
-// no longer listed, nothing else is known of it.
+// no longer listed, nothing else is known of it. A power cut does not undo the record.
 func recordRestored(ctx context.Context, db *store.DB, instanceID string, b *store.Backup) error {
 	var played store.WorldPlayed
 	if b != nil {
@@ -219,7 +220,7 @@ func recordRestored(ctx context.Context, db *store.DB, instanceID string, b *sto
 			played.ModsFingerprint = fingerprint
 		}
 	}
-	return db.InTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return store.TxSetWorldPlayed(ctx, tx, instanceID, played)
 	})
 }

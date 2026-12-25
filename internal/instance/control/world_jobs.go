@@ -126,16 +126,16 @@ func (h *Worlds) replaceWorld(
 	if jh.CancelRequested(ctx) {
 		return jobs.Outcome{Status: jobs.StatusCancelled}
 	}
-	// Recorded now, not when the job ends: a panel stopped in between would delete the replaced world
-	// at its next start with no backup in the list.
+	// Recorded and flushed now, not when the job ends: a panel stopped or a power cut in between would
+	// leave the replaced world deleted with no backup in the list.
 	if snapshot != nil {
-		if err := h.DB.InTx(ctx, snapshot); err != nil {
+		if err := h.DB.InDurableTx(ctx, snapshot); err != nil {
 			return importFailed("could not record the backup of the existing world: ", err)
 		}
 	}
 	jh.Progress(ctx, 75, "installing the world")
 	if world.Directory {
-		if err := jh.Checkpoint(ctx, importReplacing); err != nil {
+		if err := jh.CheckpointDurably(ctx, importReplacing); err != nil {
 			return importFailed("could not install the world: ", err)
 		}
 	}
@@ -149,8 +149,7 @@ func (h *Worlds) replaceWorld(
 			slog.String("instance_id", inst.ID), slog.Any("error", err))
 	}
 	// The new world is in place, so a panel that is shutting down still records that.
-	record := context.WithoutCancel(ctx)
-	if err := h.DB.InTx(record, unplayedWorld(record, h.DB, inst.ID)); err != nil {
+	if err := recordImported(context.WithoutCancel(ctx), h.DB, inst.ID); err != nil {
 		return importFailed("the world was imported, but the panel could not record that it is a new one: ", err)
 	}
 	if err := h.removeReplaced(ctx, inst, world); err != nil {
@@ -261,6 +260,12 @@ func unplayedWorld(ctx context.Context, db *store.DB, instanceID string) func(co
 	return func(ctx context.Context, tx *sql.Tx) error {
 		return store.TxSetWorldPlayed(ctx, tx, instanceID, store.WorldPlayed{ModsFingerprint: fingerprint})
 	}
+}
+
+// recordImported records that the world now in place on instanceID is one the panel did not see played. A
+// power cut does not undo the record.
+func recordImported(ctx context.Context, db *store.DB, instanceID string) error {
+	return db.InDurableTx(ctx, unplayedWorld(ctx, db, instanceID))
 }
 
 // removeReplaced deletes what the world just installed leaves of the one before it: given both, the

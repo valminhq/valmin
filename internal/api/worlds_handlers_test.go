@@ -1470,7 +1470,8 @@ func TestImportKeepsACopySetAside(t *testing.T) {
 // TestRecoverResolvesAnInterruptedImport asserts an import the panel was stopped in the middle of leaves
 // exactly one world under the server's world name at the next start of the panel, that nothing is moved
 // under a running server, and that one stopped before it replaced anything leaves the folders alone. The
-// game build the old world was played with is forgotten exactly when the imported world is the one there.
+// game build the old world was played with is forgotten exactly when the imported world is the one there, and
+// a power cut does not undo that.
 func TestRecoverResolvesAnInterruptedImport(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -1513,6 +1514,9 @@ func TestRecoverResolvesAnInterruptedImport(t *testing.T) {
 			seedStaleJob(t, db, "world_import", checkpoint, `{}`)
 			seed(t, db, `UPDATE instances SET world_game_build = '100', world_mods_fingerprint = 'old mods'
 				WHERE id = 'inst-a'`)
+			seed(t, db, `CREATE TABLE commits (synchronous INTEGER)`)
+			seed(t, db, `CREATE TRIGGER note AFTER UPDATE OF world_game_build ON instances BEGIN
+				INSERT INTO commits SELECT synchronous FROM pragma_synchronous; END`)
 			if tt.running {
 				if err := fake.Start(t.Context(), containerID); err != nil {
 					t.Fatal(err)
@@ -1528,6 +1532,14 @@ func TestRecoverResolvesAnInterruptedImport(t *testing.T) {
 			}
 			if played.GameBuild != tt.build || (played.ModsFingerprint == "old mods") != (tt.build != "") {
 				t.Errorf("the world is recorded as played with %+v, want build %q", played, tt.build)
+			}
+			var unflushed int
+			if err := db.Reader.QueryRowContext(t.Context(),
+				`SELECT count(*) FROM commits WHERE synchronous <> 2`).Scan(&unflushed); err != nil {
+				t.Fatal(err)
+			}
+			if unflushed != 0 {
+				t.Error("what the world was played with is recorded without the full flush")
 			}
 
 			data, err := os.ReadFile(filepath.Join(live, "marker"))
@@ -1604,6 +1616,119 @@ func TestImportRecordsItsBackupBeforeItReplacesTheWorld(t *testing.T) {
 			}
 			if !slices.Equal(seen, tt.want) {
 				t.Errorf("checkpoints with the backups listed then = %q, want %q", seen, tt.want)
+			}
+		})
+	}
+}
+
+// TestAReplacedWorldIsRecordedDurably asserts a restore and an import commit the backup of the world they replace
+// with the full flush, and after it what the new world was played with, so a power cut cannot undo either.
+func TestAReplacedWorldIsRecordedDurably(t *testing.T) {
+	t.Parallel()
+	const normal, full = "1", "2"
+	upload := func(files map[string][]byte) func(*testing.T, *Server, *store.User) jobView {
+		return func(t *testing.T, rt *Server, admin *store.User) jobView {
+			t.Helper()
+			var stub jobView
+			decodeInto(t, as(rt, admin, uploadRequest(t, importPath, files)), &stub)
+			return waitJob(t, rt, admin, stub.JobID)
+		}
+	}
+	for name, tt := range map[string]struct {
+		replace func(*testing.T, *Server, *store.User) jobView
+		want    []string
+	}{
+		"a restore": {
+			func(t *testing.T, rt *Server, admin *store.User) jobView {
+				t.Helper()
+				return runRestoreJob(t, rt, admin, "b-1")
+			},
+			[]string{
+				"pre_restore " + normal, "pre_backup_taken " + normal, "staged " + full,
+				"played " + full, "swapped " + normal,
+			},
+		},
+		"an import of a folder": {
+			upload(oneZeroUpload("Old")), []string{"pre_import " + full, "replacing " + full, "played " + full},
+		},
+		"an import of a pair": {
+			upload(map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}),
+			[]string{"pre_import " + full, "played " + full},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newBackupWorld(t, "stopped")
+			backupID := takeBackup(t, w.rt, w.admin)
+			seed(t, w.db, `UPDATE backups SET id = 'b-1' WHERE id = ?`, backupID)
+			playWorld(t, w.db, "played since the backup")
+			seed(t, w.db, `CREATE TABLE commits (line TEXT)`)
+			for event, line := range map[string]string{
+				`INSERT ON backups`:                       `NEW.trigger`,
+				`UPDATE OF checkpoint ON job_runs`:        `NEW.checkpoint`,
+				`UPDATE OF world_game_build ON instances`: `'played'`,
+			} {
+				seed(t, w.db, `CREATE TRIGGER "note `+event+`" AFTER `+event+` BEGIN
+					INSERT INTO commits SELECT `+line+` || ' ' || synchronous FROM pragma_synchronous; END`)
+			}
+
+			if final := tt.replace(t, w.rt, w.admin); final.Status != "succeeded" {
+				t.Fatalf("job = %s %q", final.Status, deref(final.Error))
+			}
+			var got string
+			if err := w.db.Reader.QueryRowContext(t.Context(),
+				`SELECT group_concat(line, ', ') FROM commits`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Join(tt.want, ", "); got != want {
+				t.Errorf("commits with their synchronous = %s; want %s", got, want)
+			}
+		})
+	}
+}
+
+// TestAWorldStaysWhenItsBackupCannotBeRecorded asserts a restore and an import touch no file of the world they
+// were to replace when the panel cannot record its backup, or that the replacement begins.
+func TestAWorldStaysWhenItsBackupCannotBeRecorded(t *testing.T) {
+	t.Parallel()
+	const (
+		backupRow = `INSERT ON backups WHEN NEW.trigger = 'pre_import'`
+		staged    = `UPDATE OF checkpoint ON job_runs WHEN NEW.checkpoint = 'staged'`
+		replacing = `UPDATE OF checkpoint ON job_runs WHEN NEW.checkpoint = 'replacing'`
+	)
+	pair := map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}
+	for _, tt := range []struct {
+		name    string
+		refused string
+		upload  map[string][]byte
+	}{
+		{"a restore, its checkpoint", staged, nil},
+		{"an import of a folder, its backup", backupRow, oneZeroUpload("Old")},
+		{"an import of a folder, its checkpoint", replacing, oneZeroUpload("Old")},
+		{"an import of a pair, its backup", backupRow, pair},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newBackupWorld(t, "stopped")
+			backupID := takeBackup(t, w.rt, w.admin)
+			playWorld(t, w.db, "played since the backup")
+			local := filepath.Join(worldsDirOf(t, w.db), "worlds_local")
+			before := filesUnder(t, local)
+			seed(t, w.db, `CREATE TRIGGER refuse BEFORE `+tt.refused+` BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+
+			var final jobView
+			if tt.upload == nil {
+				final = runRestoreJob(t, w.rt, w.admin, backupID)
+			} else {
+				var stub jobView
+				decodeInto(t, as(w.rt, w.admin, uploadRequest(t, importPath, tt.upload)), &stub)
+				final = waitJob(t, w.rt, w.admin, stub.JobID)
+			}
+			if final.Status != "failed" || !strings.Contains(deref(final.Error), "refused") {
+				t.Fatalf("job = %s %q, want it to fail on the refused record", final.Status, deref(final.Error))
+			}
+			if after := filesUnder(t, local); !maps.Equal(before, after) {
+				t.Errorf("the world's files are %v, want %v", after, before)
 			}
 		})
 	}
