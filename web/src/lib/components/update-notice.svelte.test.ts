@@ -127,6 +127,139 @@ describe('the update notice', () => {
 		expect(text(alert)).toContain('may start a new, empty one');
 	});
 
+	describe('a skipped build', () => {
+		const versions = { installed_version: '1.0.21', branch_version: '1.0.32' };
+		const skippedStatus = (overrides: Partial<UpdateStatus> = {}) =>
+			updateStatus({ update_available: false, update_skipped: true, ...versions, ...overrides });
+		const administrator = [actions.view, actions.gameUpdate];
+
+		it('skips the offered build and draws the test on a copy anew', async () => {
+			let answer = updateStatus(versions);
+			daemon.on('GET', '/instances/inst-a/update-status', () => Response.json(answer));
+			daemon.on('PUT', '/instances/inst-a/update-skip', () => {
+				answer = skippedStatus();
+				return new Response(null, { status: 204 });
+			});
+			let mounts = 0;
+			const test = createRawSnippet(() => ({
+				render: () => '<p>copy test</p>',
+				setup: () => void mounts++
+			}));
+			const onchange = vi.fn();
+			session.permissions = permissions('inst-a', administrator);
+			render(UpdateNotice, { instance: instance(), test, onchange });
+
+			await click(await screen.findByRole('button', { name: 'Skip this version' }));
+
+			const line = await screen.findByTestId('skipped-build');
+			expect(daemon.requests('PUT', '/instances/inst-a/update-skip')[0].body).toEqual({
+				build_id: '22110001'
+			});
+			expect(text(line)).toContain(
+				'Valheim 1.0.32 (build 22110001) is skipped until this branch gets another build.'
+			);
+			expect(text(line)).toContain(
+				'Players whose game has already updated may not be able to join.'
+			);
+			expect(screen.queryByRole('region')).toBeNull();
+			expect(screen.queryByRole('button', { name: 'Skip this version' })).toBeNull();
+			expect(mounts).toBe(2);
+			expect(onchange).toHaveBeenCalledOnce();
+			await vi.waitFor(() => expect(document.activeElement).toBe(button('Allow again')));
+		});
+
+		it('is offered once it is allowed again', async () => {
+			let answer = skippedStatus();
+			daemon.on('GET', '/instances/inst-a/update-status', () => Response.json(answer));
+			daemon.on('DELETE', '/instances/inst-a/update-skip', () => {
+				answer = updateStatus(versions);
+				return new Response(null, { status: 204 });
+			});
+			session.permissions = permissions('inst-a', administrator);
+			render(UpdateNotice, { instance: instance() });
+
+			await click(await screen.findByRole('button', { name: 'Allow again' }));
+
+			expect(await screen.findByText('A newer game build is available')).toBeTruthy();
+			expect(daemon.requests('DELETE', '/instances/inst-a/update-skip')).toHaveLength(1);
+			await vi.waitFor(() => expect(document.activeElement).toBe(button('Skip this version')));
+		});
+
+		it('can still be installed, as an update and not a reinstall', async () => {
+			await open(administrator, skippedStatus());
+
+			await click(await screen.findByRole('button', { name: 'Update anyway' }));
+			const dialog = await screen.findByRole('dialog');
+			expect(text(dialog)).toContain('Update inst-a?');
+			expect(text(dialog)).toContain('replaced with Valheim 1.0.32 (build 22110001)');
+			await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+				target: { value: 'inst-a' }
+			});
+			await click(within(dialog).getByRole('button', { name: 'Update' }));
+			await vi.waitFor(() => expect(updates()).toHaveLength(1));
+		});
+
+		it('keeps the button and says why when the skip fails', async () => {
+			daemon.on('PUT', '/instances/inst-a/update-skip', () =>
+				Response.json(
+					{ error: { code: 'internal', message: 'Could not skip it.', request_id: 'r' } },
+					{ status: 500 }
+				)
+			);
+			await open(administrator, updateStatus());
+
+			await click(await screen.findByRole('button', { name: 'Skip this version' }));
+
+			expect(await screen.findByText(/Could not skip it\./)).toBeTruthy();
+			expect(button('Skip this version').disabled).toBe(false);
+		});
+
+		it('is a fact without buttons to someone who cannot update the game', async () => {
+			await open([actions.view, actions.modsManage], skippedStatus());
+
+			expect(text(await screen.findByTestId('skipped-build'))).toContain('is skipped until');
+			expect(screen.queryAllByRole('button')).toHaveLength(0);
+		});
+
+		it('does not send players of a newer game away from an older build', async () => {
+			await open(administrator, skippedStatus({ older_build: true }));
+
+			expect(text(await screen.findByTestId('skipped-build'))).not.toContain('able to join');
+		});
+
+		it('names no build on a branch whose newest one is not known', async () => {
+			await open(
+				administrator,
+				skippedStatus({
+					branch: 'public-test',
+					branch_build_id: null,
+					update_available: null,
+					older_build: null
+				})
+			);
+
+			expect(text(await screen.findByTestId('skipped-build'))).toContain(
+				'the newest build of branch public-test is not known'
+			);
+			expect(button('Allow again')).toBeTruthy();
+		});
+	});
+
+	it('offers no skip to someone who cannot update', async () => {
+		await open([actions.view], updateStatus());
+		await screen.findByRole('region');
+		expect(screen.queryByRole('button', { name: 'Skip this version' })).toBeNull();
+	});
+
+	it('offers no skip before a check has found a build', async () => {
+		await open(
+			[actions.view, actions.gameUpdate],
+			updateStatus({ public_build_id: null, branch_build_id: null, update_available: null })
+		);
+		expect(await screen.findByRole('button', { name: 'Update the game' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Skip this version' })).toBeNull();
+	});
+
 	/** Opens the update confirmation of a stopped server and returns it. */
 	async function confirmation(button: string) {
 		await click(await screen.findByRole('button', { name: button }));

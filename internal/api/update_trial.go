@@ -65,15 +65,6 @@ func (h *Instances) startUpdateTest(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, r, "game", apierr.FieldRequired, "Choose the game, the mods or both.")
 		return
 	}
-	game, mods, err := pendingUpdates(r.Context(), h.DB, h.ctl.UpdateTester, inst)
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	if (!body.Game || !game) && (!body.Mods || !mods) {
-		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(nothingToTest(body.Game, body.Mods)))
-		return
-	}
 	job, err := h.ctl.UpdateTester.Submit(r.Context(), &control.UpdateTestSubmission{
 		Instance: inst, Game: body.Game, Mods: body.Mods, RequestedBy: u.ID,
 		Audit: jobAudit(r.Context(), u.ID, inst.ID, store.AuditInstancesUpdateTestStart, body),
@@ -116,30 +107,18 @@ func (h *Instances) applyUpdateTest(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
-// nothingToTest says that the parts of an update test the caller chose have nothing pending.
-func nothingToTest(game, mods bool) string {
-	switch {
-	case game && mods:
-		return "No game or mod updates are pending, so there is nothing to test."
-	case game:
-		return "This server already has the newest game build, so there is nothing to test."
-	default:
-		return "No mod updates are pending, so there is nothing to test."
-	}
-}
-
 // writeUpdateTestError answers the refusals of an update test or its apply, and any other job
 // submission error as writeJobSubmitError does.
 func writeUpdateTestError(w http.ResponseWriter, r *http.Request, err error) {
 	var exists *control.UpdateTestExistsError
 	var lowMemory *control.LowMemoryError
 	var notDue *updateNotDueError
+	var nothing *control.NothingToTestError
 	switch {
 	case errors.As(err, &notDue):
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg("Nothing to update now: "+notDue.reason+"."))
-	case errors.Is(err, errNothingToTest):
-		apierr.Write(w, r, apierr.New(errcode.InvalidState).
-			Msg("No game or mod updates are pending, so there is nothing to test."))
+	case errors.As(err, &nothing):
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg("There is nothing to test: "+nothing.Reason+"."))
 	case errors.As(err, &exists):
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).With("test_copy_id", exists.CopyID).
 			Msg("This server already has an update test copy. Apply it or discard it first."))

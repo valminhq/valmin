@@ -118,6 +118,8 @@ type gameUpdateRun struct {
 	unsaved error
 	// allowNewWorld installs a build that cannot read the server's world.
 	allowNewWorld bool
+	// allowSkipped installs a build the server skips.
+	allowSkipped bool
 	// pinned is the build the update must install, or "" for the branch's current one.
 	pinned string
 	// buildID is the build the fetch resolved, carried to the clone and to the Finish
@@ -259,6 +261,28 @@ func (r *gameUpdateRun) fetchPinned(ctx context.Context, in *instance.BuildCache
 	return nil
 }
 
+// checkBuild refuses the fetched build when the server skips it or it cannot read the server's world, but for
+// what the submission allows. A rebuild puts back the game the server had, and its start is checked.
+func (r *gameUpdateRun) checkBuild(ctx context.Context, jh *jobs.Handle) error {
+	if r.restoring {
+		return nil
+	}
+	if !r.allowSkipped {
+		skips, err := r.g.DB.UpdateSkips(ctx, r.inst.ID)
+		if err != nil {
+			return err
+		}
+		if skips.Build(r.buildID) {
+			return &BuildSkippedError{BuildID: r.buildID}
+		}
+	}
+	if r.allowNewWorld {
+		jh.Log("an administrator confirmed this update, so the build was not checked against the world")
+		return nil
+	}
+	return r.g.GameBuilds.CheckUpdate(ctx, r.inst, r.buildID)
+}
+
 // cloneBuild stages the replacement tree beside the live one and asserts A3/A4: the clone
 // must already belong to uid 10000, and is never chown'd into place, since a defensive chown
 // masks a clone that ran as the wrong user (Q14).
@@ -290,15 +314,7 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 				}
 				r.g.GameBuilds.Record(ctx, r.buildID)
 				r.compareGames(ctx)
-				if r.restoring {
-					// A rebuild puts back the game the server had, and its start is checked.
-					return nil
-				}
-				if r.allowNewWorld {
-					jh.Log("an administrator confirmed this update, so the build was not checked against the world")
-					return nil
-				}
-				return r.g.GameBuilds.CheckUpdate(ctx, r.inst, r.buildID)
+				return r.checkBuild(ctx, jh)
 			},
 		},
 		{35, "cloning the new build", updateCloned, func() error { return r.cloneBuild(ctx) }},
@@ -329,6 +345,7 @@ func (g *GameUpdater) Run(sub *GameUpdateSubmission) jobs.Runner {
 	run := &gameUpdateRun{
 		g: g, inst: inst, cacheDir: instance.CacheDir(g.Config.Data.Root), pinned: sub.BuildID,
 		setupName: sub.SetupName, requestedBy: sub.RequestedBy, allowNewWorld: sub.AllowNewWorld,
+		allowSkipped: sub.AllowSkipped,
 	}
 
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
@@ -554,13 +571,14 @@ func (r *gameUpdateRun) abandon() jobs.Outcome {
 // resolves itself: a tree that was being replaced is one a human should look at, even when
 // nothing was replaced.
 //
-// A build that cannot read the world is refused before any file changes, so that server returns to
-// stopped.
+// A build that cannot read the world, or that the server skips, is refused before any file changes, so that
+// server returns to stopped.
 //
 // The row is left naming the build that is in place, since a swap can fail after publishing it.
 func (r *gameUpdateRun) fail(err error) jobs.Outcome {
 	code, to := failureCode(err), instance.StateError
-	if code == errcode.WorldTooNew {
+	var skipped *BuildSkippedError
+	if code == errcode.WorldTooNew || errors.As(err, &skipped) {
 		to = instance.StateStopped
 	}
 	return jobs.Outcome{

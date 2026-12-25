@@ -10,14 +10,16 @@ import (
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/store"
 )
 
 // updateStatusView compares the installed build with the head of the instance's branch.
 // BranchBuildID is null for a branch Steam does not list, a password branch, and so are
 // UpdateAvailable and OlderBuild. OlderBuild is whether the update would install an
-// older build than the current one. InstalledVersion and BranchVersion are the game versions players
-// see, null for a build the panel has not read.
+// older build than the current one. UpdateSkipped is whether the server skips the update, which is then not
+// available; with an unknown BranchBuildID, whether it skips a build that may be it. InstalledVersion and
+// BranchVersion are the game versions players see, null for a build the panel has not read.
 type updateStatusView struct {
 	InstalledBuildID *string    `json:"installed_build_id"`
 	PublicBuildID    *string    `json:"public_build_id"`
@@ -25,6 +27,7 @@ type updateStatusView struct {
 	BranchBuildID    *string    `json:"branch_build_id"`
 	ObservedAt       *time.Time `json:"observed_at"`
 	UpdateAvailable  *bool      `json:"update_available"`
+	UpdateSkipped    bool       `json:"update_skipped"`
 	OlderBuild       *bool      `json:"older_build"`
 	InstalledVersion *string    `json:"installed_version"`
 	BranchVersion    *string    `json:"branch_version"`
@@ -49,7 +52,7 @@ func (h *Instances) updateStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	status, err := observeBuild(r.Context(), h.DB, inst)
+	status, err := control.ObserveGame(r.Context(), h.DB, inst)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -67,21 +70,14 @@ func (h *Instances) updateStatus(w http.ResponseWriter, r *http.Request) {
 	JSON(w, r, http.StatusOK, v)
 }
 
-// observeUpdateStatus is inst's installed build against the last successful observation of its
-// branch.
-func observeUpdateStatus(ctx context.Context, db *store.DB, inst *store.Instance) (updateStatusView, error) {
-	status, err := observeBuild(ctx, db, inst)
-	if err != nil {
-		return updateStatusView{}, err
-	}
-	return viewUpdateStatus(ctx, db, inst, &status)
-}
-
 // viewUpdateStatus renders status with the game versions recorded for its builds.
 func viewUpdateStatus(
 	ctx context.Context, db *store.DB, inst *store.Instance, status *instance.BuildStatus,
 ) (v updateStatusView, err error) {
-	v = updateStatusView{Branch: inst.GameBranch, UpdateAvailable: status.Available, OlderBuild: status.Older}
+	v = updateStatusView{
+		Branch: inst.GameBranch, UpdateAvailable: status.Available, UpdateSkipped: status.Skipped,
+		OlderBuild: status.Older,
+	}
 	if status.Installed != "" {
 		v.InstalledBuildID = &status.Installed
 		if v.InstalledVersion, err = gameVersionOf(ctx, db, status.Installed); err != nil {
@@ -98,19 +94,6 @@ func viewUpdateStatus(
 		}
 	}
 	return v, nil
-}
-
-// observeBuild compares the build inst runs with the last successful update check.
-func observeBuild(ctx context.Context, db *store.DB, inst *store.Instance) (instance.BuildStatus, error) {
-	var observed instance.PublicBuild
-	found, err := db.KVGet(ctx, instance.PublicBuildKey, &observed)
-	if err != nil {
-		return instance.BuildStatus{}, fmt.Errorf("read the observed public build: %w", err)
-	}
-	if !found {
-		return instance.ObserveBuild(inst, nil), nil
-	}
-	return instance.ObserveBuild(inst, &observed), nil
 }
 
 // headTrustedFor is how long after an update check its branch heads still say what an update installs.

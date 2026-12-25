@@ -17,6 +17,8 @@
     "instances.configs.write",
     "instances.create",
     "instances.delete",
+    "instances.game.allow",
+    "instances.game.skip",
     "instances.game.update",
     "instances.grants.delete",
     "instances.grants.write",

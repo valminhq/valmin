@@ -12,7 +12,7 @@
 	import { gameBuildLabel } from '#lib/format.js';
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -44,6 +44,12 @@
 	let jobId = $state<string | null>(null);
 	let jobRunning = $state(false);
 	let confirming = $state(false);
+	let changingSkip = $state(false);
+	let skipButton = $state<HTMLElement | null>(null);
+	let allowButton = $state<HTMLElement | null>(null);
+	/** How many times a build was skipped or allowed here. The test on a copy is drawn anew after each, since
+	 * what it can test changed. */
+	let skipChanges = $state(0);
 	/** What the update does with added files, read each time the confirmation opens; null until
 	 * it has been read. */
 	let preview = $state<UpdatePreview | null>(null);
@@ -59,6 +65,7 @@
 	let confirmStops = $state(false);
 	let startAfter = $state(true);
 	const available = $derived(status?.update_available === true);
+	const skipped = $derived(status?.update_skipped === true);
 	/** No observation yet, which is not the same answer as a matching one — so it is reported
 	 * as unchecked, and the control stays reachable before any check has run. */
 	const unchecked = $derived(!status?.public_build_id);
@@ -90,8 +97,8 @@
 	const maybeOlder = $derived(branch !== 'public' && (status?.older_build ?? null) === null);
 	/** A notice is for something an operator has to decide. Being on the current build is a
 	 * fact about the server, so it renders as one rather than as a standing alert. */
-	const newsworthy = $derived(available || unchecked);
-	const verb = $derived(installed && !newsworthy && !unlisted ? 'Reinstall' : 'Update');
+	const newsworthy = $derived((available || unchecked) && !skipped);
+	const verb = $derived(installed && !newsworthy && !unlisted && !skipped ? 'Reinstall' : 'Update');
 
 	/** Whether the update costs a server its game, as far as that is known: a reinstall puts the same one
 	 * back, and nobody goes back on a test copy. */
@@ -181,6 +188,25 @@
 		}
 	}
 
+	/** Skips the branch's build, or allows every build again, and reads what that changed. The pressed button
+	 * goes away, so focus moves to the one that undoes it. */
+	async function changeSkip(change: () => Promise<void>) {
+		failure = null;
+		changingSkip = true;
+		try {
+			await change();
+			await load(instance.id);
+			skipChanges++;
+			onchange?.();
+		} catch (err) {
+			failure = err;
+		} finally {
+			changingSkip = false;
+		}
+		await tick();
+		if (document.activeElement === document.body) (allowButton ?? skipButton)?.focus();
+	}
+
 	/** Notes that the branch's build cannot read the world, so the next update asks to confirm it. */
 	function refused() {
 		refusedBranch = `${instance.id} ${branch}`;
@@ -263,6 +289,43 @@
 			{/if}
 		</div>
 	</div>
+{:else if settled && skipped}
+	<div id="update" class="grid gap-3 text-sm" data-testid="skipped-build">
+		<div class="grid gap-1 text-muted-foreground">
+			{#if headLabel}
+				<p class="first-letter:uppercase">
+					{headLabel} is skipped until this branch gets another build.
+				</p>
+				{#if !older}
+					<p>Players whose game has already updated may not be able to join.</p>
+				{/if}
+			{:else}
+				<p>
+					This server skips a game build, and the newest build of branch {branch} is not known. Schedules
+					leave the game alone until updates are allowed again.
+				</p>
+			{/if}
+		</div>
+		{#if canUpdate}
+			<div class="flex flex-wrap items-center gap-3">
+				<Button
+					bind:ref={allowButton}
+					variant="outline"
+					size="sm"
+					disabled={changingSkip}
+					onclick={() => changeSkip(() => instances.allowUpdate(instance.id))}
+				>
+					Allow again
+				</Button>
+				<Button variant="ghost" size="sm" disabled={blocked !== null} onclick={ask}>
+					{stopsFirst ? 'Stop and update anyway' : 'Update anyway'}
+				</Button>
+				{#if blocked || worldWarning}
+					<span class="text-muted-foreground">{blocked ?? worldWarning}</span>
+				{/if}
+			</div>
+		{/if}
+	</div>
 {:else if settled && canUpdate}
 	<div id="update" class="flex flex-wrap items-center justify-between gap-3">
 		<p class="text-sm text-muted-foreground">
@@ -286,13 +349,26 @@
 	</div>
 {/if}
 
-{@render test?.()}
+{#key skipChanges}
+	{@render test?.()}
+{/key}
 
 {#if settled && newsworthy && canUpdate}
 	<div class="flex flex-wrap items-center gap-3">
 		<Button size="sm" disabled={blocked !== null} onclick={ask}>
 			{stopsFirst ? 'Stop and update' : 'Update the game'}
 		</Button>
+		{#if available && head}
+			<Button
+				bind:ref={skipButton}
+				variant="ghost"
+				size="sm"
+				disabled={changingSkip || jobRunning}
+				onclick={() => changeSkip(() => instances.skipUpdate(instance.id, head))}
+			>
+				Skip this version
+			</Button>
+		{/if}
 		<span class="text-sm text-muted-foreground">
 			{blocked ??
 				worldWarning ??

@@ -141,6 +141,11 @@ func (s *Scanner) snapshot(ctx context.Context) (*alerts.Snapshot, alerts.Resolv
 		return nil, nil, fmt.Errorf("read the observed build: %w", err)
 	}
 
+	skips, err := s.DB.AllUpdateSkips(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	free, err := instance.FreeSpace(s.DataRoot)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read free space: %w", err)
@@ -161,6 +166,7 @@ func (s *Scanner) snapshot(ctx context.Context) (*alerts.Snapshot, alerts.Resolv
 		OverdueSaves:    overdue,
 		InstalledBuilds: instance.InstalledBuilds(instances),
 		BranchBuilds:    observedBuild.BranchBuilds(),
+		Skips:           skips,
 		FreeBytes:       free,
 		AlarmBytes:      s.AlarmFloor(instances),
 		Now:             now,

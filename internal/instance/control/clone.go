@@ -257,6 +257,9 @@ func finishClone(
 		); err != nil {
 			return fmt.Errorf("copy config history: %w", err)
 		}
+		if err := store.TxCopyUpdateSkips(ctx, tx, run.Source.ID, run.Destination.ID); err != nil {
+			return err
+		}
 		if seed == nil {
 			return nil
 		}

@@ -21,6 +21,8 @@ export const LABELS = {
 	'instances.restart': 'Server restarted',
 	'instances.delete': 'Server deleted',
 	'instances.game.update': 'Game updated',
+	'instances.game.skip': 'Game build skipped',
+	'instances.game.allow': 'Game builds allowed again',
 	'instances.update_test.start': 'Update test started',
 	'instances.update_test.apply': 'Update test applied',
 	'instances.backups.create': 'Backup created',
@@ -308,6 +310,8 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 	},
 	'instances.game.update': (d, _, on) =>
 		`updated the game${on}${d.allow_new_world === true ? ' to a build that cannot read its world' : ''}`,
+	'instances.game.skip': (d, _, on) => `skipped game build ${text(d.build_id) || '(unknown)'}${on}`,
+	'instances.game.allow': (_, __, on) => `allowed every game build again${on}`,
 	'instances.update_test.start': (_, __, on) => `started an update test on a copy${on}`,
 	'instances.update_test.apply': (_, __, on) => `applied the tested update${on}`,
 	'instances.backups.create': (_, __, on) => `created a backup${on}`,

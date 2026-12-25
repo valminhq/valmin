@@ -24,6 +24,8 @@ const moddedConfirmationMessage = "This instance has mods installed. A game upda
 // gameUpdateRoutes registers the game update of one server and its test on a copy.
 func (h *Instances) gameUpdateRoutes(rt *routeTable) {
 	rt.Handle("GET /api/v1/instances/{id}/update-status", http.HandlerFunc(h.updateStatus))
+	rt.Handle("PUT /api/v1/instances/{id}/update-skip", http.HandlerFunc(h.skipUpdate))
+	rt.Handle("DELETE /api/v1/instances/{id}/update-skip", http.HandlerFunc(h.allowUpdate))
 	rt.Handle("GET /api/v1/instances/{id}/update-preview", http.HandlerFunc(h.updatePreview))
 	rt.Handle("POST /api/v1/instances/{id}/update", http.HandlerFunc(h.updateGame))
 	rt.Handle("GET /api/v1/instances/{id}/update-test", http.HandlerFunc(h.updateTestReport))
@@ -100,7 +102,7 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 	} else {
 		job, err = h.ctl.GameUpdater.Submit(r.Context(), &control.GameUpdateSubmission{
 			Instance: inst, Confirmed: body.ConfirmModded, AllowNewWorld: body.AllowNewWorld,
-			RequestedBy: u.ID, Audit: audit,
+			AllowSkipped: true, RequestedBy: u.ID, Audit: audit,
 		})
 	}
 	if err != nil {
@@ -113,7 +115,7 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 // checkBranchBuild returns a WorldTooNewError when the build an update of inst would install cannot read
 // its world. A build that is not known passes, and the update checks it once it is downloaded.
 func (h *Instances) checkBranchBuild(ctx context.Context, inst *store.Instance) error {
-	status, err := observeBuild(ctx, h.DB, inst)
+	status, err := control.ObserveGame(ctx, h.DB, inst)
 	if err != nil {
 		return err
 	}

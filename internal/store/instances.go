@@ -1166,8 +1166,8 @@ func (db *DB) SetContainerStartedAt(ctx context.Context, id string, at time.Time
 
 // TxSetInstanceBuildID records the build an instance now runs, and the one it leaves, inside a caller's
 // transaction so it commits with the job's own state flip. Setups saved on another build stop waiting for a
-// world backup, since the next one holds a world the new build has played. Provisioning writes the
-// build through TxFinishProvisioning instead.
+// world backup, since the next one holds a world the new build has played, and a skip of the build ends.
+// Provisioning writes the build through TxFinishProvisioning instead.
 func TxSetInstanceBuildID(ctx context.Context, tx *sql.Tx, id, gameBuildID string) error {
 	if err := noteBuildLeft(ctx, tx, id, gameBuildID); err != nil {
 		return err
@@ -1182,7 +1182,7 @@ func TxSetInstanceBuildID(ctx context.Context, tx *sql.Tx, id, gameBuildID strin
 		WHERE instance_id = ? AND world_pending AND game_build_id <> ?`, id, gameBuildID); err != nil {
 		return fmt.Errorf("end the wait of setups on another build of instance %s: %w", id, err)
 	}
-	return nil
+	return txEndGameSkip(ctx, tx, id, gameBuildID)
 }
 
 // TxFinishProvisioning is the provision job's OnFinish (12 §6): the terminal state flip and

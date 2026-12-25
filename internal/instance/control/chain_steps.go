@@ -122,7 +122,7 @@ func (c *Chainer) submitRestart(ctx context.Context, inst *store.Instance, origi
 }
 
 // submitGameUpdate updates the game on a stopped server; step carries a person's consent to update a
-// modded one, and to a build that cannot read the world.
+// modded one, and to a build that cannot read the world. A schedule's leaves a skipped build alone.
 func (c *Chainer) submitGameUpdate(
 	ctx context.Context, inst *store.Instance, step *ChainStep, origin StepOrigin,
 ) (*store.Job, error) {
@@ -130,8 +130,9 @@ func (c *Chainer) submitGameUpdate(
 		return nil, fmt.Errorf("%w: a game update needs a stopped server, and it is %s", errWrongState, state)
 	}
 	return c.GameUpdater.Submit(ctx, &GameUpdateSubmission{
-		Instance: inst, Confirmed: step.Confirmed, AllowNewWorld: step.AllowNewWorld, RequestedBy: origin.RequestedBy,
-		ScheduleID: origin.ScheduleID, Audit: origin.Audit,
+		Instance: inst, Confirmed: step.Confirmed, AllowNewWorld: step.AllowNewWorld,
+		AllowSkipped: origin.ScheduleID == "",
+		RequestedBy:  origin.RequestedBy, ScheduleID: origin.ScheduleID, Audit: origin.Audit,
 	})
 }
 

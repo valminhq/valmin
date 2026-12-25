@@ -437,6 +437,9 @@ export interface UpdateStatus {
 	branch_build_id: string | null;
 	observed_at: string | null;
 	update_available: boolean | null;
+	/** The server skips the update: only a person installs it. While the branch's build is not known, it
+	 * skips a newer build that may be it. */
+	update_skipped: boolean;
 	/** Updating would install an older build, which may not load the world. Null when either
 	 * build is unknown. */
 	older_build: boolean | null;
@@ -706,6 +709,11 @@ export const instances = {
 			allow_new_world?: true;
 		}
 	) => api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded, ...choice }),
+	/** Leaves one game build alone: nothing offers or installs it unless a person asks. */
+	skipUpdate: (id: string, buildId: string) =>
+		api.put<void>(`/instances/${id}/update-skip`, { build_id: buildId }),
+	/** Ends every game skip of the server. */
+	allowUpdate: (id: string) => api.del<void>(`/instances/${id}/update-skip`),
 	patchNotes: () => api.get<{ notes: PatchNote[] }>('/game/patch-notes'),
 	/** The server's update-test copy, or null when it has none. */
 	updateTest: async (id: string) =>

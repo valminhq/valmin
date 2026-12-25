@@ -429,6 +429,7 @@ export function updateStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatu
 		branch_build_id: '22110001',
 		observed_at: '2026-09-24T08:00:00Z',
 		update_available: true,
+		update_skipped: false,
 		older_build: false,
 		installed_version: null,
 		branch_version: null,

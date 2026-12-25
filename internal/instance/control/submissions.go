@@ -125,6 +125,9 @@ type GameUpdateSubmission struct {
 	// AllowNewWorld installs a build that cannot read the server's world, which an administrator
 	// confirmed for this one update.
 	AllowNewWorld bool
+	// AllowSkipped installs a build the server skips, for an update a person asked for or one whose skips
+	// were just checked.
+	AllowSkipped bool
 	// SetupName names the automatic setup saved before the update, "" to name it after the game.
 	SetupName string
 }

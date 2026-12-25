@@ -150,6 +150,28 @@ describe('the update test card', () => {
 		expect(screen.getByText(/already has the newest public build/)).toBeTruthy();
 	});
 
+	it('leaves a skipped game build out of the test', async () => {
+		daemon.on('GET', '/instances/inst-a/update-status', () =>
+			Response.json(updateStatus({ update_available: false, update_skipped: true }))
+		);
+		daemon.on('POST', '/instances/inst-a/update-test', () =>
+			Response.json(job({ kind: 'update_test' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
+		await open(admin, null);
+
+		expect(await screen.findByText('This server skips it.')).toBeTruthy();
+		expect(screen.queryByText(/already has the newest/)).toBeNull();
+		await click(screen.getByRole('button', { name: 'Test on a copy' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
+		);
+		expect(daemon.requests('POST', '/instances/inst-a/update-test')[0].body).toEqual({
+			game: false,
+			mods: true
+		});
+	});
+
 	it('tests only the mods when the new build cannot read the world', async () => {
 		daemon.on('GET', '/instances/inst-a/update-status', () =>
 			Response.json(updateStatus({ update_available: true, world_fits_branch: false }))

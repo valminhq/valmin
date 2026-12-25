@@ -59,10 +59,10 @@
 	const copySettled = $derived(test !== null && !isTransient(test.copy_state));
 	const sourceSettled = $derived(instance.state === 'stopped' || instance.state === 'running');
 	const gameChanged = $derived(test !== null && test.copy_build_id !== test.source_build_id);
-	const gameOffered = $derived(status?.update_available !== false);
+	const gameOffered = $derived(offersGame(status));
 	/** The branch's build cannot read the server's world, so a test of it cannot succeed. */
 	const gameUnreadable = $derived(status?.world_fits_branch === false);
-	const testGame = $derived(tryGame && !gameUnreadable);
+	const testGame = $derived(tryGame && gameOffered && !gameUnreadable);
 	// A server without the mod framework can only have its game build tested.
 	const testMods = $derived(modded && tryMods);
 	// Crashes the update may have caused, and those the server has as well.
@@ -99,6 +99,11 @@
 		});
 	});
 
+	/** Whether a test can install a new game build. A status that is not known offers one. */
+	function offersGame(status: UpdateStatus | null): boolean {
+		return status?.update_available !== false && status?.update_skipped !== true;
+	}
+
 	const testJobs = ['update_test', 'update_apply'];
 
 	/** Reads the copy, the update status and whether a test or apply is still running, so the
@@ -118,7 +123,7 @@
 			);
 			if (running && jobId === null) jobId = running.job_id;
 			if (!chosen) {
-				tryGame = latest?.update_available !== false;
+				tryGame = offersGame(latest);
 				chosen = true;
 			}
 		} catch (err) {
@@ -382,7 +387,7 @@
 							type="checkbox"
 							class="mt-0.5 size-4 accent-primary"
 							bind:checked={() => testGame, (on) => (tryGame = on)}
-							disabled={gameUnreadable}
+							disabled={gameUnreadable || !gameOffered}
 							onchange={() => (chosen = true)}
 						/>
 						<Label for="try-game" class="grid gap-1 text-sm font-normal">
@@ -391,6 +396,8 @@
 								<span class="text-xs text-muted-foreground">
 									It cannot read this server's world.
 								</span>
+							{:else if status?.update_skipped}
+								<span class="text-xs text-muted-foreground">This server skips it.</span>
 							{:else if !gameOffered}
 								<span class="text-xs text-muted-foreground">
 									This server already has the newest {status?.branch ?? ''} build.

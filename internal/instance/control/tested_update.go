@@ -100,12 +100,9 @@ func (c *Chainer) updateBlocked(ctx context.Context, inst *store.Instance, run *
 		}
 		return c.GameUpdater.Check(inst)
 	}
-	observed, err := lastObservedBuild(ctx, c.DB)
-	if err != nil {
+	status, err := ObserveGame(ctx, c.DB, inst)
+	if err != nil || NoGameUpdate(&status) != "" {
 		return err
-	}
-	if available := instance.ObserveBuild(inst, observed).Available; available == nil || !*available {
-		return nil
 	}
 	return c.GameUpdater.Check(inst)
 }
@@ -299,21 +296,17 @@ func (c *Chainer) failedTrial(
 }
 
 // nothingToTest says why src has no game update to test now, "" when it has one: its branch's
-// newest build is unknown or already installed, a copy is in the way, or the host has no memory
+// newest build is unknown, skipped or already installed, a copy is in the way, or the host has no memory
 // for another. A copy an earlier scheduled run made is deleted to make room.
 func (c *Chainer) nothingToTest(
 	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, src *store.Instance,
 ) (string, error) {
-	observed, err := lastObservedBuild(ctx, c.DB)
+	status, err := ObserveGame(ctx, c.DB, src)
 	if err != nil {
 		return "", err
 	}
-	status := instance.ObserveBuild(src, observed)
-	switch {
-	case status.Available == nil:
-		return "the newest build of this server's branch is not known yet", nil
-	case !*status.Available:
-		return "the game is current", nil
+	if reason := NoGameUpdate(&status); reason != "" {
+		return reason, nil
 	}
 	if reason, err := c.clearLeftoverCopy(ctx, jh, in, src); err != nil || reason != "" {
 		return reason, err
@@ -359,8 +352,8 @@ func (c *Chainer) clearLeftoverCopy(
 // applyTested installs what the copy of run's test runs onto the chain's server under applyCopy's rule: a
 // running server is stopped and started again, a stopped one stays stopped. It is skipped, with
 // the reason recorded for the announcement, when the copy is gone, the server's mods changed after
-// the copy was made or have changes queued, or a planned power cut is near. The chain cannot be
-// cancelled while the copy is applied.
+// the copy was made, applyBlocked finds a reason or the server skips an update on the copy. The chain cannot
+// be cancelled while the copy is applied.
 func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSubmission, run *chainRun) error {
 	test := run.test
 	skip := func(reason string) error {
@@ -385,19 +378,10 @@ func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSub
 	if !maps.Equal(now, test.modsAtClone) {
 		return skip("the server's mods changed after the copy was made")
 	}
-	queued, err := c.DB.QueuedModInstalls(ctx, src.ID)
-	if err != nil {
+	if reason, err := c.applyBlocked(ctx, src.ID); err != nil {
 		return err
-	}
-	if len(queued) > 0 {
-		return skip("mod changes are queued for this server")
-	}
-	soon, err := c.DB.PowerCutWithin(ctx, time.Now().UTC(), scheduler.ShutdownQuietLead)
-	if err != nil {
-		return err
-	}
-	if soon {
-		return skip("a power cut is planned within minutes")
+	} else if reason != "" {
+		return skip(reason)
 	}
 	if src, err = c.Tester.beginApply(ctx, jh, src.ID); err != nil {
 		return err
@@ -411,6 +395,11 @@ func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSub
 	if err != nil {
 		return err
 	}
+	if reason, err := skippedChange(ctx, c.DB, src.ID, &changes); err != nil {
+		return err
+	} else if reason != "" {
+		return skip(reason)
+	}
 	payload := newApplyPayload(testCopy.ID, changes)
 	applied, err := c.Tester.applyCopy(ctx, jh, src, &payload, in.RequestedBy,
 		func(_ int, msg string) { jh.Log(msg) })
@@ -420,6 +409,26 @@ func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSub
 	run.gameUpdate = applied.gameUpdate
 	test.applied = true
 	return nil
+}
+
+// applyBlocked says why nothing may be applied to the server srcID now, "" when it may: mod changes are
+// queued for it, or a planned power cut is near.
+func (c *Chainer) applyBlocked(ctx context.Context, srcID string) (string, error) {
+	queued, err := c.DB.QueuedModInstalls(ctx, srcID)
+	if err != nil {
+		return "", err
+	}
+	if len(queued) > 0 {
+		return "mod changes are queued for this server", nil
+	}
+	soon, err := c.DB.PowerCutWithin(ctx, time.Now().UTC(), scheduler.ShutdownQuietLead)
+	if err != nil {
+		return "", err
+	}
+	if soon {
+		return "a power cut is planned within minutes", nil
+	}
+	return "", nil
 }
 
 // announceTest announces how the run's update test ended, once, when a trial ran.

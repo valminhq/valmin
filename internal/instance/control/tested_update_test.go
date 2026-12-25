@@ -168,6 +168,7 @@ func TestScheduledUpdateTestFindsNothingToTry(t *testing.T) {
 		want  string
 	}{
 		{"game current", "100", nil, "the game is current"},
+		{"game skipped", "200", nil, "game build 200 is skipped for this server"},
 		{
 			"a person's copy", "200",
 			func(t *testing.T, w *world) { seedTestCopy(t, w, false, now) },
@@ -187,6 +188,9 @@ func TestScheduledUpdateTestFindsNothingToTry(t *testing.T) {
 			w, _ := chainWorld(t, instance.StateStopped)
 			seed(t, w.db, `UPDATE instances SET game_build_id = '100' WHERE id = ?`, seededInstanceID)
 			observeBuild(t, w, tt.head, now.Add(-24*time.Hour))
+			if tt.name == "game skipped" {
+				skipBuild(t, w, tt.head)
+			}
 			if tt.setup != nil {
 				tt.setup(t, w)
 			}

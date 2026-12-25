@@ -40,7 +40,9 @@ type Snapshot struct {
 	InstalledBuilds map[string]string
 	// BranchBuilds is the last observed build of each listed Steam branch, by branch name.
 	BranchBuilds map[string]string
-	FreeBytes    uint64
+	// Skips is what each server skips, by instance id.
+	Skips     map[string]store.UpdateSkips
+	FreeBytes uint64
 	// AlarmBytes is the floor below which free space is low. Zero disables the check.
 	AlarmBytes uint64
 	Now        time.Time
@@ -129,12 +131,13 @@ func perInstance(s *Snapshot, params func(Kind, string) Params) []Condition {
 }
 
 // updateAvailable is the condition of a server whose branch has a newer build than it runs. An
-// older one, after a change of branch, is a choice to make on the server's page and not an update.
+// older one, after a change of branch, is a choice to make on the server's page and not an update, and one
+// the server skips is left alone.
 func updateAvailable(s *Snapshot, inst *store.Instance) (Condition, bool) {
 	installed, available := s.InstalledBuilds[inst.ID], s.BranchBuilds[inst.GameBranch]
 	from, okFrom := buildNumber(installed)
 	to, okTo := buildNumber(available)
-	if !okFrom || !okTo || to <= from {
+	if !okFrom || !okTo || to <= from || s.Skips[inst.ID].Build(available) {
 		return Condition{}, false
 	}
 	return Condition{Kind: KindUpdateAvailable, InstanceID: inst.ID, Detail: map[string]string{

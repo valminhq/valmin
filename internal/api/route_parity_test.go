@@ -160,6 +160,8 @@ B- GET /api/v1/instances/{id}/stats
 B- POST /api/v1/instances/{id}/stop
 B- POST /api/v1/instances/{id}/update
 B- GET /api/v1/instances/{id}/update-preview
+B- PUT /api/v1/instances/{id}/update-skip
+B- DELETE /api/v1/instances/{id}/update-skip
 B- GET /api/v1/instances/{id}/update-status
 B- GET /api/v1/instances/{id}/update-test
 B- POST /api/v1/instances/{id}/update-test

@@ -32,15 +32,16 @@ func (e *InTheWayError) Error() string {
 		"what has it. %s, then try again", e.Folder, e.Replacing, e.Advice)
 }
 
-// failureCode identifies a failed stop check, a world the game cannot read and a folder in the way in job
-// outcomes.
+// failureCode identifies a failed stop check, a world the game cannot read, a skipped build and a folder in
+// the way in job outcomes.
 func failureCode(err error) errcode.Code {
 	var tooNew *WorldTooNewError
 	if errors.As(err, &tooNew) {
 		return tooNew.Code()
 	}
 	var inTheWay *InTheWayError
-	if errors.As(err, &inTheWay) {
+	var skipped *BuildSkippedError
+	if errors.As(err, &inTheWay) || errors.As(err, &skipped) {
 		return errcode.InvalidState
 	}
 	if errors.Is(err, instance.ErrServerRunning) {

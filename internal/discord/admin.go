@@ -190,19 +190,20 @@ func (b *Bot) testUpdates(ctx context.Context, in *interaction, s *server, opts 
 	what := stringOption(opts, "what")
 	game, mods := what != "mods", what != "game"
 	apply := boolOption(opts, "apply")
-	job, err := b.Updates.Submit(ctx, &control.UpdateTestSubmission{
+	sub := &control.UpdateTestSubmission{
 		Instance: s.inst, Game: game, Mods: mods, Apply: apply,
 		Audit: discordAudit(in, store.AuditInstancesUpdateTestStart, s.inst.ID, map[string]string{
 			"game": strconv.FormatBool(game), "mods": strconv.FormatBool(mods), "apply": strconv.FormatBool(apply),
 		}),
-	})
+	}
+	job, err := b.Updates.Submit(ctx, sub)
 	if err != nil {
 		return updateRefusal(ctx, err, s, "tested"), nil
 	}
 	tested := "game and mod"
-	if !mods {
+	if !sub.Mods {
 		tested = "game"
-	} else if !game {
+	} else if !sub.Game {
 		tested = "mod"
 	}
 	return reply{fmt.Sprintf("Testing %s updates for **%s** on a copy…", tested, s.name), false}, &followed{
@@ -434,7 +435,10 @@ func stateWords(state instance.State) string {
 func updateRefusal(ctx context.Context, err error, s *server, past string) reply {
 	var exists *control.UpdateTestExistsError
 	var lowMemory *control.LowMemoryError
+	var nothing *control.NothingToTestError
 	switch {
+	case errors.As(err, &nothing):
+		return reply{fmt.Sprintf("There is nothing to test on **%s**: %s.", s.name, nothing.Reason), true}
 	case errors.As(err, &exists):
 		return reply{fmt.Sprintf(
 			"**%s** already has an update test copy. Use `/update apply` or `/update discard` first.", s.name,

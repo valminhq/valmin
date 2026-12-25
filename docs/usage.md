@@ -699,6 +699,30 @@ patches, not only the ones this update adds. If Steam's news cannot be reached, 
 links to the game's news page instead. The panel asks for the notes only when you open the
 list, and keeps the answer for an hour.
 
+### Skip a game version
+
+Choose **Skip this version** beside **Update the game** when a new build is not for this server yet,
+for example because a mod breaks on it. Only administrators can, and the server may be running. The
+server then leaves that one build alone:
+
+- The overview says that the build is skipped, and the update alert ends.
+- [Scheduled updates and tests](operations.md#update-the-game-on-a-schedule) pass over it and say so.
+  A scheduled run that has already tested the build does not install it either.
+- **Test on a copy** and the bot's `/update test` leave the game out. Pending mod updates are still
+  tested.
+
+When the branch gets another build, that one is offered as usual. The skipped build stays skipped in case
+the branch goes back to it. **Allow again** ends the skip. **Update anyway** installs the build and ends its
+skip too, and so does a sequence you run by hand, unless it tests the update first: a test leaves a skipped
+build out. A copy of the server skips the same builds.
+
+Steam updates the players' games on its own. While the server stays on an older build, players whose
+game has already updated may not be able to join.
+
+Valmin does not know the newest build of a password branch. While a server on one skips a build newer
+than the one it runs, schedules leave its game alone until you choose **Allow again** or update by hand
+past that build.
+
 ### Test an update on a copy
 
 **Test on a copy** in the **Operations** card, under the game build, shows what an update
@@ -706,7 +730,7 @@ would do before anything on the server changes. On a server without mods only th
 build can be tried. It needs permission to clone, update and manage
 mods, which administrators have. Choose whether to try the new game build, the pending mod
 updates, or both, and choose **Test on a copy**. A game build that cannot read the server's world
-cannot be chosen. When the chosen parts have nothing to try,
+cannot be chosen, nor can one the server [skips](#skip-a-game-version). When the chosen parts have nothing to try,
 the test is refused instead of copying the server for nothing.
 
 Valmin then:

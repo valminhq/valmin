@@ -84,7 +84,8 @@ type UpdateTestPayload struct {
 	Apply bool `json:"apply,omitempty"`
 }
 
-// UpdateTestSubmission carries the inputs recorded when an update test is queued.
+// UpdateTestSubmission carries the inputs recorded when an update test is queued. Game and Mods are the
+// updates asked for, which Submit narrows to the pending ones.
 type UpdateTestSubmission struct {
 	Instance    *store.Instance
 	Game, Mods  bool
@@ -116,8 +117,8 @@ func (r *UpdateTestResult) Unchanged() bool {
 	return r.Changes != nil && !r.Changes.GameNewer() && len(r.Changes.Mods) == 0
 }
 
-// Submit queues an update test of sub.Instance. It refuses a server that has a copy already, a
-// copy itself, and a host without the memory the copy may use.
+// Submit queues an update test of sub.Instance. It refuses a server that has a copy already, a copy itself, a
+// test with nothing pending with a NothingToTestError, and a host without the memory the copy may use.
 func (t *UpdateTester) Submit(ctx context.Context, sub *UpdateTestSubmission) (*store.Job, error) {
 	src := sub.Instance
 	if src.TestOf != nil {
@@ -129,6 +130,9 @@ func (t *UpdateTester) Submit(ctx context.Context, sub *UpdateTestSubmission) (*
 	}
 	if existing != nil {
 		return nil, &UpdateTestExistsError{CopyID: existing.ID}
+	}
+	if err := t.Narrow(ctx, sub); err != nil {
+		return nil, err
 	}
 	if err := t.checkMemory(ctx, src); err != nil {
 		return nil, err
@@ -401,8 +405,8 @@ func (t *UpdateTester) finishTest(
 }
 
 // applyTested queues the apply of the server srcID's passed test, on behalf of origin, when
-// applyDecision allows it for the server as it is now, and records in res whether it did and
-// why not.
+// applyDecision allows it for the server as it is now and the server skips none of it, and records in res
+// whether it did and why not.
 func (t *UpdateTester) applyTested(ctx context.Context, srcID string, origin StepOrigin, res *UpdateTestResult) {
 	src, err := t.Chainer.fresh(ctx, srcID)
 	if err != nil {
@@ -412,6 +416,14 @@ func (t *UpdateTester) applyTested(ctx context.Context, srcID string, origin Ste
 	apply, why := applyDecision(res.Verdict, instance.State(src.State), t.players(src.ID))
 	if !apply {
 		res.NotApplied = why
+		return
+	}
+	skipped, err := skippedChange(ctx, t.DB, src.ID, res.Changes)
+	if err != nil {
+		skipped = "what the server skips could not be read: " + err.Error()
+	}
+	if skipped != "" {
+		res.NotApplied = skipped
 		return
 	}
 	if _, err := t.SubmitApply(ctx, &UpdateApplySubmission{
@@ -1061,7 +1073,7 @@ func (t *UpdateTester) applySteps(
 			20, "installing game build " + p.BuildID, "update the game",
 			func(ctx context.Context, jh *jobs.Handle) (err error) {
 				applied.gameUpdate, err = t.updateGame(ctx, jh, src.ID, &GameUpdateSubmission{
-					BuildID: p.BuildID, SetupName: setupName, RequestedBy: requestedBy,
+					BuildID: p.BuildID, SetupName: setupName, RequestedBy: requestedBy, AllowSkipped: true,
 				})
 				return err
 			},

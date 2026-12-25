@@ -42,6 +42,8 @@ var (
 	AuditInstancesSettingsUpdate    = newAuditAction("instances.settings.update")
 	AuditInstancesPasswordRead      = newAuditAction("instances.password.read")
 	AuditInstancesGameUpdate        = newAuditAction("instances.game.update")
+	AuditInstancesGameSkip          = newAuditAction("instances.game.skip")
+	AuditInstancesGameAllow         = newAuditAction("instances.game.allow")
 	AuditInstancesUpdateTestStart   = newAuditAction("instances.update_test.start")
 	AuditInstancesUpdateTestApply   = newAuditAction("instances.update_test.apply")
 	AuditInstancesOperationResume   = newAuditAction("instances.operation.resume")

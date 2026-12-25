@@ -139,6 +139,18 @@ describe('summaries of recorded actions', () => {
 			'Alex created Fresh from a template'
 		],
 		['game update', 'instances.game.update', {}, 'Alex updated the game on Viking World'],
+		[
+			'game skip',
+			'instances.game.skip',
+			{ build_id: '22110001' },
+			'Alex skipped game build 22110001 on Viking World'
+		],
+		[
+			'game skips ended',
+			'instances.game.allow',
+			{},
+			'Alex allowed every game build again on Viking World'
+		],
 		['backup create', 'instances.backups.create', {}, 'Alex created a backup on Viking World'],
 		[
 			'backup restore',

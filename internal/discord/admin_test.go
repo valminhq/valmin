@@ -292,6 +292,31 @@ func TestUpdateTestTakesWhatAndApply(t *testing.T) {
 	}
 }
 
+// TestAnUpdateTestSaysWhatItTries asserts the reply names only the updates that turned out to be pending, and
+// why there is nothing to test when none is.
+func TestAnUpdateTestSaysWhatItTries(t *testing.T) {
+	w := newWorld(t, testLinks)
+	w.withAdmins(t, `["u-1"]`)
+	replyTo := func() string {
+		w.bot.handle(t.Context(), slash("update", sub("test", opt("server", "Bravo"))))
+		content, _ := w.api.answer(t).body["content"].(string)
+		return content
+	}
+	w.tester.narrow = func(in *control.UpdateTestSubmission) { in.Game = false }
+	if got := replyTo(); !strings.Contains(got, "Testing mod updates for **") {
+		t.Errorf("reply = %q, want it to name the mods alone", got)
+	}
+	w.tester.narrow = func(in *control.UpdateTestSubmission) { in.Mods = false }
+	if got := replyTo(); !strings.Contains(got, "Testing game updates for **") {
+		t.Errorf("reply = %q, want it to name the game alone", got)
+	}
+	w.tester.narrow, w.tester.fail = nil, &control.NothingToTestError{Reason: "the game is current"}
+	if got := replyTo(); !strings.Contains(got, "There is nothing to test on **") ||
+		!strings.Contains(got, ": the game is current.") {
+		t.Errorf("reply = %q, want the reason there is nothing to test", got)
+	}
+}
+
 // TestAnUpdateTestReportsHowTheModsLoaded asserts the finished test's reply says whether every
 // mod on the copy loaded and what comes next.
 func TestAnUpdateTestReportsHowTheModsLoaded(t *testing.T) {

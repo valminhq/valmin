@@ -243,8 +243,8 @@ chain if the server stops while it waits.
 
 On a scheduled run, including **Run now**, a `game_update` step is tested on a copy first,
 with or without mods. A `test_update` step, or a `game_update` with none before it, skips
-with its reason when the server's branch has no known newer build, when the server already
-has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, or
+with its reason when the server's branch has no known newer build, when the server
+[skips that build](#skip-a-game-build), when the server already has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, or
 its mods did not load or newly crashed) and no newer build or mod release has come out since, or when the host has too little memory for the copy.
 Otherwise it copies the server, installs the new build (and, for `update_mods`, the pending
 mod updates) on the copy, starts it and judges it as `POST /instances/{id}/update-test` does;
@@ -254,7 +254,7 @@ download error, so the next run tries again. A copy whose `result` is `needs_loo
 replaced by the next run. The `game_update` then installs what a clean copy runs: a running server is
 stopped first and started again, and a stopped one stays stopped. It is skipped when the copy
 is gone, the server's enabled mods changed after the copy was made, mod installs are queued for
-the server, or a power cut is planned within 15 minutes; the chain cannot be cancelled while
+the server, the server skips the tested build by then, or a power cut is planned within 15 minutes; the chain cannot be cancelled while
 the copy is applied. A run whose test ran sends one
 `update_test_finished` notification at its end, saying whether the update was applied and, if
 not, why. On a scheduled run, a `start` after a `stop` of the same run, run or skipped, is
@@ -278,7 +278,7 @@ are. It needs what editing the schedule needs, and is entered in the audit log a
 A schedule holding a run for players, a panel schedule (`update_check`, `prune`,
 `alert_scan`), a server in a state the kind cannot run from, and a `game_update` schedule with
 no newer build to test or held by `wait_for_mod_release` are `409 invalid_state`, naming the
-reason. So is a `backup` of a stopped server whose
+reason, and so is one whose newer build the server skips. So is a `backup` of a stopped server whose
 save directory holds nothing but its player lists, as before its first start. So is an `update_test` with nothing
 pending, or on a server that already has a copy, answered as `POST /instances/{id}/update-test`
 answers it. A `backup` or `restart` schedule on a server busy with another job, and a chain,
@@ -541,7 +541,9 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
-| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. `world_fits_installed` and `world_fits_branch` say whether the installed build and the branch's build open the server's world, each `null` when that is not known. The second is also `null` when the last update check is over three hours old, and for a server still to be rebuilt from an installation export. |
+| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `update_skipped` is `true` when the server skips the update, and `update_available` is then `false`; see [Skip a game build](#skip-a-game-build). `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. `world_fits_installed` and `world_fits_branch` say whether the installed build and the branch's build open the server's world, each `null` when that is not known. The second is also `null` when the last update check is over three hours old, and for a server still to be rebuilt from an installation export. |
+| `PUT`    | `/instances/{id}/update-skip`             | Skip one game build of the server; returns `204`.                     |
+| `DELETE` | `/instances/{id}/update-skip`             | End every game skip of the server; returns `204`.                     |
 | `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
 | `POST`   | `/instances/{id}/update`                  | Update the game; returns a job. `409 invalid_state` while `server.old` is in the server's data folder. |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |
@@ -696,6 +698,20 @@ running and the body adds `"stop": true` (and `"start": true` to start it again)
 under jobs; a name another server holds is then refused with `409 name_taken` before anything
 stops.
 
+### Skip a game build
+
+`PUT /api/v1/instances/{id}/update-skip` with `{"build_id": "27032955"}` makes the server leave that Steam
+build alone, whatever state the server is in. It needs `instance.update`. A `build_id` that is not a
+build number answers `422`. The skip covers that build only, not older or newer ones.
+`DELETE` on the same path ends every game skip of the server. Both answer `204` and start an alert scan,
+unless one is already running.
+
+A skipped build is not offered by `update-status`, raises no `update_available` alert, and is not
+tested or installed by a schedule. An update test leaves it out. `POST /instances/{id}/update`,
+`POST /instances/{id}/update-test/apply` and a `game_update` step of a sequence without a schedule still install
+it, and running it ends its skip. A `test_update` step tests no skipped build, whoever started the sequence. On a branch whose newest build is not known, `update_skipped` is `true` while the server skips a
+build newer than the one it runs, and `update_available` stays `null`.
+
 ### Preview a game update
 
 `GET /api/v1/instances/{id}/update-preview` says what a game update does with the files that
@@ -746,8 +762,9 @@ in the `stopped` or `running` state.
 
 `POST /api/v1/instances/{id}/update-test` with `{"game": true, "mods": true}` returns a
 `202` `update_test` job. At least one of the two must be true, or the request answers
-`422`. When neither chosen part has anything to try (the last check found the game current,
-and no mod update is pending), it answers `409 invalid_state`. The job copies the server, puts the new game build (`game`) and the pending mod
+`422`. A chosen part with nothing to try is left out: the game when the last check found it current or
+the server skips its build, and the mods when no update is pending. With nothing left it answers
+`409 invalid_state`, naming the reason. The job copies the server, puts the new game build (`game`) and the pending mod
 updates (`mods`) on the copy, starts it, waits up to twice `jobs.ready_timeout` for it to report
 ready and logs what the mod loader said about each plugin. A test whose updates may be applied
 unattended (an `update_test` schedule with `apply`, or a scheduled `game_update`) then stops a copy

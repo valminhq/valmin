@@ -576,8 +576,8 @@ the whole sequence until the server is empty.
 
 **Update the game** works the same on servers with and without mods, stopped or running.
 Each run first checks whether the server's branch has a newer build than the server runs; if
-not, or if the panel's update check has not seen the branch yet, the run is skipped and
-nothing is copied, warned or stopped. Otherwise it tests the update on a copy, as described
+not, if the server [skips that build](usage.md#skip-a-game-version), or if the panel's update check has
+not seen the branch yet, the run is skipped and nothing is copied, warned or stopped. Otherwise it tests the update on a copy, as described
 in [Test an update before it is applied](#test-an-update-before-it-is-applied), and applies
 it only if the copy came out clean: a running server is stopped, updated and started again,
 and a stopped server is updated and stays stopped.
@@ -602,7 +602,7 @@ Choose **Test updates on a copy**, which administrators can schedule, to try pen
 mod updates without applying them unless you choose to. Each run does what [Test an update on a copy](usage.md#test-an-update-on-a-copy) does by hand: it
 copies the server, installs the new game build and the pending mod updates on the copy,
 starts it and reads what the mod loader said. The game is tried unless the panel's hourly
-update check found the server current, and the mods when any update is pending. A run with
+update check found the server current or the server [skips the build](usage.md#skip-a-game-version), and the mods when any update is pending. A run with
 no game or mod update to try is skipped, and so is one while the server still has a copy
 from an earlier test: apply or discard that copy first. **Wait for a mod release** works as
 for a game update schedule.
@@ -621,7 +621,7 @@ that updates the server also sends **Server updated**.
 
 **Skipped and failed runs** lists the scheduled runs, among the last 50, that did not
 complete. A run is **Skipped** when the server is busy with another task or is in a state
-the task cannot run from. A scheduled game update is skipped when the game is current, when
+the task cannot run from. A scheduled game update is skipped when the game is current, when the server skips the new build, when
 the update check has not seen its branch yet, or while it waits for a mod release. A
 scheduled backup of a stopped server whose
 save folder holds nothing but its player lists, as before its first start, is skipped with **the
