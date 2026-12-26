@@ -260,8 +260,8 @@
 	{/each}
 {/snippet}
 
-<div class="grid gap-2">
-	<div class="flex items-center gap-2">
+<div class="grid min-w-0 grid-cols-1 gap-2">
+	<div class="flex flex-wrap items-center gap-2">
 		<!--
 			The pinned startup segment is the first thing the server's ring drops and
 			the only thing that explains a boot that failed, so it gets a control of its own
@@ -274,9 +274,10 @@
 		<Button variant="outline" size="sm" onclick={toEnd} disabled={following || results !== null}>
 			<ArrowDownToLine /> Follow latest
 		</Button>
-		{#if !following && results === null}
-			<span class="text-xs text-muted-foreground">Auto-scroll paused</span>
-		{/if}
+		<!-- Keeps its place while it is empty, so that the log does not move when the text appears. -->
+		<span class="min-w-28 text-xs text-muted-foreground">
+			{#if !following && results === null}Auto-scroll paused{/if}
+		</span>
 		<!-- A download from the API, not a page of the app. -->
 		<!-- eslint-disable svelte/no-navigation-without-resolve -->
 		<Button variant="outline" size="sm" class="ml-auto" href={downloadUrl} download>
