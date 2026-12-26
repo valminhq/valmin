@@ -43,7 +43,7 @@ func newWaitingRollback(t *testing.T, state string) *waitingRollback {
 // onUnpacked runs do once the rollback has unpacked its version, before it goes on to the server.
 func (w *waitingRollback) onUnpacked(do func()) {
 	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step == "unpacked" {
+		if step == control.RestoreUnpacked {
 			do()
 		}
 	}
@@ -147,7 +147,7 @@ func (w *waitingRollback) backUpPausing(t *testing.T, at instance.State) {
 // wantRolledBack checks that job put the mod back on inst-a and left the server in state with nothing left over.
 func (w *waitingRollback) wantRolledBack(t *testing.T, job *jobView, state string) {
 	t.Helper()
-	if job.Status != "succeeded" {
+	if job.Status != jobs.StatusSucceeded {
 		t.Fatalf("rollback = %s %q %q, want succeeded", job.Status, deref(job.Message), deref(job.Error))
 	}
 	setupTestFile(t, serverPath(w.dataDir, "BepInEx/plugins/Ns-One.dll"), "one")
@@ -196,7 +196,7 @@ func TestARollbackAndARealBackupBothFinish(t *testing.T) {
 	w.onUnpacked(func() { backup = postBackup(t, w.rt, w.admin, "").JobID })
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"start": true})
 	w.wantRolledBack(t, &job, "running")
-	if taken := waitJob(t, w.rt, w.admin, backup); taken.Status != "succeeded" {
+	if taken := waitJob(t, w.rt, w.admin, backup); taken.Status != jobs.StatusSucceeded {
 		t.Errorf("backup = %s %q", taken.Status, deref(taken.Error))
 	}
 }
@@ -213,7 +213,7 @@ func TestARollbackDoesNotWaitForAStartThatFailed(t *testing.T) {
 	fake.OnStart = func(c *runtime.FakeContainer) { c.Exit(1) }
 	w.onUnpacked(func() { w.backUpPausing(t, instance.StateBackingUp) })
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"start": true})
-	if job.Status != "failed" || !strings.HasPrefix(deref(job.Error), "Nothing was changed.") {
+	if job.Status != jobs.StatusFailed || !strings.HasPrefix(deref(job.Error), "Nothing was changed.") {
 		t.Errorf("rollback = %s %q, want it to change nothing", job.Status, deref(job.Error))
 	}
 	if _, err := os.Stat(serverPath(w.dataDir, "BepInEx/plugins/Ns-One.dll")); !errors.Is(err, os.ErrNotExist) {
@@ -282,7 +282,13 @@ func TestARollbackWaitsForARestartWithQueuedMods(t *testing.T) {
 	rec := as(w.rt, w.admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances/inst-a/restart", http.NoBody))
 	var restart jobView
 	decodeInto(t, rec, &restart)
-	if job := waitJob(t, w.rt, w.admin, restart.JobID); job.Status != "succeeded" || instAState(t, w.db) != "stopped" {
+	if job := waitJob(
+		t,
+		w.rt,
+		w.admin,
+		restart.JobID,
+	); job.Status != jobs.StatusSucceeded ||
+		instAState(t, w.db) != "stopped" {
 		t.Fatalf("restart = %+v, want it stopped for the queue", job)
 	}
 	grantMember(t, w.db, "mods.manage")
@@ -368,14 +374,14 @@ func TestTheModQueueLeavesAServerInARollbackAlone(t *testing.T) {
 	}
 	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
 		switch step {
-		case "unpacked":
+		case control.RestoreUnpacked:
 			w.whileTheRestoreWaits(t, func() { drain("before the commit") })
-		case "restored":
+		case control.RollbackRestored:
 			drain("after the commit")
 		}
 	}
 	job := rollbackJob(t, w.rt, w.admin, saved.ID, map[string]any{"start": true})
-	if job.Status != "succeeded" || instAState(t, w.db) != "running" || len(drained) != 2 {
+	if job.Status != jobs.StatusSucceeded || instAState(t, w.db) != "running" || len(drained) != 2 {
 		t.Errorf("rollback = %s %q, drained %v", job.Status, deref(job.Error), drained)
 	}
 	if n := countRows(t, w.db, `SELECT COUNT(*) FROM job_runs WHERE kind = 'mod_uninstall'`); n != 0 {

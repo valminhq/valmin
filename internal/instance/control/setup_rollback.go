@@ -185,7 +185,7 @@ func (r *SetupRollback) run(id string, ran bool, p *RollbackPayload, requestedBy
 			return r.restoreFailure(ctx, id, err)
 		}
 		space.Release()
-		r.Setups.reached("restored")
+		r.Setups.reached(RollbackRestored)
 		switch {
 		case !p.Start:
 			message += "; the server is stopped"

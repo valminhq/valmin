@@ -19,9 +19,24 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// restoreCommitted is the checkpoint of a restore, and of the rollback it is a step of, once the version is
-// recorded. From there on the restore is only ever finished.
-const restoreCommitted = "committed"
+// The steps a restore tells SetupJobs.Reached of, and last the one of a rollback that has done its restore.
+const (
+	RestoreUnpacked       = "unpacked"
+	RestoreGameCopied     = "game copied"
+	RestoreArchivePlanned = "archive planned"
+	RestoreWorldArchived  = "world archived"
+	RestoreVersionSaved   = "current version saved"
+	RestoreWorldUnpacked  = "world unpacked"
+	RestoreFilesCopied    = "files copied"
+	RestoreJournalWritten = "journal written"
+	RestoreFilesReplaced  = "files replaced"
+	RestoreFilesFlushed   = "files flushed"
+	// RestoreCommitted is also the checkpoint of a restore, and of the rollback it is a step of, once the version is
+	// recorded. From there on the restore is only ever finished.
+	RestoreCommitted    = "committed"
+	RestoreFilesInPlace = "files in place"
+	RollbackRestored    = "restored"
+)
 
 // StageRestore unpacks the version of sub in its server's rollback folder, with a copy of its game when sub
 // restores that, and proves its world backup. It changes nothing the server uses, so the server may run. It
@@ -89,7 +104,7 @@ func (s *SetupJobs) stageRestore(
 	if err != nil {
 		return fmt.Errorf("measure the unpacked version: %w", err)
 	}
-	s.reached("unpacked")
+	s.reached(RestoreUnpacked)
 	if sub.Game == "" {
 		return space.Resize(left + unpacked)
 	}
@@ -102,7 +117,7 @@ func (s *SetupJobs) stageRestore(
 	}
 	// The version is on the new game now, which still lacks the server's own files.
 	space.Keep(left + own)
-	s.reached("game copied")
+	s.reached(RestoreGameCopied)
 	return nil
 }
 
@@ -187,7 +202,7 @@ func (s *SetupJobs) RunRestore(sub *SetupRestoreSubmission, payload *SetupJobPay
 				return run.undone(ctx, err)
 			}
 		}
-		s.reached(restoreCommitted)
+		s.reached(RestoreCommitted)
 		return run.complete(ctx)
 	}
 }
@@ -221,7 +236,7 @@ func (r *setupRestore) protect(ctx context.Context) error {
 		if err := r.files.stageWorld(r.sub.World); err != nil {
 			return err
 		}
-		s.reached("world unpacked")
+		s.reached(RestoreWorldUnpacked)
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("restore interrupted: %w", err)
@@ -252,7 +267,7 @@ func (r *setupRestore) saveCurrent(ctx context.Context) error {
 		r.final = true
 	}
 	r.saved = saved.finish
-	s.reached("current version saved")
+	s.reached(RestoreVersionSaved)
 	return nil
 }
 
@@ -263,7 +278,7 @@ func (r *setupRestore) backUpWorld(ctx context.Context) (*store.Backup, error) {
 	if err := r.jh.CheckpointDurably(ctx, "backing_up"); err != nil {
 		return nil, err
 	}
-	s.reached("archive planned")
+	s.reached(RestoreArchivePlanned)
 	r.jh.Progress(ctx, 45, "backing up the world")
 	trigger := store.TriggerPreRestore
 	if r.plan.ModsChanged || r.sub.Game != "" {
@@ -273,7 +288,7 @@ func (r *setupRestore) backUpWorld(ctx context.Context) (*store.Backup, error) {
 	if err != nil {
 		return nil, fmt.Errorf("back up the current world: %w", err)
 	}
-	s.reached("world archived")
+	s.reached(RestoreWorldArchived)
 	if world == nil {
 		return nil, nil
 	}
@@ -319,7 +334,7 @@ func (r *setupRestore) replaceFiles(ctx context.Context) error {
 	if err := r.flush(); err != nil {
 		return err
 	}
-	r.s.reached("files copied")
+	r.s.reached(RestoreFilesCopied)
 	// Without a journal nothing is undone, so a server found running keeps its files.
 	if err := AssertStopped(ctx, r.s.Runtime, inst); err != nil {
 		return err
@@ -328,7 +343,7 @@ func (r *setupRestore) replaceFiles(ctx context.Context) error {
 	if err := WriteSetupJournal(dir, plan.Journal); err != nil {
 		return err
 	}
-	r.s.reached("journal written")
+	r.s.reached(RestoreJournalWritten)
 	if r.sub.Game == "" {
 		r.jh.Progress(ctx, 80, "replacing mods and config files")
 		apply := r.s.Apply
@@ -338,7 +353,7 @@ func (r *setupRestore) replaceFiles(ctx context.Context) error {
 		if err := apply(inst, dir, plan.CurrentPaths, plan.TargetPaths); err != nil {
 			return err
 		}
-		r.s.reached("files replaced")
+		r.s.reached(RestoreFilesReplaced)
 	}
 	if err := r.files.completeWorld(); err != nil {
 		return err
@@ -346,7 +361,7 @@ func (r *setupRestore) replaceFiles(ctx context.Context) error {
 	if err := r.flush(); err != nil {
 		return err
 	}
-	r.s.reached("files flushed")
+	r.s.reached(RestoreFilesFlushed)
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("restore interrupted: %w", err)
 	}
@@ -409,7 +424,7 @@ func (r *setupRestore) commit(ctx context.Context) error {
 		r.saved,
 		func(ctx context.Context, tx *sql.Tx) error {
 			for _, job := range []string{r.jh.ID(), r.sub.Rollback} {
-				if err := store.TxUpdateJobCheckpoint(ctx, tx, job, restoreCommitted); err != nil {
+				if err := store.TxUpdateJobCheckpoint(ctx, tx, job, RestoreCommitted); err != nil {
 					return err
 				}
 			}
@@ -489,7 +504,7 @@ func (r *setupRestore) complete(ctx context.Context) jobs.Outcome {
 	if err != nil {
 		return r.parked("The version is restored, but its files are not all in place.", err)
 	}
-	r.s.reached("files in place")
+	r.s.reached(RestoreFilesInPlace)
 	message := restoredMessage(r.sub)
 	if r.final {
 		message += "; it cannot be undone, because the version before it could not be saved"
@@ -506,18 +521,18 @@ func (r *setupRestore) complete(ctx context.Context) jobs.Outcome {
 // restoredMessage says what sub put back.
 func restoredMessage(sub *SetupRestoreSubmission) string {
 	var parts []string
-	add := func(part string, restored bool) {
+	add := func(part NoticePart, restored bool) {
 		if restored {
-			parts = append(parts, part)
+			parts = append(parts, string(part))
 		}
 	}
 	whole := !sub.Keep.Mods && !sub.Keep.Configs
 	add("version", whole)
-	add("mods", !whole && !sub.Keep.Mods)
-	add("configs", !whole && !sub.Keep.Configs)
-	add("settings", !whole && !sub.Keep.Settings)
-	add("game", sub.Game != "")
-	add("world", sub.World != nil)
+	add(PartMods, !whole && !sub.Keep.Mods)
+	add(PartConfigs, !whole && !sub.Keep.Configs)
+	add(PartSettings, !whole && !sub.Keep.Settings)
+	add(PartGame, sub.Game != "")
+	add(PartWorld, sub.World != nil)
 	switch n := len(parts); n {
 	case 0:
 		return "nothing had to be restored"

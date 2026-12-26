@@ -291,7 +291,7 @@ func (s *Supervisor) closeInterrupted(ctx context.Context, j *store.Job, message
 	status, code, progress := jobs.StatusFailed, errcode.Interrupted.String(), j.Progress
 	codePtr, messagePtr := &code, &message
 	rollback := j.Kind == jobs.KindSetupRestore.String() || j.Kind == jobs.KindSetupRollback.String()
-	committed := deref(j.Checkpoint) == restoreCommitted
+	committed := deref(j.Checkpoint) == RestoreCommitted
 	switch {
 	case !rollback || !settledWhole(j):
 		if message == "" {

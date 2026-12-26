@@ -41,7 +41,7 @@ func TestARollbackDoesNotStopAServerStartedMeanwhile(t *testing.T) {
 	saved := setupTestSave(t, rt, db, admin, "known good")
 	writeServerFile(t, dataDir, "BepInEx/plugins/Ns-One.dll", "changed")
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step == "unpacked" {
+		if step == control.RestoreUnpacked {
 			runByHand(t, rt, db, true)
 			seed(t, db, `UPDATE instances SET state = 'running' WHERE id = 'inst-a'`)
 		}
@@ -65,8 +65,8 @@ func TestARollbackDoesNotStopAServerStartedMeanwhile(t *testing.T) {
 func TestARollbackKeepsItsHandsOffARunningServer(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ step, running, settled string }{
-		{"files flushed", "one", "changed"},
-		{"committed", "one", "one"},
+		{control.RestoreFilesFlushed, "one", "changed"},
+		{control.RestoreCommitted, "one", "one"},
 	} {
 		t.Run(tt.step, func(t *testing.T) {
 			t.Parallel()
@@ -127,7 +127,7 @@ func TestARollbackReplacesNothingUnderAServerStartedByHand(t *testing.T) {
 	var did []string
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
 		did = append(did, step)
-		if step == "files copied" {
+		if step == control.RestoreFilesCopied {
 			runByHand(t, rt, db, true)
 		}
 	}
@@ -135,7 +135,7 @@ func TestARollbackReplacesNothingUnderAServerStartedByHand(t *testing.T) {
 	if job.Status != "failed" || !strings.HasPrefix(deref(job.Error), "Nothing was changed. Reason: ") {
 		t.Errorf("rollback = %s %q, want failed without calling the server stopped", job.Status, deref(job.Error))
 	}
-	if slices.Contains(did, "journal written") {
+	if slices.Contains(did, control.RestoreJournalWritten) {
 		t.Errorf("steps = %v, want none after the server was found running", did)
 	}
 	setupTestFile(t, serverPath(dataDir, "BepInEx/plugins/Ns-One.dll"), "changed")
@@ -156,7 +156,7 @@ func TestACheckLeavesARunningRollbackAlone(t *testing.T) {
 	var code int
 	var said string
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step == "unpacked" {
+		if step == control.RestoreUnpacked {
 			seed(t, db, `UPDATE instances SET state = 'error' WHERE id = 'inst-a'`)
 			rec := checkServer(t, rt, admin)
 			code, said = rec.Code, rec.Body.String()
@@ -181,7 +181,7 @@ func TestARollbackWaitsForARestoreItCannotRead(t *testing.T) {
 	seed(t, db, `CREATE TRIGGER unreadable AFTER INSERT ON job_runs WHEN NEW.kind = 'setup_restore'
 		BEGIN UPDATE job_runs SET progress = 'x' WHERE id = NEW.id; END`)
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step != "archive planned" {
+		if step != control.RestoreArchivePlanned {
 			return
 		}
 		for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -303,7 +303,8 @@ func TestARollbackFlushesTheCopiesBeforeTheirJournal(t *testing.T) {
 	}
 	last := -1
 	for _, step := range []string{
-		"flush of the copies", "journal written", "files replaced", "flush of the version", "committed",
+		"flush of the copies", control.RestoreJournalWritten, control.RestoreFilesReplaced, "flush of the version",
+		control.RestoreCommitted,
 	} {
 		at := slices.Index(did, step)
 		if at <= last {
@@ -382,13 +383,13 @@ func TestARollbackGivesItsSpaceBackBeforeTheStart(t *testing.T) {
 	var err error
 	setups.Reached = func(step string) {
 		switch step {
-		case "unpacked":
+		case control.RestoreUnpacked:
 			var full *instance.NotEnoughSpaceError
 			errors.As(setups.Space.Disk.Check(dataDir, 1<<30), &full)
 			if full == nil || full.ReservedBytes < 3*installed {
 				t.Errorf("reserved once unpacked = %+v, want the copies of the installed files", full)
 			}
-		case "restored":
+		case control.RollbackRestored:
 			err = setups.Space.Disk.Check(dataDir, 1<<30)
 		}
 	}

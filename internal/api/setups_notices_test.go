@@ -10,6 +10,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/setupblob"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -209,7 +210,7 @@ func TestAPreviewWithTheGameNeedsTheRightToUpdateIt(t *testing.T) {
 func TestARollbackNamesItsProblemsBeforeTheWorld(t *testing.T) {
 	t.Parallel()
 	w := newGameRollback(t, "stopped")
-	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != "succeeded" {
+	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != jobs.StatusSucceeded {
 		t.Fatalf("backup = %+v", job)
 	}
 	backup := newestBackupID(t, w.db)
@@ -240,7 +241,7 @@ func TestARollbackThatCannotBeUndoneSaysSo(t *testing.T) {
 		t.Errorf("a whole server cannot be saved: %v", p.Notices)
 	}
 	job := rollbackJob(t, rt, admin, saved.ID, map[string]any{})
-	if msg := deref(job.Message); job.Status != "succeeded" || strings.Contains(msg, "undone") {
+	if msg := deref(job.Message); job.Status != jobs.StatusSucceeded || strings.Contains(msg, "undone") {
 		t.Errorf("rollback = %s %q, want nothing said about undoing it", job.Status, msg)
 	}
 
@@ -253,7 +254,7 @@ func TestARollbackThatCannotBeUndoneSaysSo(t *testing.T) {
 		t.Errorf("ready %t, notice %q, want %q", p.Ready, got, want)
 	}
 	job = rollbackJob(t, rt, admin, saved.ID, map[string]any{})
-	if msg := deref(job.Message); job.Status != "succeeded" || !strings.Contains(msg, "it cannot be undone") {
+	if msg := deref(job.Message); job.Status != jobs.StatusSucceeded || !strings.Contains(msg, "it cannot be undone") {
 		t.Errorf("rollback = %s %q, want it to say that it cannot be undone", job.Status, msg)
 	}
 	setupTestFile(t, serverPath(dataDir, "BepInEx/plugins/Ns-One.dll"), "one")
@@ -264,7 +265,7 @@ func TestARollbackThatCannotBeUndoneSaysSo(t *testing.T) {
 func TestThePreviewTakesTheRollbacksChoices(t *testing.T) {
 	t.Parallel()
 	w := newGameRollback(t, "stopped")
-	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != "succeeded" {
+	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != jobs.StatusSucceeded {
 		t.Fatalf("backup = %+v", job)
 	}
 	backup := newestBackupID(t, w.db)

@@ -250,7 +250,8 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 		if _, err := db.Writer.ExecContext(t.Context(), `VACUUM INTO ?`, at.db); err != nil {
 			t.Error(err)
 		}
-		at.committed = step == "committed" || step == "files in place" || step == "restored"
+		at.committed = step == control.RestoreCommitted || step == control.RestoreFilesInPlace ||
+			step == control.RollbackRestored
 		run.images = append(run.images, at)
 	}
 	setups := rt.instances.ctl.SetupJobs
@@ -470,7 +471,7 @@ func TestAPanelKilledAtAnyStepOfARollbackLeavesOneVersion(t *testing.T) {
 				t.Run("killed at "+image.step, func(t *testing.T) {
 					run.check(t, run.restart(t, &image, nil), image.committed)
 				})
-				if image.step == "archive planned" || image.step == "committed" {
+				if image.step == control.RestoreArchivePlanned || image.step == control.RestoreCommitted {
 					flushed = image.db
 				}
 				t.Run("power cut at "+image.step, func(t *testing.T) {
@@ -496,7 +497,7 @@ func TestAPanelKilledAtAnyStepOfARollbackLeavesOneVersion(t *testing.T) {
 func TestAPanelKilledWhileItSwapsTheGameSettlesItAgain(t *testing.T) {
 	t.Parallel()
 	run := rollBackRecordingEachStep(t, crashCase{mods: true, world: true, game: true})
-	i := slices.IndexFunc(run.images, func(image diskImage) bool { return image.step == "committed" })
+	i := slices.IndexFunc(run.images, func(image diskImage) bool { return image.step == control.RestoreCommitted })
 	if i < 0 {
 		t.Fatal("no committed step")
 	}
@@ -569,18 +570,20 @@ func TestAPanelKilledWhileItSettlesARollbackSettlesItAgain(t *testing.T) {
 		image  *diskImage
 		change func(dataDir string)
 	}{
-		{"old world set aside", at("committed"), func(d string) { move(live(d), live(d)+backup.SupersededSuffix) }},
-		{"new world in place", at("committed"), func(d string) {
+		{"old world set aside", at(control.RestoreCommitted), func(d string) {
+			move(live(d), live(d)+backup.SupersededSuffix)
+		}},
+		{"new world in place", at(control.RestoreCommitted), func(d string) {
 			move(live(d), live(d)+backup.SupersededSuffix)
 			move(live(d)+backup.StagedSuffix, live(d))
 		}},
-		{"unpacked version removed", at("files replaced"), func(d string) {
+		{"unpacked version removed", at(control.RestoreFilesReplaced), func(d string) {
 			remove(filepath.Join(instance.RollbackDir(d), "target"))
 		}},
-		{"some files put back", at("files replaced"), func(d string) {
+		{"some files put back", at(control.RestoreFilesReplaced), func(d string) {
 			remove(filepath.Join(d, "server", "BepInEx", "plugins", "Ns-One.dll"))
 		}},
-		{"folder half removed after finishing", at("files in place"), func(d string) {
+		{"folder half removed after finishing", at(control.RestoreFilesInPlace), func(d string) {
 			if err := os.MkdirAll(instance.RollbackDir(d)+".trash", 0o755); err != nil {
 				t.Fatal(err)
 			}

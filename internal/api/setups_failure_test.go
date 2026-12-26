@@ -115,8 +115,8 @@ func TestCheckThisServerSettlesARollback(t *testing.T) {
 	for _, tt := range []struct {
 		name, step, locked, say, world string
 	}{
-		{"finishing it", "committed", "worlds", "The version is restored, but", "then"},
-		{"undoing it", "files replaced", ".rollback/backup/0/BepInEx/plugins", "could not be put back", "now"},
+		{"finishing it", control.RestoreCommitted, "worlds", "The version is restored, but", "then"},
+		{"undoing it", control.RestoreFilesReplaced, ".rollback/backup/0/BepInEx/plugins", "could not be put back", "now"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -142,7 +142,7 @@ func TestCheckThisServerSettlesARollback(t *testing.T) {
 					}
 				}
 			}
-			if tt.step != "committed" {
+			if tt.step != control.RestoreCommitted {
 				seed(t, db, `CREATE TRIGGER full BEFORE UPDATE OF unfinished_rollback ON instances
 					BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
 			}
@@ -192,7 +192,7 @@ func TestARollbackGoesOnWhenTheServerStopsByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step != "unpacked" {
+		if step != control.RestoreUnpacked {
 			return
 		}
 		if err := rt.instances.Runtime.Stop(t.Context(), *inst.ContainerID, "SIGINT", 0); err != nil {
@@ -297,7 +297,7 @@ func TestARollbackIsRecordedDurably(t *testing.T) {
 		t.Fatalf("rollback = %+v", job)
 	}
 	const full = 2
-	for _, checkpoint := range []string{"backing_up", "committed"} {
+	for _, checkpoint := range []string{"backing_up", control.RestoreCommitted} {
 		var least int
 		if err := db.Reader.QueryRowContext(t.Context(), `SELECT MIN(synchronous) FROM flushes WHERE checkpoint = ?`,
 			checkpoint).Scan(&least); err != nil || least != full {
@@ -357,7 +357,7 @@ func TestARollbackFolderThatStaysKeepsTheRollbackOpen(t *testing.T) {
 	unlock := func() { _ = os.Chmod(dataDir, 0o755) }
 	t.Cleanup(unlock)
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step == "committed" {
+		if step == control.RestoreCommitted {
 			if err := os.Chmod(dataDir, 0o500); err != nil {
 				t.Error(err)
 			}
@@ -383,7 +383,7 @@ func TestDeletingWaitsForARollback(t *testing.T) {
 	saved := setupTestSave(t, rt, db, admin, "known good")
 	var code int
 	rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step == "unpacked" {
+		if step == control.RestoreUnpacked {
 			code = as(rt, admin, httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a", http.NoBody)).Code
 		}
 	}

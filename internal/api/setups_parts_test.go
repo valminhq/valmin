@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/mods/source"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/setupblob"
@@ -50,7 +51,8 @@ func TestPartsThatStayAreLeftAlone(t *testing.T) {
 		t.Errorf("preview = ready %t (%v) skipping %v, want ready and no skips", p.Ready, p.Problems, p.Skips)
 	}
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"mods": false})
-	if job.Status != "succeeded" || deref(job.Message) != "configs and settings restored; the server is stopped" {
+	if job.Status != jobs.StatusSucceeded ||
+		deref(job.Message) != "configs and settings restored; the server is stopped" {
 		t.Errorf("rollback of the configs = %s %q", job.Status, deref(job.Message))
 	}
 	if got := w.modState(t); got != before {
@@ -72,7 +74,7 @@ func TestPartsThatStayAreLeftAlone(t *testing.T) {
 
 	w = changed(t)
 	job = rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"configs": false})
-	if job.Status != "succeeded" || deref(job.Message) != "mods and settings restored; the server is stopped" {
+	if job.Status != jobs.StatusSucceeded || deref(job.Message) != "mods and settings restored; the server is stopped" {
 		t.Errorf("rollback of the mods = %s %q", job.Status, deref(job.Message))
 	}
 	setupTestFile(t, serverPath(w.dataDir, "BepInEx/config/late.cfg"), "a = 1\n")
@@ -146,7 +148,7 @@ func TestAPartThatStaysNeedsNoFiles(t *testing.T) {
 				t.Errorf("without that part it is not ready: %v", p.Problems)
 			}
 			job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{part: false})
-			if job.Status != "succeeded" {
+			if job.Status != jobs.StatusSucceeded {
 				t.Errorf("rollback without that part = %s %q", job.Status, deref(job.Error))
 			}
 		})
@@ -176,13 +178,13 @@ func TestAWorldRestoredWithoutItsModsIsPlayedWithTheKeptOnes(t *testing.T) {
 	t.Parallel()
 	w := newWaitingRollback(t, "stopped")
 	setupTestMod(t, w.db, w.dataDir, "Ns-Late", source.Thunderstore, "1.0.0", "late", false, true, false, "unknown")
-	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != "succeeded" {
+	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != jobs.StatusSucceeded {
 		t.Fatalf("backup = %+v", job)
 	}
 	backup := newestBackupID(t, w.db)
 	seed(t, w.db, `UPDATE backups SET mods_fingerprint = NULL`)
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"mods": false, "world_backup_id": backup})
-	if job.Status != "succeeded" {
+	if job.Status != jobs.StatusSucceeded {
 		t.Fatalf("rollback = %s %q", job.Status, deref(job.Error))
 	}
 	mods := []control.SetupMod{{FullName: "Ns-Late", Version: "1.0.0", Enabled: true}}
@@ -254,7 +256,7 @@ func TestAnUnreadableWorldStaysWithConsent(t *testing.T) {
 			}
 			tt.body["allow_new_world"] = true
 			job := rollbackJob(t, w.rt, w.admin, w.saved.ID, tt.body)
-			if job.Status != "succeeded" || instAState(t, w.db) != "running" {
+			if job.Status != jobs.StatusSucceeded || instAState(t, w.db) != "running" {
 				t.Errorf("with consent = %s %q, server %s", job.Status, deref(job.Error), instAState(t, w.db))
 			}
 			if keptAtStart != 1 {
@@ -273,7 +275,7 @@ func TestAnUnreadableWorldStaysWithConsent(t *testing.T) {
 func TestConsentIsNotForABackup(t *testing.T) {
 	t.Parallel()
 	w := newGameRollback(t, "stopped")
-	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != "succeeded" {
+	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != jobs.StatusSucceeded {
 		t.Fatalf("backup = %+v", job)
 	}
 	backup := newestBackupID(t, w.db)
@@ -292,7 +294,7 @@ func TestConsentNeedsTheRightToUpdateTheGame(t *testing.T) {
 	t.Parallel()
 	w := newGameRollback(t, "stopped")
 	grantMember(t, w.db, "mods.manage")
-	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != "succeeded" {
+	if job := waitJob(t, w.rt, w.admin, postBackup(t, w.rt, w.admin, "").JobID); job.Status != jobs.StatusSucceeded {
 		t.Fatalf("backup = %+v", job)
 	}
 	rec := rollback(t, w.rt, w.member, w.saved.ID, "", map[string]any{"start": true, "allow_new_world": true})
@@ -357,7 +359,7 @@ func TestALegacyVersionWithAnotherGameKeepsWhatItLacks(t *testing.T) {
 		if part != "" {
 			body[part] = false
 		}
-		if job := rollbackJob(t, w.rt, w.admin, w.saved.ID, body); job.Status != "succeeded" {
+		if job := rollbackJob(t, w.rt, w.admin, w.saved.ID, body); job.Status != jobs.StatusSucceeded {
 			t.Fatalf("keeping %q: rollback = %s %q", part, job.Status, deref(job.Error))
 		}
 		setupTestFile(t, serverPath(w.dataDir, "valheim_server.x86_64"), "game "+savedBuild)
@@ -388,7 +390,7 @@ func TestLinksAmongTheConfigsAreNamedWhenTheyGetLost(t *testing.T) {
 		t.Errorf("the notes are %q, want only the lost link named", got)
 	}
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"game": true, "configs": false})
-	if job.Status != "succeeded" {
+	if job.Status != jobs.StatusSucceeded {
 		t.Fatalf("rollback = %s %q", job.Status, deref(job.Error))
 	}
 	setupTestFile(t, serverPath(w.dataDir, "BepInEx/config/linked.cfg"), "a = 1\n")
@@ -428,7 +430,7 @@ func TestAKeptModThatMissesAFileStaysAsItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"game": true, "mods": false})
-	if job.Status != "succeeded" {
+	if job.Status != jobs.StatusSucceeded {
 		t.Fatalf("rollback = %s %q", job.Status, deref(job.Error))
 	}
 	setupTestFile(t, serverPath(w.dataDir, "BepInEx/plugins/Ns-Late.dll"), "late")

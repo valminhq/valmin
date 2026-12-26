@@ -380,7 +380,7 @@ func TestAGameThatCannotBePutInPlaceChangesNothing(t *testing.T) {
 			t.Helper()
 			elsewhere := t.TempDir()
 			w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
-				if step != "game copied" {
+				if step != control.RestoreGameCopied {
 					return
 				}
 				if err := os.Symlink(elsewhere, instance.ParkedModsDir(w.dataDir)); err != nil {
@@ -412,7 +412,7 @@ func TestAWorldThatChangesWhileTheRestoreWaitsIsCheckedAgain(t *testing.T) {
 	t.Parallel()
 	w := newGameRollback(t, "stopped")
 	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step != "game copied" {
+		if step != control.RestoreGameCopied {
 			return
 		}
 		waits := make(chan struct{})
@@ -484,7 +484,7 @@ func TestTheWorldIsCheckedForTheServerTheRestoreGets(t *testing.T) {
 		move(instance.StateStopped, instance.StateBackingUp)
 	}
 	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step != "game copied" {
+		if step != control.RestoreGameCopied {
 			return
 		}
 		var handed, waited sync.Once
@@ -513,7 +513,7 @@ func TestAGameThatChangesDuringThePreparationStopsTheRollback(t *testing.T) {
 	w := newGameRollback(t, "stopped")
 	runBuild(t, w.db, w.dataDir, savedBuild, "default_old")
 	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step == "unpacked" {
+		if step == control.RestoreUnpacked {
 			runBuild(t, w.db, w.dataDir, laterBuild, "public")
 		}
 	}
@@ -576,7 +576,7 @@ func TestTheUnpackedVersionGivesItsSpaceBack(t *testing.T) {
 	disk := w.rt.instances.ctl.Space.Disk
 	disk.Free = func(string) (uint64, error) { return free, nil }
 	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
-		if step != "game copied" {
+		if step != control.RestoreGameCopied {
 			return
 		}
 		size := func(dir string) int64 {
@@ -708,9 +708,9 @@ func TestARollbackCanBeCancelledWhileItPrepares(t *testing.T) {
 		status    string
 		wantState string
 	}{
-		{"unpacked", http.StatusNoContent, jobs.StatusCancelled, "running"},
-		{"game copied", http.StatusNoContent, jobs.StatusCancelled, "running"},
-		{"archive planned", http.StatusConflict, jobs.StatusSucceeded, "stopped"},
+		{control.RestoreUnpacked, http.StatusNoContent, jobs.StatusCancelled, "running"},
+		{control.RestoreGameCopied, http.StatusNoContent, jobs.StatusCancelled, "running"},
+		{control.RestoreArchivePlanned, http.StatusConflict, jobs.StatusSucceeded, "stopped"},
 	} {
 		t.Run(tt.step, func(t *testing.T) {
 			t.Parallel()
@@ -761,7 +761,7 @@ func TestARunningServerKeepsItsGameFolder(t *testing.T) {
 	t.Parallel()
 	run := rollBackRecordingEachStep(t, crashCase{mods: true, game: true})
 	for i := range run.images {
-		if run.images[i].step != "committed" {
+		if run.images[i].step != control.RestoreCommitted {
 			continue
 		}
 		containers, err := run.fake.List(t.Context(), nil)

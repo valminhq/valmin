@@ -556,9 +556,9 @@ func queriedChoice(q url.Values) control.RollbackChoice {
 		return new(false)
 	}
 	return control.RollbackChoice{
-		Mods: part(rollbackModsField), Configs: part("configs"), AllowNewWorld: on("allow_new_world"),
+		Mods: part(rollbackModsField), Configs: part(rollbackConfigsField), AllowNewWorld: on(rollbackNewWorldField),
 		World: on(rollbackWorldField) || backup != "", WorldBackupID: backup, Game: on(rollbackGameField),
-		Start: on("start"), ModsOnly: on("mods_only"),
+		Start: on(rollbackStartField), ModsOnly: on(rollbackModsOnlyField),
 	}
 }
 

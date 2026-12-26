@@ -26,6 +26,13 @@ const (
 	rollbackWorldField = "world"
 	rollbackGameField  = "game"
 	rollbackModsField  = "mods"
+	// The rollback's other fields, which a preview takes by the same names.
+	rollbackConfigsField  = "configs"
+	rollbackModsOnlyField = "mods_only"
+	rollbackStartField    = "start"
+	rollbackNewWorldField = "allow_new_world"
+	// problemsField is the error detail listing what keeps a restore from running.
+	problemsField = "problems"
 	// worldBackupIDField names the world backup a setup links or a rollback restores.
 	worldBackupIDField = "world_backup_id"
 )
@@ -247,7 +254,7 @@ func (h *Instances) restoreSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if problems := plan.Problems(); len(problems) > 0 {
-		apierr.Write(w, r, apierr.New(errcode.InvalidState).With("problems", problems))
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).With(problemsField, problems))
 		return
 	}
 	job, err := h.ctl.SetupJobs.SubmitRestore(r.Context(), &control.SetupRestoreSubmission{
@@ -453,7 +460,7 @@ func (h *Instances) checkRollback(
 	// A world that does not fit is one problem with a code of its own, which must not hide the others.
 	world := plan.Refusal(control.PartWorld)
 	if problems := plan.Problems(); len(problems) > 1 || (len(problems) == 1 && world == nil) {
-		return nil, "", apierr.New(errcode.InvalidState).With("problems", problems)
+		return nil, "", apierr.New(errcode.InvalidState).With(problemsField, problems)
 	}
 	if match := r.Header.Get("If-Match"); match != "" && !running {
 		if match != plan.Restore.ETag {
