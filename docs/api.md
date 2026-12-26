@@ -489,7 +489,10 @@ refused with `415`, as on the other endpoints that take a body.
 
 `POST /api/v1/jobs/{job_id}/cancel` requests cancellation and returns 204. Cancellation
 is cooperative and can be refused with `409 job_not_cancellable` after a job
-passes its cancellation point.
+passes its cancellation point. `GET /api/v1/jobs/{job_id}` and the job's live messages carry
+`"cancellable": true` while the job still takes a cancel, and leave the field out otherwise, also
+once it was asked to cancel. The field does not say whether the caller may cancel the job. Other
+answers that hold a job never carry it.
 
 `GET /api/v1/instances/{id}/jobs` lists a server's jobs, newest first, with the usual
 `cursor` and `limit` pagination. It needs `instance.view` and nothing more. Add
@@ -2245,7 +2248,7 @@ Available topics:
 | `instance.{id}.console` | Game log lines.                                         |
 | `instance.{id}.stats`   | Resource samples.                                       |
 | `instance.{id}.state`   | Server state changes, `maintenance` and `mods` signals. |
-| `job.{id}`              | Job progress and status.                                |
+| `job.{id}`              | Job progress and status, and the lines of its log.      |
 
 The server checks permission per topic and replies with `subscribed` or `error`.
 
@@ -2256,6 +2259,9 @@ finishes and when its setup operation is abandoned. Read `GET /instances/{id}/jo
 `{"type":"mods","instance":"ID"}` means the mod queue submitted or dropped a change, or one
 finished with nothing queued after it. Read `GET /instances/{id}/mods` and
 `GET /instances/{id}/mods/queue` again.
+
+A `job` message with a `log` line has an empty `status` and says nothing about the job's progress.
+
 To stop listening, send `{"type":"unsubscribe","topics":["job.JOB_ID"]}`.
 
 After subscribing to a job, fetch its HTTP resource so a job that already finished

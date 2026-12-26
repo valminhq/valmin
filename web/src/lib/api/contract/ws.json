@@ -52,7 +52,8 @@
       "status": "x",
       "progress": 1,
       "message": "x",
-      "log": "x"
+      "log": "x",
+      "cancellable": true
     },
     "zero": {
       "type": "",

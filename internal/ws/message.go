@@ -88,8 +88,10 @@ type JobMsg struct {
 	Status   string `json:"status"`
 	Progress int    `json:"progress"`
 	Message  string `json:"message"`
-	// Log is one line of the job's live log tail, empty on a pure progress event.
+	// Log is one line of the job's live log tail, empty on a progress event. A message with one has no status.
 	Log string `json:"log,omitempty"`
+	// Cancellable is true while the job can still be cancelled. A log line leaves it out.
+	Cancellable bool `json:"cancellable,omitempty"`
 }
 
 // subscribedMsg acknowledges one topic and hands over its current sequence number, which

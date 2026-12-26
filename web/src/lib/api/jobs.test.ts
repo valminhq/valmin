@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isTerminal, merge, watchJob } from './jobs';
+import { isTerminal, merge, unfinishedJob, watchJob } from './jobs';
 import type { Job } from './types';
 import type { Socket } from '#lib/socket/client.js';
 import type { ServerMessage } from '#lib/socket/messages.js';
@@ -36,6 +36,16 @@ describe('merge', () => {
 	it('knows which statuses are terminal', () => {
 		expect(['succeeded', 'failed', 'cancelled'].every(isTerminal)).toBe(true);
 		expect(['queued', 'running'].some(isTerminal)).toBe(false);
+	});
+});
+
+describe('unfinishedJob', () => {
+	it('finds a queued or running job of the kinds asked for only', () => {
+		const running = { ...job('running'), job_id: 'job-3' };
+		const jobs = [job('succeeded'), { ...job('running'), kind: 'backup' }, running];
+		expect(unfinishedJob(jobs, ['provision'])).toBe(running);
+		expect(unfinishedJob([job('queued')], ['clone', 'provision'])?.status).toBe('queued');
+		expect(unfinishedJob([job('cancelled'), job('failed')], ['provision'])).toBeUndefined();
 	});
 });
 
@@ -177,6 +187,77 @@ describe('watchJob: subscribe, then fetch', () => {
 		});
 
 		expect(seen.at(-1)?.status).toBe('succeeded');
+		vi.restoreAllMocks();
+	});
+
+	it('takes from a live event whether the job can be cancelled, and nothing from a log line', async () => {
+		const { socket, handlers } = fakeSocket();
+		vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+			new Response(JSON.stringify({ ...job('running', 10), cancellable: true }), {
+				status: 200,
+				headers: { 'Content-Type': 'application/json' }
+			})
+		);
+		const seen: Job[] = [];
+		const stop = watchJob(socket, 'job-1', (j) => seen.push(j));
+		await vi.waitFor(() => expect(seen).toHaveLength(1));
+		expect(seen[0].cancellable).toBe(true);
+
+		const event = { type: 'job' as const, id: 'job-1', kind: 'provision' };
+		handlers.get('job.job-1')?.({ ...event, status: '', progress: 0, message: '', log: 'a line' });
+		expect(seen, 'a log line changes nothing').toHaveLength(1);
+
+		const moved = { ...event, status: 'running', progress: 20, message: 'Stopping' };
+		handlers.get('job.job-1')?.({ ...moved, cancellable: true });
+		expect(seen.at(-1)?.cancellable).toBe(true);
+		handlers.get('job.job-1')?.(moved);
+		expect(seen.at(-1)?.cancellable).toBeFalsy();
+		stop();
+		vi.restoreAllMocks();
+	});
+
+	it('keeps what a live event said over a row asked for before it', async () => {
+		const { socket, handlers } = fakeSocket();
+		let answer!: (response: Response) => void;
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			() => new Promise((resolve) => (answer = resolve))
+		);
+		const seen: Job[] = [];
+		const stop = watchJob(socket, 'job-1', (j) => seen.push(j));
+		handlers.get('job.job-1')?.({
+			type: 'job',
+			id: 'job-1',
+			kind: 'provision',
+			status: 'running',
+			progress: 60,
+			message: 'Stopping'
+		});
+		const row = { ...job('running', 10), cancellable: true, requested_by_name: 'Odin' };
+		answer(Response.json(row));
+		await vi.waitFor(() => expect(seen.at(-1)?.requested_by_name).toBe('Odin'));
+		expect(seen.at(-1)).toMatchObject({ progress: 60, message: 'Stopping' });
+		expect(seen.at(-1)?.cancellable).toBeFalsy();
+		stop();
+		vi.restoreAllMocks();
+	});
+
+	it('keeps why a job failed when an older row answers last', async () => {
+		const { socket, handlers } = fakeSocket();
+		const answers: ((response: Response) => void)[] = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation(
+			() => new Promise((resolve) => answers.push(resolve))
+		);
+		const seen: Job[] = [];
+		const stop = watchJob(socket, 'job-1', (j) => seen.push(j));
+		const event = { type: 'job' as const, id: 'job-1', kind: 'provision', message: 'Copying' };
+		handlers.get('job.job-1')?.({ ...event, status: 'running', progress: 60 });
+		handlers.get('job.job-1')?.({ ...event, status: 'failed', progress: 60 });
+		answers[1](Response.json({ ...job('failed', 60), error: 'Disk full.' }));
+		await vi.waitFor(() => expect(seen.at(-1)?.error).toBe('Disk full.'));
+		answers[0](Response.json(job('running', 10)));
+		await flush();
+		expect(seen.at(-1)).toMatchObject({ status: 'failed', error: 'Disk full.' });
+		stop();
 		vi.restoreAllMocks();
 	});
 

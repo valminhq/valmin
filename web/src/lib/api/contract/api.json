@@ -400,7 +400,8 @@
                   "to_version": "x"
                 }
               ],
-              "snapshot_backup_id": "x"
+              "snapshot_backup_id": "x",
+              "cancellable": true
             }
           ],
           "configs": [
@@ -705,7 +706,8 @@
             "to_version": "x"
           }
         ],
-        "snapshot_backup_id": "x"
+        "snapshot_backup_id": "x",
+        "cancellable": true
       },
       "zero": {
         "job_id": "",
@@ -1060,7 +1062,8 @@
                 "to_version": "x"
               }
             ],
-            "snapshot_backup_id": "x"
+            "snapshot_backup_id": "x",
+            "cancellable": true
           }
         ],
         "configs": [

@@ -77,8 +77,8 @@ func (s *sockets) job(jobID string, send func(ws.Message)) (replay []ws.Message,
 	}
 	cancel = s.engine.Subscribe(jobID, func(ev jobs.Event) {
 		send(ws.Message{Payload: ws.JobMsg{
-			Type: "job", ID: ev.JobID, Kind: kind, Status: ev.Status,
-			Progress: ev.Progress, Message: ev.Message, Log: ev.LogLine,
+			Type: "job", ID: jobID, Kind: kind, Status: ev.Status,
+			Progress: ev.Progress, Message: ev.Message, Log: ev.LogLine, Cancellable: ev.Cancellable,
 		}})
 	})
 	return nil, cancel

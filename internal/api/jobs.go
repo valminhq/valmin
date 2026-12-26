@@ -57,6 +57,8 @@ type jobView struct {
 	// SnapshotBackupID is the backup the job took of the world before changing it. Restoring it
 	// undoes the job's change to the world.
 	SnapshotBackupID *string `json:"snapshot_backup_id,omitempty"`
+	// Cancellable is true while the job can still be cancelled. Only GET /jobs/{id} says it.
+	Cancellable bool `json:"cancellable,omitempty"`
 }
 
 // jobChange is one package a mod job installs, updates, removes, enables or disables. The
@@ -261,6 +263,7 @@ func (j *Jobs) get(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
+	views[0].Cancellable = j.Engine.Cancellable(job)
 	JSON(w, r, http.StatusOK, views[0])
 }
 

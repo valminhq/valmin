@@ -415,13 +415,13 @@ func TestACancelThatComesTooLateIsRefused(t *testing.T) {
 	started, release := make(chan *Handle, 1), make(chan struct{})
 	var h *Handle
 	e.RegisterCancelPolicy(KindProvision, func(checkpoint string) (bool, string) {
-		if checkpoint == "" {
+		if checkpoint == "" && h != nil {
 			if err := h.Checkpoint(t.Context(), "past"); err != nil {
 				t.Error(err)
 			}
 			return true, ""
 		}
-		return false, "the end"
+		return checkpoint == "", "the end"
 	})
 	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:late"},
 		func(_ context.Context, jh *Handle) Outcome {
@@ -472,6 +472,135 @@ func TestCancelBeforePointOfNoReturn(t *testing.T) {
 	}
 	if got.CancelRequestedAt == nil {
 		t.Error("cancel_requested_at not set")
+	}
+}
+
+// TestAJobSaysWhetherItCanBeCancelled asserts the row and the live events of a job agree on whether a cancel is still
+// taken: until its point of no return, again once it is past it, and never after one was asked for or at the end.
+func TestAJobSaysWhetherItCanBeCancelled(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	e.RegisterCancelPolicy(
+		KindProvision,
+		func(checkpoint string) (bool, string) { return checkpoint != "past", "the end" },
+	)
+	var mu sync.Mutex
+	var live []bool
+	last := func() (cancellable bool, events int) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(live) == 0 {
+			return false, 0
+		}
+		return live[len(live)-1], len(live)
+	}
+	var id string
+	check := func(when string, want bool) {
+		t.Helper()
+		row, err := e.Get(t.Context(), id)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if got := e.Cancellable(row); got != want {
+			t.Errorf("%s: the row says %t, want %t", when, got, want)
+		}
+		if got, _ := last(); got != want {
+			t.Errorf("%s: the last event says %t, want %t", when, got, want)
+		}
+	}
+	started, checked := make(chan struct{}), make(chan struct{})
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:tells"},
+		func(ctx context.Context, h *Handle) Outcome {
+			<-started
+			h.Progress(ctx, 10, "preparing")
+			check("at first", true)
+			for _, step := range []struct {
+				checkpoint string
+				write      func(context.Context, string) error
+				want       bool
+			}{{"past", h.Checkpoint, false}, {"", h.Checkpoint, true}, {"past", h.CheckpointDurably, false}, {"", h.Checkpoint, true}} {
+				if err := step.write(ctx, step.checkpoint); err != nil {
+					t.Error(err)
+				}
+				check("at checkpoint "+step.checkpoint, step.want)
+			}
+			_, before := last()
+			if err := h.Checkpoint(ctx, "before"); err != nil {
+				t.Error(err)
+			}
+			if _, now := last(); now != before {
+				t.Error("a checkpoint that changes nothing for a cancel sent an event")
+			}
+			if err := e.Cancel(ctx, h.ID()); err != nil {
+				t.Error(err)
+			}
+			check("once cancelled", false)
+			h.Progress(ctx, 20, "stopping")
+			check("while it stops", false)
+			if err := h.Checkpoint(ctx, "after"); err != nil {
+				t.Error(err)
+			}
+			check("at a later checkpoint", false)
+			close(checked)
+			return Outcome{Status: StatusCancelled}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = j.ID
+	t.Cleanup(e.Subscribe(id, func(ev Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		if ev.LogLine == "" {
+			live = append(live, ev.Cancellable)
+		}
+	}))
+	close(started)
+	<-checked
+	waitForTerminal(t, db, id)
+	check("at the end", false)
+}
+
+// TestTheEndOfAJobTakesNoCancel asserts the event that ends a job says no, for a job that took a cancel until then.
+func TestTheEndOfAJobTakesNoCancel(t *testing.T) {
+	e := New(testDB(t), "panel:boot-a", testConfig())
+	e.RegisterCancelPolicy(KindProvision, func(string) (bool, string) { return true, "" })
+	release, events := make(chan struct{}), make(chan Event, 10)
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:ends"},
+		func(ctx context.Context, h *Handle) Outcome {
+			<-release
+			h.Progress(ctx, 50, "working")
+			return Outcome{Status: StatusSucceeded}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.Subscribe(j.ID, func(ev Event) { events <- ev }))
+	close(release)
+	for _, want := range []Event{
+		{Status: StatusRunning, Progress: 50, Message: "working", Cancellable: true},
+		{Status: StatusSucceeded, Progress: 50},
+	} {
+		select {
+		case got := <-events:
+			if got != want {
+				t.Errorf("event = %+v, want %+v", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no event %+v", want)
+		}
+	}
+}
+
+// TestOnlyAKindWithAPolicyCanBeCancelled asserts the row of a running job without one says no, and a queued job of
+// any kind says yes, as Cancel does.
+func TestOnlyAKindWithAPolicyCanBeCancelled(t *testing.T) {
+	e := New(testDB(t), "panel:boot-a", testConfig())
+	for status, want := range map[string]bool{StatusQueued: true, StatusRunning: false, StatusFailed: false} {
+		if got := e.Cancellable(&store.Job{Kind: KindStart.String(), Status: status}); got != want {
+			t.Errorf("a %s job without a policy: %t, want %t", status, got, want)
+		}
 	}
 }
 

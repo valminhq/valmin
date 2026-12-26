@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { worldTooNew } from '#lib/blocked.js';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import type { SavedSetup, SetupDetail, SetupGame, SetupPreview } from '#lib/api/setups.js';
+import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { backup, envelope, instance, job, permissions, launch } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
@@ -1058,5 +1059,143 @@ describe('Saved setups', () => {
 		await screen.findByText('The server changed since this preview.');
 		expect(screen.queryByTestId('rollback-preview')).toBeNull();
 		expect(daemon.requests('POST', '/instances/inst-a/setups/setup-1/rollback')).toHaveLength(1);
+	});
+
+	/** Serves a rollback of the server that runs, whose row is what the returned function was last given. */
+	function rollingBack() {
+		let row = job({ kind: 'setup_rollback', message: 'copying the game', cancellable: true });
+		daemon.on('GET', '/instances/inst-a/jobs', () =>
+			Response.json({ items: [job({ job_id: 'job-2', kind: 'stop' }), row], next_cursor: null })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(row));
+		return (next: typeof row) => (row = next);
+	}
+
+	it('finds a running rollback again after a reload, and lets it be cancelled', async () => {
+		session.permissions = permissions('inst-a', [actions.modsManage]);
+		serve();
+		const becomes = rollingBack();
+		daemon.on('POST', '/jobs/job-1/cancel', () => new Response(null, { status: 204 }));
+		await open();
+		const found = await screen.findByTestId('found-rollback');
+		expect(found.textContent).toContain('Rolling back this server');
+		await within(found).findByText(/copying the game/i);
+
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await screen.findByTestId('rollback-preview');
+		const again = screen.getByRole('button', { name: 'Roll back to this version' });
+		expect(again.hasAttribute('disabled')).toBe(true);
+
+		await fireEvent.click(within(found).getByRole('button', { name: 'Cancel' }));
+		await vi.waitFor(() => expect(daemon.requests('POST', '/jobs/job-1/cancel')).toHaveLength(1));
+		const ended = { kind: 'setup_rollback', status: 'cancelled' as const };
+		becomes(job({ ...ended, message: 'cancelled; nothing was changed' }));
+		socket.push({ type: 'job', id: 'job-1', ...ended, progress: 100, message: '' });
+		await within(found).findByText(/nothing was changed/i);
+		expect(found.textContent).toContain('Last rollback');
+		await vi.waitFor(() => expect(again.hasAttribute('disabled')).toBe(false));
+	});
+
+	it('keeps the chosen world backup after a cancel, and forgets it after a rollback', async () => {
+		session.permissions = permissions('inst-a', [actions.modsManage, actions.backupsRestore]);
+		serve();
+		let next = '';
+		let row = job();
+		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => {
+			row = job({ job_id: next, kind: 'setup_rollback' });
+			return Response.json(row);
+		});
+		await open();
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await screen.findByTestId('rollback-preview');
+		await fireEvent.click(screen.getByRole('radio', { name: /Restore the backup from/ }));
+
+		for (const [id, status, kept] of [
+			['job-1', 'cancelled', true],
+			['job-2', 'succeeded', false]
+		] as const) {
+			next = id;
+			daemon.on('GET', `/jobs/${id}`, () => Response.json(row));
+			const button = await screen.findByRole('button', { name: 'Roll back to this version' });
+			await vi.waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+			await fireEvent.click(button);
+			const dialog = within(screen.getByRole('dialog'));
+			await fireEvent.input(dialog.getByRole('textbox'), { target: { value: 'Live' } });
+			await fireEvent.click(dialog.getByRole('button', { name: 'Roll back' }));
+			await screen.findByRole('progressbar');
+			row = job({ job_id: id, kind: 'setup_rollback', status });
+			const ended = { kind: 'setup_rollback', status, progress: 100, message: '' };
+			socket.push({ type: 'job', id, ...ended });
+			await vi.waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+			await screen.findByTestId('rollback-preview');
+			const chosen = screen.getByRole<HTMLInputElement>('radio', {
+				name: /Restore the backup from/
+			});
+			expect(chosen.checked, `after a ${status} rollback`).toBe(kept);
+		}
+	});
+
+	it('shows a running rollback without Cancel to someone who may not roll back', async () => {
+		serve();
+		rollingBack();
+		await open();
+		const found = await screen.findByTestId('found-rollback');
+		await within(found).findByText(/copying the game/i);
+		expect(within(found).queryByRole('button', { name: 'Cancel' })).toBeNull();
+	});
+
+	it('shows a rollback it started itself only in the version it goes back to', async () => {
+		session.permissions = permissions('inst-a', [actions.modsManage]);
+		serve();
+		const rollback = (id: string, status: Job['status']) =>
+			job({ job_id: id, kind: 'setup_rollback', status, cancellable: status === 'running' });
+		let rows = [rollback('job-1', 'running')];
+		daemon.on('GET', '/instances/inst-a/jobs', () =>
+			Response.json({ items: rows, next_cursor: null })
+		);
+		for (const id of ['job-1', 'job-3']) {
+			daemon.on('GET', `/jobs/${id}`, () => Response.json(rows.find((row) => row.job_id === id)));
+		}
+		daemon.on('POST', '/instances/inst-a/setups/setup-1/rollback', () => {
+			rows = [rollback('job-3', 'running'), ...rows];
+			return Response.json(rows[0]);
+		});
+		const ends = (id: string) => {
+			rows = rows.map((row) => (row.job_id === id ? rollback(id, 'succeeded') : row));
+			const ended = { kind: 'setup_rollback', status: 'succeeded', progress: 100, message: '' };
+			socket.push({ type: 'job', id, ...ended });
+		};
+		/** Changes the server's state, after which the page reads everything again. */
+		const readsAgain = async () => {
+			const reads = () => daemon.requests('GET', '/instances/inst-a/jobs').length;
+			const before = reads();
+			for (const state of ['stopping', 'stopped'] as const) {
+				const flags = { restart_required: false, pending_restart: false };
+				socket.push({ type: 'state', instance: 'inst-a', state, ...flags });
+			}
+			await vi.waitFor(() => expect(reads()).toBeGreaterThan(before));
+			await flush();
+		};
+
+		await open();
+		await screen.findByTestId('found-rollback');
+		ends('job-1');
+		await screen.findByText('Last rollback');
+
+		await fireEvent.click(screen.getByRole('button', { name: /^Roll back or compare: / }));
+		await screen.findByTestId('rollback-preview');
+		const again = screen.getByRole('button', { name: 'Roll back to this version' });
+		await fireEvent.click(again);
+		await fireEvent.click(
+			within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' })
+		);
+		await within(screen.getByTestId('setup-rollback')).findByRole('button', { name: 'Cancel' });
+		await readsAgain();
+		expect(screen.queryByTestId('found-rollback')).toBeNull();
+		expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+
+		ends('job-3');
+		await vi.waitFor(() => expect(again.hasAttribute('disabled')).toBe(false));
+		expect(screen.queryByTestId('found-rollback')).toBeNull();
 	});
 });

@@ -12,6 +12,11 @@ export function isTerminal(status: string): boolean {
 	return TERMINAL.has(status);
 }
 
+/** The first of jobs that is of one of kinds and has not ended. */
+export function unfinishedJob(jobs: readonly Job[], kinds: readonly string[]): Job | undefined {
+	return jobs.find((job) => kinds.includes(job.kind) && !isTerminal(job.status));
+}
+
 /**
  * Reconciles one live event or fetched row against what is already known.
  *
@@ -50,10 +55,19 @@ function fromMessage(current: Job | null, message: JobMessage): Job {
 		status: message.status as Job['status'],
 		progress: message.progress,
 		message: message.message,
+		cancellable: message.cancellable,
 		scheduled: current?.scheduled ?? false,
 		created_at: current?.created_at ?? ''
 	};
 }
+
+/** What a live event says of a job, which is newer than a row asked for before it. */
+const progressOf = ({ status, progress, message, cancellable }: Job) => ({
+	status,
+	progress,
+	message,
+	cancellable
+});
 
 /**
  * Follows a job to its outcome: subscribe, then fetch (G3, `14 §7.2`).
@@ -70,6 +84,8 @@ function fromMessage(current: Job | null, message: JobMessage): Job {
 export function watchJob(socket: Socket, jobId: string, onUpdate: (job: Job) => void): () => void {
 	let current: Job | null = null;
 	let active = true;
+	/** How many live events were applied. */
+	let events = 0;
 
 	const apply = (incoming: Job) => {
 		if (!active) return;
@@ -80,16 +96,27 @@ export function watchJob(socket: Socket, jobId: string, onUpdate: (job: Job) => 
 	};
 
 	const unsubscribe = socket.subscribe(topics.job(jobId), (message: ServerMessage) => {
-		if (message.type !== 'job') return;
+		// A log line says nothing about where the job is.
+		if (message.type !== 'job' || !message.status) return;
 		const seen = fromMessage(current, message);
 		if (isTerminal(seen.status)) read(seen);
-		else apply(seen);
+		else {
+			events += 1;
+			apply(seen);
+		}
 	});
 
 	/** Applies the job's row, or ended, the event that ended the job, where the row does not say so. */
 	const read = (ended?: Job) => {
+		const before = events;
 		getJob(jobId).then(
-			(row) => apply(ended && !isTerminal(row.status) ? ended : row),
+			(row) => {
+				if (isTerminal(row.status)) apply(row);
+				else if (ended) apply(ended);
+				else if (current && !isTerminal(current.status) && events !== before)
+					apply({ ...row, ...progressOf(current) });
+				else apply(row);
+			},
 			() => {
 				if (ended) apply(ended);
 			}

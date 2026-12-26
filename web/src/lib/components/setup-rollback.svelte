@@ -49,6 +49,8 @@
 	const allowed = $derived(session.allowed(instance.id));
 	/** May roll back launch and backup settings too, not only mods and config files. */
 	const canManage = $derived(allowed.includes(actions.setupsManage));
+	/** May roll back at all, and so cancel a rollback too. */
+	const canRollBack = $derived(allowed.includes(actions.modsManage));
 	const canRestoreWorld = $derived(allowed.includes(actions.backupsRestore));
 	const canStart = $derived(allowed.includes(actions.start));
 	const canStop = $derived(allowed.includes(actions.stop));
@@ -162,7 +164,8 @@
 
 	function finished(job: Job) {
 		rolling = false;
-		worldId = '';
+		// A cancelled rollback changed nothing, so the choices stand.
+		if (job.status !== 'cancelled') worldId = '';
 		void load(instanceId, setupId, modsOnly);
 		onfinish?.(job);
 	}
@@ -338,7 +341,9 @@
 	{#if blocked && !loading}<p class="text-sm text-muted-foreground">{blocked}</p>{/if}
 	<Problem error={actionFailure} />
 	{#if jobId}
-		<div class="rounded-lg border p-4"><JobProgress {jobId} onfinish={finished} /></div>
+		<div class="rounded-lg border p-4">
+			<JobProgress {jobId} onfinish={finished} cancel={canRollBack} />
+		</div>
 	{/if}
 </div>
 

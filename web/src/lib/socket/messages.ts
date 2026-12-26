@@ -74,7 +74,10 @@ export interface JobMessage {
 	status: string;
 	progress: number;
 	message: string;
+	/** One line of the job's log. A message with one has no status, progress or message. */
 	log?: string;
+	/** True while the job can still be cancelled. */
+	cancellable?: boolean;
 }
 
 /** A visible break, not a seamless lie (ADR-039). */

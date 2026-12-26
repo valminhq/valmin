@@ -139,9 +139,11 @@ type Space interface {
 	Release()
 }
 
-// The terminal job statuses written to job_runs.status (12 §3.1). Untyped so they remain
+// The job statuses written to job_runs.status, of which the last three are terminal. Untyped so they remain
 // assignable wherever the status crosses into the store and the wire.
 const (
+	StatusQueued    = "queued"
+	StatusRunning   = "running"
 	StatusSucceeded = "succeeded"
 	StatusFailed    = "failed"
 	StatusCancelled = "cancelled"
@@ -425,7 +427,7 @@ func (e *Engine) run(parent context.Context, jobID string, spec *Spec, run Runne
 	stop := context.AfterFunc(e.ctx, cancel) //nolint:contextcheck // The job also inherits request values from parent.
 	defer stop()
 
-	h := newHandle(e, jobID, append([]string{spec.LockKey}, spec.LockKeys...))
+	h := newHandle(e, jobID, spec.Kind, append([]string{spec.LockKey}, spec.LockKeys...))
 	e.mu.Lock()
 	e.handles[jobID] = h
 	e.mu.Unlock()
@@ -483,7 +485,7 @@ func (e *Engine) run(parent context.Context, jobID string, spec *Spec, run Runne
 		slog.ErrorContext(finishCtx, "finish job", slog.String("job_id", jobID), slog.Any("error", err))
 		return
 	}
-	e.broker.publish(jobID, Event{JobID: jobID, Status: outcome.Status, Progress: progress})
+	e.broker.publish(jobID, Event{Status: outcome.Status, Progress: progress})
 	e.announced(finishCtx, spec.InstanceID)
 	h.finished(finishCtx)
 	if outcome.AfterFinish != nil {

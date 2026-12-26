@@ -237,12 +237,15 @@ func (h *Handle) Sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// wakeCancel tells a running job's waits that it was asked to cancel.
+// wakeCancel tells a running job's waits, and whoever watches it, that it was asked to cancel.
 func (e *Engine) wakeCancel(jobID string) {
 	e.mu.Lock()
 	h := e.handles[jobID]
 	e.mu.Unlock()
 	if h != nil {
-		h.cancelOnce.Do(func() { close(h.cancelWake) })
+		h.cancelOnce.Do(func() {
+			close(h.cancelWake)
+			h.setCancellable(false)
+		})
 	}
 }

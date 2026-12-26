@@ -10,6 +10,7 @@
 		type UpdateStatus,
 		type UpdateTest
 	} from '#lib/api/instances.js';
+	import { unfinishedJob } from '#lib/api/jobs.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics } from '#lib/socket/messages.js';
@@ -117,10 +118,7 @@
 			]);
 			test = report;
 			status = latest;
-			const running = page.items.find(
-				(job) =>
-					testJobs.includes(job.kind) && (job.status === 'queued' || job.status === 'running')
-			);
+			const running = unfinishedJob(page.items, testJobs);
 			if (running && jobId === null) jobId = running.job_id;
 			if (!chosen) {
 				tryGame = offersGame(latest);

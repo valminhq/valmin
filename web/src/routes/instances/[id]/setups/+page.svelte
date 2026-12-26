@@ -31,6 +31,7 @@
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { withLive } from '#lib/state/instances.svelte.js';
 	import { changeSummary } from '#lib/compare.js';
+	import { unfinishedJob } from '#lib/api/jobs.js';
 	import { mods, type InstalledMod } from '#lib/api/mods.js';
 	import type { Job } from '#lib/api/types.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -54,6 +55,7 @@
 	const canManage = $derived(session.allowed(id).includes(actions.setupsManage));
 	/** May see the versions and roll back mods and config files. */
 	const canSee = $derived(canManage || session.allowed(id).includes(actions.modsManage));
+	const canRollBack = $derived(session.allowed(id).includes(actions.modsManage));
 	const canReadConfigs = $derived(session.allowed(id).includes(actions.configRaw));
 	const canBackUp = $derived(session.allowed(id).includes(actions.backupsCreate));
 	/** The world backup choice that takes a backup during the save. */
@@ -99,6 +101,10 @@
 	let linkedWorld = $state('');
 	/** Whether the open version's rollback is running, which holds it open. */
 	let rolling = $state(false);
+	/** A rollback this page found running, which it did not start itself, and whether it still runs. Its result stays
+	 * until another rollback has ended. */
+	let foundJob = $state('');
+	let foundRunning = $state(false);
 	/** The selected version's preview, as its rollback read it. */
 	let preview = $state<SetupPreview | null>(null);
 	/** Whether the open rollback restores launch and backup settings too. */
@@ -148,12 +154,18 @@
 		loading = true;
 		failure = null;
 		try {
-			const [server, saved, installed] = await Promise.all([
+			const [server, saved, installed, recent] = await Promise.all([
 				instances.get(instanceId),
 				setups.list(instanceId),
-				mods.installed(instanceId).catch(() => null)
+				mods.installed(instanceId).catch(() => null),
+				instances.jobs(instanceId).catch(() => null)
 			]);
 			if (!current()) return;
+			const unfinished = recent && unfinishedJob(recent, ['setup_rollback']);
+			if (unfinished && !rolling) {
+				foundJob = unfinished.job_id;
+				foundRunning = true;
+			}
 			instance = server;
 			list = saved.items;
 			currentGame = saved.current_game;
@@ -347,6 +359,12 @@
 		void load(id);
 	}
 
+	/** Ends following the rollback the page found, whose result stays in view. */
+	function foundFinished() {
+		foundRunning = false;
+		void load(id);
+	}
+
 	function when(iso: string): string {
 		return formatInstant(iso);
 	}
@@ -366,6 +384,18 @@
 		{#if loading && !instance}
 			<p class="text-sm text-muted-foreground">Loading…</p>
 		{:else if instance}
+			{#if foundJob && !rolling}
+				<section
+					class="grid gap-2 rounded-lg border p-4"
+					aria-labelledby="found-rollback"
+					data-testid="found-rollback"
+				>
+					<h3 id="found-rollback" class="text-sm font-semibold">
+						{foundRunning ? 'Rolling back this server' : 'Last rollback'}
+					</h3>
+					<JobProgress jobId={foundJob} onfinish={foundFinished} cancel={canRollBack} />
+				</section>
+			{/if}
 			<Card.Root>
 				<Card.Header>
 					<Card.Title>Versions</Card.Title>
@@ -467,12 +497,13 @@
 												{instance}
 												setupId={setup.id}
 												world={setup.id === linkedSetup ? linkedWorld : ''}
-												busy={jobRunning || sending}
+												busy={jobRunning || sending || foundRunning}
 												bind:rolling
 												bind:preview
 												bind:restoreSettings
 												onfinish={() => {
 													linkedWorld = '';
+													foundJob = '';
 													void load(id);
 												}}
 											/>
@@ -511,7 +542,7 @@
 														<Button
 															variant="outline"
 															size="sm"
-															disabled={keeping || jobRunning || sending || rolling}
+															disabled={keeping || jobRunning || sending || rolling || foundRunning}
 															aria-describedby="keep-note-{setup.id}"
 															onclick={() => keep(setup)}
 														>
@@ -525,7 +556,12 @@
 															variant="ghost"
 															size="sm"
 															class="hover:text-destructive focus-visible:text-destructive"
-															disabled={setup.kept || keeping || jobRunning || sending || rolling}
+															disabled={setup.kept ||
+																keeping ||
+																jobRunning ||
+																sending ||
+																rolling ||
+																foundRunning}
 															aria-describedby={setup.kept ? `keep-note-${setup.id}` : undefined}
 															onclick={() => (deleteOpen = true)}>Delete this version</Button
 														>
@@ -642,7 +678,12 @@
 							</div>
 							<div class="grid justify-items-start gap-2">
 								<Button
-									disabled={!canSave || jobRunning || sending || rolling || !name.trim()}
+									disabled={!canSave ||
+										jobRunning ||
+										sending ||
+										rolling ||
+										foundRunning ||
+										!name.trim()}
 									onclick={save}>Save version</Button
 								>
 								{#if !canSave}

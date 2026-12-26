@@ -1605,6 +1605,10 @@ automatic setup to undo the rollback. Everything is checked and unpacked first, 
 stops only when the rollback is ready. A rollback that fails changes nothing and says so first;
 a server it had already stopped stays stopped.
 
+While a rollback prepares, **Cancel** stops it, and nothing has changed then. The button goes away right before the
+server is stopped, because from there the rollback has to finish. A running rollback is shown at the top of **Mod
+history** again after you reload the page, also when someone else started it.
+
 A rollback leaves the game alone; when the version was saved on another game than the server
 runs, a line above the button says so. A note there also says when the server already has
 everything the rollback would restore. Rolling back then only writes the same files again, which
