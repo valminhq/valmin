@@ -74,7 +74,8 @@ async function open(lines: string[]) {
 		})
 	);
 	await vi.waitFor(() => expect(buffer.rows).toHaveLength(lines.length));
-	await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+	// The first rows are drawn before the view follows the log to its last line.
+	await vi.waitFor(() => expect(rows().at(-1)?.textContent).toContain(lines.at(-1)));
 	return buffer;
 }
 
