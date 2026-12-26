@@ -92,6 +92,19 @@ func (b *bootLatch) worldSaved(at time.Time) {
 	}
 }
 
+// worldLoaded is whether the server loaded its saved world this boot, nil while the log has not said. A world
+// logged as missing was not loaded, whatever else the log says.
+func (b *bootLatch) worldLoaded() *bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	missing := b.fired[EventWorldMissing]
+	if !missing && !b.fired[EventWorldLoaded] {
+		return nil
+	}
+	loaded := !missing
+	return &loaded
+}
+
 // setSaveInterval records how often this boot is set to save its world.
 func (b *bootLatch) setSaveInterval(every time.Duration) {
 	b.mu.Lock()

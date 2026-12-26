@@ -236,6 +236,7 @@ describe('summaries of recorded actions', () => {
 			{ world: 'Midgard' },
 			'Alex deleted world Midgard on Viking World'
 		],
+		['new world kept', 'instances.worlds.keep', {}, 'Alex kept the new world on Viking World'],
 		[
 			'resume',
 			'instances.operation.resume',

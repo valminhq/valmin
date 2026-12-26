@@ -38,6 +38,9 @@ type StatsMsg struct {
 	Players  *int      `json:"players"`
 	// LastSavedAt is when the server last finished saving its world since it started.
 	LastSavedAt *time.Time `json:"last_saved_at"`
+	// WorldLoaded is whether the server loaded its saved world since it started, false when it
+	// opened a new one.
+	WorldLoaded *bool `json:"world_loaded"`
 
 	RxBytesPerSecond *float64 `json:"rx_bytes_per_second"`
 	TxBytesPerSecond *float64 `json:"tx_bytes_per_second"`

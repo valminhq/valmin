@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,53 @@ func TestStreamsNameTheServerOfAWorldEvent(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("no report of %v", want)
 		}
+	}
+}
+
+// TestAReaderSaysWhetherTheWorldLoaded asserts a reader knows nothing of the world until this boot logs a line
+// about it, that a missing world wins over a line that says it loaded, and that the next boot starts over.
+func TestAReaderSaysWhetherTheWorldLoaded(t *testing.T) {
+	t.Parallel()
+	const (
+		loaded  = "12/26/2026 18:37:48: ZDOMan.LoadChunks done [22ms]"
+		missing = "  missing /opt/valheim/worlds/worlds_local/World.db"
+		unknown = "unknown"
+	)
+	boot := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	world := func(r *Reader) string {
+		got := r.WorldLoaded()
+		if got == nil {
+			return unknown
+		}
+		return strconv.FormatBool(*got)
+	}
+	for name, tt := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"nothing about the world": {[]string{saveLine, connectionsLine}, unknown},
+		"loaded":                  {[]string{loaded, saveLine}, "true"},
+		"missing":                 {[]string{missing, saveLine}, "false"},
+		"both":                    {[]string{loaded, missing}, "false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := readingBoot(boot)
+			logAt(r, boot.Add(-time.Minute), loaded)
+			if got := world(r); got != unknown {
+				t.Errorf("before this boot said anything: %s, want %s", got, unknown)
+			}
+			for _, line := range tt.lines {
+				logAt(r, boot.Add(time.Minute), line)
+			}
+			if got := world(r); got != tt.want {
+				t.Errorf("WorldLoaded = %s, want %s", got, tt.want)
+			}
+			r.bootAt = boot.Add(time.Hour)
+			r.syncBoot(r.bootAt)
+			if got := world(r); got != unknown {
+				t.Errorf("after the next boot began: %s, want %s", got, unknown)
+			}
+		})
 	}
 }

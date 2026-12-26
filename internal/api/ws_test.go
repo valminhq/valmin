@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -213,6 +214,48 @@ func TestAFinishedSaveReachesTheStatsAndTheAlertScan(t *testing.T) {
 	}
 	if p := rt.instances.alerts.Pulse("inst-a"); !p.Saved.Equal(*want) {
 		t.Errorf("the alert scan reads a last save of %v, want %v", p.Saved, want)
+	}
+}
+
+// TestALoadedWorldReachesTheStats asserts whether a running server loaded its world is in the socket's samples
+// and the one-shot read, null when its log has not said.
+func TestALoadedWorldReachesTheStats(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ log, want string }{
+		"loaded":  {"ZDOMan.LoadChunks done [22ms]\n", "true"},
+		"missing": {"  missing /opt/valheim/worlds/worlds_local/World.db\n", "false"},
+		"unknown": {"", "null"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			id := seedInstance(t, rt, db, fake, "running")
+			send, live := collect()
+			_, cancel := (&sockets{streams: rt.instances.Streams}).stats("inst-a", send)
+			defer cancel()
+			// The save comes last, so a sample that carries it was taken once every line was read.
+			fake.Get(id).Stdout(tt.log + "World save writing finished\n")
+			rt.instances.Streams.Open("inst-a", id)
+
+			deadline := time.After(instance.SampleInterval * 4)
+			var sample ws.StatsMsg
+			for sample.LastSavedAt == nil {
+				select {
+				case m := <-live:
+					sample = m.Payload.(ws.StatsMsg)
+				case <-deadline:
+					t.Fatal("no sample carried the finished save")
+				}
+			}
+			var read statsView
+			decodeInto(t, as(rt, admin,
+				httptest.NewRequest(http.MethodGet, "/api/v1/instances/inst-a/stats", http.NoBody)), &read)
+			for from, got := range map[string]*bool{"socket": sample.WorldLoaded, "one-shot read": read.WorldLoaded} {
+				if raw, err := json.Marshal(got); err != nil || string(raw) != tt.want {
+					t.Errorf("world_loaded of the %s = %s, %v, want %s", from, raw, err, tt.want)
+				}
+			}
+		})
 	}
 }
 

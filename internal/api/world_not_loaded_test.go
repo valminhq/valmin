@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,7 +62,12 @@ func recordingWorld(t *testing.T, files ...string) (w backupWorld) {
 // bootWith starts the server through the API with a boot that logs the captured one, and waits for the job.
 func bootWith(t *testing.T, w *backupWorld, log string) {
 	t.Helper()
-	boot := capturedBoot(t, log)
+	bootLogging(t, w, capturedBoot(t, log))
+}
+
+// bootLogging starts the server through the API with a boot that logs boot, and waits for the job.
+func bootLogging(t *testing.T, w *backupWorld, boot string) {
+	t.Helper()
 	w.fake.OnStart = func(c *runtime.FakeContainer) { c.Stdout(boot) }
 	rec := postTo(t, w, "/start", nil)
 	var stub jobView
@@ -114,6 +120,107 @@ func TestACapturedStartOnANewWorldRaisesTheAlert(t *testing.T) {
 				t.Errorf("item = %+v, want a critical one since the start", item)
 			}
 		})
+	}
+}
+
+// TestALostWorldIsAnnounced asserts the open pages of a server are told once its loss is recorded, which is after
+// the start job has ended, and once someone keeps the new world, and then read what is new.
+func TestALostWorldIsAnnounced(t *testing.T) {
+	t.Parallel()
+	w := recordingWorld(t, "World/_main.406.db2")
+	told := make(chan bool, 64)
+	w.rt.instances.Engine.Announce(func(ctx context.Context, instanceID string) {
+		inst, err := w.db.InstanceByID(ctx, instanceID)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		told <- inst.WorldNotLoadedAt != nil
+	})
+	// await waits until act has the pages told whether the world is lost.
+	await := func(lost bool, act func()) {
+		t.Helper()
+		for len(told) > 0 {
+			<-told
+		}
+		act()
+		for deadline := time.After(15 * time.Second); ; {
+			select {
+			case got := <-told:
+				if got == lost {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("nobody was told that the world is lost: %t", lost)
+			}
+		}
+	}
+	boot := capturedBoot(t, "set-aside.log")
+	before, _, _ := strings.Cut(boot, "  missing ")
+	line := strings.LastIndex(before, "\n") + 1
+	bootLogging(t, &w, boot[:line])
+	await(true, func() { w.fake.Get(w.containerID).Stdout(boot[line:]) })
+	await(false, func() {
+		if rec := postTo(t, &w, "/worlds/keep", nil); rec.Code != http.StatusOK {
+			t.Fatalf("keep = %d (%s)", rec.Code, rec.Body)
+		}
+	})
+}
+
+// TestKeepingTheNewWorldEndsTheReport asserts someone who may replace the world can keep the new one, which ends
+// the report at once and is audited, that doing so again changes nothing, and who is refused.
+func TestKeepingTheNewWorldEndsTheReport(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, member := world(t) // member holds viewer on inst-a and nothing on inst-b
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	for _, id := range []string{"inst-a", "inst-b"} {
+		seed(t, db, `UPDATE instances SET world_saved_at = ?, world_not_loaded_at = ? WHERE id = ?`,
+			store.FormatTime(at.Add(-time.Hour)), store.FormatTime(at), id)
+		openCondition(t, db, worldNotLoaded, id)
+	}
+	keep := func(u *store.User, id string) *httptest.ResponseRecorder {
+		return as(rt, u, httptest.NewRequest(http.MethodPost, "/api/v1/instances/"+id+"/worlds/keep", http.NoBody))
+	}
+	state := func() (open, audited int) {
+		t.Helper()
+		if err := db.Reader.QueryRowContext(t.Context(), `SELECT
+			(SELECT COUNT(*) FROM alert_conditions WHERE kind = ? AND resolved_at IS NULL),
+			(SELECT COUNT(*) FROM audit_log WHERE action = 'instances.worlds.keep' AND user_id = ?)`,
+			worldNotLoaded, admin.ID).Scan(&open, &audited); err != nil {
+			t.Fatal(err)
+		}
+		return open, audited
+	}
+
+	for id, want := range map[string]int{"inst-a": http.StatusForbidden, "inst-b": http.StatusNotFound} {
+		if rec := keep(member, id); rec.Code != want {
+			t.Errorf("a viewer keeps the world of %s = %d, want %d (%s)", id, rec.Code, want, rec.Body)
+		}
+	}
+	if open, audited := state(); open != 2 || audited != 0 {
+		t.Errorf("after the refusals: %d reports, %d audited, want 2, 0", open, audited)
+	}
+	type view struct {
+		WorldNotLoadedAt *time.Time `json:"world_not_loaded_at"`
+	}
+	var before, after view
+	decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodGet, "/api/v1/instances/inst-a", http.NoBody)), &before)
+	if before.WorldNotLoadedAt == nil || !before.WorldNotLoadedAt.Equal(at) {
+		t.Errorf("world_not_loaded_at = %v, want %v", before.WorldNotLoadedAt, at)
+	}
+	for range 2 {
+		rec := keep(admin, "inst-a")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("keep = %d (%s)", rec.Code, rec.Body)
+		}
+		after = view{WorldNotLoadedAt: &at}
+		decodeInto(t, rec, &after)
+		if after.WorldNotLoadedAt != nil {
+			t.Errorf("world_not_loaded_at = %v after keeping the world, want null", after.WorldNotLoadedAt)
+		}
+		if open, audited := state(); open != 1 || audited != 1 {
+			t.Errorf("after keeping the world: %d reports, %d audited, want the other server's and one", open, audited)
+		}
 	}
 }
 

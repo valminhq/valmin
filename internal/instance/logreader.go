@@ -388,6 +388,10 @@ func (r *Reader) LastSaved() *time.Time {
 	return &at
 }
 
+// WorldLoaded is whether the server loaded its saved world this boot: false when it started a new one, nil while
+// the log has shown neither.
+func (r *Reader) WorldLoaded() *bool { return r.latch().worldLoaded() }
+
 // streamOpened records that the reader began following a log stream at at.
 func (r *Reader) streamOpened(at time.Time) { r.latch().streamOpened(at) }
 
@@ -786,7 +790,7 @@ func (l *Streams) Attach(instanceID string) (*Reader, *Sampler) {
 	sampler := l.samplers[instanceID]
 	if sampler == nil {
 		sampler = newSampler()
-		sampler.players, sampler.lastSaved = r.Players, r.LastSaved
+		sampler.players, sampler.lastSaved, sampler.worldLoaded = r.Players, r.LastSaved, r.WorldLoaded
 		l.samplers[instanceID] = sampler
 	}
 	return r, sampler

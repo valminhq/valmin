@@ -596,6 +596,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/worlds`                  | Worlds in the server's save directory.                                |
 | `POST`   | `/instances/{id}/worlds/import`           | Upload a world into a stopped server; returns a job.                  |
 | `POST`   | `/instances/{id}/worlds/import-backup`    | Import a world from another server's backup or a deleted server's archive; returns a job. |
+| `POST`   | `/instances/{id}/worlds/keep`             | Go on with the new world the server opened instead of its saved one; needs `world.import`, audited. |
 | `POST`   | `/instances/{id}/worlds/{name}/restore`   | Load another world already on disk; returns a job.                    |
 | `DELETE` | `/instances/{id}/worlds/{name}`           | Delete a world from a stopped server; returns a job.                  |
 | `GET`    | `/instances/{id}/players/history`         | Player count history; see above.                                      |
@@ -1586,6 +1587,12 @@ a join host, and `steam_join_url` is also `null` for an IPv6 host and while cros
 other server owners report as a session players cannot join. The `join_code` WebSocket message
 carries both, as `code` and `address_missing`, each time either changes.
 
+`world_not_loaded_at` is when the server opened a new world although it had a saved one, or `null`. It is set
+and cleared together with the [`world_not_loaded`](#notifications-and-alert-rules) condition, except on a copy
+made to test updates, which has no such condition. A `state` message on the instance's topic follows each
+change. `POST /instances/{id}/worlds/keep` clears it without touching a file and answers with the instance. It
+works while the server runs, and changes nothing when there is nothing to clear.
+
 `backup_on_restart` makes a consistent backup after the stop of every restart, every auto-stop
 and every stop a schedule fires, including the stop step of a schedule's chain. A stop a person
 asks for, a planned power cut and the stop steps of an update test never back up. The backup is
@@ -2045,7 +2052,8 @@ world had a save before that boot: one the panel found on the disk before a star
 earlier boot logged. `Since` is when the log said so. It covers a container that Docker
 restarted by itself, and never a start with `allow_new_world`, a world deleted through the panel or a copy
 made to test updates. It resolves once a restore, an import, a rollback with a world or a world delete puts
-another world in place, not on the next start or stop, and is `critical` in the inbox. A scan runs as soon as the log says so. See
+another world in place, or someone keeps the new one with `POST /instances/{id}/worlds/keep`, not on the next
+start or stop, and is `critical` in the inbox. A scan runs as soon as the log says so. See
 [what it means](operations.md#notice-a-world-that-was-not-loaded).
 
 `backup_attention` opens when a server's newest archive other than a snapshot, counting an
@@ -2282,7 +2290,8 @@ Available topics:
 The server checks permission per topic and replies with `subscribed` or `error`.
 
 A `state` message is also sent, with the state unchanged, when a job on the server starts or
-finishes and when its setup operation is abandoned. Read `GET /instances/{id}/jobs` and
+finishes, when its setup operation is abandoned, and when its `world_not_loaded_at` is set or
+someone keeps the new world. Read `GET /instances/{id}`, `GET /instances/{id}/jobs` and
 `GET /instances/{id}/operation` again on each one.
 
 `{"type":"mods","instance":"ID"}` means the mod queue submitted or dropped a change, or one
@@ -2323,6 +2332,7 @@ and every 30 seconds otherwise, so the HTTP read can be up to 30 seconds old:
 | `rx_bytes_per_second`, `tx_bytes_per_second` | Network traffic received and sent since the previous sample, over every interface; null on the first sample and after a restart resets the counters. |
 | `players` | Current player count, or null when the panel cannot tell. |
 | `last_saved_at` | When the server last finished saving its world since it started, or null when its log has shown no finished save. |
+| `world_loaded` | `true` once the log shows that the saved world loaded, `false` when the server opened a new one, null while it has shown neither. |
 
 The HTTP read adds `available`, false with every other field null while nothing is
 sampled; the socket message adds `type` `stats` and `instance`.

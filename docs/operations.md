@@ -760,8 +760,8 @@ Docker restarts a crashed server by itself.
 
 The **World not loaded** alert ([notifications](usage.md#get-notified)) opens when the game finds no data for
 a world that was saved before that start. That is when the game opens its world, about a minute after the
-start. The alert is marked as critical on the server's card. Valmin does not stop the server: that is for
-you to decide.
+start. The alert is marked as critical on the server's card, and the server's overview shows it with the ways
+on. Valmin does not stop the server: that is for you to decide.
 
 1. Stop the server, so nobody plays in the new world. Another start can delete what was played in it.
 2. [Restore](#restore-a-backup) the newest backup from before the time the alert names.
@@ -771,6 +771,10 @@ you to decide.
 The alert stays until another world is in place: after a restore, an import, a rollback that brings back a
 world, or once you delete the new one. The next start does not end it, because it loads the new world without
 trouble while the saved one is still missing.
+
+To go on with the world the server has now, press **Keep this world** on the overview. That needs the right to
+replace the world, ends the alert and changes no file. It is also the way to end the alert when the saved world
+is back without a restore, for example once the right game version is installed again.
 
 - A server's first start, a chosen seed, a world deleted in Valmin and
   [**Start anyway**](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read) raise nothing: a new

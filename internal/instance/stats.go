@@ -42,6 +42,9 @@ type Sample struct {
 	// LastSavedAt is when the server last finished saving its world this boot, nil when the log
 	// has shown no finished save.
 	LastSavedAt *time.Time
+	// WorldLoaded is whether the server loaded its saved world this boot: false when it started a new one, nil
+	// while the log has shown neither.
+	WorldLoaded *bool
 }
 
 // Sampler polls one container's resource usage. One goroutine per running container,
@@ -61,10 +64,11 @@ type Sampler struct {
 	// latest is the last published Sample, for the one-shot read of 04 §3.
 	latest *Sample
 	loop   loop
-	// players and lastSaved read what the log reader derived. The sampler owns no parsing of its
-	// own: the daemon matches every line exactly once, in the reader.
-	players   func() *int
-	lastSaved func() *time.Time
+	// players, lastSaved and worldLoaded read what the log reader derived. The sampler owns no
+	// parsing of its own: the daemon matches every line exactly once, in the reader.
+	players     func() *int
+	lastSaved   func() *time.Time
+	worldLoaded func() *bool
 }
 
 func newSampler() *Sampler { return &Sampler{wake: make(chan struct{}, 1)} }
@@ -99,6 +103,9 @@ func (s *Sampler) sample(raw runtime.Stats, now time.Time) Sample {
 	}
 	if s.lastSaved != nil {
 		out.LastSavedAt = s.lastSaved()
+	}
+	if s.worldLoaded != nil {
+		out.WorldLoaded = s.worldLoaded()
 	}
 	if raw.MemLimit > 0 {
 		pct := float64(raw.MemBytes) / float64(raw.MemLimit) * 100

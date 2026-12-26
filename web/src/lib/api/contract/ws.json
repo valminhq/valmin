@@ -133,6 +133,7 @@
       "mem_pct": 1.5,
       "players": 1,
       "last_saved_at": "0001-01-01T00:00:00Z",
+      "world_loaded": true,
       "rx_bytes_per_second": 1.5,
       "tx_bytes_per_second": 1.5
     },
@@ -146,6 +147,7 @@
       "mem_pct": null,
       "players": null,
       "last_saved_at": null,
+      "world_loaded": null,
       "rx_bytes_per_second": null,
       "tx_bytes_per_second": null
     }

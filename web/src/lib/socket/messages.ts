@@ -32,6 +32,8 @@ export interface StatsMessage {
 	players: number | null;
 	/** When the server last finished saving its world since it started, null when no save was seen. */
 	last_saved_at: string | null;
+	/** Whether the server loaded its saved world since it started, null when its log has not said. */
+	world_loaded: boolean | null;
 	/** Network traffic since the previous sample; null until there is one, and after a restart. */
 	rx_bytes_per_second: number | null;
 	tx_bytes_per_second: number | null;

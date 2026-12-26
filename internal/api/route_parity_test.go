@@ -176,6 +176,7 @@ B- POST /api/v1/instances/{id}/webhooks/{wid}/test
 B- GET /api/v1/instances/{id}/worlds
 SL POST /api/v1/instances/{id}/worlds/import
 S- POST /api/v1/instances/{id}/worlds/import-backup
+B- POST /api/v1/instances/{id}/worlds/keep
 B- DELETE /api/v1/instances/{id}/worlds/{name}
 B- POST /api/v1/instances/{id}/worlds/{name}/restore
 B- GET /api/v1/invites

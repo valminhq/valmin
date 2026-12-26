@@ -55,6 +55,7 @@
     "instances.worlds.delete",
     "instances.worlds.import",
     "instances.worlds.import_backup",
+    "instances.worlds.keep",
     "instances.worlds.restore",
     "invites.issue",
     "invites.redeem",

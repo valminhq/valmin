@@ -630,6 +630,7 @@
         "setup_worlds_kept": 1,
         "game_builds_kept": 1,
         "test_of": "x",
+        "world_not_loaded_at": "0001-01-01T00:00:00Z",
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": "x",
@@ -675,6 +676,7 @@
         "setup_versions_kept": 0,
         "setup_worlds_kept": 0,
         "game_builds_kept": 0,
+        "world_not_loaded_at": null,
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": null,
@@ -1158,6 +1160,34 @@
         "started_since": false,
         "changed_after": false,
         "undo": null
+      }
+    },
+    "stats": {
+      "full": {
+        "available": true,
+        "ts": "0001-01-01T00:00:00Z",
+        "cpu_pct": 1.5,
+        "mem_bytes": 1,
+        "mem_limit": 1,
+        "mem_pct": 1.5,
+        "rx_bytes_per_second": 1.5,
+        "tx_bytes_per_second": 1.5,
+        "players": 1,
+        "last_saved_at": "0001-01-01T00:00:00Z",
+        "world_loaded": true
+      },
+      "zero": {
+        "available": false,
+        "ts": null,
+        "cpu_pct": null,
+        "mem_bytes": null,
+        "mem_limit": null,
+        "mem_pct": null,
+        "rx_bytes_per_second": null,
+        "tx_bytes_per_second": null,
+        "players": null,
+        "last_saved_at": null,
+        "world_loaded": null
       }
     },
     "update_test": {

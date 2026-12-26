@@ -112,7 +112,7 @@ type Instance struct {
 	UnfinishedRollback string `json:"-"`
 	// WorldNotLoadedAt is when the server opened a new world although it had a saved one, nil when it did not or
 	// that is dealt with.
-	WorldNotLoadedAt *time.Time `json:"-"`
+	WorldNotLoadedAt *time.Time `json:"world_not_loaded_at"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }

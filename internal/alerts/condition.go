@@ -61,8 +61,8 @@ var (
 	// next finished save, or once the server stops or starts again.
 	KindSaveOverdue = Kind{"save_overdue"}
 	// KindWorldNotLoaded is a server that started a new world although it had a saved one. It clears once
-	// another world takes that one's place, not on the next start, which loads the new world without
-	// trouble. It is not reported for a copy made to test an update.
+	// another world takes that one's place or someone keeps the new one, not on the next start, which loads
+	// the new world without trouble. It is not reported for a copy made to test an update.
 	KindWorldNotLoaded = Kind{store.ConditionWorldNotLoaded}
 )
 

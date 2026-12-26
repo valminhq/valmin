@@ -96,6 +96,7 @@ function live(players: number) {
 		mem_pct: null,
 		players,
 		last_saved_at: null,
+		world_loaded: null,
 		rx_bytes_per_second: null,
 		tx_bytes_per_second: null
 	});

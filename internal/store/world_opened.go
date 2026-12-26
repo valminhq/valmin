@@ -68,10 +68,43 @@ func TxSetWorldReplaced(ctx context.Context, tx *sql.Tx, instanceID string, play
 		`UPDATE instances SET world_saved_at = NULL, world_not_loaded_at = NULL WHERE id = ?`, instanceID); err != nil {
 		return fmt.Errorf("forget the replaced world of instance %s: %w", instanceID, err)
 	}
+	return txResolveWorldNotLoaded(ctx, tx, instanceID)
+}
+
+// KeepNewWorld records that the new world instanceID opened is to stay in place of the one it did not load, which
+// ends the alert, and reports whether there was such a loss. The world counts as saved from now on: the line that
+// told of the loss means nothing when it is read again, while losing this world too is a loss of its own. After
+// ExpectNewWorld yet another new world is still expected, so nothing counts as saved.
+func (db *DB) KeepNewWorld(ctx context.Context, instanceID string, audit *AuditEntry) (kept bool, err error) {
+	err = db.InTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE instances SET world_not_loaded_at = NULL,
+			world_saved_at = CASE WHEN world_saved_at IS NOT NULL THEN ? END
+			WHERE id = ? AND world_not_loaded_at IS NOT NULL`, Now(), instanceID)
+		if err != nil {
+			return fmt.Errorf("keep the new world of instance %s: %w", instanceID, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("keep the new world of instance %s: %w", instanceID, err)
+		}
+		if n == 0 {
+			return nil
+		}
+		kept = true
+		if err := txResolveWorldNotLoaded(ctx, tx, instanceID); err != nil {
+			return err
+		}
+		return TxWriteAuditLog(ctx, tx, audit)
+	})
+	return kept && err == nil, err
+}
+
+// txResolveWorldNotLoaded closes the open alert about a world instanceID did not load.
+func txResolveWorldNotLoaded(ctx context.Context, tx *sql.Tx, instanceID string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE alert_conditions SET resolved_at = ?
 		WHERE instance_id = ? AND kind = ? AND resolved_at IS NULL`,
 		Now(), instanceID, ConditionWorldNotLoaded); err != nil {
-		return fmt.Errorf("resolve the alert of the replaced world of instance %s: %w", instanceID, err)
+		return fmt.Errorf("resolve the alert about the world of instance %s: %w", instanceID, err)
 	}
 	return nil
 }

@@ -181,7 +181,7 @@ func GrantExtraOptions() []GrantExtraOption {
 			BackupsRestore,
 			"Can replace the live world, permanently delete backup archives, and set how many are kept here and off-host.",
 		},
-		{WorldImport, "Can upload and replace the live world."},
+		{WorldImport, "Can upload and replace the live world, and keep a new one the server started by itself."},
 		{InstanceSettings, "Can change the server name, password, discovery, crossplay, and world rules."},
 		{NotificationsManage, "Can add webhooks for this server, which the panel then posts to, and " +
 			"choose what it posts about this server, including to shared webhooks."},

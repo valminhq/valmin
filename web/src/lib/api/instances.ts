@@ -66,6 +66,9 @@ export interface StatsReading {
 	players: number | null;
 	/** When the server last finished saving its world since it started, null when no save was seen. */
 	last_saved_at: string | null;
+	/** Whether the server loaded its saved world since it started: false when it opened a new one, null
+	 * when its log has shown neither. */
+	world_loaded: boolean | null;
 	/** Network traffic since the previous sample; null until there is one, and after a restart. */
 	rx_bytes_per_second: number | null;
 	tx_bytes_per_second: number | null;
@@ -210,6 +213,8 @@ export interface Instance {
 	steam_join_url: string | null;
 	/** The server this one is an update-test copy of. Absent on an ordinary server. */
 	test_of?: string;
+	/** When the server opened a new world although it had a saved one, null once that is dealt with. */
+	world_not_loaded_at: string | null;
 	created_at: string;
 	updated_at: string;
 }
@@ -744,6 +749,8 @@ export const instances = {
 	 * rolling saves, in practice. The daemon snapshots what it replaces before it swaps. */
 	restoreWorldOnDisk: (id: string, name: string, around?: AroundStop) =>
 		api.post<Job>(`/instances/${id}/worlds/${encodeURIComponent(name)}/restore`, around),
+	/** Goes on with the new world a server opened instead of its saved one. Ends the alert, touches no file. */
+	keepWorld: (id: string) => api.post<Instance>(`/instances/${id}/worlds/keep`),
 	/** Delete one world from the server's savedir. The daemon archives the savedir first, so
 	 * deleting the loaded world resets the server and is still undoable. */
 	deleteWorldOnDisk: (id: string, name: string) =>

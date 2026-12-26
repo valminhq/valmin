@@ -18,7 +18,8 @@ import {
 	type Instance,
 	type StartChanges,
 	type UpdateTest,
-	type WorldOnDisk
+	type WorldOnDisk,
+	type StatsReading
 } from '#lib/api/instances.js';
 import { errorCodes } from '#lib/api/errors.js';
 import { LABELS, NOTIFY_OPERATIONS, PANEL_OPERATIONS } from '#lib/audit.js';
@@ -96,6 +97,7 @@ const v = api.views;
 /** Each daemon view and the SPA type it is checked against; a view missing here does not compile. */
 const _views = {
 	instance: [v.instance.full, v.instance.zero, {}] satisfies Checked<Instance, typeof v.instance>,
+	stats: [v.stats.full, v.stats.zero, {}] satisfies Checked<StatsReading, typeof v.stats>,
 	job: [v.job.full, v.job.zero, {}] satisfies Checked<Job, typeof v.job>,
 	job_entry: [v.job_entry.full, v.job_entry.zero, {}] satisfies Checked<
 		JobEntry,

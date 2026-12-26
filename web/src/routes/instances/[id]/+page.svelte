@@ -41,6 +41,7 @@
 	import LastRollback from '#lib/components/last-rollback.svelte';
 	import UpdateNotice from '#lib/components/update-notice.svelte';
 	import UpdateTestCard from '#lib/components/update-test-card.svelte';
+	import WorldNotLoaded from '#lib/components/world-not-loaded.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	const id = $derived(page.params.id ?? '');
@@ -79,6 +80,7 @@
 	const beginLoad = latestCall();
 	const beginHistory = latestCall();
 	const beginVersions = latestCall();
+	const beginRow = latestCall();
 
 	/** Reads the newest page of operations and merges it over the list, so older pages stay open. */
 	async function loadHistory() {
@@ -116,8 +118,24 @@
 		if (current()) versions = list;
 	}
 
+	/** Reads the server's row and, once the page shows one, puts it there. An answer that a later read overtook,
+	 * as newest says, is left out. */
+	async function readRow(newest = beginRow()) {
+		const row = await instances.get(id);
+		if (newest() && instance) instance = row;
+		return row;
+	}
+
+	/** Reads the row again, for what a message about the server does not carry. */
+	function reloadRow() {
+		readRow().catch(() => {
+			// The next message or load reads it again.
+		});
+	}
+
 	async function load() {
 		const current = beginLoad();
+		const newest = beginRow();
 		try {
 			// The permission set is fetched at sign-in and on a topic error, neither of
 			// which fires when an instance is created, so an instance missing from it would hide
@@ -131,16 +149,18 @@
 			const [nextOperation, nextCapabilities, nextInstance, nextDisk] = await Promise.all([
 				operations.get(id),
 				instances.capabilities(id),
-				instances.get(id),
+				readRow(newest),
 				canStats ? instances.disk(id) : null,
 				loadHistory()
 			]);
 			if (!current()) return;
 			operation = nextOperation;
 			capabilities = nextCapabilities;
-			instance = nextInstance;
 			disk = nextDisk;
 			failure = null;
+			// The page's first row waits for the rest.
+			instance ??= nextInstance;
+			if (!newest()) reloadRow();
 		} catch (err) {
 			if (current()) failure = err;
 		}
@@ -153,6 +173,7 @@
 	$effect(() => {
 		if (!session.ready) return;
 		const off = socket.subscribe(topics.state(id), (m: ServerMessage) => {
+			if (m.type === 'state' || m.type === 'join_code') reloadRow();
 			if (!instance) return;
 			// The join code is latched from the log seconds after the server reaches running, so
 			// nothing the page fetched on load carries it.
@@ -210,11 +231,19 @@
 		return rx === null || tx === null ? null : `↓ ${rx}/s ↑ ${tx}/s`;
 	}
 
-	/** How long ago the server finished a world save, or a dash while nothing is sampled. */
+	/** How long ago the server finished a world save, or a dash while nothing is sampled. Before the first
+	 * save, a world that loaded says so. */
 	function lastSaved(r: StatsReading | null): string {
 		if (!r?.ts) return '—';
-		if (!r.last_saved_at) return 'No save since it started';
-		return backupAge(r.last_saved_at, Date.parse(r.ts));
+		if (r.last_saved_at) return backupAge(r.last_saved_at, Date.parse(r.ts));
+		return r.world_loaded ? 'World loaded, not saved yet' : 'No save since it started';
+	}
+
+	/** Whether the server runs and a sample from after instant says that it loaded its saved world. */
+	function loadedSince(instant: string): boolean {
+		const r = stats.latest;
+		if (instance?.state !== 'running' || !r?.ts) return false;
+		return r.world_loaded === true && Date.parse(r.ts) > Date.parse(instant);
 	}
 
 	function pct(n: number | null | undefined): string | null {
@@ -264,12 +293,18 @@
 			</Alert.Root>
 		{/if}
 
+		<WorldNotLoaded instance={inst} onchange={load} />
+
 		{#if canConsole}
 			<StartupDiagnosis instance={inst} {versions} onchange={load} />
 		{/if}
 
 		{#if versions?.last_rollback}
-			<LastRollback instanceId={id} last={versions.last_rollback} />
+			<LastRollback
+				instanceId={id}
+				last={versions.last_rollback}
+				worldLoaded={loadedSince(versions.last_rollback.finished_at)}
+			/>
 		{/if}
 
 		<OperationNotice

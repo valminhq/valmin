@@ -253,7 +253,8 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 }
 
 // alertScanner builds the alert scan and has every successful start run one, and every world that was not
-// loaded, so mods that failed to load and a lost world are reported before players find them.
+// loaded, so mods that failed to load and a lost world are reported before players find them. Such a world is
+// also announced to the open pages.
 func (w *wiring) alertScanner(
 	starter *control.Starter, recorder *history.Recorder, streams *instance.Streams, mods *Mods,
 	notifier *delivery.Notifier,
@@ -268,7 +269,10 @@ func (w *wiring) alertScanner(
 			slog.DebugContext(ctx, "alert scan after a start not submitted", slog.Any("error", err))
 		}
 	}
-	recorder.WorldNotLoaded = func(ctx context.Context, _ string) { go scanner.SubmitSoon(ctx) }
+	recorder.WorldNotLoaded = func(ctx context.Context, instanceID string) {
+		w.engine.AnnounceInstance(ctx, instanceID)
+		go scanner.SubmitSoon(ctx)
+	}
 	return scanner
 }
 

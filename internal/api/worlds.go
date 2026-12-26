@@ -256,6 +256,41 @@ func (h *Instances) importWorld(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
+// keepWorld is POST /instances/{id}/worlds/keep: someone goes on with the new world a server opened instead of its
+// saved one. It ends the alert and touches no file, so the server may be running, and without such an alert it
+// changes nothing.
+func (h *Instances) keepWorld(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.WorldImport, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	kept, err := h.DB.KeepNewWorld(r.Context(), id, &store.AuditEntry{
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesWorldsKeep,
+		Detail: store.AuditDetail(struct{}{}), IP: clientIP(r.Context()),
+	})
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	if kept {
+		h.Engine.AnnounceInstance(context.WithoutCancel(r.Context()), id)
+	}
+	inst, ok := h.mustLoadInstance(w, r, id)
+	if !ok {
+		return
+	}
+	JSON(w, r, http.StatusOK, h.view(inst))
+}
+
 // submitWorldImport submits the job that validates the world staged in staging and publishes
 // it as inst's world. It holds the instance lock without changing its state, and the claim
 // fails if the instance stopped being stopped since the handler looked. The job owns staging

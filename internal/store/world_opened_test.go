@@ -184,3 +184,74 @@ func loseWorld(t *testing.T, db *DB, id string, at time.Time) {
 		t.Fatalf("NoteWorldMissing = %v, %v, want the loss recorded", lost, err)
 	}
 }
+
+// TestAKeptWorldIsItsOwn asserts keeping the new world ends the alert about the lost one for good, also when the
+// log line of that loss is read again, and that losing the kept one is reported.
+func TestAKeptWorldIsItsOwn(t *testing.T) {
+	t.Parallel()
+	at := time.Now().UTC().Add(-time.Hour)
+	db := open(t)
+	id, other := seedInstance(t, db, NewID(), 2456), seedInstance(t, db, NewID(), 2461)
+	for _, server := range []string{id, other} {
+		loseWorld(t, db, server, at)
+	}
+	lost := []ObservedCondition{
+		{Kind: ConditionWorldNotLoaded, InstanceID: &id}, {Kind: ConditionWorldNotLoaded, InstanceID: &other},
+	}
+	if _, err := db.ReconcileConditions(t.Context(), lost, at); err != nil {
+		t.Fatal(err)
+	}
+	audit := &AuditEntry{InstanceID: id, Action: AuditInstancesWorldsKeep, Detail: "{}"}
+	keep := func() bool {
+		t.Helper()
+		kept, err := db.KeepNewWorld(t.Context(), id, audit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kept
+	}
+
+	if !keep() {
+		t.Error("KeepNewWorld = false, want the loss ended")
+	}
+	if keep() {
+		t.Error("KeepNewWorld = true with no loss to end")
+	}
+	var audited int
+	if err := db.Reader.QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM audit_log WHERE instance_id = ?`, id).Scan(&audited); err != nil || audited != 1 {
+		t.Errorf("%d audit entries, %v, want one for the world kept", audited, err)
+	}
+	conditions, err := db.OpenConditions(t.Context())
+	if err != nil || len(conditions) != 1 || *conditions[0].InstanceID != other {
+		t.Errorf("open conditions = %+v, %v, want only the other server's", conditions, err)
+	}
+	if again, err := db.NoteWorldMissing(t.Context(), id, at); err != nil || again {
+		t.Errorf("the same line read again: %v, %v, want no loss", again, err)
+	}
+	if again, err := db.NoteWorldMissing(t.Context(), id, time.Now().Add(time.Hour)); err != nil || !again {
+		t.Errorf("losing the kept world: %v, %v, want a loss", again, err)
+	}
+}
+
+// TestKeepingAWorldLeavesAnotherNewOneExpected asserts keeping the new world after a start that is to make yet
+// another one does not turn that one into a loss.
+func TestKeepingAWorldLeavesAnotherNewOneExpected(t *testing.T) {
+	t.Parallel()
+	at := time.Now().UTC().Add(-time.Hour)
+	db := open(t)
+	id := seedInstance(t, db, NewID(), 2456)
+	loseWorld(t, db, id, at)
+	if err := db.ExpectNewWorld(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	audit := &AuditEntry{InstanceID: id, Action: AuditInstancesWorldsKeep, Detail: "{}"}
+	if kept, err := db.KeepNewWorld(t.Context(), id, audit); err != nil || !kept {
+		t.Fatalf("KeepNewWorld = %v, %v, want the loss ended", kept, err)
+	}
+	for _, when := range []time.Time{at, time.Now().Add(time.Hour)} {
+		if lost, err := db.NoteWorldMissing(t.Context(), id, when); err != nil || lost {
+			t.Errorf("a world missing at %v: %v, %v, want no loss", when, lost, err)
+		}
+	}
+}

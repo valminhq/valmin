@@ -12,10 +12,13 @@
 	let {
 		instanceId,
 		last,
+		worldLoaded = false,
 		onopen
 	}: {
 		instanceId: string;
 		last: LastRollback;
+		/** Whether the server is known to have loaded its world since. */
+		worldLoaded?: boolean;
 		/** Opens the form on this page. Without it the links lead to Mod history. */
 		onopen?: (setupId: string, choice: Partial<RollbackChoice>) => void;
 	} = $props();
@@ -55,6 +58,7 @@
 	<p class="break-words">
 		Rolled back to <span class="font-medium">“{last.name}”</span>
 		{formatInstant(last.finished_at)}{last.start_failed ? ', but the server did not start' : ''}.
+		{#if worldLoaded && !last.start_failed}The world loaded.{/if}
 	</p>
 	{#if !last.undo && last.lost.length > 0}
 		<p class="text-muted-foreground">

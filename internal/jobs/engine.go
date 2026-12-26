@@ -57,7 +57,7 @@ type Engine struct {
 
 // Announce registers a state publisher. The engine is one of the two writers of
 // instances.state, and calls every publisher only after a claim or finish transaction has
-// committed, never from inside one; AnnounceInstance calls them for a handler's committed write.
+// committed, never from inside one; AnnounceInstance calls them for a write committed outside a job.
 //
 // Two call sites here cover every job-driven flip, rather than one at each OnClaim and
 // OnFinish.
@@ -67,8 +67,8 @@ func (e *Engine) Announce(fn func(ctx context.Context, instanceID string)) {
 	e.announce = append(e.announce, fn)
 }
 
-// AnnounceInstance calls every registered publisher for instanceID, after a handler commits a
-// change outside a job.
+// AnnounceInstance calls every registered publisher for instanceID, after a change outside a job
+// was committed.
 func (e *Engine) AnnounceInstance(ctx context.Context, instanceID string) {
 	e.announced(ctx, &instanceID)
 }

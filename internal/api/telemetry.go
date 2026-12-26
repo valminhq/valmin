@@ -415,6 +415,9 @@ type statsView struct {
 	// LastSavedAt is when the server last finished saving its world since it started, null when
 	// its log has shown no finished save.
 	LastSavedAt *time.Time `json:"last_saved_at"`
+	// WorldLoaded is whether the server loaded its saved world since it started: false when it
+	// opened a new one, null when its log has shown neither.
+	WorldLoaded *bool `json:"world_loaded"`
 }
 
 // stats is GET /instances/{id}/stats, the one-shot read behind subscribe-then-fetch for a graph
@@ -460,6 +463,7 @@ func (h *Instances) stats(w http.ResponseWriter, r *http.Request) {
 		Players:   latest.Players,
 
 		LastSavedAt:      latest.LastSavedAt,
+		WorldLoaded:      latest.WorldLoaded,
 		RxBytesPerSecond: latest.RxBytesPerSecond,
 		TxBytesPerSecond: latest.TxBytesPerSecond,
 	})

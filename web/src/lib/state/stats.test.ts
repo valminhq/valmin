@@ -29,6 +29,7 @@ const reading = {
 	mem_pct: 25,
 	players: null,
 	last_saved_at: null,
+	world_loaded: null,
 	rx_bytes_per_second: null,
 	tx_bytes_per_second: null
 };

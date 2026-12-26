@@ -140,6 +140,7 @@ var instanceRouteAccess = map[string]string{
 	"GET /api/v1/instances/{id}/worlds":                           accessView,
 	"POST /api/v1/instances/{id}/worlds/import":                   "world.import",
 	"POST /api/v1/instances/{id}/worlds/import-backup":            "world.import",
+	"POST /api/v1/instances/{id}/worlds/keep":                     "world.import",
 	"DELETE /api/v1/instances/{id}/worlds/{name}":                 "world.import",
 	"POST /api/v1/instances/{id}/worlds/{name}/restore":           "world.import",
 }

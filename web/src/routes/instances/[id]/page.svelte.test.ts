@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { actions, type DiskUsage } from '#lib/api/instances.js';
+import { actions, type DiskUsage, type Instance } from '#lib/api/instances.js';
 import type { Operation } from '#lib/api/operations.js';
 import type { LastRollback } from '#lib/api/setups.js';
 import type { JobEntry } from '#lib/api/types.js';
+import type { StatsMessage } from '#lib/socket/messages.js';
 import { session } from '#lib/state/session.svelte.js';
 import { instance, job, permissions, capabilities, savedSetup } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
@@ -45,7 +46,8 @@ async function open(
 		operation = null as Operation | null,
 		late = false,
 		sampled = true,
-		global = [] as string[]
+		global = [] as string[],
+		slowDisk = () => {}
 	} = {}
 ) {
 	daemon.on('GET', '/instances/inst-a', () => Response.json(row));
@@ -77,11 +79,13 @@ async function open(
 			mem_pct: 25,
 			players: null,
 			last_saved_at: null,
+			world_loaded: null,
 			rx_bytes_per_second: 2048,
 			tx_bytes_per_second: 512
 		})
 	);
 	daemon.on('GET', '/instances/inst-a/logs', () => Response.json({ items: [] }));
+	slowDisk();
 	if (!late) session.permissions = permissions('inst-a', held, global);
 	render(Page);
 	if (late) {
@@ -92,6 +96,34 @@ async function open(
 	await vi.waitFor(() =>
 		expect(daemon.requests('GET', '/instances/inst-a/operation')).toHaveLength(1)
 	);
+}
+
+/** A sample of a running server whose world was not saved yet. */
+const sample = {
+	type: 'stats',
+	instance: 'inst-a',
+	ts: '2026-09-24T12:00:02Z',
+	cpu_pct: 10,
+	mem_bytes: 1024 ** 3,
+	mem_limit: 4 * 1024 ** 3,
+	mem_pct: 25,
+	players: null,
+	last_saved_at: null,
+	world_loaded: null,
+	rx_bytes_per_second: 2048,
+	tx_bytes_per_second: 512
+} satisfies StatsMessage;
+
+/** Has the daemon answer row from now on, and say so as it does after a change. */
+function announce(row: Instance) {
+	daemon.on('GET', '/instances/inst-a', () => Response.json(row));
+	socket.push({
+		type: 'state',
+		instance: row.id,
+		state: row.state,
+		restart_required: row.restart_required,
+		pending_restart: row.pending_restart
+	});
 }
 
 describe('the server page', () => {
@@ -181,10 +213,130 @@ describe('the server page', () => {
 			);
 		});
 
+		it('adds that the world loaded once a sample from after the rollback says so', async () => {
+			serve({ ...rolledBack, start_failed: false });
+			await open([...administrator, actions.statsRead], { row: instance({ state: 'running' }) });
+			const box = await screen.findByTestId('last-rollback');
+			const sampled = async (ts: string, world_loaded: boolean | null) => {
+				socket.push({ ...sample, ts, world_loaded });
+				await flush();
+				return text(box).includes('The world loaded.');
+			};
+			expect(await sampled('2026-12-21T09:59:58Z', true), 'the boot before').toBe(false);
+			expect(await sampled('2026-12-21T10:00:30Z', null), 'not known yet').toBe(false);
+			expect(await sampled('2026-12-21T10:01:10Z', false), 'a new world').toBe(false);
+			expect(await sampled('2026-12-21T10:01:12Z', true)).toBe(true);
+			announce(instance({ state: 'stopped' }));
+			await flush();
+			expect(text(box), 'the server stopped').not.toContain('The world loaded.');
+		});
+
 		it('does not ask for the versions without the right to see them', async () => {
 			await open([actions.view, actions.gameUpdate]);
 			await flush();
 			expect(daemon.requests('GET', versions)).toHaveLength(0);
+		});
+	});
+
+	it('shows a lost world as soon as the daemon announces it, until it is kept', async () => {
+		const lost = instance({ state: 'running', world_not_loaded_at: '2026-12-26T12:02:00Z' });
+		await open([actions.view, actions.worldImport], { row: instance({ state: 'running' }) });
+		expect(screen.queryByTestId('world-not-loaded')).toBeNull();
+
+		announce(lost);
+		expect(await screen.findByTestId('world-not-loaded')).toBeTruthy();
+
+		daemon.on('POST', '/instances/inst-a/worlds/keep', () => {
+			daemon.on('GET', '/instances/inst-a', () => Response.json(instance({ state: 'running' })));
+			return Response.json(instance({ state: 'running' }));
+		});
+		await click(screen.getByRole('button', { name: 'Keep this world' }));
+		await vi.waitFor(() => expect(screen.queryByTestId('world-not-loaded')).toBeNull());
+	});
+
+	// The page waits for its slowest answer, the disk's, so what the daemon says meanwhile is newer than the row.
+	describe('what the daemon announces while the page still loads', () => {
+		const held = [actions.view, actions.statsRead];
+		const lost = instance({ state: 'running', world_not_loaded_at: '2026-12-26T12:02:00Z' });
+
+		/** Holds the disk's answer back until release is called. */
+		function holdDisk() {
+			let release = () => {};
+			const held = new Promise<void>((resolve) => (release = resolve));
+			const hold = () =>
+				daemon.on('GET', '/instances/inst-a/disk', async () => {
+					await held;
+					return Response.json(disk());
+				});
+			return { hold, release };
+		}
+
+		/** Runs act once the page has its answer to the read of the row numbered reads, and still waits. */
+		async function during(reads: number, act: () => void) {
+			await vi.waitFor(() =>
+				expect(daemon.requests('GET', '/instances/inst-a')).toHaveLength(reads)
+			);
+			await flush();
+			act();
+			await flush();
+		}
+
+		it('shows on the first open', async () => {
+			const { hold, release } = holdDisk();
+			const opened = open(held, { row: instance({ state: 'stopped' }), slowDisk: hold });
+			await during(1, () => announce(lost));
+			release();
+			await opened;
+			expect(await screen.findByTestId('world-not-loaded')).toBeTruthy();
+			expect(await screen.findByText('Players'), 'it runs').toBeTruthy();
+		});
+
+		it('stays on a reconnect', async () => {
+			await open(held, { row: instance({ state: 'stopped' }) });
+			const { hold, release } = holdDisk();
+			hold();
+			socket.reconnect();
+			await during(2, () => announce(lost));
+			expect(screen.getByTestId('world-not-loaded')).toBeTruthy();
+			// A read after this one is still under way when the page lands its older row.
+			daemon.on('GET', '/instances/inst-a', () => new Promise<Response>(() => {}));
+			release();
+			await flush();
+			expect(screen.getByTestId('world-not-loaded')).toBeTruthy();
+			expect(screen.getByText('Players'), 'it runs').toBeTruthy();
+		});
+
+		it('leaves with the world someone keeps, without waiting for the disk', async () => {
+			await open([...held, actions.worldImport], { row: lost });
+			daemon.on('POST', '/instances/inst-a/worlds/keep', () => {
+				daemon.on('GET', '/instances/inst-a', () => Response.json(instance({ state: 'running' })));
+				return Response.json(instance({ state: 'running' }));
+			});
+			const { hold, release } = holdDisk();
+			hold();
+			await click(screen.getByRole('button', { name: 'Keep this world' }));
+			await vi.waitFor(() => expect(screen.queryByTestId('world-not-loaded')).toBeNull());
+			release();
+		});
+
+		it('includes a join code', async () => {
+			const row = instance({ state: 'running', crossplay: true });
+			const { hold, release } = holdDisk();
+			const opened = open(held, { row, slowDisk: hold });
+			await during(1, () => {
+				daemon.on('GET', '/instances/inst-a', () =>
+					Response.json({ ...row, crossplay_join_code: '482913' })
+				);
+				socket.push({
+					type: 'join_code',
+					instance: 'inst-a',
+					code: '482913',
+					address_missing: false
+				});
+			});
+			release();
+			await opened;
+			expect(await screen.findByText('482913')).toBeTruthy();
 		});
 	});
 
@@ -382,22 +534,10 @@ describe('the server page', () => {
 		for (let i = 0; i < 10; i++) {
 			socket.push({ type: 'join_code', instance: 'inst-a', code: `${i}`, address_missing: false });
 		}
-		socket.push({
-			type: 'state',
-			instance: 'inst-a',
-			state: 'running',
-			restart_required: false,
-			pending_restart: false
-		});
+		announce(instance({ state: 'running' }));
 		await vi.waitFor(() => expect(reads()).toEqual([1, 1, 1, 2]));
 
-		socket.push({
-			type: 'state',
-			instance: 'inst-a',
-			state: 'stopping',
-			restart_required: false,
-			pending_restart: false
-		});
+		announce(instance({ state: 'stopping' }));
 		await vi.waitFor(() => expect(reads()).toEqual([2, 1, 1, 3]));
 	});
 
@@ -409,19 +549,7 @@ describe('the server page', () => {
 		const players = (await screen.findByText('Players')).nextElementSibling;
 		await vi.waitFor(() => expect(text(players).trim()).toBe('—'));
 
-		socket.push({
-			type: 'stats',
-			instance: 'inst-a',
-			ts: '2026-09-24T12:00:02Z',
-			cpu_pct: 10,
-			mem_bytes: 1024 ** 3,
-			mem_limit: 4 * 1024 ** 3,
-			mem_pct: 25,
-			players: 3,
-			last_saved_at: null,
-			rx_bytes_per_second: 2048,
-			tx_bytes_per_second: 512
-		});
+		socket.push({ ...sample, players: 3 });
 		await vi.waitFor(() => expect(text(players).trim()).toBe('3'));
 	});
 
@@ -430,20 +558,17 @@ describe('the server page', () => {
 		const saved = (await screen.findByText('Last saved')).nextElementSibling;
 		await vi.waitFor(() => expect(text(saved).trim()).toBe('No save since it started'));
 
-		const sample = {
-			type: 'stats',
-			instance: 'inst-a',
+		socket.push({ ...sample, world_loaded: true });
+		await vi.waitFor(() => expect(text(saved).trim()).toBe('World loaded, not saved yet'));
+		socket.push({ ...sample, world_loaded: false });
+		await vi.waitFor(() => expect(text(saved).trim()).toBe('No save since it started'));
+
+		socket.push({
+			...sample,
 			ts: '2026-09-24T12:12:30Z',
-			cpu_pct: 10,
-			mem_bytes: 1024 ** 3,
-			mem_limit: 4 * 1024 ** 3,
-			mem_pct: 25,
-			players: 3,
 			last_saved_at: '2026-09-24T12:00:00Z',
-			rx_bytes_per_second: 2048,
-			tx_bytes_per_second: 512
-		} as const;
-		socket.push(sample);
+			world_loaded: true
+		});
 		await vi.waitFor(() => expect(text(saved).trim()).toBe('12 minutes ago'));
 	});
 
@@ -469,19 +594,7 @@ describe('the server page', () => {
 		expect(screen.getByText('Received')).toBeTruthy();
 		expect(screen.getByText('Sent')).toBeTruthy();
 
-		socket.push({
-			type: 'stats',
-			instance: 'inst-a',
-			ts: '2026-09-24T12:00:02Z',
-			cpu_pct: 10,
-			mem_bytes: 1024 ** 3,
-			mem_limit: 4 * 1024 ** 3,
-			mem_pct: 25,
-			players: null,
-			last_saved_at: null,
-			rx_bytes_per_second: null,
-			tx_bytes_per_second: null
-		});
+		socket.push({ ...sample, rx_bytes_per_second: null, tx_bytes_per_second: null });
 		await vi.waitFor(() => expect(text(network).trim()).toBe('—'));
 	});
 

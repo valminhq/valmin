@@ -577,12 +577,13 @@ and the game opens the one with the newer file date: the world made on the older
 ## The server started a new world
 
 The **World not loaded** alert means the game found no data for the saved world and started a new, empty one.
-Stop the server first: another start can delete what was played since. Then either:
+Stop the server first: another start can delete what was played since. Then do one of these:
 
 - [Restore a backup](operations.md#restore-a-backup) from before the time the alert names.
 - Bring back the copy the game itself moved aside, if there is one. It lies in the server's
   `worlds/worlds_local` folder as `<world>_backup_<date>-<time>`, and **Backups** lists it under
   [**Worlds on disk**](usage.md#worlds-on-disk), **Game backups**.
+- Go on with the new world: press **Keep this world** on the server's overview.
 
 If the world's files were deleted or moved on the host, or its disk was not mounted, the game also finds
 nothing and the same alert opens.

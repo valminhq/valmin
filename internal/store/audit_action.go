@@ -70,6 +70,7 @@ var (
 	AuditInstancesWorldsImportBackup      = newAuditAction("instances.worlds.import_backup")
 	AuditInstancesWorldsRestore           = newAuditAction("instances.worlds.restore")
 	AuditInstancesWorldsDelete            = newAuditAction("instances.worlds.delete")
+	AuditInstancesWorldsKeep              = newAuditAction("instances.worlds.keep")
 	AuditInstancesWorldToolsRun           = newAuditAction("instances.world_tools.run")
 	AuditInstancesSetupsSave              = newAuditAction("instances.setups.save")
 	AuditInstancesSetupsRestore           = newAuditAction("instances.setups.restore")

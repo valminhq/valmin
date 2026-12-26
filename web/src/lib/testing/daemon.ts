@@ -129,6 +129,7 @@ export function instance(overrides: Partial<Instance> = {}): Instance {
 		join_host: '',
 		join_address: null,
 		steam_join_url: null,
+		world_not_loaded_at: null,
 		created_at: '2026-09-01T00:00:00Z',
 		updated_at: '2026-09-01T00:00:00Z',
 		...overrides

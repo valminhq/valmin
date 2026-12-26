@@ -394,7 +394,9 @@ per second, summed over its network interfaces; it reads **unknown** on the firs
 and after a restart. Steady upload while nobody plays can mean a mod is sending data
 somewhere; [see where a game server sends traffic](advanced-network-setup.md#see-where-a-game-server-sends-traffic).
 **Last saved** is how long ago the server finished saving its world, read from its log; an alert
-can [tell you when saves stop](operations.md#notice-a-world-that-is-not-saved).
+can [tell you when saves stop](operations.md#notice-a-world-that-is-not-saved). Before the first save it
+reads **World loaded, not saved yet** once the log shows that the saved world loaded, about a minute
+after the start.
 Disk use is always shown, split into world, server files
 and backups, with the free space left on the host. When free space drops below the
 alarm level, the card says so in red: the game stops saving the world when the disk
@@ -477,7 +479,7 @@ tick **Settings**, which needs the right to manage setups.
   so when Valmin has no copy of that game, when only an administrator can bring it back, or when the update put the same
   game back.
 - When the last change was a rollback, the overview shows the same box as **Mod history**, with **Undo this** and
-  **Also go back to game**, instead of this undo.
+  **Also go back to game**, instead of this undo. It adds **The world loaded** once the server's log shows that.
 - Enabling or disabling a mod and saving a config file do not save a version. When such a change
   came first, undo goes back to the oldest version saved after it: changes made before that
   version stay, and the overview says so. When no version undoes the changes, the overview links
@@ -1809,7 +1811,7 @@ On each server, a member's grant has a base access and optional extra capabiliti
 | `config.edit`          | Change mod settings, see the credentials they hold, and share or compare the server's setup.      |
 | `config.raw`           | Write mod configuration files as raw text, and everything `config.edit` allows.                   |
 | `backups.restore`      | Replace the live world from a backup, delete or keep backups, and set how many are kept.          |
-| `world.import`         | Upload a world and replace the live one.                                                          |
+| `world.import`         | Upload a world, replace the live one, and keep a new world the server started by itself.          |
 | `instance.settings`    | Change the server name, password, discovery, crossplay and world rules.                           |
 | `notifications.manage` | Add this server's own channels and choose what the panel posts about it, also to shared channels. |
 
