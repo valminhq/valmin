@@ -14,6 +14,9 @@ import (
 type Handle struct {
 	engine *Engine
 	jobID  string
+	// locks are the keys the job holds, and done is closed once it has also done what it owes after it let go of them.
+	locks []string
+	done  chan struct{}
 
 	mu          sync.Mutex
 	progress    int
@@ -30,8 +33,11 @@ type Handle struct {
 	cancelOnce sync.Once
 }
 
-func newHandle(e *Engine, jobID string) *Handle {
-	return &Handle{engine: e, jobID: jobID, log: newCappedLog(e.cfg.LogCap), cancelWake: make(chan struct{})}
+func newHandle(e *Engine, jobID string, locks []string) *Handle {
+	return &Handle{
+		engine: e, jobID: jobID, locks: locks, done: make(chan struct{}),
+		log: newCappedLog(e.cfg.LogCap), cancelWake: make(chan struct{}),
+	}
 }
 
 // ID is the job's ID.

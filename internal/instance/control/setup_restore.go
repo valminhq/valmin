@@ -320,7 +320,7 @@ func (s *SetupJobs) restoreTarget(
 }
 
 // planRestore reads what a restore of row changes on the stopped inst. It refuses a server whose state is not
-// the one etag names, and writes nothing.
+// the one etag names, unless that is "", and writes nothing.
 func (s *SetupJobs) planRestore(
 	ctx context.Context, inst *store.Instance, row *store.SavedSetup, etag string, modsOnly bool,
 ) (setupRestorePlan, error) {
@@ -332,7 +332,7 @@ func (s *SetupJobs) planRestore(
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
-	if now != etag {
+	if etag != "" && now != etag {
 		return setupRestorePlan{}, errors.New("server state changed after the restore preview")
 	}
 	snap, err := s.restoreTarget(ctx, inst, row, modsOnly)

@@ -338,7 +338,7 @@ func (e *Engine) submit(ctx context.Context, spec *Spec, run Runner) (*store.Job
 		if spec.Space != nil {
 			defer spec.Space.Release()
 		}
-		e.run(context.WithoutCancel(ctx), j.ID, spec.InstanceID, e.hooked(j.ID, spec, run))
+		e.run(context.WithoutCancel(ctx), j.ID, spec, e.hooked(j.ID, spec, run))
 	}()
 	return j, nil
 }
@@ -419,13 +419,13 @@ func (e *Engine) hooked(jobID string, spec *Spec, run Runner) Runner {
 }
 
 // run is the Work and Finish phases, entirely off the request goroutine.
-func (e *Engine) run(parent context.Context, jobID string, instanceID *string, run Runner) {
+func (e *Engine) run(parent context.Context, jobID string, spec *Spec, run Runner) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stop := context.AfterFunc(e.ctx, cancel) //nolint:contextcheck // The job also inherits request values from parent.
 	defer stop()
 
-	h := newHandle(e, jobID)
+	h := newHandle(e, jobID, append([]string{spec.LockKey}, spec.LockKeys...))
 	e.mu.Lock()
 	e.handles[jobID] = h
 	e.mu.Unlock()
@@ -433,6 +433,7 @@ func (e *Engine) run(parent context.Context, jobID string, instanceID *string, r
 		e.mu.Lock()
 		delete(e.handles, jobID)
 		e.mu.Unlock()
+		close(h.done)
 	}()
 	leaseLost := make(chan struct{})
 	go e.renewLease(ctx, jobID, cancel, leaseLost)
@@ -483,7 +484,7 @@ func (e *Engine) run(parent context.Context, jobID string, instanceID *string, r
 		return
 	}
 	e.broker.publish(jobID, Event{JobID: jobID, Status: outcome.Status, Progress: progress})
-	e.announced(finishCtx, instanceID)
+	e.announced(finishCtx, spec.InstanceID)
 	h.finished(finishCtx)
 	if outcome.AfterFinish != nil {
 		outcome.AfterFinish(finishCtx)

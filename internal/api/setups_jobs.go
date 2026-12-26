@@ -406,7 +406,12 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	req.ModsOnly = req.ModsOnly || !h.Authz.Can(r.Context(), u, authz.SetupsManage, id)
 	req.World = req.World || req.WorldBackupID != ""
-	row, payload, err := h.checkRollback(r, u, inst, &req)
+	runs, err := h.ctl.SetupRollback.Runs(r.Context(), inst)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	row, payload, err := h.checkRollback(r, u, inst, runs, &req)
 	var answered *apierr.Error
 	if errors.As(err, &answered) {
 		apierr.Write(w, r, answered)
@@ -417,7 +422,7 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := h.ctl.SetupRollback.Submit(r.Context(), &control.RollbackSubmission{
-		Instance: inst, Payload: *payload, RequestedBy: u.ID,
+		Instance: inst, Runs: runs, Payload: *payload, RequestedBy: u.ID,
 		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsRollback, map[string]any{
 			setupIDField: row.ID, setupNameField: row.Name, rollbackWorldField: req.World, "start": req.Start,
 			rollbackGameField: req.Game, "mods_only": req.ModsOnly, worldBackupIDField: payload.WorldBackupID,
@@ -430,15 +435,14 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
-// checkRollback checks a rollback of the setup the request names onto inst and returns that setup
+// checkRollback checks a rollback of the setup the request names onto inst, which running says runs, and returns that setup
 // and the job's payload: the rights to stop, start and restore the world as req needs them, a
 // linked world backup that is still there, a ready preview, a current If-Match on a stopped server, and
 // a world that the game the server then has reads.
 func (h *Instances) checkRollback(
-	r *http.Request, u *store.User, inst *store.Instance, req *setupRollbackRequest,
+	r *http.Request, u *store.User, inst *store.Instance, running bool, req *setupRollbackRequest,
 ) (*store.SavedSetup, *control.RollbackPayload, error) {
 	ctx := r.Context()
-	running := inst.State == string(instance.StateRunning)
 	if !h.canRollBack(ctx, u, inst.ID, running, req) {
 		return nil, nil, apierr.New(errcode.Forbidden)
 	}

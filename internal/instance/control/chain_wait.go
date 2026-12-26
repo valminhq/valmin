@@ -96,16 +96,20 @@ func (c *Chainer) childResult(ctx context.Context, jh *jobs.Handle, row *store.J
 	}
 }
 
+// settle is how long to wait for a server that is owed a start.
+func (c *Chainer) settle() time.Duration {
+	if c.Settle <= 0 {
+		return defaultChainSettle
+	}
+	return c.Settle
+}
+
 // awaitState waits for the instance to reach want, and fails once it is in error or the settle
 // time has passed.
 func (c *Chainer) awaitState(ctx context.Context, jh *jobs.Handle, id string, want instance.State) error {
-	settle := c.Settle
-	if settle <= 0 {
-		settle = defaultChainSettle
-	}
 	changed, stop := c.states.subscribe(id)
 	defer stop()
-	deadline := time.NewTimer(settle)
+	deadline := time.NewTimer(c.settle())
 	defer deadline.Stop()
 	recheck := time.NewTicker(stateRecheck)
 	defer recheck.Stop()

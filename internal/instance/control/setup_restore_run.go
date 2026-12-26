@@ -206,9 +206,8 @@ func (r *setupRestore) protect(ctx context.Context) error {
 		return err
 	}
 	r.plan = plan
-	if r.sub.Game != "" {
-		// Another job may have changed the world while this one waited for its lock.
-		if err := s.GameBuilds.CheckRollback(ctx, plan.Instance, r.sub.Game, r.sub.World); err != nil {
+	if r.sub.Check != nil {
+		if err := r.sub.Check(ctx, plan.Instance); err != nil {
 			return err
 		}
 	}

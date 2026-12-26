@@ -27,7 +27,7 @@ type SetupRollback struct {
 type RollbackPayload struct {
 	SetupID string `json:"setup_id"`
 	// ETag is the fingerprint of the stopped server's state the caller previewed the restore
-	// against; empty, the restore checks the server as it is once stopped.
+	// against; empty, the restore takes the server as it finds it.
 	ETag string `json:"etag,omitempty"`
 	// World restores a world backup with the setup: WorldBackupID, or the one the setup links
 	// when that is empty.
@@ -47,7 +47,9 @@ type RollbackPayload struct {
 
 // RollbackSubmission is one rollback to queue.
 type RollbackSubmission struct {
-	Instance    *store.Instance
+	Instance *store.Instance
+	// Runs is what SetupRollback.Runs said when the right to stop the instance was checked.
+	Runs        bool
 	Payload     RollbackPayload
 	RequestedBy string
 	Audit       *store.AuditEntry
@@ -63,25 +65,41 @@ func (r *SetupRollback) Submit(ctx context.Context, sub *RollbackSubmission) (*s
 		Kind: jobs.KindSetupRollback, LockKey: jobs.ChainLockKey(id),
 		InstanceID: &id, InstanceName: sub.Instance.Name, RequestedBy: sub.RequestedBy,
 		Payload: payload, Audit: sub.Audit,
-	}, r.run(sub.Instance, &payload, sub.RequestedBy))
+	}, r.run(id, sub.Runs, &payload, sub.RequestedBy))
 	if err != nil {
 		return nil, fmt.Errorf("submit setup rollback for instance %s: %w", id, err)
 	}
 	return job, nil
 }
 
-// rollbackPrepared is the checkpoint of a rollback that has prepared everything and goes on to the server. It can't
+// Runs reports whether inst counts as running for a rollback: it runs, or is about to be started again after its
+// queued mod changes. The rollback then stops it.
+func (r *SetupRollback) Runs(ctx context.Context, inst *store.Instance) (bool, error) {
+	if instance.State(inst.State) != instance.StateStopped {
+		return instance.State(inst.State) == instance.StateRunning, nil
+	}
+	owed, _, err := r.Setups.DB.QueuedModStart(ctx, inst.ID)
+	return owed, err
+}
+
+// rollbackPrepared is the checkpoint of a rollback that has prepared everything and has the server to itself. It can't
 // be cancelled from there on.
 const rollbackPrepared = "prepared"
 
-// ready is prepare, which a person can cancel. A cancelled rollback returns jobs.ErrCancelRequested and, as after any
-// error, has left nothing.
+// ready prepares the rollback p and waits until the server is free, which a person can cancel. A cancelled rollback
+// returns jobs.ErrCancelRequested and, as after any error, has left nothing.
 func (r *SetupRollback) ready(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, p *RollbackPayload, requestedBy string,
 ) (*SetupRestoreSubmission, *instance.SpaceReservation, error) {
 	preparing, done := cancelOnRequest(ctx, jh)
 	defer done()
 	sub, space, err := r.prepare(preparing, jh, inst, p, requestedBy)
+	if err == nil {
+		if err = r.awaitFree(preparing, jh, inst.ID); err != nil {
+			space.Release()
+			err = joinUndo(err, restoreFiles{inst})
+		}
+	}
 	if err != nil {
 		if ctx.Err() == nil && jh.CancelRequested(ctx) {
 			err = jobs.ErrCancelRequested
@@ -100,6 +118,45 @@ func (r *SetupRollback) ready(
 	return sub, space, nil
 }
 
+// awaitFree waits until no job works on the server id and it has had the start it is owed after its queued mod
+// changes. One that does not come is given up once nothing has worked on the server for as long as a sequence waits
+// for one.
+func (r *SetupRollback) awaitFree(ctx context.Context, jh *jobs.Handle, id string) error {
+	jh.Progress(ctx, 34, "waiting until the server is free")
+	changed, stop := r.Chainer.states.subscribe(id)
+	defer stop()
+	idle := time.NewTimer(r.Chainer.settle())
+	defer idle.Stop()
+	recheck := time.NewTicker(stateRecheck)
+	defer recheck.Stop()
+	for {
+		waited, err := jh.WaitUnlocked(ctx, jobs.InstanceLockKey(id))
+		if err != nil {
+			return err
+		}
+		if waited {
+			idle.Reset(r.Chainer.settle())
+		}
+		inst, err := r.Chainer.fresh(ctx, id)
+		if err != nil {
+			return err
+		}
+		if runs, err := r.Runs(ctx, inst); err != nil || !runs || inst.State != string(instance.StateStopped) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the server to start: %w", ctx.Err())
+		case <-idle.C:
+			jh.Log("warning: the start this server is owed after its queued mod changes did not come; " +
+				"going on without it")
+			return nil
+		case <-changed:
+		case <-recheck.C:
+		}
+	}
+}
+
 // joinUndo undoes files after err and returns both errors, or err itself when that worked.
 func joinUndo(err error, files restoreFiles) error {
 	if undoErr := files.undo(); undoErr != nil {
@@ -108,9 +165,9 @@ func joinUndo(err error, files restoreFiles) error {
 	return err
 }
 
-// run is the rollback job for the server as it was when asked. No step runs after one that failed.
-func (r *SetupRollback) run(asked *store.Instance, p *RollbackPayload, requestedBy string) jobs.Runner {
-	id, ran := asked.ID, instance.State(asked.State) == instance.StateRunning
+// run is the rollback job for the server id, which ran when the rollback was asked for if ran says so. No step runs
+// after one that failed.
+func (r *SetupRollback) run(id string, ran bool, p *RollbackPayload, requestedBy string) jobs.Runner {
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
 		inst, err := r.Chainer.fresh(ctx, id)
 		if err != nil {
@@ -142,12 +199,10 @@ func (r *SetupRollback) run(asked *store.Instance, p *RollbackPayload, requested
 		case !p.Start:
 			message += "; the server is stopped"
 		case ran && !stopped:
-			message += "; the server had stopped by itself, so it was not started"
+			message += "; the server was stopped meanwhile, so it was not started"
 		default:
 			jh.Progress(ctx, 85, "starting the server")
-			if _, err := r.Chainer.runStep(
-				ctx, jh, trialChain(inst, requestedBy), &ChainStep{Type: StepStart},
-			); err != nil {
+			if err := r.start(ctx, jh, inst, requestedBy); err != nil {
 				return trialFailure(ctx, err, "The version is restored, but the server did not start")
 			}
 			message += "; the server is running"
@@ -215,30 +270,60 @@ func GameToRestore(inst *store.Instance, row *store.SavedSetup) string {
 	return row.GameBuildID
 }
 
-// stop stops the server when it still runs and reports whether it did. A server that stopped by itself or was
-// stopped meanwhile is as good. One that did not run when the rollback was asked for, which ran says, is not
-// stopped, since nobody agreed to that, and one in any other state is an error.
+// stop stops the server when it still runs, once no other job works on it, and reports whether it did. A server that
+// stopped by itself or was stopped meanwhile is as good. One that did not run when the rollback was asked for, which
+// ran says, is not stopped, since nobody agreed to that, and one in any other state is an error.
 func (r *SetupRollback) stop(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, ran bool, requestedBy string,
-) (bool, error) {
-	now, err := r.Chainer.fresh(ctx, inst.ID)
-	if err != nil {
-		return false, err
+) (stopped bool, err error) {
+	err = r.whenFree(ctx, jh, inst.ID, func() error {
+		now, err := r.Chainer.fresh(ctx, inst.ID)
+		if err != nil {
+			return err
+		}
+		switch state := instance.State(now.State); {
+		case state == instance.StateStopped:
+			return nil
+		case state != instance.StateRunning:
+			return fmt.Errorf("%w: it is %s", errWrongState, state)
+		case !ran:
+			return fmt.Errorf("%w: it was started after the rollback was asked for", errWrongState)
+		}
+		jh.Progress(ctx, 35, "stopping the server")
+		_, err = r.Chainer.runStep(ctx, jh, trialChain(now, requestedBy), &ChainStep{Type: StepStop})
+		stopped = err == nil
+		return err
+	})
+	return stopped, err
+}
+
+// start starts the server once no other job works on it.
+func (r *SetupRollback) start(ctx context.Context, jh *jobs.Handle, inst *store.Instance, requestedBy string) error {
+	return r.whenFree(ctx, jh, inst.ID, func() error {
+		_, err := r.Chainer.runStep(ctx, jh, trialChain(inst, requestedBy), &ChainStep{Type: StepStart})
+		return err
+	})
+}
+
+// whenFree runs step once no other job works on the server id. When step fails because another job got in first, it
+// waits for that one and runs step again.
+func (r *SetupRollback) whenFree(ctx context.Context, jh *jobs.Handle, id string, step func() error) error {
+	key := jobs.InstanceLockKey(id)
+	_, err := jh.WaitUnlocked(ctx, key)
+	for err == nil {
+		err = step()
+		if !busy(err) && !errors.Is(err, errWrongState) {
+			return err
+		}
+		waited, waitErr := jh.WaitUnlocked(ctx, key)
+		switch {
+		case waitErr != nil:
+			err = waitErr
+		case waited || busy(err):
+			err = nil
+		}
 	}
-	state := instance.State(now.State)
-	switch {
-	case state == instance.StateStopped:
-		return false, nil
-	case state == instance.StateStopping:
-		return false, r.Chainer.awaitState(ctx, jh, inst.ID, instance.StateStopped)
-	case state != instance.StateRunning:
-		return false, fmt.Errorf("%w: it is %s", errWrongState, state)
-	case !ran:
-		return false, fmt.Errorf("%w: it was started after the rollback was asked for", errWrongState)
-	}
-	jh.Progress(ctx, 35, "stopping the server")
-	_, err = r.Chainer.runStep(ctx, jh, trialChain(now, requestedBy), &ChainStep{Type: StepStop})
-	return true, err
+	return err
 }
 
 // restore runs sub on the stopped server as its own job and returns that job's result line. A failure is that
@@ -247,18 +332,10 @@ func (r *SetupRollback) restore(
 	ctx context.Context, jh *jobs.Handle, sub *SetupRestoreSubmission, p *RollbackPayload,
 ) (string, error) {
 	inst, err := r.Chainer.fresh(ctx, sub.Instance.ID)
-	if err == nil {
-		err = r.Check(ctx, inst, p)
-	}
-	if err == nil && p.Game && sub.Game == "" && GameToRestore(inst, sub.Setup) != "" {
-		err = errors.New("the server's game was changed while the version was unpacked")
-	}
-	if err == nil && sub.ETag == "" {
-		_, sub.ETag, err = (&SetupState{DB: r.Setups.DB}).Current(ctx, inst)
-	}
 	var job *store.Job
 	if err == nil {
 		sub.Instance = inst
+		sub.Check = func(ctx context.Context, inst *store.Instance) error { return r.checkAgain(ctx, inst, sub, p) }
 		job, err = submitStep(ctx, jh, func() (*store.Job, error) { return r.Setups.SubmitRestore(ctx, sub) })
 	}
 	if err != nil {
@@ -271,6 +348,17 @@ func (r *SetupRollback) restore(
 	return deref(row.Message), nil
 }
 
+// checkAgain is Check for the stopped inst that the restore sub has to itself. It also refuses to go on when p brings
+// back a game that sub, prepared for a server which had it, does not.
+func (r *SetupRollback) checkAgain(
+	ctx context.Context, inst *store.Instance, sub *SetupRestoreSubmission, p *RollbackPayload,
+) error {
+	if p.Game && sub.Game == "" && GameToRestore(inst, sub.Setup) != "" {
+		return errors.New("the server's game was changed while the version was unpacked")
+	}
+	return r.Check(ctx, inst, p)
+}
+
 // awaitRestoreRetry is how long a rollback waits before it looks for its restore again after it could not read it.
 const awaitRestoreRetry = time.Second
 
@@ -281,7 +369,8 @@ func (r *SetupRollback) awaitRestore(ctx context.Context, jh *jobs.Handle, job *
 	for {
 		row, err := r.Chainer.waitChildRow(ctx, jh, job)
 		var child *childJobError
-		if err == nil || errors.As(err, &child) || errors.Is(err, jobs.ErrJobNotFound) {
+		if err == nil || errors.As(err, &child) || errors.Is(err, jobs.ErrJobNotFound) ||
+			errors.Is(err, jobs.ErrJobAbandoned) {
 			return row, err
 		}
 		if now, readErr := r.Engine.Get(ctx, job.ID); readErr == nil && now != nil && now.FinishedAt != nil {
@@ -298,11 +387,18 @@ func (r *SetupRollback) awaitRestore(ctx context.Context, jh *jobs.Handle, job *
 }
 
 // restoreFailure is the outcome of a rollback whose restore failed with err. A restore that ran says itself what
-// it left of the server, and one that did not changed nothing.
+// it left of the server, and one that did not changed nothing. What one that broke off left is settled when the panel
+// starts.
 func (r *SetupRollback) restoreFailure(ctx context.Context, id string, err error) jobs.Outcome {
 	var child *childJobError
 	if errors.As(err, &child) && child.message != "" {
 		return jobs.Outcome{Status: jobs.StatusFailed, ErrorCode: chainFailureCode(err), Error: child.message}
+	}
+	if errors.Is(err, jobs.ErrJobAbandoned) {
+		return jobs.Outcome{
+			Status: jobs.StatusFailed, ErrorCode: errcode.Internal.String(),
+			Error: "It is not known whether the version was recorded." + reason(err),
+		}
 	}
 	return r.unchanged(ctx, id, err)
 }
@@ -431,21 +527,17 @@ func (r *SetupRollback) world(ctx context.Context, id string, p *RollbackPayload
 	return b, nil
 }
 
-// maxStepConflicts is how many times a step waits for a job holding a lock it needs before the
-// rollback gives up.
-const maxStepConflicts = 3
-
-// submitStep submits a step's job through submit. When another job holds a lock it needs, it
-// waits for that job to end and submits again, up to maxStepConflicts times.
+// submitStep submits a step's job through submit. When another job holds a lock it needs, it waits until that one is
+// done and submits again.
 func submitStep(ctx context.Context, jh *jobs.Handle, submit func() (*store.Job, error)) (*store.Job, error) {
-	for attempt := 0; ; attempt++ {
+	for {
 		job, err := submit()
 		var conflict *store.JobConflict
-		if !errors.As(err, &conflict) || attempt == maxStepConflicts {
+		if !errors.As(err, &conflict) {
 			return job, err
 		}
-		jh.Log(fmt.Sprintf("waiting for a %s job to finish", conflict.Kind))
-		if _, err := jh.WaitJob(ctx, conflict.JobID); err != nil {
+		jh.Log("waiting for a " + conflict.Kind + " job to finish")
+		if _, err := jh.WaitDone(ctx, conflict.JobID); err != nil {
 			return nil, err
 		}
 	}

@@ -1375,7 +1375,7 @@ is neither stopped nor running returns `409 invalid_state`; `world` without an a
 backup is `422` naming `world`, and a `world_backup_id` that is not one of the setup's available
 `world_backups` is `422` naming `world_backup_id`. On a stopped server an optional `If-Match` is checked against the preview's
 `etag` (`412 stale_write` when it differs); on a running server it is ignored, and the job
-fingerprints the server once it is stopped. Without room on the disk for the rollback, beside what
+takes the server as it is once it is stopped. Without room on the disk for the rollback, beside what
 other running jobs still write, it returns `409 insufficient_disk` with `need_bytes` and `free_bytes`,
 also when only the disk of the worlds or of the backups is too small;
 the preview lists the same in `problems`, without the room for a chosen world backup.
@@ -1392,13 +1392,17 @@ be trusted with the server's current world: it cannot read it, may not read the 
 that is not known. It is `null` when nothing speaks against it. Such a rollback is refused with
 `409 world_too_new` or `409 invalid_state` unless it restores a world backup that fits.
 
-Until everything is prepared, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
+Until everything is prepared and the server is free, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
 changed nothing. It needs `mods.manage`. After that it returns `409 job_not_cancellable`.
 
 The job unpacks and checks everything while the server runs, then runs a `stop`, one
 `setup_restore` for the setup, the game and the world, and a `start`, each only after the one
-before succeeded. A step whose job meets another job holding a lock it needs waits for
-that job and tries again, up to three times. The restore is recorded in one transaction:
+before succeeded. Before the stop it waits until no other job works on the server, and until a
+server that such a job stopped, for example a backup or a restart with queued mod changes, has been
+started again. When the queue does nothing for twice `jobs.ready_timeout`, the rollback goes on
+without that start. It can be cancelled until then. The restore and the start wait for other jobs too, also for one that holds the lock the
+setups of all servers share. Queued mod changes are left alone from the stop until the job ends.
+The restore is recorded in one transaction:
 a failure before it leaves mods, configs, settings, game and world as they were, with an
 `error` that starts with `Nothing was changed`, and a stop that was done stays done.
 When the files of a recorded version cannot be put in place, the job fails and the
@@ -1407,7 +1411,8 @@ returns `409 invalid_state` while that is still not possible, or while a job of 
 stop cut short is finished or undone at its next start. The job is `succeeded` when the
 version was recorded and `failed` with `interrupted` otherwise, and the server is not
 started. A server that stops by itself while the version is unpacked is rolled back and
-stays stopped even with `start`. One that was stopped when the rollback was asked for and has
+stays stopped even with `start`. A server that a restart stopped for its queued mod changes counts
+as running: the rollback needs `instance.stop` and stops it once it has started. One that was stopped when the rollback was asked for and has
 been started since is left running, and the job fails.
 
 A linked backup stays outside retention. Deleting it returns `409 invalid_state`

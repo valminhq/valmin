@@ -429,7 +429,7 @@ func TestARollbackToAWorldTheGameCannotReadIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	job, err := w.rt.instances.ctl.SetupRollback.Submit(t.Context(), &control.RollbackSubmission{
-		Instance: inst, RequestedBy: w.admin.ID,
+		Instance: inst, Runs: true, RequestedBy: w.admin.ID,
 		Payload: control.RollbackPayload{SetupID: saved.ID, World: true, WorldBackupID: backupID},
 	})
 	if err != nil {

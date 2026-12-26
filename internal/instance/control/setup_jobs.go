@@ -65,6 +65,9 @@ type SetupRestoreSubmission struct {
 	World *store.Backup
 	// Game is the game build that replaces the server's, "" to keep that. Only a rollback has one.
 	Game string
+	// Check refuses the stopped server for what the caller knows of this restore. It runs once the restore has the
+	// server for itself, and nil checks nothing more.
+	Check func(context.Context, *store.Instance) error
 	// Rollback is the job this restore is a step of, which holds the server's chain lock and has staged the
 	// version. It is empty for a restore on its own.
 	Rollback    string

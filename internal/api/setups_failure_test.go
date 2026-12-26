@@ -68,7 +68,8 @@ func TestAFailedRollbackSaysHowItLeftTheServer(t *testing.T) {
 
 			// Submitted directly, since the request makes the same checks first.
 			job, err := rt.instances.ctl.SetupRollback.Submit(t.Context(), &control.RollbackSubmission{
-				Instance: inst, Payload: control.RollbackPayload{SetupID: saved.ID, Start: true}, RequestedBy: admin.ID,
+				Instance: inst, Runs: inst.State == "running", RequestedBy: admin.ID,
+				Payload: control.RollbackPayload{SetupID: saved.ID, Start: true},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -195,7 +196,7 @@ func TestARollbackGoesOnWhenTheServerStopsByItself(t *testing.T) {
 		seed(t, db, `UPDATE instances SET state = 'stopped' WHERE id = 'inst-a'`)
 	}
 	job := rollbackJob(t, rt, admin, saved.ID, map[string]any{"start": true})
-	if job.Status != "succeeded" || !strings.Contains(deref(job.Message), "stopped by itself") {
+	if job.Status != "succeeded" || !strings.Contains(deref(job.Message), "was stopped meanwhile") {
 		t.Fatalf("rollback = %s %q, want it done and saying why nothing was started", job.Status, deref(job.Message))
 	}
 	if state := instAState(t, db); state != "stopped" {

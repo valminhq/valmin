@@ -458,6 +458,10 @@ recorded, and puts the old files back otherwise. A restart of the panel does the
   needs uid 10000 to own it.
 - `a job of this server is still running`: wait until that job ends.
 
+A job that says `a job ended without being recorded; restart the panel to settle it` waited for one
+whose end could not be written, for example because the disk was full. Free some space, then restart
+the panel. It then finishes or undoes what that job left.
+
 Do not delete the server's `.rollback` folder: it holds the only copy of the replaced files.
 
 ## A backup needs a look

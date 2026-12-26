@@ -388,9 +388,13 @@ server shows **This server needs a check**, and **Check this server** tries agai
 
 A stopped server that someone starts while the version is unpacked is not stopped again: the
 rollback fails and changes nothing. A server that stops by itself in that time, for example
-because a mod crashes it, is rolled back all the same and left stopped. A step that finds
-another job holding a lock it needs, such as a setup being saved on another server, waits for
-it. A rollback on a stopped server checks the preview's fingerprint, which expires when the
+because a mod crashes it, is rolled back all the same and left stopped.
+
+A rollback waits for other jobs of the server. A scheduled backup that has stopped the server first
+finishes and starts it again, and a restart with queued mod changes first applies them and starts
+the server. Then the rollback stops it. It also waits for work that all servers share, such as a
+setup being saved on another server. Mod changes queued for the next stop wait until the rollback
+has ended. A rollback on a stopped server checks the preview's fingerprint, which expires when the
 server state changes; reload it before retrying.
 
 A member who may manage mods can roll back too, restoring mods and config files only, and an
