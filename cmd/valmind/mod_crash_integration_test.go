@@ -192,7 +192,12 @@ func stringValue(s *string) string {
 // stated: every file's path and content hash, ordered.
 func treeHash(t *testing.T, dataDir string) string {
 	t.Helper()
-	root := filepath.Join(dataDir, "server")
+	return folderHash(t, filepath.Join(dataDir, "server"))
+}
+
+// folderHash lists every file under root with the hash of its content, ordered. A folder that does not exist has none.
+func folderHash(t *testing.T, root string) string {
+	t.Helper()
 	var lines []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
