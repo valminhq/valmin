@@ -246,6 +246,19 @@ func (s *SetupSnapshot) ConfigPaths() []string {
 	return paths
 }
 
+// configSums is the hash of each config file s holds, by its path under the config directory.
+func (s *SetupSnapshot) configSums() map[string]string {
+	sums := make(map[string]string, len(s.Configs)+len(s.ConfigFiles))
+	for _, c := range s.Configs {
+		sum := sha256.Sum256([]byte(c.Content))
+		sums[c.File] = hex.EncodeToString(sum[:])
+	}
+	for _, c := range s.ConfigFiles {
+		sums[c.File] = c.SHA256
+	}
+	return sums
+}
+
 // ScopedTo returns s with only the config files a restore of target manages: all of them for a
 // target holding the config tree, the top-level .cfg files for one saved before.
 func (s *SetupSnapshot) ScopedTo(target *SetupSnapshot) SetupSnapshot {

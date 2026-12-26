@@ -161,9 +161,44 @@ const choiceFields = (choice: RollbackChoice): Record<string, string | boolean> 
 	...(choice.start ? { start: true } : {})
 });
 
+/** `GET /instances/{id}/setups`: the versions, newest first, and what the server runs now. */
+export interface SetupList {
+	items: SavedSetup[];
+	current_game: SetupGame;
+	/** Null when there was none, or when something else has changed the server since. */
+	last_rollback: LastRollback | null;
+}
+
+/** The newest rollback of a server, and the ways on from it. */
+export interface LastRollback {
+	/** The version the server went back to, null when it has been deleted since. */
+	setup_id: string | null;
+	name: string;
+	finished_at: string;
+	/** Whether the newest start since then failed. */
+	start_failed: boolean;
+	/** What brings the server back to how it was, null when there is none. */
+	undo: RollbackUndo | null;
+	/** The parts it changed that `undo` cannot bring back, all of them without an undo. */
+	lost: NoticePart[];
+	/** The version's game, when the server runs another one and the panel has a copy of it. */
+	game: SetupGame | null;
+}
+
+/** A rollback to the version `setup_id` of the parts named here. */
+export interface RollbackUndo {
+	setup_id: string;
+	mods: boolean;
+	configs: boolean;
+	settings: boolean;
+	game: boolean;
+	world: boolean;
+	/** The world to restore with it, null when the world stays. */
+	world_backup_id: string | null;
+}
+
 export const setups = {
-	list: (instanceId: string) =>
-		api.get<{ items: SavedSetup[]; current_game: SetupGame }>(path(instanceId)),
+	list: (instanceId: string) => api.get<SetupList>(path(instanceId)),
 	save: (instanceId: string, name: string, options: SetupSaveOptions = {}) =>
 		api.post<Job>(path(instanceId), {
 			name,

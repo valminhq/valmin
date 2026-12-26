@@ -37,8 +37,7 @@
 	let {
 		instance,
 		setupId,
-		world = '',
-		restoreSettings = true,
+		opensWith = {},
 		busy = false,
 		preview = $bindable(null),
 		rolling = $bindable(false),
@@ -46,10 +45,8 @@
 	}: {
 		instance: Instance;
 		setupId: string;
-		/** The world backup chosen when this opens, '' to keep the current world. */
-		world?: string;
-		/** Whether launch and backup settings are ticked when this opens, for someone who may change them. */
-		restoreSettings?: boolean;
+		/** What is chosen when this opens; anything it leaves out has the default, which is mods, configs and settings. */
+		opensWith?: Partial<RollbackChoice>;
 		/** Whether another task the parent runs on the server blocks a rollback. */
 		busy?: boolean;
 		preview?: SetupPreview | null;
@@ -77,15 +74,13 @@
 	);
 
 	// The choices the form opens with; later ones are the operator's.
-	let mods = $state(true);
-	let configs = $state(true);
-	// svelte-ignore state_referenced_locally
-	let settings = $state(restoreSettings);
-	let game = $state(false);
-	// svelte-ignore state_referenced_locally
-	let restoresWorld = $state(world !== '');
-	// svelte-ignore state_referenced_locally
-	let worldId = $state(world);
+	const opened = untrack(() => opensWith);
+	let mods = $state(opened.mods ?? true);
+	let configs = $state(opened.configs ?? true);
+	let settings = $state(opened.settings ?? true);
+	let game = $state(opened.game ?? false);
+	let restoresWorld = $state(Boolean(opened.worldBackupId));
+	let worldId = $state(opened.worldBackupId ?? '');
 	/** Whether to start the server when done, null until someone chooses. */
 	let startWish = $state<boolean | null>(null);
 	/** What a person has to agree to when the world stays, for which game and start that was said, and whether they

@@ -1639,6 +1639,13 @@ rollback. A line above the button says when that is not possible, because files 
 missing, or not for all files. All parts change together or not at all: a rollback that fails
 changes nothing and says so first, and a server it had already stopped stays stopped.
 
+Afterwards **Mod history** says what the server was rolled back to, and whether it started. **Undo
+this** opens the form with just the parts that rollback changed, and with the world backed up before it when the
+world changed too. If the version ran on another game that is still on the host, **Also go back to
+game** opens it with only **Game** ticked. Both stay, also after you reload the page, until the mods, the game, a
+config file or the world change in some other way, or the rollback is no longer in the server's job history. When
+the game or the world from before cannot come back, the box says that undoing leaves it as it is.
+
 While a rollback prepares, **Cancel** stops it, and nothing has changed then. The button goes away right before the
 server is stopped, because from there the rollback has to finish. A running rollback is shown at the top of **Mod
 history** again after you reload the page, also when someone else started it.

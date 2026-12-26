@@ -6,10 +6,13 @@ import {
 	confirmationLines,
 	differences,
 	isEmpty,
+	linkedChoice,
 	restorable,
 	rollbackBlocked,
+	rollbackQuery,
 	savedWorld,
-	settingsSummary
+	settingsSummary,
+	undoChoice
 } from './rollback-form.js';
 
 const mod = (version = '1.0.0', over: Partial<SetupMod> = {}): SetupMod => ({
@@ -191,5 +194,41 @@ describe('confirmationLines', () => {
 		expect(confirmationLines(found, choice, { backup: null, mayBeNew: true }).at(-1)).toBe(
 			'World: the server may start a new, empty one.'
 		);
+	});
+});
+
+describe('the address of a rollback', () => {
+	const read = (setupId: string, wanted: Partial<RollbackChoice>) => {
+		const query = new URLSearchParams(rollbackQuery(setupId, wanted));
+		return { setupId: query.get('setup'), choice: linkedChoice(query) };
+	};
+	const undo = {
+		setup_id: 's 1',
+		mods: true,
+		configs: false,
+		settings: false,
+		game: true,
+		world: true,
+		world_backup_id: 'bk&1'
+	};
+
+	it('keeps every choice', () => {
+		for (const wanted of [
+			undoChoice(undo),
+			{ mods: false, configs: false, settings: false, game: true },
+			{ mods: false, configs: false, settings: false, game: false, worldBackupId: 'bk' }
+		])
+			expect(read('s 1', wanted)).toEqual({ setupId: 's 1', choice: wanted });
+	});
+
+	it('leaves the parts it does not name to the form', () => {
+		expect(read('s1', { worldBackupId: 'bk' }).choice).toEqual({ worldBackupId: 'bk' });
+		expect(read('s1', {}).choice).toEqual({});
+		expect(linkedChoice(new URLSearchParams('parts=game,other'))).toEqual({
+			mods: false,
+			configs: false,
+			settings: false,
+			game: true
+		});
 	});
 });

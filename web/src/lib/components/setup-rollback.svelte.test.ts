@@ -1,7 +1,13 @@
 import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
-import type { LinkedWorldBackup, RollbackNotice, SetupMod, SetupPreview } from '#lib/api/setups.js';
+import type {
+	LinkedWorldBackup,
+	RollbackChoice,
+	RollbackNotice,
+	SetupMod,
+	SetupPreview
+} from '#lib/api/setups.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { envelope, instance, job, launch, permissions, savedSetup } from '#lib/testing/daemon.js';
@@ -89,7 +95,7 @@ const answers = (answer: (query: URLSearchParams) => SetupPreview | Promise<Setu
 
 /** Opens the form on a server in state, for someone who may do what allowed says. */
 async function open(
-	o: { state?: InstanceState; allowed?: string[]; world?: string; restoreSettings?: boolean } = {}
+	o: { state?: InstanceState; allowed?: string[]; opensWith?: Partial<RollbackChoice> } = {}
 ) {
 	const { state = 'stopped', allowed = everything, ...props } = o;
 	session.permissions = permissions('inst-a', allowed);
@@ -330,7 +336,7 @@ describe('the world of a rollback', () => {
 	});
 
 	it('opens with the backup it was given', async () => {
-		await open({ world: 'bk-new' });
+		await open({ opensWith: { worldBackupId: 'bk-new' } });
 		expect(lastQuery()).toEqual({ world_backup_id: 'bk-new' });
 		expect(tick('World')?.checked).toBe(true);
 		expect(screen.getByRole<HTMLInputElement>('radio').checked).toBe(true);
@@ -342,7 +348,7 @@ describe('the world of a rollback', () => {
 				? envelope(422, 'validation_failed', 'Some values are invalid.')
 				: Response.json(preview())
 		);
-		await open({ world: 'bk-gone' });
+		await open({ opensWith: { worldBackupId: 'bk-gone' } });
 		expect(tick('World')?.checked).toBe(false);
 		expect(screen.getByText(/backup you chose is no longer available/)).toBeTruthy();
 		expect(screen.queryByText('Some values are invalid.')).toBeNull();
@@ -358,7 +364,7 @@ describe('the world of a rollback', () => {
 		render(SetupRollback, {
 			instance: instance({ id: 'inst-a' }),
 			setupId: 'setup-1',
-			world: 'bk-new'
+			opensWith: { worldBackupId: 'bk-new' }
 		});
 		await click(await screen.findByRole('button', { name: 'Check again' }));
 		down = false;
@@ -370,7 +376,10 @@ describe('the world of a rollback', () => {
 
 	it('still asks about the world when it opens with a backup that may not be restored', async () => {
 		answers((q) => preview({ notices: q.has('start') ? [cannotRead] : [] }));
-		await open({ world: 'bk-new', allowed: [actions.modsManage, actions.start] });
+		await open({
+			opensWith: { worldBackupId: 'bk-new' },
+			allowed: [actions.modsManage, actions.start]
+		});
 		await click(screen.getByRole('checkbox', { name: 'Start the server when done' }));
 		await flush();
 		await flush();
@@ -389,7 +398,7 @@ describe('the world of a rollback', () => {
 	it('asks for no world and no start that the person may not have', async () => {
 		await open({
 			state: 'running',
-			world: 'bk-new',
+			opensWith: { worldBackupId: 'bk-new' },
 			allowed: [actions.modsManage, actions.stop]
 		});
 		expect(lastQuery()).toEqual({ mods_only: 'true' });
@@ -609,7 +618,7 @@ describe('running a rollback', () => {
 			running = job({ job_id: next, kind: 'setup_rollback' });
 			return Response.json(running);
 		});
-		await open({ world: 'bk-new' });
+		await open({ opensWith: { worldBackupId: 'bk-new' } });
 		await toggle('Game');
 		for (const [id, status, kept] of [
 			['job-1', 'cancelled', true],

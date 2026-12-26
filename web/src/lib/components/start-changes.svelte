@@ -136,7 +136,7 @@
 				<SetupRollback
 					{instance}
 					setupId={undo.setup_id}
-					restoreSettings={false}
+					opensWith={{ settings: false }}
 					bind:rolling
 					onfinish={finished}
 				/>

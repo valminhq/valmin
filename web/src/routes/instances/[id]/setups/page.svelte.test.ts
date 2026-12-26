@@ -1,12 +1,18 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
-import type { SavedSetup, SetupDetail, SetupGame, SetupPreview } from '#lib/api/setups.js';
+import type {
+	LastRollback,
+	SavedSetup,
+	SetupDetail,
+	SetupGame,
+	SetupPreview
+} from '#lib/api/setups.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { backup, envelope, instance, job, permissions, launch } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
-import { flush } from '#lib/testing/interact.js';
+import { click, flush } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
@@ -100,10 +106,15 @@ function preview(overrides: Partial<SetupPreview> = {}): SetupPreview {
 }
 
 /** The list the daemon answers with, of a server on build 200. */
-const listed = (items: SavedSetup[], game: Partial<SetupGame> = {}) =>
+const listed = (
+	items: SavedSetup[],
+	game: Partial<SetupGame> = {},
+	lastRollback: LastRollback | null = null
+) =>
 	Response.json({
 		items,
-		current_game: { build: '200', game_version: '1.0.32', game_files: 'held', ...game }
+		current_game: { build: '200', game_version: '1.0.32', game_files: 'held', ...game },
+		last_rollback: lastRollback
 	});
 
 const daemon = useDaemon();
@@ -407,6 +418,67 @@ describe('Saved setups', () => {
 		} finally {
 			app.page.url = new URL('http://localhost/instances/inst-a/setups');
 		}
+	});
+
+	it('opens the undo of the last rollback with its parts, and a version opened by hand with the defaults', async () => {
+		serve();
+		const before = { ...saved, id: 'before', name: 'Before rolling back' };
+		daemon.on('GET', '/instances/inst-a/setups', () =>
+			listed(
+				[before, saved],
+				{},
+				{
+					setup_id: saved.id,
+					name: saved.name,
+					finished_at: '2026-12-21T10:00:00Z',
+					start_failed: false,
+					undo: {
+						setup_id: 'before',
+						mods: false,
+						configs: true,
+						settings: false,
+						game: false,
+						world: false,
+						world_backup_id: null
+					},
+					lost: [],
+					game: null
+				}
+			)
+		);
+		const previews = '/instances/inst-a/setups/before/preview';
+		daemon.on('GET', previews, () => Response.json(preview({ setup: before })));
+		await open();
+		const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+		const ticked = async () => {
+			await screen.findByTestId('rollback-preview');
+			return screen
+				.getAllByRole<HTMLInputElement>('checkbox')
+				.filter((box) => box.checked)
+				.map((box) => box.closest('label, [role=group]')?.textContent?.trim().split(/\s/)[0]);
+		};
+		const row = screen.getByRole('button', { name: /^Roll back or compare: Before/ });
+		await click(row);
+		expect(await ticked()).toEqual(['Mods', 'Configs', 'Settings']);
+		expect(scroll).not.toHaveBeenCalled();
+
+		await click(screen.getByRole('link', { name: 'Undo this' }));
+		await vi.waitFor(async () => expect(await ticked()).toEqual(['Configs']));
+		expect(scroll).toHaveBeenCalledOnce();
+		await click(screen.getByRole('link', { name: 'Undo this' }));
+		await vi.waitFor(() =>
+			expect(scroll, 'also for the version already open').toHaveBeenCalledTimes(2)
+		);
+		await vi.waitFor(async () => expect(await ticked()).toEqual(['Configs']));
+		expect(Object.fromEntries(daemon.requests('GET', previews).at(-1)!.query)).toEqual({
+			mods: 'false',
+			mods_only: 'true'
+		});
+
+		await click(row);
+		expect(screen.queryByTestId('rollback-preview')).toBeNull();
+		await click(row);
+		expect(await ticked()).toEqual(['Mods', 'Configs', 'Settings']);
 	});
 
 	it('marks on a closed row only the game and the world that are special to it', async () => {

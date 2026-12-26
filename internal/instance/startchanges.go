@@ -29,9 +29,20 @@ var (
 	}
 )
 
+// worldKinds are the jobs that change a server's world and nothing else.
+var worldKinds = []string{
+	jobs.KindRestore.String(), jobs.KindWorldImport.String(), jobs.KindWorldDelete.String(),
+	jobs.KindWorldTool.String(),
+}
+
 // StartHistoryKinds lists the job kinds BootTime, ChangesBeforeStart and StartFailed read.
 func StartHistoryKinds() []string {
 	return slices.Concat(startKinds, changeKinds, []string{jobs.KindStop.String()})
+}
+
+// RollbackHistoryKinds lists the job kinds StandingRollback reads.
+func RollbackHistoryKinds() []string {
+	return slices.Concat(StartHistoryKinds(), worldKinds)
 }
 
 // StartChanges is what changed on a server before one of its starts.
@@ -245,6 +256,24 @@ func StartFailed(history []store.Job) bool {
 		}
 	}
 	return false
+}
+
+// StandingRollback finds the restore jobID, which has recorded its version, in history, the server's jobs of
+// RollbackHistoryKinds newest first, and reports whether the newest start since then failed. The restore is nil when
+// history no longer holds it and when a later job changed the server. One that worked on the world counts as a change
+// even when it failed, since it can have changed something by then.
+func StandingRollback(history []store.Job, jobID string) (restore *store.Job, startFailed bool) {
+	for i := range history {
+		j := &history[i]
+		if j.ID == jobID && j.FinishedAt != nil {
+			return j, StartFailed(history[:i])
+		}
+		_, changed := changedAt(j)
+		if changed || slices.Contains(worldKinds, j.Kind) && j.Status != jobs.StatusCancelled {
+			return nil, false
+		}
+	}
+	return nil, false
 }
 
 // startedAt is when j started the server, if it did.

@@ -16,6 +16,7 @@
 	} from '#lib/backup-points.js';
 	import { backupBusy, restoreBlocked as whyNoRestore, worldTooNew } from '#lib/blocked.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
+	import { rollbackQuery } from '#lib/rollback-form.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -770,16 +771,15 @@
 													class="text-muted-foreground underline"
 													href="{resolve('/instances/[id]/setups', {
 														id: instance.id
-													})}?setup={encodeURIComponent(setup.id)}&world={encodeURIComponent(
-														archive.id
-													)}">Compare first</a
+													})}?{rollbackQuery(setup.id, { worldBackupId: archive.id })}"
+													>Compare first</a
 												>
 											</p>
 											{#key setup.id}
 												<SetupRollback
 													{instance}
 													setupId={setup.id}
-													world={archive.id}
+													opensWith={{ worldBackupId: archive.id }}
 													busy={jobRunning}
 													bind:rolling
 													onfinish={finished}

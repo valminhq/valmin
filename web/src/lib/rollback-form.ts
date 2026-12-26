@@ -4,6 +4,7 @@ import type {
 	NoticePart,
 	RollbackChoice,
 	RollbackNotice,
+	RollbackUndo,
 	SetupPreview
 } from '#lib/api/setups.js';
 import {
@@ -142,4 +143,34 @@ export function confirmationLines(
 	}
 	if (world.mayBeNew) lines.push('World: the server may start a new, empty one.');
 	return lines;
+}
+
+/** The parts a page address can name; the world is named by its backup. */
+const linkedParts = ['mods', 'configs', 'settings', 'game'] as const;
+
+/** The choice that undo stands for. */
+export const undoChoice = (undo: RollbackUndo): Partial<RollbackChoice> => ({
+	mods: undo.mods,
+	configs: undo.configs,
+	settings: undo.settings,
+	game: undo.game,
+	worldBackupId: undo.world_backup_id ?? ''
+});
+
+/** The query of a Mod history address that opens the version setupId with choice. */
+export function rollbackQuery(setupId: string, choice: Partial<RollbackChoice>): string {
+	const query = new URLSearchParams({ setup: setupId });
+	if (linkedParts.some((part) => choice[part] !== undefined))
+		query.set('parts', linkedParts.filter((part) => choice[part]).join(','));
+	if (choice.worldBackupId) query.set('world', choice.worldBackupId);
+	return query.toString();
+}
+
+/** The choice a Mod history address names, where a part it leaves open keeps the form's own default. */
+export function linkedChoice(query: Pick<URLSearchParams, 'get'>): Partial<RollbackChoice> {
+	const world = query.get('world');
+	const choice: Partial<RollbackChoice> = world ? { worldBackupId: world } : {};
+	const named = query.get('parts')?.split(',');
+	if (named) for (const part of linkedParts) choice[part] = named.includes(part);
+	return choice;
 }

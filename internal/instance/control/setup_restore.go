@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -299,6 +300,8 @@ type setupRestorePlan struct {
 	TargetPaths  SetupFiles
 	Journal      SetupJournal
 	ModsChanged  bool
+	// Changed is the parts whose state differs between the server and the version, without its game and world.
+	Changed store.RollbackParts
 	// Moves is the mods the restore puts in place, and Undone the names of those it lowers or removes.
 	Moves  []store.ModMove
 	Undone []string
@@ -357,7 +360,12 @@ func (s *SetupJobs) planRestore(ctx context.Context, sub *SetupRestoreSubmission
 		Instance: inst, Snapshot: snap, Current: current, Managed: managed, CurrentPaths: currentPaths,
 		TargetPaths: targetPaths, Journal: unionSetupPaths(currentPaths, targetPaths),
 		ModsChanged: setupModsChanged(replaced.Mods, snap.Mods),
-		Moves:       RestoreMoves(replaced.Mods, snap.Mods), Undone: undoneMods(replaced.Mods, snap.Mods),
+		Changed: store.RollbackParts{
+			Mods:     !sameMods(replaced.Mods, snap.Mods),
+			Configs:  !maps.Equal(replaced.configSums(), snap.configSums()),
+			Settings: !sub.Keep.Settings && !sameSettings(&current.Instance, &snap.Instance),
+		},
+		Moves: RestoreMoves(replaced.Mods, snap.Mods), Undone: undoneMods(replaced.Mods, snap.Mods),
 	}, nil
 }
 

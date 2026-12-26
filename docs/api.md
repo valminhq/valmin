@@ -1421,6 +1421,16 @@ against the same list. Each notice has a `text` for a person, the `part` it is a
   files you added that are removed. Only the first is said when both hold. When it cannot be
   undone, the job's last message says so too.
 
+`GET /instances/{id}/setups` names the newest rollback or restore as `last_rollback`: `setup_id` (`null` once that
+setup is deleted), `name`, `finished_at` and `start_failed`, whether the newest start since then failed. `undo` is the
+rollback that brings the server back to how it was: its `setup_id`, whether `mods`, `configs`, `settings`,
+`game` and `world` go back, and the `world_backup_id` to send with it, `null` when the world stays. `lost` lists the
+parts that changed and that `undo` cannot bring back, because no setup, no copy of the game or no backup of
+the loaded world holds them; without an `undo` these are all that changed. `game` is the
+setup's game, like `current_game`, when the server runs another one and the panel has a copy of it. `last_rollback` is
+`null` without a rollback, when there is nothing to say about it, and once a later job or config save has
+changed the mods, the game, the configs or the world. It also ends with the job history, which it is read from.
+
 Until everything is prepared and the server is free, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
 changed nothing. It needs `mods.manage`. After that it returns `409 job_not_cancellable`.
 

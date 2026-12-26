@@ -176,7 +176,9 @@ type setupRestore struct {
 	plan    setupRestorePlan
 	// written are the config revisions, and saved the version of the server as it was, that the commit records.
 	written []store.ConfigRevision
-	saved   func(context.Context, *sql.Tx) error
+	saved   savedVersion
+	// world is the ID of the backup taken of the world that was there, "" without one.
+	world string
 	// final is set when that version could not be saved, so nothing undoes the restore.
 	final bool
 }
@@ -259,14 +261,18 @@ func (r *setupRestore) saveCurrent(ctx context.Context) error {
 			return err
 		}
 		before.world = world
+		r.world = before.worldID()
 	}
 	r.jh.Progress(ctx, 55, "saving the current version")
 	saved, err := s.saveAutomatic(ctx, r.jh, plan.Instance, &plan.Current, &before)
 	if err != nil {
 		before.warn(ctx, r.jh, plan.Instance, err)
 		r.final = true
+	} else if !r.sub.Keep.Mods {
+		// A version holds the hashes its files had when it was saved, so the installed ones are compared like that.
+		plan.Changed.Mods = !sameMods(saved.mods, plan.Snapshot.Mods)
 	}
-	r.saved = saved.finish
+	r.saved = saved
 	s.reached(RestoreVersionSaved)
 	return nil
 }
@@ -421,17 +427,32 @@ func (r *setupRestore) commit(ctx context.Context) error {
 		r.recordWorld(),
 		// Saving the version to go back to drops old ones, and the game decides which are kept.
 		game,
-		r.saved,
+		r.saved.finish,
 		func(ctx context.Context, tx *sql.Tx) error {
 			for _, job := range []string{r.jh.ID(), r.sub.Rollback} {
 				if err := store.TxUpdateJobCheckpoint(ctx, tx, job, RestoreCommitted); err != nil {
 					return err
 				}
 			}
+			if err := store.TxSetLastRollback(ctx, tx, id, r.record()); err != nil {
+				return err
+			}
 			return store.TxSetUnfinishedRollback(ctx, tx, id, r.jh.ID())
 		},
 	)
 	return r.s.DB.InDurableTx(ctx, steps)
+}
+
+// record is what the server remembers of this restore, for a person to undo it. A world that stays although the game
+// may not read it counts as changed, since the game may start a new one in its place.
+func (r *setupRestore) record() *store.LastRollback {
+	changed := r.plan.Changed
+	changed.Game = r.sub.Game != ""
+	changed.World = r.sub.World != nil || r.sub.KeepWorld
+	return &store.LastRollback{
+		JobID: r.jh.ID(), SetupID: r.sub.Setup.ID, SetupName: r.sub.Setup.Name, Changed: changed,
+		UndoSetupID: r.saved.id, WorldName: r.plan.Instance.WorldName, WorldBackupID: r.world,
+	}
 }
 
 // recordGame returns the commit's step that records the restored game, nil without one: its build, the Steam branch

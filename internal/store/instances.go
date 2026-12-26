@@ -1173,6 +1173,74 @@ func TxSetUnfinishedRollback(ctx context.Context, tx *sql.Tx, id, jobID string) 
 	return nil
 }
 
+// LastRollback is what the newest restore of a saved version changed on a server, and what brings it back.
+type LastRollback struct {
+	// JobID is the restore's own job.
+	JobID string `json:"job_id"`
+	// SetupID is the version the server went back to, and SetupName its name then.
+	SetupID   string `json:"setup_id"`
+	SetupName string `json:"setup_name"`
+	// Changed is the parts the restore changed.
+	Changed RollbackParts `json:"changed"`
+	// UndoSetupID is the version that holds the server as it was before, empty when none could be saved.
+	UndoSetupID string `json:"undo_setup_id,omitempty"`
+	// WorldName is the world the server had loaded, and WorldBackupID the backup taken of it, empty without one.
+	WorldName     string `json:"world_name"`
+	WorldBackupID string `json:"world_backup_id,omitempty"`
+}
+
+// RollbackParts is a set of the parts of a server that a rollback can change.
+type RollbackParts struct {
+	Mods     bool `json:"mods"`
+	Configs  bool `json:"configs"`
+	Settings bool `json:"settings"`
+	Game     bool `json:"game"`
+	World    bool `json:"world"`
+}
+
+// TxSetLastRollback records r as the newest restore of a saved version on the instance id.
+func TxSetLastRollback(ctx context.Context, tx *sql.Tx, id string, r *LastRollback) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return fmt.Errorf("encode the last rollback of instance %s: %w", id, err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE instances SET last_rollback = ? WHERE id = ?`,
+		string(raw),
+		id,
+	); err != nil {
+		return fmt.Errorf("record the last rollback of instance %s: %w", id, err)
+	}
+	return nil
+}
+
+// ForgetLastRollback drops the record of the newest restore on the instance id, whose undo would overwrite a change
+// made since.
+func (db *DB) ForgetLastRollback(ctx context.Context, id string) error {
+	if _, err := db.Writer.ExecContext(ctx, `UPDATE instances SET last_rollback = NULL WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("forget the last rollback of instance %s: %w", id, err)
+	}
+	return nil
+}
+
+// LastRollback reads the newest restore of a saved version on the instance id, nil when there was none.
+func (db *DB) LastRollback(ctx context.Context, id string) (*LastRollback, error) {
+	var raw sql.NullString
+	err := db.Reader.QueryRowContext(ctx, `SELECT last_rollback FROM instances WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !raw.Valid {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the last rollback of instance %s: %w", id, err)
+	}
+	var r LastRollback
+	if err := json.Unmarshal([]byte(raw.String), &r); err != nil {
+		return nil, fmt.Errorf("decode the last rollback of instance %s: %w", id, err)
+	}
+	return &r, nil
+}
+
 // SetContainerStartedAt records when the observer saw the instance's container start.
 func (db *DB) SetContainerStartedAt(ctx context.Context, id string, at time.Time) error {
 	if _, err := db.Writer.ExecContext(ctx,

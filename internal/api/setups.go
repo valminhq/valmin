@@ -122,6 +122,8 @@ type setupDetailView struct {
 type setupListView struct {
 	Items       []setupDetailView `json:"items"`
 	CurrentGame setupGameView     `json:"current_game"`
+	// LastRollback is null when there was none, or when something else has changed the server since.
+	LastRollback *lastRollbackView `json:"last_rollback"`
 }
 
 // setupGameView is the game build a server runs, with its version and copy as a setup's are given.
@@ -222,9 +224,7 @@ func (h *Instances) listSetups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := setupListView{Items: make([]setupDetailView, 0, len(rows))}
-	view.CurrentGame.Build = deref(inst.GameBuildID)
-	view.CurrentGame.GameFiles = optional(string(gameFiles(view.CurrentGame.Build)))
-	if view.CurrentGame.GameVersion, err = gameVersionOf(r.Context(), h.DB, view.CurrentGame.Build); err != nil {
+	if view.CurrentGame, err = h.gameView(r.Context(), deref(inst.GameBuildID), gameFiles); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
@@ -245,6 +245,10 @@ func (h *Instances) listSetups(w http.ResponseWriter, r *http.Request) {
 		item.Configs, item.ConfigsDigest = nil, digest
 		item.GameFiles = optional(string(gameFiles(item.GameBuildID)))
 		view.Items = append(view.Items, item)
+	}
+	if view.LastRollback, err = h.lastRollback(r.Context(), inst, rows, gameFiles); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
 	}
 	JSON(w, r, http.StatusOK, view)
 }

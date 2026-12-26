@@ -168,8 +168,10 @@ type automaticSetup struct {
 
 // savedVersion is the setup that holds a server as it is before a change.
 type savedVersion struct {
-	// name is that setup's name: the new one's, or the newest one's when it already holds the same.
-	name string
+	// id and name are that setup's: the new one's, or the newest one's when it already holds the same.
+	id, name string
+	// mods are the server's mods with the hashes of their files as they are now.
+	mods []SetupMod
 	// finish publishes the new setup, nil when none is needed.
 	finish func(context.Context, *sql.Tx) error
 }
@@ -196,16 +198,16 @@ func (a *automaticSetup) warn(ctx context.Context, jh *jobs.Handle, inst *store.
 func (s *SetupJobs) saveAutomatic(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, current *SetupSnapshot, a *automaticSetup,
 ) (savedVersion, error) {
-	row, refs, err := s.captureAutomatic(ctx, inst, current, a)
+	row, refs, mods, err := s.captureAutomatic(ctx, inst, current, a)
 	if err != nil {
 		return savedVersion{}, err
 	}
 	if same := s.coveredByNewest(ctx, row, a.linked); same != nil {
 		jh.Log(fmt.Sprintf("the setup before this %s is unchanged since setup %q; no new one was saved",
 			a.before, same.Name))
-		return savedVersion{name: same.Name}, nil
+		return savedVersion{id: same.ID, name: same.Name, mods: mods}, nil
 	}
-	return savedVersion{name: row.Name, finish: func(ctx context.Context, tx *sql.Tx) error {
+	return savedVersion{id: row.ID, name: row.Name, mods: mods, finish: func(ctx context.Context, tx *sql.Tx) error {
 		row.BackupID = a.worldID()
 		if err := store.TxSaveSetup(ctx, tx, row, refs); err != nil {
 			return err
@@ -218,29 +220,29 @@ func (s *SetupJobs) saveAutomatic(
 }
 
 // captureAutomatic stores current's package and config bytes and builds the automatic setup row
-// a describes.
+// a describes. It returns that row's mods too, hashed as their files are now.
 func (s *SetupJobs) captureAutomatic(
 	ctx context.Context, inst *store.Instance, current *SetupSnapshot, a *automaticSetup,
-) (*store.SavedSetup, []store.SetupArtifactRef, error) {
+) (*store.SavedSetup, []store.SetupArtifactRef, []SetupMod, error) {
 	if err := os.MkdirAll(a.staging, 0o750); err != nil {
-		return nil, nil, fmt.Errorf("create staging for the automatic setup: %w", err)
+		return nil, nil, nil, fmt.Errorf("create staging for the automatic setup: %w", err)
 	}
 	snap := *current
 	snap.Mods = slices.Clone(current.Mods)
 	refs, err := s.retainSetup(ctx, inst, &snap, a.staging)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode the automatic setup: %w", err)
+		return nil, nil, nil, fmt.Errorf("encode the automatic setup: %w", err)
 	}
 	return &store.SavedSetup{
 		ID: store.NewID(), InstanceID: inst.ID, Name: setupName(a.name), CreatedBy: a.createdBy,
 		GameBuildID: deref(inst.GameBuildID), WorldName: inst.WorldName, SnapshotJSON: string(raw),
 		BackupID: a.worldID(), Automatic: true, Configs: snap.ConfigFiles,
 		ConfigsTruncated: snap.ConfigsTruncated, ModsFingerprint: ModsFingerprint(snap.Mods),
-	}, refs, nil
+	}, refs, snap.Mods, nil
 }
 
 // coveredByNewest returns the instance's newest setup when it holds what row holds and row links
@@ -277,11 +279,23 @@ func sameSetup(a, b *store.SavedSetup) bool {
 	if errA != nil || errB != nil || !bytes.Equal(launchA, launchB) {
 		return false
 	}
+	return sameMods(snapA.Mods, snapB.Mods) && slices.Equal(snapA.ConfigFiles, snapB.ConfigFiles)
+}
+
+// sameMods reports whether a and b are the same mods with the same files and marks, in any order.
+func sameMods(a, b []SetupMod) bool {
 	byName := func(x, y SetupMod) int { return strings.Compare(x.FullName, y.FullName) }
-	modsA, modsB := slices.Clone(snapA.Mods), slices.Clone(snapB.Mods)
-	slices.SortFunc(modsA, byName)
-	slices.SortFunc(modsB, byName)
-	return slices.Equal(modsA, modsB) && slices.Equal(snapA.ConfigFiles, snapB.ConfigFiles)
+	return slices.Equal(slices.SortedFunc(slices.Values(a), byName), slices.SortedFunc(slices.Values(b), byName))
+}
+
+// sameSettings reports whether a and b are the same launch and backup settings. The name of the world, which a
+// restore leaves alone, does not count.
+func sameSettings(a, b *ManifestLaunch) bool {
+	x, y := *a, *b
+	x.WorldName, y.WorldName = "", ""
+	rawX, errX := json.Marshal(x)
+	rawY, errY := json.Marshal(y)
+	return errX == nil && errY == nil && bytes.Equal(rawX, rawY)
 }
 
 // setupName is name cut to MaxSetupNameBytes without splitting a character.

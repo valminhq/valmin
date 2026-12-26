@@ -398,3 +398,74 @@ func TestStartFailed(t *testing.T) {
 		})
 	}
 }
+
+// TestStandingRollback asserts a restore stands until a later job changed the server or worked on its world, and that
+// only a start after it counts.
+func TestStandingRollback(t *testing.T) {
+	t.Parallel()
+	const ok, failed, cancelled = jobs.StatusSucceeded, jobs.StatusFailed, jobs.StatusCancelled
+	restored := func(h *history) { h.ran("r", jobs.KindSetupRestore, ok, 10) }
+	for name, tt := range map[string]struct {
+		build               func(*history)
+		stands, startFailed bool
+	}{
+		"nothing since": {restored, true, false},
+		"a failed start before it": {
+			func(h *history) { h.ran("s", jobs.KindStart, failed, 5); restored(h) }, true, false,
+		},
+		"a failed start since": {
+			func(h *history) { restored(h); h.ran("s", jobs.KindStart, failed, 12) }, true, true,
+		},
+		"a start since, after a failed one": {
+			func(h *history) {
+				restored(h)
+				h.ran("s1", jobs.KindStart, failed, 12)
+				h.ran("s2", jobs.KindStart, ok, 14)
+			}, true, false,
+		},
+		"a mod change since": {
+			func(h *history) { restored(h); h.ran("m", jobs.KindModToggle, ok, 12) }, false, false,
+		},
+		"a mod change that failed": {
+			func(h *history) { restored(h); h.ran("m", jobs.KindModInstall, failed, 12) }, true, false,
+		},
+		"another restore since": {
+			func(h *history) { restored(h); h.ran("r2", jobs.KindSetupRestore, ok, 12) }, false, false,
+		},
+		"a game update since": {
+			func(h *history) { restored(h); h.ran("g", jobs.KindGameUpdate, ok, 12) }, false, false,
+		},
+		"a world import since": {
+			func(h *history) { restored(h); h.ran("w", jobs.KindWorldImport, ok, 12) }, false, false,
+		},
+		"a world restore that failed": {
+			func(h *history) { restored(h); h.ran("w", jobs.KindRestore, failed, 12) }, false, false,
+		},
+		"a world tool that was cancelled": {
+			func(h *history) { restored(h); h.ran("w", jobs.KindWorldTool, cancelled, 12) }, true, false,
+		},
+		"its files were put in place later": {
+			func(h *history) { h.ran("r", jobs.KindSetupRestore, failed, 10) }, true, false,
+		},
+		"another restore that failed since": {
+			func(h *history) { restored(h); h.ran("r2", jobs.KindSetupRestore, failed, 12) }, true, false,
+		},
+		"it is no longer listed": {
+			func(h *history) { h.ran("s", jobs.KindStart, failed, 12) }, false, false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := &history{start: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}
+			tt.build(h)
+			restore, startFailed := StandingRollback(h.jobs, "r")
+			if (restore != nil) != tt.stands || startFailed != tt.startFailed {
+				t.Errorf("StandingRollback = %v, start failed %t, want standing %t, %t",
+					restore, startFailed, tt.stands, tt.startFailed)
+			}
+			if restore != nil && restore.ID != "r" {
+				t.Errorf("StandingRollback = job %s, want r", restore.ID)
+			}
+		})
+	}
+}

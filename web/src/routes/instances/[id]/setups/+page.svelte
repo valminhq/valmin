@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { latestCall } from '#lib/latest.js';
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
@@ -9,6 +10,8 @@
 	import { backups, type Backup } from '#lib/api/backups.js';
 	import {
 		setups,
+		type LastRollback as Rollback,
+		type RollbackChoice,
 		type SavedSetup,
 		type SetupDetail,
 		type SetupGame,
@@ -29,6 +32,7 @@
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { withLive } from '#lib/state/instances.svelte.js';
 	import { changeSummary } from '#lib/compare.js';
+	import { linkedChoice } from '#lib/rollback-form.js';
 	import { unfinishedJob } from '#lib/api/jobs.js';
 	import { mods, type InstalledMod } from '#lib/api/mods.js';
 	import type { Job } from '#lib/api/types.js';
@@ -41,6 +45,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import LastRollback from '#lib/components/last-rollback.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import SetupComparison, { type ComparisonSide } from '#lib/components/setup-comparison.svelte';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
@@ -93,10 +98,11 @@
 	/** Whether the version being saved is kept, and its game build with it. */
 	let keepGame = $state(false);
 	let selectedId = $state('');
-	/** The version and world backup the page address names; the world is offered only on that
-	 * version, and only until it is rolled back. */
-	let linkedSetup = $state('');
-	let linkedWorld = $state('');
+	/** The rollback that the page address or the last rollback leads to: its version, and what is chosen when that
+	 * opens. It holds until a version is opened by hand. */
+	let asked = $state<{ setupId: string; choice: Partial<RollbackChoice> } | null>(null);
+	/** The server's last rollback, null when there is nothing to say about one. */
+	let lastRollback = $state<Rollback | null>(null);
 	/** Whether the open version's rollback is running, which holds it open. */
 	let rolling = $state(false);
 	/** A rollback this page found running, which it did not start itself, and whether it still runs. Its result stays
@@ -165,13 +171,12 @@
 			instance = server;
 			list = saved.items;
 			currentGame = saved.current_game;
+			lastRollback = saved.last_rollback;
 			currentMods = installed?.mods ?? null;
 			const linked = saved.items.find((setup) => setup.id === page.url.searchParams.get('setup'));
 			if (linked && !linkedOpened) {
 				linkedOpened = true;
-				linkedSetup = linked.id;
-				linkedWorld = page.url.searchParams.get('world') ?? '';
-				open(linked);
+				void ask(linked.id, linkedChoice(page.url.searchParams));
 			}
 			if (selectedId && !saved.items.some((setup) => setup.id === selectedId)) {
 				selectedId = '';
@@ -207,11 +212,27 @@
 
 	/** Opens a version's rollback and comparison under its row, or closes the one open. */
 	function open(setup: SavedSetup) {
+		show(setup.id === selectedId ? '' : setup.id);
+	}
+
+	const rowId = (setupId: string) => `version-${setupId}`;
+
+	/** Opens the version setupId with choice in its rollback, and scrolls to it. */
+	async function ask(setupId: string, choice: Partial<RollbackChoice>) {
+		show(setupId);
+		asked = { setupId, choice };
+		await tick();
+		document.getElementById(rowId(setupId))?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
+
+	/** Opens the version setupId, or none for ''. */
+	function show(setupId: string) {
+		asked = null;
 		preview = null;
 		compareWith = '';
 		other = null;
 		otherFailure = null;
-		selectedId = setup.id === selectedId ? '' : setup.id;
+		selectedId = setupId;
 	}
 
 	/** Loads the version the selected one is compared with, or clears it for none. */
@@ -373,6 +394,13 @@
 					<JobProgress jobId={foundJob} onfinish={foundFinished} cancel={canRollBack} />
 				</section>
 			{/if}
+			{#if lastRollback && !rolling && !foundRunning}
+				<LastRollback
+					instanceId={id}
+					last={lastRollback}
+					onopen={(setupId, choice) => void ask(setupId, choice)}
+				/>
+			{/if}
 			<Card.Root>
 				<Card.Header>
 					<Card.Title>Versions</Card.Title>
@@ -398,7 +426,10 @@
 						<ul class="divide-y">
 							{#each list as setup (setup.id)}
 								{@const isOpen = selectedId === setup.id}
-								<li class={['grid gap-4 py-3', isOpen && '-mx-3 bg-muted/40 px-3']}>
+								<li
+									id={rowId(setup.id)}
+									class={['grid scroll-mt-4 gap-4 py-3', isOpen && '-mx-3 bg-muted/40 px-3']}
+								>
 									<!-- The row opens on a click to what it saved, its worlds, and the rollback. -->
 									<button
 										type="button"
@@ -465,19 +496,20 @@
 												{/if}
 											</div>
 											<h3 class="text-base font-semibold">Roll back</h3>
-											<SetupRollback
-												{instance}
-												setupId={setup.id}
-												world={setup.id === linkedSetup ? linkedWorld : ''}
-												busy={jobRunning || sending || foundRunning}
-												bind:rolling
-												bind:preview
-												onfinish={() => {
-													linkedWorld = '';
-													foundJob = '';
-													void load(id);
-												}}
-											/>
+											{#key asked}
+												<SetupRollback
+													{instance}
+													setupId={setup.id}
+													opensWith={asked?.choice}
+													busy={jobRunning || sending || foundRunning}
+													bind:rolling
+													bind:preview
+													onfinish={() => {
+														foundJob = '';
+														void load(id);
+													}}
+												/>
+											{/key}
 
 											{#if list.length > 1}
 												<details class="group border-t pt-4">

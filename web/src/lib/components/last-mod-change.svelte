@@ -113,7 +113,7 @@
 			<SetupRollback
 				{instance}
 				setupId={undoing.setup.id}
-				restoreSettings={undoing.isNewest}
+				opensWith={{ settings: undoing.isNewest }}
 				{busy}
 				bind:rolling
 				onfinish={() => onchange?.()}
