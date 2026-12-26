@@ -14,10 +14,11 @@
 <!--
 	A server error's message is generic, and the chain that explains it is in the daemon's log
 	under its request id, so the id is shown for those. A refusal explains itself and shows none.
+	The title is kept in the first column, which it would leave inside an alert with an icon.
 -->
 {#if error}
 	<Alert.Root variant="destructive">
-		<Alert.Title>{message}</Alert.Title>
+		<Alert.Title class="col-start-1!">{message}</Alert.Title>
 		{#if api?.retryAfterSeconds}
 			<Alert.Description>You can try again in {api.retryAfterSeconds} s.</Alert.Description>
 		{/if}
