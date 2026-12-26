@@ -39,6 +39,12 @@ type SetupJobs struct {
 	Backups *Backupper
 	// Apply replaces ApplySetupPaths, so a test can fail a restore after it placed files.
 	Apply func(inst *store.Instance, staging string, current, target SetupFiles) error
+	// Reached, unless nil, is called at each step a restore gets to, so a test can stop the panel there.
+	Reached func(step string)
+	// Flush replaces fsutil.SyncFS, so a test can see when a restore flushes the disk.
+	Flush func(dir string) error
+	// Space is where a restore reserves the disk space it is going to use.
+	Space *instance.DiskSpace
 	// Engine runs the restores SubmitRestore queues.
 	Engine *jobs.Engine
 }
@@ -51,39 +57,38 @@ type SetupRestoreSubmission struct {
 	Refs     []store.SetupArtifactRef
 	ETag     string
 	// ModsOnly restores mods and config files and keeps the current launch and backup settings.
-	ModsOnly    bool
+	ModsOnly bool
+	// World is the backup whose world replaces the server's, nil to keep that.
+	World *store.Backup
+	// Rollback is the job this restore is a step of, which holds the server's chain lock and has staged the
+	// version. It is empty for a restore on its own.
+	Rollback    string
 	RequestedBy string
 	// Audit is the request's entry, nil for a restore another job runs.
 	Audit *store.AuditEntry
 }
 
-// SubmitRestore queues the restore of sub's setup onto its stopped instance, in a staging
-// directory of its own.
+// SubmitRestore queues the restore of sub's setup onto its stopped instance. A restore on its own takes the
+// chain lock too, since a rollback works in the same folder.
 func (s *SetupJobs) SubmitRestore(ctx context.Context, sub *SetupRestoreSubmission) (*store.Job, error) {
-	staging, err := NewSetupStaging(s.DataRoot)
-	if err != nil {
-		return nil, err
-	}
-	submitted := false
-	defer func() {
-		if !submitted {
-			_ = os.RemoveAll(staging)
-		}
-	}()
 	id := sub.Instance.ID
-	payload := SetupJobPayload{SetupID: sub.Setup.ID, StagingDir: staging, ETag: sub.ETag, ModsOnly: sub.ModsOnly}
-	job, err := s.Engine.Submit(ctx, &jobs.Spec{
-		Kind: jobs.KindSetupRestore, LockKey: jobs.InstanceLockKey(id),
-		LockKeys:   []string{SetupArtifactLock},
+	payload := SetupJobPayload{
+		SetupID: sub.Setup.ID, ETag: sub.ETag, ModsOnly: sub.ModsOnly,
+		ArchivePlan: planArchive(s.DataRoot, sub.Instance),
+	}
+	if sub.World != nil {
+		payload.BackupID = sub.World.ID
+	}
+	locks := []string{SetupArtifactLock}
+	if sub.Rollback == "" {
+		locks = append(locks, jobs.ChainLockKey(id))
+	}
+	return s.Engine.Submit(ctx, &jobs.Spec{
+		Kind: jobs.KindSetupRestore, LockKey: jobs.InstanceLockKey(id), LockKeys: locks,
 		InstanceID: &id, InstanceName: sub.Instance.Name, RequestedBy: sub.RequestedBy,
 		Payload: payload, Audit: sub.Audit,
 		OnClaim: SetupClaim(id, instance.StateStopped),
-	}, s.RunRestore(sub.Instance, sub.Setup, sub.Refs, &payload, sub.RequestedBy))
-	if err != nil {
-		return nil, err
-	}
-	submitted = true
-	return job, nil
+	}, s.RunRestore(sub, &payload))
 }
 
 // errSetupKept refuses to delete a setup the operator keeps.

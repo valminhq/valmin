@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
@@ -1088,10 +1089,10 @@ func (h *Instances) password(w http.ResponseWriter, r *http.Request) {
 	JSON(w, r, http.StatusOK, instancePassword{Password: plaintext})
 }
 
-// acknowledge is POST /instances/{id}/acknowledge (12 §2.4), the only way out of `error`. It
-// re-runs reconciliation for this one instance and lands on the state Docker supports, rather
-// than clearing the flag. Releasing a parked instance makes it startable again, so it needs
-// instance.start, and the move is audited with its from and to states.
+// acknowledge is POST /instances/{id}/acknowledge, the only way out of `error`. It settles a
+// rollback that was cut short, re-runs reconciliation for this one instance and lands on the state
+// Docker supports, rather than clearing the flag. Releasing a parked instance makes it startable
+// again, so it needs instance.start, and the move is audited with its from and to states.
 func (h *Instances) acknowledge(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -1122,6 +1123,21 @@ func (h *Instances) acknowledge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !installLanded(w, r, h.DB, id) {
+		return
+	}
+	err = h.ctl.Recovery.SettleOnCheck(r.Context(), inst)
+	if errors.Is(err, control.ErrStillWorking) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).
+			Msg("A job of this server is still running. Check the server again once it has ended.").
+			With("state", inst.State))
+		return
+	}
+	if err != nil {
+		slog.ErrorContext(r.Context(), "a rollback could not be settled",
+			slog.String("instance_id", id), slog.Any("error", err))
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).
+			Msg("The server's files are still between two versions: "+err.Error()+".").
+			With("state", inst.State))
 		return
 	}
 

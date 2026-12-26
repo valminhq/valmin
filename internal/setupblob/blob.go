@@ -3,6 +3,7 @@
 package setupblob
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -208,6 +209,24 @@ func (s *Store) Verify(digest string) (string, error) {
 		return "", fmt.Errorf("%w: %s", ErrCorruptBlob, digest)
 	}
 	return path, nil
+}
+
+// UnpackedSize is the size of the files in the archive stored as digest, as the archive states it. It does not
+// check the archive's bytes.
+func (s *Store) UnpackedSize(digest string) (int64, error) {
+	if !validDigest(digest) {
+		return 0, ErrInvalidDigest
+	}
+	archive, err := zip.OpenReader(filepath.Join(s.root, digest))
+	if err != nil {
+		return 0, fmt.Errorf("open setup blob %s: %w", digest, err)
+	}
+	defer func() { _ = archive.Close() }()
+	var total int64
+	for _, f := range archive.File {
+		total += int64(min(f.UncompressedSize64, uint64(MaxBlobBytes)))
+	}
+	return total, nil
 }
 
 // Entry is one file in the store: a blob named by its digest, or the temporary file of an

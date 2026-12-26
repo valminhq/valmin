@@ -689,7 +689,9 @@ These routes are for administrators only.
 returns a job. It removes the container, the game installation with its mods and
 configuration, the logs and the server's record. The world files and backup archives
 stay in the data root unless the request adds `keep_worlds=false`, which removes them
-too. Kept data is listed and removed through [`/admin/leftovers`](#cache).
+too. Kept data is listed and removed through [`/admin/leftovers`](#cache). The delete is
+refused with `409 job_in_progress` while a rollback, an update test or another sequence of
+the server runs.
 
 `POST /api/v1/instances/{id}/clone` with `{"name": "Copy of Friends"}` copies a stopped
 server: world, game build, mods, configuration files, launch settings and password. The
@@ -1345,8 +1347,9 @@ fingerprints return `412 stale_write`. A restore
 removes config files the setup does not hold and keeps each file it replaces or removes in
 that file's history. A finished restore makes the server skip the versions in `skips`, as `skip_version`
 does, and ends the skips of the versions it installs and of older ones. It also takes
-queued installs of the mods it lowers or removes off the queue. A failed installation rolls back its changes, and the restore never
-starts the server.
+queued installs of the mods it lowers or removes off the queue. A restore that fails changes
+nothing, and none ever starts the server. It is refused with `409 job_in_progress` while a rollback
+or another sequence of the server runs.
 
 `POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`,
 not cancellable): it stops the server if it runs, restores the setup, restores the world
@@ -1364,13 +1367,25 @@ is neither stopped nor running returns `409 invalid_state`; `world` without an a
 backup is `422` naming `world`, and a `world_backup_id` that is not one of the setup's available
 `world_backups` is `422` naming `world_backup_id`. On a stopped server an optional `If-Match` is checked against the preview's
 `etag` (`412 stale_write` when it differs); on a running server it is ignored, and the job
-fingerprints the server once it is stopped. A step whose job meets another job holding a lock
-it needs waits for that job and tries again, up to three times. A step runs only after the one
-before succeeded, so a failed setup restore never restores the world or starts the server, and
-a stop that was done stays done. A failed world restore leaves the setup restored and the server
-in `error`. Each step is its own job, so with `world` the current
-world is archived by the setup restore when the mods change and once more as the world
-restore's own `pre_restore` snapshot.
+fingerprints the server once it is stopped. Without room on the disk for the rollback, beside what
+other running jobs still write, it returns `409 insufficient_disk` with `need_bytes` and `free_bytes`,
+also when only the disk of the worlds or of the backups is too small;
+the preview lists the same in `problems`, without the room for a chosen world backup.
+
+The job unpacks and checks everything while the server runs, then runs a `stop`, one
+`setup_restore` for the setup and the world, and a `start`, each only after the one
+before succeeded. A step whose job meets another job holding a lock it needs waits for
+that job and tries again, up to three times. The restore is recorded in one transaction:
+a failure before it leaves mods, configs, settings and world as they were, with an
+`error` that starts with `Nothing was changed`, and a stop that was done stays done.
+When the files of a recorded version cannot be put in place, the job fails and the
+server is in `error`; `POST /instances/{id}/acknowledge` then finishes the rollback, or
+returns `409 invalid_state` while that is still not possible, or while a job of the server runs. A rollback the panel's own
+stop cut short is finished or undone at its next start. The job is `succeeded` when the
+version was recorded and `failed` with `interrupted` otherwise, and the server is not
+started. A server that stops by itself while the version is unpacked is rolled back and
+stays stopped even with `start`. One that was stopped when the rollback was asked for and has
+been started since is left running, and the job fails.
 
 A linked backup stays outside retention. Deleting it returns `409 invalid_state`
 while any setup links to it. Deleting the setup releases the link. Besides a rollback with

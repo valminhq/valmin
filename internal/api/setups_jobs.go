@@ -363,9 +363,9 @@ func (h *Instances) patchSetup(w http.ResponseWriter, r *http.Request) {
 
 // setupRollbackRequest is what a rollback does besides restoring the setup.
 type setupRollbackRequest struct {
-	// World restores the world backup the setup links after the setup.
+	// World restores the world backup the setup links with the setup.
 	World bool `json:"world,omitempty"`
-	// WorldBackupID restores this backup after the setup in place of the linked one. It must be
+	// WorldBackupID restores this backup with the setup in place of the linked one. It must be
 	// one of the setup's world backups: any backup of the server still on disk.
 	WorldBackupID string `json:"world_backup_id,omitempty"`
 	// Start starts the server once everything is restored.
@@ -453,11 +453,14 @@ func (h *Instances) checkRollback(
 	if err := checkRollbackWorld(req, &preview.Setup); err != nil {
 		return nil, nil, err
 	}
-	if !preview.Ready {
-		return nil, nil, apierr.New(errcode.InvalidState).With("problems", preview.Problems)
-	}
 	payload := &control.RollbackPayload{
 		SetupID: row.ID, World: req.World, WorldBackupID: req.WorldBackupID, Start: req.Start, ModsOnly: req.ModsOnly,
+	}
+	if err := h.ctl.SetupRollback.CheckSpace(ctx, inst, payload); err != nil {
+		return nil, nil, err
+	}
+	if !preview.Ready {
+		return nil, nil, apierr.New(errcode.InvalidState).With("problems", preview.Problems)
 	}
 	if match := r.Header.Get("If-Match"); match != "" && !running {
 		if match != preview.ETag {

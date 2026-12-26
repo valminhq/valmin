@@ -58,6 +58,12 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(inTheWay.Error()+"."))
 		return
 	}
+	var noSpace *instance.NotEnoughSpaceError
+	if errors.As(err, &noSpace) {
+		apierr.Write(w, r, apierr.New(errcode.InsufficientDisk).Msg(noSpace.Error()).
+			With("free_bytes", noSpace.FreeBytes).With("need_bytes", noSpace.NeedBytes))
+		return
+	}
 	if errors.Is(err, jobs.ErrShuttingDown) {
 		apierr.Write(w, r, apierr.New(errcode.Unavailable))
 		return

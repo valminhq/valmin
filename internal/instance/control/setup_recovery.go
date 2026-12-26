@@ -39,6 +39,8 @@ type SetupRootPaths struct {
 }
 
 type SetupJournal struct {
+	// Job is the restore the journal belongs to. A server marked with that job has the restored version recorded.
+	Job   string           `json:"job,omitempty"`
 	Roots []SetupRootPaths `json:"roots"`
 }
 
@@ -97,40 +99,19 @@ func (r SetupRoot) staged(staging string) string {
 	return filepath.Join(staging, "target", "park", r.parked)
 }
 
+// setupJournalFile names the journal in a restore's folder. Once it is there, files may have been replaced.
+const setupJournalFile = "journal.json"
+
+// WriteSetupJournal records in staging which files a restore is about to replace, whole or not at all.
 func WriteSetupJournal(staging string, journal SetupJournal) error {
 	raw, err := json.Marshal(journal)
 	if err != nil {
 		return fmt.Errorf("encode setup rollback journal: %w", err)
 	}
-	journalPath := filepath.Join(staging, "journal.json")
-	f, err := os.OpenFile(journalPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("create setup rollback journal: %w", err)
-	}
-	if _, err = f.Write(raw); err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
+	if err := fsutil.WriteFileAtomic(filepath.Join(staging, setupJournalFile), raw); err != nil {
 		return fmt.Errorf("write setup rollback journal: %w", err)
 	}
-	if closeErr != nil {
-		return fmt.Errorf("close setup rollback journal: %w", closeErr)
-	}
-	stageRoot, err := os.OpenRoot(staging)
-	if err != nil {
-		return fmt.Errorf("open setup staging directory: %w", err)
-	}
-	defer func() { _ = stageRoot.Close() }()
-	dir, err := stageRoot.Open(".")
-	if err != nil {
-		return fmt.Errorf("open setup staging directory for sync: %w", err)
-	}
-	defer func() { _ = dir.Close() }()
-	if err := dir.Sync(); err != nil {
-		return fmt.Errorf("sync setup staging directory: %w", err)
-	}
-	return nil
+	return fsutil.SyncDir(staging)
 }
 
 func readSetupJournal(staging string) (SetupJournal, error) {
@@ -139,7 +120,7 @@ func readSetupJournal(staging string) (SetupJournal, error) {
 		return SetupJournal{}, fmt.Errorf("open setup staging directory: %w", err)
 	}
 	defer func() { _ = root.Close() }()
-	f, err := root.Open("journal.json")
+	f, err := root.Open(setupJournalFile)
 	if err != nil {
 		return SetupJournal{}, fmt.Errorf("open setup rollback journal: %w", err)
 	}
@@ -189,15 +170,18 @@ func rollbackSetupPaths(inst *store.Instance, staging string, journal SetupJourn
 	return errors.Join(errs...)
 }
 
-// sweepSetupRestore undoes an interrupted setup restore from the copies its journal lists. It is safe to
-// repeat.
+// sweepSetupRestore undoes an interrupted setup restore whose payload names a staging folder, which one of an
+// earlier panel version has, from the copies its journal lists. It is safe to repeat.
 func (h *Recovery) sweepSetupRestore(ctx context.Context, job *store.Job) {
 	var payload SetupJobPayload
 	if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil || job.InstanceID == nil {
 		slog.ErrorContext(ctx, "interrupted setup restore has invalid payload", slog.String("job_id", job.ID))
 		return
 	}
-	if payload.StagingDir == "" || !fsutil.Within(SetupStagingRoot(h.DataRoot), payload.StagingDir) {
+	if payload.StagingDir == "" {
+		return
+	}
+	if !fsutil.Within(SetupStagingRoot(h.DataRoot), payload.StagingDir) {
 		slog.ErrorContext(ctx, "interrupted setup restore has unsafe staging path", slog.String("job_id", job.ID))
 		return
 	}

@@ -433,6 +433,27 @@ nothing uses are often the largest thing on the disk. A game version a server st
 deleted there too, under [Older game versions](operations.md#older-game-versions). The refusal lifts as soon as enough
 space is free, without a restart.
 
+## A rollback could not be finished
+
+A server that shows **This server needs a check** after a rollback has files that could not be
+moved, and the message gives the reason. The server cannot be started until they are. Fix the
+reason, then choose **Check this server**: it finishes the rollback when the version was already
+recorded, and puts the old files back otherwise. A restart of the panel does the same.
+
+- `the server is running although this instance is recorded as stopped`: the game was started
+  outside Valmin. Files are not replaced under a running game, so run the `docker stop` command
+  from the message on the host. It lets the game save first, as a stop in the panel does. When the
+  rollback also restores a world, **Check this server** then puts that world in place, and
+  everything played since the rollback is lost. To keep it, copy the server's
+  `worlds/worlds_local` folder elsewhere before you check.
+- `no space left on device`: free some space, as under
+  [The data disk is full](#the-data-disk-is-full).
+- `permission denied`: something changed the owner or the rights of the server's folder. The panel
+  needs uid 10000 to own it.
+- `a job of this server is still running`: wait until that job ends.
+
+Do not delete the server's `.rollback` folder: it holds the only copy of the replaced files.
+
 ## A backup needs a look
 
 The [world check](operations.md#world-check) found something in the world when the backup was

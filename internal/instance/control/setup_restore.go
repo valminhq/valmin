@@ -15,11 +15,9 @@ import (
 	"strings"
 
 	"github.com/valminhq/valmin/internal/command"
-	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
 	modconfig "github.com/valminhq/valmin/internal/mods/config"
-	"github.com/valminhq/valmin/internal/mods/fsutil"
 	"github.com/valminhq/valmin/internal/mods/installer"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/mods/source"
@@ -181,7 +179,7 @@ func ApplySetupPaths(inst *store.Instance, staging string, current, target Setup
 		}
 	}
 	for rootName, paths := range target {
-		if err := applySetupRoot(inst, staging, rootName, paths, current[rootName]); err != nil {
+		if err := applySetupRoot(inst, staging, rootName, paths); err != nil {
 			return err
 		}
 	}
@@ -189,7 +187,7 @@ func ApplySetupPaths(inst *store.Instance, staging string, current, target Setup
 }
 
 // applySetupRoot writes one root's saved files from staging over what removal left.
-func applySetupRoot(inst *store.Instance, staging string, rootName SetupRoot, paths, replaced map[string]bool) error {
+func applySetupRoot(inst *store.Instance, staging string, rootName SetupRoot, paths map[string]bool) error {
 	root, sourceRoot := rootName.dir(inst), rootName.staged(staging)
 	changes := make([]installer.Change, 0, len(paths))
 	for p := range paths {
@@ -204,27 +202,34 @@ func applySetupRoot(inst *store.Instance, staging string, rootName SetupRoot, pa
 	if err := installer.Apply(changes, root); err != nil {
 		return fmt.Errorf("apply saved %s files: %w", rootName, err)
 	}
-	return dropPendingConfigs(root, replaced, paths)
+	return nil
 }
 
-// dropPendingConfigs removes the pending copy of every config a restore replaced or removed, in
-// the config tree or as a `.cfg` elsewhere, so the next settle can't put an older edit back over
-// the restored file.
-func dropPendingConfigs(rootPath string, sets ...map[string]bool) error {
-	root, err := os.OpenRoot(rootPath)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", rootPath, err)
-	}
-	defer func() { _ = root.Close() }()
-	for _, set := range sets {
-		for p := range set {
+// dropPendingConfigs removes the pending copy of every config file of inst in journal, in the config tree or as
+// a `.cfg` elsewhere, so the next settle can't put an older edit back over the restored file.
+func dropPendingConfigs(inst *store.Instance, journal SetupJournal) error {
+	for _, group := range journal.Roots {
+		name, err := parseSetupRoot(group.Root)
+		if err != nil {
+			return err
+		}
+		root, err := os.OpenRoot(name.dir(inst))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("open %s: %w", name, err)
+		}
+		for _, p := range group.Paths {
 			if !strings.HasSuffix(p, ".cfg") && !installer.UserConfig(p) {
 				continue
 			}
 			if err := modconfig.DropPending(root, filepath.FromSlash(p)); err != nil {
+				_ = root.Close()
 				return err
 			}
 		}
+		_ = root.Close()
 	}
 	return nil
 }
@@ -314,23 +319,23 @@ func (s *SetupJobs) restoreTarget(
 	return snap, nil
 }
 
-func (s *SetupJobs) prepareSetupRestore(
-	ctx context.Context, jh *jobs.Handle, inst *store.Instance, row *store.SavedSetup,
-	refs []store.SetupArtifactRef, payload *SetupJobPayload,
+// planRestore reads what a restore of row changes on the stopped inst. It refuses a server whose state is not
+// the one etag names, and writes nothing.
+func (s *SetupJobs) planRestore(
+	ctx context.Context, inst *store.Instance, row *store.SavedSetup, etag string, modsOnly bool,
 ) (setupRestorePlan, error) {
-	fresh, err := s.settledInstance(ctx, inst.ID, instance.StateStopped)
+	inst, err := s.settledInstance(ctx, inst.ID, instance.StateStopped)
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
-	inst = fresh
-	current, etag, err := (&SetupState{DB: s.DB}).Current(ctx, inst)
+	current, now, err := (&SetupState{DB: s.DB}).Current(ctx, inst)
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
-	if etag != payload.ETag {
+	if now != etag {
 		return setupRestorePlan{}, errors.New("server state changed after the restore preview")
 	}
-	snap, err := s.restoreTarget(ctx, inst, row, payload.ModsOnly)
+	snap, err := s.restoreTarget(ctx, inst, row, modsOnly)
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
@@ -343,155 +348,15 @@ func (s *SetupJobs) prepareSetupRestore(
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
-	if snap.Light {
-		jh.Progress(ctx, 20, "verifying saved package files and fetching the rest from their registries")
-	} else {
-		jh.Progress(ctx, 20, "verifying saved package files")
-	}
-	artifacts := &setupArtifacts{DataRoot: s.DataRoot, Archives: s.Archives}
-	if err := artifacts.stage(ctx, &snap, refs, payload.StagingDir); err != nil {
-		return setupRestorePlan{}, err
-	}
-	if err := stageSetupConfigs(s.DataRoot, payload.StagingDir, &snap); err != nil {
-		return setupRestorePlan{}, err
-	}
 	if err := PreflightSetupTargets(inst, currentPaths, targetPaths); err != nil {
 		return setupRestorePlan{}, err
 	}
-	fresh, err = s.settledInstance(ctx, inst.ID, instance.StateStopped)
-	if err != nil {
-		return setupRestorePlan{}, err
-	}
-	_, after, err := (&SetupState{DB: s.DB}).Current(ctx, fresh)
-	if err != nil {
-		return setupRestorePlan{}, err
-	}
-	if after != etag {
-		return setupRestorePlan{}, errors.New("server state changed after the restore preview")
-	}
 	return setupRestorePlan{
-		Instance: fresh, Snapshot: snap, Current: current, CurrentPaths: currentPaths,
+		Instance: inst, Snapshot: snap, Current: current, CurrentPaths: currentPaths,
 		TargetPaths: targetPaths, Journal: unionSetupPaths(currentPaths, targetPaths),
 		ModsChanged: setupModsChanged(current.Mods, snap.Mods),
 		Moves:       RestoreMoves(current.Mods, snap.Mods), Undone: undoneMods(current.Mods, snap.Mods),
 	}, nil
-}
-
-func (s *SetupJobs) applyStagedSetup(
-	ctx context.Context, jh *jobs.Handle, plan *setupRestorePlan, payload *SetupJobPayload,
-) error {
-	if err := AssertStopped(ctx, s.Runtime, plan.Instance); err != nil {
-		return err
-	}
-	jh.Progress(ctx, 80, "restoring managed files and configuration")
-	apply := s.Apply
-	if apply == nil {
-		apply = ApplySetupPaths
-	}
-	if err := apply(plan.Instance, payload.StagingDir, plan.CurrentPaths, plan.TargetPaths); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("restore cancelled: %w", err)
-	}
-	if err := AssertStopped(ctx, s.Runtime, plan.Instance); err != nil {
-		return err
-	}
-	if err := jh.Checkpoint(ctx, "applied"); err != nil {
-		return fmt.Errorf("checkpoint applied setup: %w", err)
-	}
-	return nil
-}
-
-// RunRestore applies a saved setup to a stopped instance for requestedBy: it snapshots the world
-// when mods change, saves the current setup as an automatic one linked to that snapshot and the
-// current files for rollback, applies the staged files, and commits the rows in the job's finish,
-// with a skip of each mod version the restore lowered.
-// A failed apply rolls the files back. With payload.ModsOnly the launch and backup settings stay
-// as they are.
-//
-//nolint:gocognit // The restore phases share a single rollback boundary.
-func (s *SetupJobs) RunRestore(
-	inst *store.Instance, row *store.SavedSetup, refs []store.SetupArtifactRef, payload *SetupJobPayload,
-	requestedBy string,
-) jobs.Runner {
-	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
-		keepStaging := false
-		cleanup := func(context.Context) {
-			if !keepStaging {
-				_ = fsutil.Discard(payload.StagingDir)
-			}
-		}
-		fail := func(err error, archived func(context.Context, *sql.Tx) error) jobs.Outcome {
-			out := jobs.Failed(errcode.Internal, err)
-			out.AfterFinish = cleanup
-			return out.PrependFinish(archived)
-		}
-		plan, err := s.prepareSetupRestore(ctx, jh, inst, row, refs, payload)
-		if err != nil {
-			return fail(err, nil)
-		}
-		inst = plan.Instance
-		if err := ctx.Err(); err != nil {
-			return fail(err, nil)
-		}
-		archived, saveBefore, err := s.saveBeforeRestore(ctx, jh, &plan, row, payload.StagingDir, requestedBy)
-		if err != nil {
-			return fail(err, nil)
-		}
-		jh.Progress(ctx, 65, "saving current files for rollback")
-		if err := BackupSetupPaths(inst, payload.StagingDir, plan.Journal); err != nil {
-			return fail(err, archived)
-		}
-		if err := WriteSetupJournal(payload.StagingDir, plan.Journal); err != nil {
-			return fail(err, archived)
-		}
-		if err := jh.Checkpoint(ctx, "backed_up"); err != nil {
-			return fail(err, archived)
-		}
-		written, err := s.trackReplacedConfigs(ctx, inst, payload.StagingDir, plan.Journal, plan.Snapshot.ConfigPaths())
-		if err != nil {
-			return fail(err, archived)
-		}
-		rollback := func(cause error) jobs.Outcome {
-			if err := rollbackSetupPaths(inst, payload.StagingDir, plan.Journal); err != nil {
-				keepStaging = true
-				cause = errors.Join(
-					cause,
-					fmt.Errorf("rollback failed; recovery files remain in %s: %w", payload.StagingDir, err),
-				)
-				out := jobs.Failed(errcode.Internal, cause)
-				out.OnFinish = finishToError(inst.ID, instance.StateStopped)
-				return out.PrependFinish(archived)
-			}
-			return fail(cause, archived)
-		}
-		if err := s.applyStagedSetup(ctx, jh, &plan, payload); err != nil {
-			return rollback(err)
-		}
-		mods, launch, backup, err := setupStateRows(inst.ID, &plan.Snapshot)
-		if err != nil {
-			return rollback(err)
-		}
-		settings := &store.SetupSettings{Launch: launch, Backup: backup}
-		if payload.ModsOnly {
-			settings = nil
-		}
-		manager.LogSkips(jh, plan.Moves)
-		s.logUnqueued(ctx, jh, &plan)
-		jh.Progress(ctx, 100, "setup restored; server remains stopped")
-		out := jobs.Outcome{
-			Status: jobs.StatusSucceeded,
-			OnFinish: joinFinish(func(ctx context.Context, tx *sql.Tx) error {
-				if err := txRestoreRows(ctx, tx, &plan, mods, settings); err != nil {
-					return err
-				}
-				return store.TxRecordConfigRevisions(ctx, tx, written)
-			}, saveBefore),
-			AfterFinish: cleanup,
-		}
-		return out.PrependFinish(archived)
-	}
 }
 
 // txRestoreRows writes the mods of the restore plan and its launch and backup settings unless they are nil, inside
@@ -565,39 +430,6 @@ func RestoreMoves(current, target []SetupMod) []store.ModMove {
 		out = append(out, m)
 	}
 	return out
-}
-
-// saveBeforeRestore takes what a restore of row saves before it changes anything: a pre-update
-// snapshot of the world when mods change, and the current setup as an automatic one linked to
-// it, recorded as caused by requestedBy. It returns the finish steps that record each, nil for
-// what was not taken; a setup that cannot be captured is logged on jh, and only a failed
-// snapshot is an error.
-func (s *SetupJobs) saveBeforeRestore(
-	ctx context.Context, jh *jobs.Handle, plan *setupRestorePlan, row *store.SavedSetup,
-	staging, requestedBy string,
-) (archived, saveBefore func(context.Context, *sql.Tx) error, err error) {
-	before := automaticSetup{
-		name: "Before rolling back", createdBy: requestedBy, spare: row.ID,
-		staging: filepath.Join(staging, "before"), before: "restore",
-	}
-	if plan.ModsChanged {
-		jh.Progress(ctx, 55, "backing up the world")
-		world, err := s.Worlds.snapshotRow(ctx, plan.Instance, store.TriggerPreUpdate)
-		if err != nil {
-			return nil, nil, err
-		}
-		if world != nil {
-			link := s.linkPending(ctx, jh, plan.Instance, world)
-			archived = joinFinish(keepArchive(ctx, jh, s.DB, plan.Instance, world), link)
-			before.world, before.linked = world, link != nil
-		}
-	}
-	jh.Progress(ctx, 60, "saving the current setup")
-	saved, err := s.saveAutomatic(ctx, jh, plan.Instance, &plan.Current, &before)
-	if err != nil {
-		before.warn(ctx, jh, plan.Instance, err)
-	}
-	return archived, saved.finish, nil
 }
 
 // trackReplacedConfigs records, in each file's history, the config files a restore is about to

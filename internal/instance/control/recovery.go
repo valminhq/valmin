@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/instance"
@@ -21,6 +22,9 @@ type Recovery struct {
 	DB       *store.DB
 	Runtime  runtime.Runtime
 	DataRoot string
+
+	// settling lets one caller at a time settle a rollback's files.
+	settling sync.Mutex
 }
 
 // sweepImportStaging removes an interrupted world upload's staging tree.
@@ -70,7 +74,7 @@ func (s *Recovery) sweepBackupPart(ctx context.Context, j *store.Job) {
 	}
 }
 
-// sweepPlannedArchive removes what an interrupted stop, restart or setup save left of the archive
+// sweepPlannedArchive removes what an interrupted stop, restart, setup save or restore left of the archive
 // it planned: the partial file, and the published file when no catalogue row names it, which is a
 // job that died between writing the archive and committing its row. It acts on the one path the job's payload
 // names, and only directly inside the instance's own backup directory, where the panel writes it.
@@ -83,20 +87,26 @@ func (s *Recovery) sweepPlannedArchive(ctx context.Context, j *store.Job) {
 	if err := json.Unmarshal([]byte(j.Payload), &plan); err != nil || plan.ArchivePath == "" || plan.ArchiveID == "" {
 		return
 	}
-	root := filepath.Join(instance.BackupsDir(s.DataRoot), *j.InstanceID)
+	s.dropPlannedArchive(ctx, j.ID, *j.InstanceID, plan)
+}
+
+// dropPlannedArchive removes the archive plan names for instance id, and its unfinished file, unless a backup
+// row names it.
+func (s *Recovery) dropPlannedArchive(ctx context.Context, jobID, id string, plan ArchivePlan) {
+	root := filepath.Join(instance.BackupsDir(s.DataRoot), id)
 	if !fsutil.Within(root, plan.ArchivePath) || filepath.Dir(plan.ArchivePath) != root {
 		slog.ErrorContext(ctx, "interrupted job names an archive outside the instance's backups; not removing",
-			slog.String("job_id", j.ID), slog.String("path", plan.ArchivePath), slog.String("backups_root", root))
+			slog.String("job_id", jobID), slog.String("path", plan.ArchivePath), slog.String("backups_root", root))
 		return
 	}
 	if err := os.Remove(plan.ArchivePath + backup.PartSuffix); err != nil && !os.IsNotExist(err) {
 		slog.WarnContext(ctx, "interrupted job: partial archive not removed",
-			slog.String("job_id", j.ID), slog.Any("error", err))
+			slog.String("job_id", jobID), slog.Any("error", err))
 	}
-	row, err := s.DB.BackupByID(ctx, *j.InstanceID, plan.ArchiveID)
+	row, err := s.DB.BackupByID(ctx, id, plan.ArchiveID)
 	if err != nil {
 		slog.WarnContext(ctx, "interrupted job: could not check the catalogue, archive left in place",
-			slog.String("job_id", j.ID), slog.Any("error", err))
+			slog.String("job_id", jobID), slog.Any("error", err))
 		return
 	}
 	if row != nil {
@@ -104,7 +114,7 @@ func (s *Recovery) sweepPlannedArchive(ctx context.Context, j *store.Job) {
 	}
 	if err := os.Remove(plan.ArchivePath); err != nil && !os.IsNotExist(err) {
 		slog.WarnContext(ctx, "interrupted job: uncatalogued archive not removed",
-			slog.String("job_id", j.ID), slog.Any("error", err))
+			slog.String("job_id", jobID), slog.Any("error", err))
 	}
 }
 

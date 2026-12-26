@@ -57,6 +57,20 @@ func (h *Worlds) Snapshot(
 // fail verification. The archive is still recorded consistent, which is 02 §4.4's claim about
 // a stopped server rather than about the bytes.
 func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger string) (*store.Backup, error) {
+	return h.snapshotTo(ctx, inst, trigger, planArchive(h.DataRoot, inst))
+}
+
+// planArchive names a new archive of inst's worlds.
+func planArchive(dataRoot string, inst *store.Instance) ArchivePlan {
+	id := store.NewID()
+	return ArchivePlan{ArchiveID: id, ArchivePath: ArchivePath(dataRoot, inst, id)}
+}
+
+// snapshotTo is snapshotRow for the archive plan names, which a job records before it runs, so that recovery
+// finds an archive no row names.
+func (h *Worlds) snapshotTo(
+	ctx context.Context, inst *store.Instance, trigger string, plan ArchivePlan,
+) (*store.Backup, error) {
 	empty, err := instance.SavesEmpty(inst.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("inspect the worlds of %s: %w", inst.ID, err)
@@ -66,15 +80,12 @@ func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger 
 		return nil, AssertStopped(ctx, h.Runtime, inst)
 	}
 
-	backupID := store.NewID()
-	dest := filepath.Join(instance.BackupsDir(h.DataRoot), inst.ID,
-		backup.Name(inst.Name, time.Now().UTC().Format("20060102T150405Z"), backupID))
-	res, err := h.archiveStoppedWorlds(ctx, inst, dest)
+	res, err := h.archiveStoppedWorlds(ctx, inst, plan.ArchivePath)
 	if err != nil {
 		return nil, err
 	}
 	return &store.Backup{
-		ID: backupID, InstanceID: inst.ID, Path: res.Path,
+		ID: plan.ArchiveID, InstanceID: inst.ID, Path: res.Path,
 		SizeBytes: res.SizeBytes, SHA256: res.SHA256, ContentsSHA256: res.ContentsSHA256,
 		WorldName: inst.WorldName, Trigger: trigger,
 		// ArchiveStoppedWorlds saw the server down on both sides of the copy.

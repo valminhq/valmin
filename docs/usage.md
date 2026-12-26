@@ -1601,8 +1601,9 @@ changed file opens to a line-by-line comparison. Choose **Roll back to this vers
 running or a stopped server. Valmin stops a running server, saves the current setup as an
 **Automatic** one named **Before rolling back**, linked to the world backup it takes when mods
 change, then applies the saved mod set, configuration, and settings together. Roll back to that
-automatic setup to undo the rollback. If installation fails, Valmin rolls back the changes and
-does nothing after it. The job is not cancellable.
+automatic setup to undo the rollback. Everything is checked and unpacked first, so the server
+stops only when the rollback is ready. A rollback that fails changes nothing and says so first;
+a server it had already stopped stays stopped. The job is not cancellable.
 
 A rollback leaves the game alone; when the version was saved on another game than the server
 runs, a line above the button says so. A note there also says when the server already has
@@ -1627,11 +1628,9 @@ Two options come with a rollback:
   such as a world left from before a mods-only rollback. Choosing one says so again: its world
   would start with mods it was not played with. Choosing a backup replaces the current world
   with it after archiving the current one, so everything played since that backup is lost, and
-  asks you to type the server name. The setup is restored first, so a setup that cannot be
-  applied leaves the world alone. If the world restore fails, the setup stays restored and the
-  server shows **This server needs a check**.
+  asks you to type the server name. The setup and the world are restored together or not at all.
 - **Start the server again when done**, on a running server and for those who may start it.
-  A server that was stopped stays stopped.
+  A server that was stopped stays stopped. So does one that stopped by itself meanwhile.
 
 A setup marked **Top-level .cfg only** was saved before setups held every config file, and
 restoring it changes only the `.cfg` files directly in `BepInEx/config`.

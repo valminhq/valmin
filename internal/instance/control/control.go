@@ -75,6 +75,7 @@ type Components struct {
 	UpdateChecker *UpdateChecker
 	SetupJobs     *SetupJobs
 	SetupRollback *SetupRollback
+	Recovery      *Recovery
 	SetupState    *SetupState
 	GameBuilds    *GameBuilds
 	WorldVersions *WorldVersions
@@ -133,7 +134,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		AdvanceChain: c.Operations.Advance, GameBuilds: c.GameBuilds,
 	}
 	c.Operations.Provisioner = c.Provisioner
-	c.Deleter = &Deleter{Engine: d.Engine, Runtime: d.Runtime, DataRoot: dataRoot, StopTimeout: stopTimeout}
+	c.Recovery, c.Deleter = newDeleter(d, dataRoot, stopTimeout)
 	c.Cloner = &Cloner{
 		DB: d.DB, Engine: d.Engine, Keeper: d.Keeper, Runtime: d.Runtime, Worlds: d.Worlds,
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,
@@ -175,7 +176,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		Starter: c.Starter, Stopper: c.Stopper, Restarter: c.Restarter, Provisioner: c.Provisioner,
 		Deleter: c.Deleter, UpdateChecker: c.UpdateChecker, GameUpdater: c.GameUpdater,
 		crash: instance.NewCrashLoop(), owedStops: make(map[string]string), idle: idleClock{},
-		recovery:    &Recovery{DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot},
+		recovery:    c.Recovery,
 		modRecovery: &manager.Recovery{DB: d.DB, DataRoot: dataRoot},
 	}
 	if d.Installer != nil {
@@ -188,12 +189,20 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	return c, nil
 }
 
+// newDeleter builds the deleter over d, with the recovery it settles a server's files through.
+func newDeleter(d *Deps, dataRoot string, stopTimeout time.Duration) (*Recovery, *Deleter) {
+	recovery := &Recovery{DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot}
+	return recovery, &Deleter{
+		Engine: d.Engine, Runtime: d.Runtime, DataRoot: dataRoot, StopTimeout: stopTimeout, Recovery: recovery,
+	}
+}
+
 // newSetupJobs builds the setup jobs over d, taking world backups through backups and fetching
 // light setups' packages through d's installer when it has one.
 func newSetupJobs(d *Deps, dataRoot string, backups *Backupper) *SetupJobs {
 	s := &SetupJobs{
 		DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot, Keeper: d.Keeper, Worlds: d.Worlds, Backups: backups,
-		Engine: d.Engine,
+		Engine: d.Engine, Space: &instance.DiskSpace{},
 	}
 	if d.Installer != nil {
 		s.Archives = d.Installer

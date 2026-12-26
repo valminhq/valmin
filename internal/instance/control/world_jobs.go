@@ -39,6 +39,10 @@ func failureCode(err error) errcode.Code {
 	if errors.As(err, &tooNew) {
 		return tooNew.Code()
 	}
+	var noSpace *instance.NotEnoughSpaceError
+	if errors.As(err, &noSpace) {
+		return errcode.InsufficientDisk
+	}
 	var inTheWay *InTheWayError
 	var skipped *BuildSkippedError
 	if errors.As(err, &inTheWay) || errors.As(err, &skipped) {

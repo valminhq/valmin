@@ -100,6 +100,15 @@ closes the job, and every repair can run again, so a second crash during a repai
 nothing. Interrupted multi-step operations, such as provisioning, wait for an operator
 to resume or abandon them.
 
+Restoring a saved setup works in `.rollback` in the server's data directory. The setup
+is unpacked there, and every file it replaces is copied there and listed in a journal. A
+chosen world is unpacked beside the live one. The copies are flushed to the disk before the
+journal is written. Once the new files are flushed too, one transaction records the mods,
+settings and world, and marks the server with the job. Only then does the world take the
+place of the old one. The journal names its job: recovery finishes the restore when the
+server is marked with that job, and undoes it from the journal otherwise. The folder and
+the mark go last. Neither moves files that a running container uses.
+
 After startup, the supervisor runs the same reconciliation every 10 seconds. It joins
 containers to servers by their labels rather than by stored container IDs, so it also
 finds containers the database has lost; those appear as unclaimed servers that an

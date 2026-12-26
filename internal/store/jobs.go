@@ -192,13 +192,18 @@ func (db *DB) UpdateJobCheckpoint(ctx context.Context, jobID, checkpoint string)
 // committed before it.
 func (db *DB) UpdateJobCheckpointDurably(ctx context.Context, jobID, checkpoint string) error {
 	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE job_runs SET checkpoint = ? WHERE id = ?`, checkpoint, jobID,
-		); err != nil {
-			return fmt.Errorf("update checkpoint for job %s: %w", jobID, err)
-		}
-		return nil
+		return TxUpdateJobCheckpoint(ctx, tx, jobID, checkpoint)
 	})
+}
+
+// TxUpdateJobCheckpoint is UpdateJobCheckpoint inside tx.
+func TxUpdateJobCheckpoint(ctx context.Context, tx *sql.Tx, jobID, checkpoint string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE job_runs SET checkpoint = ? WHERE id = ?`, checkpoint, jobID,
+	); err != nil {
+		return fmt.Errorf("update checkpoint for job %s: %w", jobID, err)
+	}
+	return nil
 }
 
 // FinishJob is 12 §6's Finish phase: terminal status, lock release and onFinish's

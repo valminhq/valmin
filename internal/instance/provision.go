@@ -640,7 +640,7 @@ func CloneWithProgress(
 	var total int64
 	if progress {
 		var err error
-		if total, err = dirSize(srcDir); err != nil {
+		if total, err = DirSize(srcDir); err != nil {
 			return fmt.Errorf("measure %s: %w", srcDir, err)
 		}
 	}
@@ -719,12 +719,13 @@ func reportCloneProgress(tmp string, total int64, report func(pct int)) {
 	if total <= 0 {
 		return
 	}
-	if copied, err := dirSize(tmp); err == nil {
+	if copied, err := DirSize(tmp); err == nil {
 		report(int(min(int64(99), copied*100/total)))
 	}
 }
 
-func dirSize(root string) (int64, error) {
+// DirSize is the size of the regular files under root, 0 when it does not exist.
+func DirSize(root string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {

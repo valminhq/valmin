@@ -243,7 +243,7 @@ func (d *Deleter) Submit(ctx context.Context, input *DeleteSubmission) (*store.J
 	id, from := inst.ID, instance.State(inst.State)
 	job, err := d.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindDelete, LockKey: jobs.InstanceLockKey(id),
-		LockKeys:   []string{"remote_instance:" + id},
+		LockKeys:   []string{"remote_instance:" + id, jobs.ChainLockKey(id)},
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: input.RequestedBy,
 		Payload: DeletePayload{KeepWorlds: input.KeepWorlds},
 		Audit:   input.Audit,

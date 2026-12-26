@@ -58,10 +58,13 @@ func SyncFS(dir string) error {
 // discardSuffix names a directory Discard has taken out of use but not yet removed.
 const discardSuffix = ".trash"
 
+// Discarded is the name under which Discard removes dir.
+func Discarded(dir string) string { return dir + discardSuffix }
+
 // Discard removes the directory dir, renaming it first: a removal cut short never leaves part of it under its
 // own name, and calling Discard again removes the rest. An absent directory is not an error.
 func Discard(dir string) error {
-	trash := dir + discardSuffix
+	trash := Discarded(dir)
 	if err := os.RemoveAll(trash); err != nil {
 		return fmt.Errorf("remove the rest of %s: %w", dir, err)
 	}

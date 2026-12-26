@@ -515,3 +515,35 @@ func TestDiscardStagedDropsTheClaimBeforeTheTree(t *testing.T) {
 		t.Error("the staged tree survived")
 	}
 }
+
+// TestFinishSwapNeedsACompleteStaging asserts a decided swap is finished only with a staged world marked complete,
+// and otherwise fails without touching either world.
+func TestFinishSwapNeedsACompleteStaging(t *testing.T) {
+	for _, complete := range []bool{true, false} {
+		live := filepath.Join(t.TempDir(), "worlds_local")
+		for dir, content := range map[string]string{live: "old", live + StagedSuffix: "new"} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "World.db"), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := "old"
+		if complete {
+			want = "new"
+			if err := MarkStaged(live); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := FinishSwap(live, nil); (err == nil) != complete {
+			t.Errorf("FinishSwap with complete %v = %v", complete, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(live, "World.db")); err != nil || string(got) != want {
+			t.Errorf("world with complete %v = %q, %v, want %q", complete, got, err, want)
+		}
+		if _, err := os.Stat(live + StagedSuffix); (err == nil) == complete {
+			t.Errorf("staged world with complete %v: %v", complete, err)
+		}
+	}
+}

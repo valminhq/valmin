@@ -107,8 +107,11 @@ type Instance struct {
 	// ContainerStartedAt is when the observer last saw this instance's container start, nil
 	// before its first look.
 	ContainerStartedAt *time.Time `json:"-"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	// UnfinishedRollback is the job that recorded a restored version whose files may still have to be put
+	// in place, empty when there is none.
+	UnfinishedRollback string    `json:"-"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 const instanceColumns = `id, name, state, container_id, data_dir, base_port, server_name, world_name,
@@ -121,7 +124,7 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
 	setup_versions_kept, setup_worlds_kept, game_builds_kept, test_of,
 	(test_passed_at IS NOT NULL), test_scheduled, test_failed, COALESCE(test_doubt, ''),
-	container_started_at, created_at, updated_at`
+	container_started_at, COALESCE(unfinished_rollback, ''), created_at, updated_at`
 
 func scanInstance(s scanner) (Instance, error) {
 	var inst Instance
@@ -177,6 +180,7 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.TestFailed,
 		&inst.TestDoubt,
 		&containerStartedAt,
+		&inst.UnfinishedRollback,
 		&createdAt,
 		&updatedAt,
 	); err != nil {
@@ -1152,6 +1156,16 @@ func (db *DB) UpdateInstanceStateAudited(
 		return false, err
 	}
 	return moved, nil
+}
+
+// TxSetUnfinishedRollback records jobID as the job whose restored version may still have files to put in
+// place on instance id. An empty jobID clears it.
+func TxSetUnfinishedRollback(ctx context.Context, tx *sql.Tx, id, jobID string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE instances SET unfinished_rollback = ? WHERE id = ?`, nullIfEmpty(jobID), id); err != nil {
+		return fmt.Errorf("record the unfinished rollback of instance %s: %w", id, err)
+	}
+	return nil
 }
 
 // SetContainerStartedAt records when the observer saw the instance's container start.

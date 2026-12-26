@@ -370,23 +370,35 @@ deleted until all setups that link to them are deleted, so each one adds to disk
 shows its size. A linked backup is a reference to a world archive, not a second copy of it.
 
 Before rolling back, compare the setup with the current server and review the preview. A
-rollback is one job, `setup_rollback`, that runs each of these as its own job: stop the server
-if it runs, restore the setup, restore the setup's linked world if asked, and start the server
-if asked. Each step runs only after the one before succeeded, and a stop that was done stays
-done, so a failed setup restore leaves the server stopped with its files as they were. A failed
-world restore leaves the setup restored and the server in `error`, showing **This server needs a
-check**. A step that finds another job holding a lock it needs, such as a setup being saved on
-another server, waits for it. A rollback on a stopped server checks the preview's fingerprint, which expires when the
-server state changes; reload it before retrying. Valmin verifies the saved packages before
-changing files and rolls back the setup if installation fails.
+rollback is one job, `setup_rollback`. It first checks that everything is there and that
+the disk has room, then unpacks the setup and checks the world backup while the server
+keeps running. Then it stops the server, restores the setup and the chosen world as one
+change, and starts the server again if asked. The stop, the restore and the start also
+appear as jobs of their own.
+
+A rollback either happens completely or not at all. If anything fails before the
+restored version is recorded, the server has its old mods, configs, settings and world,
+and the message starts with **Nothing was changed**. A server that was already stopped
+for the rollback then stays stopped, so start it yourself. The same holds when the panel
+is killed or the power fails: the next start of the panel puts the old files back, or
+finishes the rollback when the version was already recorded, and never starts the
+server. If files cannot be moved, for example because the disk reports an error, the
+server shows **This server needs a check**, and **Check this server** tries again. See
+[A rollback could not be finished](troubleshooting.md#a-rollback-could-not-be-finished).
+
+A stopped server that someone starts while the version is unpacked is not stopped again: the
+rollback fails and changes nothing. A server that stops by itself in that time, for example
+because a mod crashes it, is rolled back all the same and left stopped. A step that finds
+another job holding a lock it needs, such as a setup being saved on another server, waits for
+it. A rollback on a stopped server checks the preview's fingerprint, which expires when the
+server state changes; reload it before retrying.
 
 A member who may manage mods can roll back too, restoring mods and config files only, and an
 administrator can do the same by turning off **Also restore launch and backup settings**. A
 setup restore does not change the game build, selected world, or server password. The world
 changes only if the rollback restores the linked archive, following the
-[world restore procedure](#back-up-or-restore-a-world). Its pre-restore snapshot finds the
-world already archived by the snapshot taken before the mods change and keeps that one, so a
-rollback with its world adds at most one archive.
+[world restore procedure](#back-up-or-restore-a-world). The current world is
+backed up once before it, so a rollback adds at most one archive.
 
 ## Schedule maintenance
 

@@ -577,17 +577,37 @@ func (h *Instances) setupPreview(
 	if err := control.ValidateSetupRefs(&snap, refs); err != nil {
 		p.Problems = append(p.Problems, "A saved package payload is missing or invalid.")
 	}
-	missing, err := h.ctl.SetupJobs.UnavailableArchives(ctx, &snap, refs)
+	more, err := h.setupResourceProblems(ctx, inst, &snap, refs)
 	if err != nil {
 		return p, err
 	}
-	for _, name := range missing {
-		p.Problems = append(p.Problems, fmt.Sprintf("%s is not in the download cache and no enabled "+
-			"registry lists it, so this light setup cannot restore it.", name))
-	}
+	p.Problems = append(p.Problems, more...)
 	p.Problems = append(p.Problems, unavailableSetupBlobs(setupblob.New(h.Cfg.Data.Root), refs, &snap)...)
 	p.Ready = len(p.Problems) == 0
 	return p, nil
+}
+
+// setupResourceProblems says what a restore of snap on inst would lack: a package no registry has, and disk
+// space.
+func (h *Instances) setupResourceProblems(
+	ctx context.Context, inst *store.Instance, snap *control.SetupSnapshot, refs []store.SetupArtifactRef,
+) ([]string, error) {
+	missing, err := h.ctl.SetupJobs.UnavailableArchives(ctx, snap, refs)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, name := range missing {
+		problems = append(problems, fmt.Sprintf("%s is not in the download cache and no enabled "+
+			"registry lists it, so this light setup cannot restore it.", name))
+	}
+	var noSpace *instance.NotEnoughSpaceError
+	if err := h.ctl.SetupJobs.CheckSpace(inst, snap, refs, nil); errors.As(err, &noSpace) {
+		problems = append(problems, noSpace.Error())
+	} else if err != nil {
+		return nil, err
+	}
+	return problems, nil
 }
 
 // unavailableSetupBlobs names each saved package and config file of a setup whose blob is

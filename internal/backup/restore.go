@@ -293,6 +293,28 @@ func carryOver(old, live string, keep func(name string) bool) error {
 	return nil
 }
 
+// FinishSwap completes a swap with SwapKeeping that has been decided on, from any state it was cut in. It is
+// safe to repeat, and like Swap returns ErrSupersededLeft when only the replaced tree is left. It changes nothing
+// when the staged tree is not marked complete.
+func FinishSwap(live string, keep func(name string) bool) error {
+	if exists(live + StagedSuffix) {
+		if !StagedIsComplete(live) {
+			return fmt.Errorf("%s is not complete", filepath.Base(live)+StagedSuffix)
+		}
+		return SwapKeeping(live, keep)
+	}
+	if !exists(live) {
+		return fmt.Errorf("neither %s nor its replacement is there", filepath.Base(live))
+	}
+	if err := carryOver(live+SupersededSuffix, live, keep); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(live + SupersededSuffix); err != nil {
+		return fmt.Errorf("%w: %w", ErrSupersededLeft, err)
+	}
+	return DiscardStaged(live)
+}
+
 // RecoverSwap resolves whatever state an interrupted restore left the three directories in,
 // and reports what it did (12 §9.4). Every case leaves exactly one world under live, or none
 // where the instance never had one.

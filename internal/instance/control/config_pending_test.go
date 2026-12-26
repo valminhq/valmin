@@ -47,6 +47,9 @@ func TestAWrittenConfigSurvivesAStalePendingCopy(t *testing.T) {
 			if err := ApplySetupPaths(inst, staging, current, target); err != nil {
 				t.Fatal(err)
 			}
+			if err := dropPendingConfigs(inst, unionSetupPaths(current, target)); err != nil {
+				t.Fatal(err)
+			}
 		}},
 	}
 	for _, tc := range tests {

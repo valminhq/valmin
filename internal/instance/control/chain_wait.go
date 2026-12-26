@@ -77,6 +77,11 @@ func (c *Chainer) waitChildRow(ctx context.Context, jh *jobs.Handle, job *store.
 	if err != nil {
 		return nil, err
 	}
+	return c.childResult(ctx, jh, row)
+}
+
+// childResult is what waitChildRow returns for the step's finished job row.
+func (c *Chainer) childResult(ctx context.Context, jh *jobs.Handle, row *store.Job) (*store.Job, error) {
 	if row.Status == jobs.StatusSucceeded {
 		if row.SnapshotBackupID != nil {
 			if err := c.DB.SetJobSnapshot(ctx, jh.ID(), *row.SnapshotBackupID); err != nil {
