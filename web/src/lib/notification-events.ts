@@ -167,6 +167,13 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 		'Recent progress may be lost. Check the world before players rejoin, and restore a backup if it is damaged.'
 	),
 	condition(
+		'world_not_loaded',
+		'Problems',
+		'World not loaded',
+		[['since', '26 Dec 2026, 14:02 UTC']],
+		'Stop the server so nobody plays in the new world, then restore the newest backup from before that. Another start can delete what was played since.'
+	),
+	condition(
 		'save_overdue',
 		'Problems',
 		'Save overdue',
@@ -301,6 +308,7 @@ export const GROUPS: { name: string; note: string; game?: boolean }[] = [
  * disk and new game builds where rules may be host-wide. */
 export const starterKinds = (hostWide: boolean): RuleKind[] => [
 	'instance_down',
+	'world_not_loaded',
 	'backup_failed',
 	'mods_failed',
 	'backup_attention',
@@ -315,6 +323,7 @@ export const TIMED: RuleKind[] = [
 	'stale_backup',
 	'backup_attention',
 	'save_overdue',
+	'world_not_loaded',
 	'instance_down',
 	'game_updated',
 	'update_test_finished'

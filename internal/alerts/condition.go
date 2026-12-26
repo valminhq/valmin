@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/valminhq/valmin/internal/store"
 )
 
 // Kind is a condition kind, the same closed registry jobs.Kind and authz.Action use. The wire
@@ -58,6 +60,10 @@ var (
 	// KindSaveOverdue is a running server that has stopped finishing world saves. It clears on the
 	// next finished save, or once the server stops or starts again.
 	KindSaveOverdue = Kind{"save_overdue"}
+	// KindWorldNotLoaded is a server that started a new world although it had a saved one. It clears once
+	// another world takes that one's place, not on the next start, which loads the new world without
+	// trouble. It is not reported for a copy made to test an update.
+	KindWorldNotLoaded = Kind{store.ConditionWorldNotLoaded}
 )
 
 // Event kinds are one-off events a rule can route rather than conditions a scan evaluates. They
@@ -101,7 +107,7 @@ var (
 var all = []Kind{
 	KindJobFailed, KindLowDisk, KindStaleBackup, KindUncleanStop, KindRestartRequired,
 	KindUpdateAvailable, KindInstanceError, KindCrashLoop, KindJobStuck, KindBackupAttention,
-	KindModsFailed, KindModUpdates, KindSaveOverdue,
+	KindModsFailed, KindModUpdates, KindSaveOverdue, KindWorldNotLoaded,
 }
 
 var gameEvents = []Kind{
@@ -166,6 +172,7 @@ const (
 	DetailCount     = "Count"
 	DetailMemLimit  = "MemLimitMB"
 	DetailStarted   = "Started"
+	DetailSince     = "Since"
 )
 
 // Params are a kind's thresholds. Zero fields read as the defaults, so a rule written before a

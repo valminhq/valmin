@@ -214,6 +214,13 @@
       "accent": "#5865F2",
       "condition": false,
       "host_wide": false
+    },
+    "world_not_loaded": {
+      "template": "**New world since:** {since}\n**What to do:** {what_to_do}",
+      "headline": "The server started a new world instead of the saved one",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
     }
   }
 }

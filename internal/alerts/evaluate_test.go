@@ -435,3 +435,29 @@ func TestModConditionsNameTheMods(t *testing.T) {
 		}
 	}
 }
+
+// TestAWorldNotLoadedIsReportedInEveryState asserts the condition follows the record alone, running or not, and
+// names when the new world was started. A copy made to test an update is thrown away, so its world is no loss.
+func TestAWorldNotLoadedIsReportedInEveryState(t *testing.T) {
+	t.Parallel()
+	at, tested := now.Add(-time.Hour), "a"
+	s := base()
+	s.Instances = []store.Instance{
+		{ID: "a", State: "running", WorldNotLoadedAt: &at},
+		{ID: "b", State: "stopped", WorldNotLoadedAt: &at},
+		{ID: "c", State: "running"},
+		{ID: "copy", State: "running", WorldNotLoadedAt: &at, TestOf: &tested},
+	}
+	got := Evaluate(&s, nil)
+	for _, id := range []string{"a", "b"} {
+		c, ok := has(t, got, KindWorldNotLoaded, id)
+		if !ok || c.Detail[DetailSince] != "2026-09-19T11:00:00Z" {
+			t.Errorf("%s: %+v, %v, want it reported since 11:00", id, c, ok)
+		}
+	}
+	for _, id := range []string{"c", "copy"} {
+		if _, ok := has(t, got, KindWorldNotLoaded, id); ok {
+			t.Errorf("reported for %s", id)
+		}
+	}
+}

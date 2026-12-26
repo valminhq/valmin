@@ -72,6 +72,7 @@ describe('condition chips', () => {
 		session.permissions = permissions('one', [actions.modsList, actions.backupsList]);
 		expect(body([item('stale_backup')])).toContain('href="/instances/one/backups"');
 		expect(body([item('backup_attention')])).toContain('href="/instances/one/backups"');
+		expect(body([item('world_not_loaded')])).toContain('href="/instances/one/backups"');
 		expect(body([item('mods_failed')])).toContain('href="/instances/one/mods"');
 		expect(body([item('update_available')])).toContain('href="/instances/one"');
 	});
@@ -79,6 +80,7 @@ describe('condition chips', () => {
 	it.each<[InboxKind, string]>([
 		['stale_backup', actions.modsList],
 		['backup_attention', actions.modsList],
+		['world_not_loaded', actions.modsList],
 		['mods_failed', actions.backupsList]
 	])('links %s to no tab the reader does not have', (kind, held) => {
 		session.permissions = permissions('one', [held]);

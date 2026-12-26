@@ -24,10 +24,11 @@ var defaultTemplates = map[alerts.Kind]string{
 	alerts.KindJobStuck:      "**Running for:** {running}\n**What to do:** {what_to_do}",
 	alerts.KindBackupAttention: "**Backup:** {backup}\n**Found:** {findings}\n" +
 		"**What to do:** {what_to_do}",
-	alerts.KindModsFailed:  "**Mods:** {mods}\n**Reason:** {reason}\n**What to do:** {what_to_do}",
-	alerts.KindModUpdates:  "**Updates:** {count}\n**Mods:** {mods}\n**What to do:** {what_to_do}",
-	alerts.KindSaveOverdue: "**Last finished save:** {last_save}\n**What to do:** {what_to_do}",
-	alerts.KindPowerCut:    "**Power goes off:** {power_off}\n**Servers stop:** {stop_at}\n**Running servers:** {servers}",
+	alerts.KindModsFailed:     "**Mods:** {mods}\n**Reason:** {reason}\n**What to do:** {what_to_do}",
+	alerts.KindModUpdates:     "**Updates:** {count}\n**Mods:** {mods}\n**What to do:** {what_to_do}",
+	alerts.KindSaveOverdue:    "**Last finished save:** {last_save}\n**What to do:** {what_to_do}",
+	alerts.KindWorldNotLoaded: "**New world since:** {since}\n**What to do:** {what_to_do}",
+	alerts.KindPowerCut:       "**Power goes off:** {power_off}\n**Servers stop:** {stop_at}\n**Running servers:** {servers}",
 	alerts.KindSignInsBlocked: "**Account:** {username}\n**Blocked attempt from:** {address}\n" +
 		"Sign-ins to this account are refused for a short while.",
 	alerts.KindServerStarted: "**Server name:** {server_name}\n**World:** {world}\n**Join code:** {join_code}\n" +

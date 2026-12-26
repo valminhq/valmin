@@ -12,7 +12,8 @@
 	const tabs: Partial<Record<InboxKind, { segment: 'backups' | 'mods'; label: string }>> = {
 		stale_backup: { segment: 'backups', label: 'Open backups' },
 		backup_attention: { segment: 'backups', label: 'Open backups' },
-		mods_failed: { segment: 'mods', label: 'Open mods' }
+		mods_failed: { segment: 'mods', label: 'Open mods' },
+		world_not_loaded: { segment: 'backups', label: 'Open backups' }
 	};
 
 	/** Where a condition is acted on, or null when there is nowhere to go or the reader does not

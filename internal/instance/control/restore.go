@@ -230,7 +230,7 @@ func recordRestored(ctx context.Context, db *store.DB, instanceID string, b *sto
 		}
 	}
 	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return store.TxSetWorldPlayed(ctx, tx, instanceID, played)
+		return store.TxSetWorldReplaced(ctx, tx, instanceID, played)
 	})
 }
 

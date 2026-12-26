@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -26,4 +27,16 @@ func ParseTime(s string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("parse timestamp %q: %w", s, err)
 	}
 	return t.UTC(), nil
+}
+
+// parseNullTime reads a stored timestamp that may be NULL, which is nil.
+func parseNullTime(raw sql.NullString) (*time.Time, error) {
+	if !raw.Valid {
+		return nil, nil
+	}
+	at, err := ParseTime(raw.String)
+	if err != nil {
+		return nil, err
+	}
+	return &at, nil
 }

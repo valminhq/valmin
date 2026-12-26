@@ -120,6 +120,11 @@ func perInstance(s *Snapshot, params func(Kind, string) Params) []Condition {
 			}
 			out = append(out, c)
 		}
+		if at := inst.WorldNotLoadedAt; at != nil && inst.TestOf == nil {
+			out = append(out, Condition{Kind: KindWorldNotLoaded, InstanceID: inst.ID, Detail: map[string]string{
+				DetailSince: at.UTC().Format(time.RFC3339),
+			}})
+		}
 		if c, ok := updateAvailable(s, inst); ok {
 			out = append(out, c)
 		}

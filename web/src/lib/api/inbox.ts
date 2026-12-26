@@ -24,6 +24,7 @@ export type InboxKind =
 	| 'backup_attention'
 	| 'mods_failed'
 	| 'mod_updates'
-	| 'save_overdue';
+	| 'save_overdue'
+	| 'world_not_loaded';
 
 export const inbox = () => api.get<Page<InboxItem>>('/instances/inbox').then((p) => p.items);

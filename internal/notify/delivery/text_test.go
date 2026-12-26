@@ -159,6 +159,15 @@ func TestAnAlertEdgeReadsAsASentenceWithNextSteps(t *testing.T) {
 			advice: true,
 		},
 		{
+			name: "a world that was not loaded",
+			condition: store.AlertCondition{Kind: "world_not_loaded", InstanceID: &instanceID, Detail: map[string]string{
+				"Since": "2026-12-26T14:02:00Z",
+			}},
+			edge: store.EdgeOpened, headline: "The server started a new world instead of the saved one",
+			fields: map[string]string{"New world since": "26 Dec 2026, 14:02 UTC"},
+			advice: true,
+		},
+		{
 			name:      "resolution drops the advice",
 			condition: store.AlertCondition{Kind: "crash_loop", InstanceID: &instanceID, Detail: map[string]string{"Stops": "3", "Window": "1h0m0s"}},
 			edge:      store.EdgeResolved, headline: "Resolved: The server keeps crashing",

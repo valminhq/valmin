@@ -751,6 +751,34 @@ What it cannot tell:
   restarts, Valmin counts from what is left: an open alert can clear and open again later, and
   **Last saved** can read **No save since it started**.
 
+## Notice a world that was not loaded
+
+A Valheim server that cannot use its saved world does not stop. It starts a new, empty one under the same
+name and looks healthy. Valmin [refuses the starts](troubleshooting.md#the-world-was-saved-by-a-newer-game)
+it knows would end that way. At every other start it reads in the server's log what the game did, also when
+Docker restarts a crashed server by itself.
+
+The **World not loaded** alert ([notifications](usage.md#get-notified)) opens when the game finds no data for
+a world that was saved before that start. That is when the game opens its world, about a minute after the
+start. The alert is marked as critical on the server's card. Valmin does not stop the server: that is for
+you to decide.
+
+1. Stop the server, so nobody plays in the new world. Another start can delete what was played in it.
+2. [Restore](#restore-a-backup) the newest backup from before the time the alert names.
+3. If the world was from before Valheim 1.0, or was upgraded from there, first read
+   [why the game may do it again](troubleshooting.md#a-world-from-before-valheim-10).
+
+The alert stays until another world is in place: after a restore, an import, a rollback that brings back a
+world, or once you delete the new one. The next start does not end it, because it loads the new world without
+trouble while the saved one is still missing.
+
+- A server's first start, a chosen seed, a world deleted in Valmin and
+  [**Start anyway**](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read) raise nothing: a new
+  world is expected there. Neither does a [copy made to test updates](usage.md#test-an-update-on-a-copy).
+- If the log shows neither that the world loaded nor that it is missing, Valmin says nothing. A mod that
+  filters the log can cause that, and so can a game update that rewords the lines: set the new ones under
+  [log patterns](configuration.md#override-log-patterns).
+
 ## Reset or upgrade the world with mods
 
 **World tools** on **Maintenance** runs two world-maintenance mods from the panel:

@@ -125,6 +125,16 @@ describe('conditionDetail', () => {
 		}
 	});
 
+	it('says since when a server plays a new world', () => {
+		session.user = user({ timezone: 'UTC', hour_cycle: 'h23', date_order: 'ymd' });
+		try {
+			const lost = item('world_not_loaded', { detail: { Since: '2026-12-26T14:02:00Z' } });
+			expect(conditionDetail(lost)).toBe('new world since 2026-12-26, 14:02');
+		} finally {
+			session.user = null;
+		}
+	});
+
 	it('says when an overdue server last saved, or that it never did', () => {
 		session.user = user({ timezone: 'UTC', hour_cycle: 'h23', date_order: 'ymd' });
 		try {

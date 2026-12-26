@@ -442,3 +442,46 @@ func TestRemoveWorldKeepsAFolderThatIsNoWorld(t *testing.T) {
 		t.Errorf("the deleted pair is still there: %v", err)
 	}
 }
+
+// TestHasWorldData asserts only a data file the game would open for the world counts, in either format, and
+// not a header alone, another world or a copy kept in a folder.
+func TestHasWorldData(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{name: "no directory", want: false},
+		{name: "a chosen seed", files: []string{"worlds_local/World.fwl"}, want: false},
+		{name: "a pair", files: []string{"worlds_local/World.db", "worlds_local/World.fwl"}, want: true},
+		{name: "a folder", files: []string{"worlds_local/World/_main.406.db2", "worlds_local/World/_main.406.ok"}, want: true},
+		{name: "a folder without its data", files: []string{"worlds_local/World/_main.406.fwl2"}, want: false},
+		{name: "another world", files: []string{"worlds_local/World2.db", "worlds_local/World2/_main.1.db2"}, want: false},
+		{name: "a copy the game made", files: []string{"worlds_local/World_backup_20261226-200108.db"}, want: false},
+		{name: "a copy moved away", files: []string{"worlds_local/kept/World.db", "kept/World/_main.1.db2"}, want: false},
+		{name: "the save before", files: []string{"worlds_local/World.db.old"}, want: false},
+		{name: "a file of that name", files: []string{"worlds_local/World"}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dataDir := t.TempDir()
+			for _, rel := range tc.files {
+				path := filepath.Join(WorldsDir(dataDir), filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := HasWorldData(dataDir, "World")
+			if err != nil || got != tc.want {
+				t.Errorf("HasWorldData(%v) = %v, %v, want %v", tc.files, got, err, tc.want)
+			}
+		})
+	}
+	if _, err := HasWorldData(t.TempDir(), "../World"); err == nil {
+		t.Error("a name that leads out of the folder was accepted")
+	}
+}

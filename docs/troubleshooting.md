@@ -574,6 +574,45 @@ To go back, stop the server, install the newer game and, before you start it, re
 before the first **Start anyway**. A later one can hold both worlds, which its **Needs a look** box says,
 and the game opens the one with the newer file date: the world made on the older game.
 
+## The server started a new world
+
+The **World not loaded** alert means the game found no data for the saved world and started a new, empty one.
+Stop the server first: another start can delete what was played since. Then either:
+
+- [Restore a backup](operations.md#restore-a-backup) from before the time the alert names.
+- Bring back the copy the game itself moved aside, if there is one. It lies in the server's
+  `worlds/worlds_local` folder as `<world>_backup_<date>-<time>`, and **Backups** lists it under
+  [**Worlds on disk**](usage.md#worlds-on-disk), **Game backups**.
+
+If the world's files were deleted or moved on the host, or its disk was not mounted, the game also finds
+nothing and the same alert opens.
+
+### A world from before Valheim 1.0
+
+Valheim 1.0 can move a good world aside while it upgrades it, or at the start after that. In our tests with
+1.0.32 and a small world, that happened when other files of the same world lay beside it:
+
+| Start                              | Beside the world                                         | Result                                     |
+| ---------------------------------- | -------------------------------------------------------- | ------------------------------------------ |
+| First start on 1.0                 | Nothing                                                  | The world loaded                           |
+| First start on 1.0                 | A `.fwl.old` file or one of the game's automatic backups | Sometimes loaded, more often moved aside   |
+| Second start, after a good upgrade | The `<world>_backup_…` files the upgrade leaves          | Moved aside each time                      |
+| Second start, after a good upgrade | Nothing                                                  | The world loaded                           |
+
+So restoring the same backup again may not help. With the server stopped, before its first start on 1.0 and
+again before the second:
+
+1. Back up the server from **Backups**.
+2. In `worlds/worlds_local`, make a folder such as `kept`.
+3. Move every `<world>_backup_…` file and folder into it, and every `<world>.db.old` and `<world>.fwl.old`.
+   Leave the world itself: the `<world>.db` and `<world>.fwl` files before the upgrade, the `<world>` folder
+   after it.
+4. Start the server, and check that no **World not loaded** alert appears.
+
+If the world was already moved aside, first bring it back: on **Backups**, under
+[**Worlds on disk**](usage.md#worlds-on-disk), open **Game backups** and choose **Restore** beside the newest copy
+that has the size of your world. Then do the steps above before you start the server.
+
 ## A game install or update fails on a branch
 
 `Failed to set beta '<branch>'` in the job's error means Steam refused the branch: its

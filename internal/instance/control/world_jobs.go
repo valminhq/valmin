@@ -66,6 +66,12 @@ func (h *Worlds) RunWorldDelete(inst *store.Instance, world *instance.World) job
 			return worldJobFailed("", err)
 		}
 		jh.Progress(ctx, 75, "removing "+world.Name)
+		if world.Name == inst.WorldName {
+			// Before the files go: a panel that dies in between must not report the next, new world as a loss.
+			if err := h.DB.ExpectNewWorld(ctx, inst.ID); err != nil {
+				return worldJobFailed("", err)
+			}
+		}
 		if err := instance.RemoveWorld(inst.DataDir, world); err != nil {
 			return worldJobFailed("could not remove the world: ", err)
 		}
@@ -267,7 +273,7 @@ func unplayedWorld(ctx context.Context, db *store.DB, instanceID string) func(co
 		fingerprint = ""
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
-		return store.TxSetWorldPlayed(ctx, tx, instanceID, store.WorldPlayed{ModsFingerprint: fingerprint})
+		return store.TxSetWorldReplaced(ctx, tx, instanceID, store.WorldPlayed{ModsFingerprint: fingerprint})
 	}
 }
 

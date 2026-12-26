@@ -1905,7 +1905,7 @@ must be shared or belong to the rule's server, so a rule for every server names 
 ones; any other is `422` on `webhook_ids`, worded as if it did not exist. The condition kinds are
 `job_failed`, `job_stuck`, `crash_loop`, `unclean_stop`, `instance_error`,
 `restart_required`, `update_available`, `stale_backup`, `backup_attention`, `mods_failed`,
-`mod_updates`, `save_overdue` and `low_disk`, plus the one-off events `server_started`, `server_stopped`,
+`mod_updates`, `save_overdue`, `world_not_loaded` and `low_disk`, plus the one-off events `server_started`, `server_stopped`,
 `instance_down`, `backup_failed`, `game_updated`, `new_game_build`, `update_test_finished`,
 `power_cut` and `sign_ins_blocked`, and the game events below.
 
@@ -1986,6 +1986,7 @@ kept. The names each kind fills:
 | `mods_failed`      | `mods`, `reason`, `what_to_do`                                |
 | `mod_updates`      | `count`, `mods`, `what_to_do`                                 |
 | `save_overdue`     | `last_save`, `what_to_do`                                     |
+| `world_not_loaded` | `since`, `what_to_do`                                         |
 | `server_started`   | `server_name`, `world`, `join_code`, `port`, `time`           |
 | `server_stopped`   | `reason`, `server_name`, `world`, `time`                      |
 | `instance_down`    | `status`, `reason`, `what_to_do`, `time`                      |
@@ -2038,6 +2039,14 @@ game wrote as many of its 10-minute status lines as two saves should span, plus 
 the last finished save, absent when there was none since the start, and `Started` when the server
 started. It resolves on the next finished save, or when the server stops or starts again, and is
 `critical` in the inbox. See [how it is counted](operations.md#notice-a-world-that-is-not-saved).
+
+`world_not_loaded` opens when a server's log says that the game found no data for its world, although the
+world had a save before that boot: one the panel found on the disk before a start, or a save or load an
+earlier boot logged. `Since` is when the log said so. It covers a container that Docker
+restarted by itself, and never a start with `allow_new_world`, a world deleted through the panel or a copy
+made to test updates. It resolves once a restore, an import, a rollback with a world or a world delete puts
+another world in place, not on the next start or stop, and is `critical` in the inbox. A scan runs as soon as the log says so. See
+[what it means](operations.md#notice-a-world-that-was-not-loaded).
 
 `backup_attention` opens when a server's newest archive other than a snapshot, counting an
 archive from its `confirmed_at`, was flagged by the [world check](operations.md#world-check),

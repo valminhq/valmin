@@ -4,6 +4,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -48,6 +49,29 @@ func (s *Scanner) Submit(ctx context.Context, scheduleID string) (*store.Job, er
 		return nil, fmt.Errorf("submit alert scan: %w", err)
 	}
 	return j, nil
+}
+
+// busyRetry paces the attempts of SubmitSoon while another scan runs.
+const busyRetry = 500 * time.Millisecond
+
+// SubmitSoon enqueues a scan that sees what is true now, waiting for one that is already running to end. It returns
+// once the scan is queued, cannot be, or ctx ends; the scheduled scan follows either way.
+func (s *Scanner) SubmitSoon(ctx context.Context) {
+	for {
+		_, err := s.Submit(ctx, "")
+		var busy *store.JobConflict
+		if !errors.As(err, &busy) {
+			if err != nil {
+				slog.WarnContext(ctx, "alert scan not submitted", slog.Any("error", err))
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(busyRetry):
+		}
+	}
 }
 
 // run evaluates every condition and reconciles the stored set against it.

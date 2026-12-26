@@ -510,7 +510,7 @@ func (r *setupRestore) recordWorld() func(context.Context, *sql.Tx) error {
 		played.ModsFingerprint = ModsFingerprint(mods)
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
-		return store.TxSetWorldPlayed(ctx, tx, r.sub.Instance.ID, played)
+		return store.TxSetWorldReplaced(ctx, tx, r.sub.Instance.ID, played)
 	}
 }
 

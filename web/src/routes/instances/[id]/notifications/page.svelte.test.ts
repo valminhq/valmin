@@ -149,6 +149,7 @@ describe("a server's notifications", () => {
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', `${base}/alert-rules`).map((r) => r.body)).toEqual([
 				{ condition_kind: 'instance_down', webhook_ids: ['wh-own'] },
+				{ condition_kind: 'world_not_loaded', webhook_ids: ['wh-own'] },
 				{ condition_kind: 'backup_failed', webhook_ids: ['wh-own'] },
 				{ condition_kind: 'mods_failed', webhook_ids: ['wh-own'] },
 				{ condition_kind: 'backup_attention', webhook_ids: ['wh-own'] },

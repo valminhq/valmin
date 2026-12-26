@@ -12,6 +12,7 @@
 #   exit-early      exit non-zero shortly after boot (start failure)
 #   no-save-finish  on SIGINT stop after "finishing", never reaching "finished" (B2)
 #   modded          normal, plus the BepInEx chainloader sequence (03 §5.3)
+#   new-world       normal, but the saved world is not loaded and a new one is played
 #
 # Modded-ness is also detected the way the real entrypoint detects it (ADR-107): the
 # presence of doorstop_libs/libdoorstop_x64.so under the server bind. STUB_MODE=modded still
@@ -169,6 +170,34 @@ if [ "$STUB_MODE" = "exit-early" ]; then
 	log "Stub exiting non-zero to simulate a failed start"
 	exit 1
 fi
+
+# The value the server was started with for the option $1, from the arguments after it.
+option() {
+	want="$1"
+	shift
+	while [ "$#" -gt 1 ]; do
+		[ "$1" = "$want" ] && { echo "$2" && return; }
+		shift
+	done
+}
+
+# What the real server says about its world: that its objects are loaded, or in new-world mode that it has no data.
+# Without data in any other mode this says nothing, unlike the real one: the stub saves no world, so its every start
+# would look like a lost one.
+announce_world() {
+	world="$(option -world "$@")"
+	saves="$(option -savedir "$@")/worlds_local"
+	data="$saves/$world.db"
+	for file in "$saves/$world"/_main.*.db2; do
+		[ -f "$file" ] && data="$file"
+	done
+	if [ "$STUB_MODE" = "new-world" ]; then
+		netlog "  missing $data"
+	elif [ -f "$data" ]; then
+		netlog "ZDOMan.LoadChunks done [22ms]"
+	fi
+}
+[ "$#" -gt 0 ] && announce_world "$@"
 
 netlog "IPv4, returning 127.0.0.1:${STUB_PORT:-2456}"
 

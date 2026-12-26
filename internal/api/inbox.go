@@ -31,6 +31,8 @@ var severe = map[string]bool{
 	// A world saved without its mods loses what they added.
 	alerts.KindModsFailed.String():  true,
 	alerts.KindSaveOverdue.String(): true,
+	// What is played in the new world can be lost at the next start.
+	alerts.KindWorldNotLoaded.String(): true,
 }
 
 // inbox is GET /instances/inbox: every open condition across the instances the caller can see.

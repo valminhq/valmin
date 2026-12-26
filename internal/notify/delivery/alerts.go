@@ -211,6 +211,7 @@ var sentences = map[alerts.Kind]string{
 	alerts.KindModsFailed:      "Mods failed to load",
 	alerts.KindModUpdates:      "Mod updates are available",
 	alerts.KindSaveOverdue:     "No finished world save seen for too long",
+	alerts.KindWorldNotLoaded:  "The server started a new world instead of the saved one",
 }
 
 // summarize is the headline of one alert edge. The server is named beside the headline rather
@@ -291,7 +292,7 @@ func conditionDetail(c *store.AlertCondition, edge string, loc *time.Location) [
 	case alerts.KindJobStuck.String():
 		fields = []notify.Field{{Key: "running", Name: "Running for", Value: formatDuration(d[alerts.DetailRunning])}}
 		next = "Check the job's progress in Valmin, and cancel it if it is not moving."
-	case alerts.KindBackupAttention.String(), alerts.KindSaveOverdue.String():
+	case alerts.KindBackupAttention.String(), alerts.KindSaveOverdue.String(), alerts.KindWorldNotLoaded.String():
 		fields, next = worldDetail(c.Kind, d, loc)
 	case alerts.KindModsFailed.String(), alerts.KindModUpdates.String():
 		fields, next = modDetail(c.Kind, d)
@@ -318,9 +319,15 @@ func errorDetail(d map[string]string) (fields []notify.Field, next string) {
 }
 
 // worldDetail is the fields and next step of a condition that puts a world at risk: a backup the
-// world check flagged, or a server that stopped saving.
+// world check flagged, a saved world that was not loaded, or a server that stopped saving.
 func worldDetail(kind string, d map[string]string, loc *time.Location) (fields []notify.Field, next string) {
-	if kind == alerts.KindBackupAttention.String() {
+	switch kind {
+	case alerts.KindWorldNotLoaded.String():
+		return []notify.Field{
+			{Key: "since", Name: "New world since", Value: formatTime(d[alerts.DetailSince], loc)},
+		}, "Stop the server so nobody plays in the new world, then restore the newest backup from before that. " +
+			"Another start can delete what was played since."
+	case alerts.KindBackupAttention.String():
 		return []notify.Field{
 			{Key: "backup", Name: "Backup", Value: formatTime(d[alerts.DetailBackup], loc)},
 			{Key: "findings", Name: "Found", Value: d[alerts.DetailReason]},

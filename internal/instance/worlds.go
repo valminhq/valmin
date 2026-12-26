@@ -40,6 +40,41 @@ func HasWorldFiles(dataDir string) (bool, error) {
 	})
 }
 
+// HasWorldData reports whether the instance's save folder holds data the game would open for world: its `.db` file,
+// or a `_main.<n>.db2` in its folder. A header alone, as a chosen seed leaves, is a world still to be generated.
+func HasWorldData(dataDir, world string) (bool, error) {
+	if err := CheckWorldName(world); err != nil {
+		return false, err
+	}
+	root, err := os.OpenRoot(filepath.Join(WorldsDir(dataDir), WorldsLocalDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open the save folder: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := root.Stat(world + ".db"); err == nil {
+		return true, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("look for the data file of the world: %w", err)
+	}
+	folder, err := root.Stat(world)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !folder.IsDir() {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look for the folder of the world: %w", err)
+	}
+	files, err := fs.ReadDir(root.FS(), world)
+	if err != nil {
+		return false, fmt.Errorf("read the folder of the world: %w", err)
+	}
+	return slices.ContainsFunc(files, func(f fs.DirEntry) bool {
+		return strings.HasPrefix(f.Name(), "_main.") && strings.HasSuffix(f.Name(), ".db2")
+	}), nil
+}
+
 // savesHoldFile reports whether the save directory holds a file whose slash-separated path
 // below it counts. A missing directory holds none.
 func savesHoldFile(dataDir string, counts func(rel string) bool) (bool, error) {

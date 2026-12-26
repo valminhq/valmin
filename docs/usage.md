@@ -2030,7 +2030,7 @@ panel stores it encrypted and never shows it again. It must be an `https://` add
 public internet. Names are unique among the shared channels and among each server's own.
 
 **Post the usual alerts here**, on while the page has no channel of its own yet, adds a rule for
-each of **Stopped unexpectedly**, **Backup failed**, **Mods failed to load**, **Backup needs a
+each of **Stopped unexpectedly**, **World not loaded**, **Backup failed**, **Mods failed to load**, **Backup needs a
 look** and **Save overdue**, plus **Low disk** and **New game build** on the Administration page, posting to the new
 channel. Turn it off to add a channel with no rules.
 
@@ -2081,6 +2081,7 @@ Select **Add rule** and choose the event:
 | Problems               | **Crash loop**                        | A server is crashing repeatedly.                                                                                                                                                                       |
 | Problems               | **Server error**                      | A server is in an error state and needs a check.                                                                                                                                                       |
 | Problems               | **Unclean stop**                      | A server stopped before its world finished saving.                                                                                                                                                     |
+| Problems               | **World not loaded**                  | The server started a new, empty world [instead of its saved one](operations.md#notice-a-world-that-was-not-loaded).                                                                                    |
 | Problems               | **Save overdue**                      | A running server has [stopped saving its world](operations.md#notice-a-world-that-is-not-saved).                                                                                                       |
 | Problems               | **Job failed**                        | A job failed and nothing has retried it.                                                                                                                                                               |
 | Problems               | **Job stuck**                         | A job has been running unusually long.                                                                                                                                                                 |

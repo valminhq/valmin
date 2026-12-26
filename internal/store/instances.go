@@ -109,9 +109,12 @@ type Instance struct {
 	ContainerStartedAt *time.Time `json:"-"`
 	// UnfinishedRollback is the job that recorded a restored version whose files may still have to be put
 	// in place, empty when there is none.
-	UnfinishedRollback string    `json:"-"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	UnfinishedRollback string `json:"-"`
+	// WorldNotLoadedAt is when the server opened a new world although it had a saved one, nil when it did not or
+	// that is dealt with.
+	WorldNotLoadedAt *time.Time `json:"-"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 const instanceColumns = `id, name, state, container_id, data_dir, base_port, server_name, world_name,
@@ -124,11 +127,12 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
 	setup_versions_kept, setup_worlds_kept, game_builds_kept, test_of,
 	(test_passed_at IS NOT NULL), test_scheduled, test_failed, COALESCE(test_doubt, ''),
-	container_started_at, COALESCE(unfinished_rollback, ''), created_at, updated_at`
+	container_started_at, COALESCE(unfinished_rollback, ''), world_not_loaded_at, created_at, updated_at`
 
 func scanInstance(s scanner) (Instance, error) {
 	var inst Instance
 	var containerID, preset, modifiers, extraArgs, gameBuildID, bepinexVersion, containerStartedAt, testOf sql.NullString
+	var worldNotLoadedAt sql.NullString
 	var cpuLimit sql.NullFloat64
 	var createdAt, updatedAt string
 
@@ -181,6 +185,7 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.TestDoubt,
 		&containerStartedAt,
 		&inst.UnfinishedRollback,
+		&worldNotLoadedAt,
 		&createdAt,
 		&updatedAt,
 	); err != nil {
@@ -197,12 +202,11 @@ func scanInstance(s scanner) (Instance, error) {
 	if containerID.Valid {
 		inst.ContainerID = &containerID.String
 	}
-	if containerStartedAt.Valid {
-		at, err := ParseTime(containerStartedAt.String)
-		if err != nil {
-			return Instance{}, fmt.Errorf("container_started_at: %w", err)
-		}
-		inst.ContainerStartedAt = &at
+	if inst.ContainerStartedAt, err = parseNullTime(containerStartedAt); err != nil {
+		return Instance{}, fmt.Errorf("container_started_at: %w", err)
+	}
+	if inst.WorldNotLoadedAt, err = parseNullTime(worldNotLoadedAt); err != nil {
+		return Instance{}, fmt.Errorf("world_not_loaded_at: %w", err)
 	}
 	if preset.Valid {
 		inst.Preset = &preset.String

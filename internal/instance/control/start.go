@@ -45,6 +45,9 @@ func (s *Starter) Run(in *StartSubmission) jobs.Runner {
 		jh.Progress(ctx, 20, "starting container")
 		if in.AllowNewWorld {
 			jh.Log("an administrator confirmed this start, so the game was not checked against the world")
+			if err := s.DB.ExpectNewWorld(ctx, in.Instance.ID); err != nil {
+				jh.Log(err.Error())
+			}
 			return s.launch(ctx, jh, in.Instance.ID, in.ContainerID)
 		}
 		return s.startAndAwaitReady(ctx, jh, in.Instance.ID, in.ContainerID)
@@ -64,7 +67,30 @@ func (s *Starter) startAndAwaitReady(
 			OnFinish: finishTo(instanceID, instance.StateStarting, instance.StateStopped),
 		}
 	}
+	s.noteSavedWorld(ctx, jh, instanceID)
 	return s.launch(ctx, jh, instanceID, containerID)
+}
+
+// noteSavedWorld records that instanceID has a saved world for the game to load, which its log is judged
+// against, when there is one. Otherwise what is known stays: a world an earlier boot saved is not one the server
+// never had because its data is gone.
+func (s *Starter) noteSavedWorld(ctx context.Context, jh *jobs.Handle, instanceID string) {
+	inst, err := s.DB.InstanceByID(ctx, instanceID)
+	if err != nil || inst == nil {
+		jh.Log(fmt.Sprintf("the saved world goes unrecorded: read instance %s: %v", instanceID, err))
+		return
+	}
+	found, err := instance.HasWorldData(inst.DataDir, inst.WorldName)
+	if err != nil {
+		jh.Log("the saved world goes unrecorded: " + err.Error())
+		return
+	}
+	if !found {
+		return
+	}
+	if err := s.DB.SetWorldSaved(ctx, instanceID, time.Now()); err != nil {
+		jh.Log(err.Error())
+	}
 }
 
 // launch starts a starting instance's container on whatever world it has and waits until it is ready.

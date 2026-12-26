@@ -177,6 +177,7 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	players := history.New(w.db)
 	streams := instance.NewStreams(w.runtime, d.Patterns, instance.StreamHooks{
 		OnPlayers: players.Observe, OnIdentity: players.Identified, OnEye: notifier.NotifyGameEvent,
+		OnWorld: players.World,
 		OnJoinCode: func(instanceID string, s instance.JoinSession) {
 			hub.PublishJoinCode(instanceID, s.Code, s.AddressMissing)
 		},
@@ -221,7 +222,7 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	mods.install.Version = ctl.SetupJobs.SaveVersion
 	instances := &Instances{
 		ctl:    ctl,
-		alerts: w.alertScanner(ctl.Starter, streams, mods, notifier),
+		alerts: w.alertScanner(ctl.Starter, players, streams, mods, notifier),
 		DB:     w.db, Authz: w.az, Runtime: w.runtime, Keeper: w.keeper, Engine: w.engine, Cfg: w.cfg,
 		Streams: streams, Commands: w.commands, Mods: mods.install, Notify: notifier,
 		Profiles:          mods.Profiles,
@@ -251,10 +252,11 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	return srv, nil
 }
 
-// alertScanner builds the alert scan and has every successful start run one, so mods that failed
-// to load are reported before players find them.
+// alertScanner builds the alert scan and has every successful start run one, and every world that was not
+// loaded, so mods that failed to load and a lost world are reported before players find them.
 func (w *wiring) alertScanner(
-	starter *control.Starter, streams *instance.Streams, mods *Mods, notifier *delivery.Notifier,
+	starter *control.Starter, recorder *history.Recorder, streams *instance.Streams, mods *Mods,
+	notifier *delivery.Notifier,
 ) *scan.Scanner {
 	scanner := &scan.Scanner{
 		DB: w.db, Engine: w.engine, DataRoot: w.cfg.Data.Root, Dispatcher: notifier,
@@ -266,6 +268,7 @@ func (w *wiring) alertScanner(
 			slog.DebugContext(ctx, "alert scan after a start not submitted", slog.Any("error", err))
 		}
 	}
+	recorder.WorldNotLoaded = func(ctx context.Context, _ string) { go scanner.SubmitSoon(ctx) }
 	return scanner
 }
 
