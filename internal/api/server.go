@@ -538,6 +538,7 @@ func registerCancellationPolicies(engine *jobs.Engine) {
 	engine.RegisterCancelPolicy(jobs.KindModInstall, manager.InstallCancelPolicy)
 	engine.RegisterCancelPolicy(jobs.KindModUninstall, manager.UninstallCancelPolicy)
 	engine.RegisterCancelPolicy(jobs.KindModToggle, manager.ToggleCancelPolicy)
+	engine.RegisterCancelPolicy(jobs.KindSetupRollback, control.RollbackCancelPolicy)
 	engine.RegisterCancelPolicy(jobs.KindExport, export.CancelPolicy)
 }
 

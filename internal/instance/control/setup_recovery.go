@@ -42,6 +42,9 @@ type SetupJournal struct {
 	// Job is the restore the journal belongs to. A server marked with that job has the restored version recorded.
 	Job   string           `json:"job,omitempty"`
 	Roots []SetupRootPaths `json:"roots"`
+	// Whole says the restore replaces the server's folders whole, after it is recorded. Nothing was changed in place,
+	// so there is nothing to put back.
+	Whole bool `json:"whole,omitempty"`
 }
 
 // SetupRoot is a tree a setup restores into: the server, or one disabled package's parking

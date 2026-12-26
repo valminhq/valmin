@@ -507,19 +507,24 @@ func (g *GameUpdater) replayOntoStagedServer(ctx context.Context, inst *store.In
 	return nil
 }
 
-// carryAddedFiles copies the files no installed mod placed onto the staged server, and names in
-// the job log what it kept, what the update removes and which mod files lose an edit.
-func (g *GameUpdater) carryAddedFiles(ctx context.Context, jh *jobs.Handle, inst *store.Instance) error {
-	carried, err := instance.CarryOver(inst.DataDir)
-	if err != nil {
-		return fmt.Errorf("keep the files you added: %w", err)
-	}
+// logCarried names in the job log the added files a new server folder kept and those it could not.
+func logCarried(jh *jobs.Handle, carried *instance.Carried) {
 	if n := len(carried.Kept); n > 0 {
 		jh.Log(fmt.Sprintf("kept %d file(s) that belong to no installed mod: %s", n, listFiles(carried.Kept)))
 	}
 	if n := len(carried.Left); n > 0 {
 		jh.Log(fmt.Sprintf("warning: %d added link(s) or file(s) could not be kept: %s", n, listFiles(carried.Left)))
 	}
+}
+
+// carryAddedFiles copies the files no installed mod placed onto the staged server, and names in
+// the job log what it kept, what the update removes and which mod files lose an edit.
+func (g *GameUpdater) carryAddedFiles(ctx context.Context, jh *jobs.Handle, inst *store.Instance) error {
+	carried, err := instance.CarryOver(instance.ServerDir(inst.DataDir), instance.StagedServerDir(inst.DataDir), nil)
+	if err != nil {
+		return fmt.Errorf("keep the files you added: %w", err)
+	}
+	logCarried(jh, &carried)
 	rows, err := g.DB.InstanceMods(ctx, inst.ID)
 	if err != nil {
 		return fmt.Errorf("read installed mods: %w", err)

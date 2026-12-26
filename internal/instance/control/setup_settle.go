@@ -33,6 +33,13 @@ type restoreFiles struct{ inst *store.Instance }
 
 func (f restoreFiles) dir() string { return instance.RollbackDir(f.inst.DataDir) }
 
+// next is the server as a restore with another game builds it, whose folders replace f.inst's own whole.
+func (f restoreFiles) next() *store.Instance {
+	next := *f.inst
+	next.DataDir = instance.NextDir(f.inst.DataDir)
+	return &next
+}
+
 func (f restoreFiles) targetDir() string { return filepath.Join(f.dir(), "target") }
 
 func (f restoreFiles) has(name string) (bool, error) { return present(filepath.Join(f.dir(), name)) }
@@ -78,8 +85,10 @@ func (f restoreFiles) completeWorld() error {
 // undo puts back every file the restore replaced and removes what it staged. It is safe to repeat.
 func (f restoreFiles) undo() error {
 	// The unpacked version goes first, since putting files back can need its space.
-	if err := os.RemoveAll(f.targetDir()); err != nil {
-		return fmt.Errorf("remove the unpacked version: %w", err)
+	for _, dir := range []string{f.targetDir(), instance.NextDir(f.inst.DataDir)} {
+		if err := os.RemoveAll(dir); err != nil {
+			return fmt.Errorf("remove the unpacked version: %w", err)
+		}
 	}
 	world, err := f.has(stagedWorldMark)
 	if err != nil {
@@ -96,6 +105,8 @@ func (f restoreFiles) undo() error {
 		return f.discard()
 	case err != nil:
 		return err
+	case journal.Whole:
+		return f.discard()
 	}
 	if err := rollbackSetupPaths(f.inst, f.dir(), journal); err != nil {
 		return err
@@ -106,8 +117,9 @@ func (f restoreFiles) undo() error {
 	return f.discard()
 }
 
-// finish puts the staged world in place of the live one and drops the unsaved edits of the configs the restore
-// replaced. It is safe to repeat. left names the folder of the replaced worlds when it could not be deleted.
+// finish puts the staged world in place of the live one, and the new folders of a restore with another game in place
+// of the server's, and drops the unsaved edits of the configs the restore replaced. It is safe to repeat. left names
+// the folder of the replaced worlds when it could not be deleted.
 func (f restoreFiles) finish() (left string, err error) {
 	world, err := f.has(stagedWorldMark)
 	if err != nil {
@@ -128,6 +140,10 @@ func (f restoreFiles) finish() (left string, err error) {
 		return left, f.discard()
 	case err != nil:
 		return left, err
+	case journal.Whole:
+		if err := instance.SwapNext(f.inst.DataDir); err != nil {
+			return left, err
+		}
 	}
 	if err := dropPendingConfigs(f.inst, journal); err != nil {
 		return left, err
@@ -169,13 +185,26 @@ func (f restoreFiles) committed() (bool, error) {
 	return err == nil && journal.Job != "" && journal.Job == f.inst.UnfinishedRollback, err
 }
 
+// moves reports whether settling the restore changes files the server uses. A restore with another game replaces
+// none before it is committed.
+func (f restoreFiles) moves(committed bool) (bool, error) {
+	journal, err := readSetupJournal(f.dir())
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, err
+	case !committed:
+		return !journal.Whole, nil
+	case journal.Whole:
+		return true, nil
+	}
+	return f.has(stagedWorldMark)
+}
+
 // mayMove refuses to settle the restore when that changes files a server running in Docker uses.
 func (f restoreFiles) mayMove(ctx context.Context, rt runtime.Runtime, committed bool) error {
-	needs := setupJournalFile
-	if committed {
-		needs = stagedWorldMark
-	}
-	if moves, err := f.has(needs); err != nil || !moves {
+	if moves, err := f.moves(committed); err != nil || !moves {
 		return err
 	}
 	err := AssertStopped(ctx, rt, f.inst)

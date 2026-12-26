@@ -14,7 +14,7 @@ import (
 )
 
 // SetupRollback puts a server back on a saved setup in one job: it unpacks and checks everything while the
-// server may still run, stops it, restores the setup and a world backup as one change, and starts the server
+// server may still run, stops it, restores the setup, its game and a world backup as one change, and starts the server
 // again if asked. The stop, the restore and the start are each the job that does it alone.
 type SetupRollback struct {
 	Engine   *jobs.Engine
@@ -34,6 +34,8 @@ type RollbackPayload struct {
 	World bool `json:"world,omitempty"`
 	// WorldBackupID is the backup World restores, any of the server's.
 	WorldBackupID string `json:"world_backup_id,omitempty"`
+	// Game brings back the game build the setup was saved with.
+	Game bool `json:"game,omitempty"`
 	// Start starts the server once everything is restored.
 	Start bool `json:"start,omitempty"`
 	// ModsOnly keeps the current launch and backup settings.
@@ -68,6 +70,44 @@ func (r *SetupRollback) Submit(ctx context.Context, sub *RollbackSubmission) (*s
 	return job, nil
 }
 
+// rollbackPrepared is the checkpoint of a rollback that has prepared everything and goes on to the server. It can't
+// be cancelled from there on.
+const rollbackPrepared = "prepared"
+
+// ready is prepare, which a person can cancel. A cancelled rollback returns jobs.ErrCancelRequested and, as after any
+// error, has left nothing.
+func (r *SetupRollback) ready(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, p *RollbackPayload, requestedBy string,
+) (*SetupRestoreSubmission, *instance.SpaceReservation, error) {
+	preparing, done := cancelOnRequest(ctx, jh)
+	defer done()
+	sub, space, err := r.prepare(preparing, jh, inst, p, requestedBy)
+	if err != nil {
+		if ctx.Err() == nil && jh.CancelRequested(ctx) {
+			err = jobs.ErrCancelRequested
+		}
+		return nil, nil, err
+	}
+	// Closed first, so a cancel is either refused or seen here.
+	err = jh.Checkpoint(ctx, rollbackPrepared)
+	if err == nil && jh.CancelRequested(ctx) {
+		err = jobs.ErrCancelRequested
+	}
+	if err != nil {
+		space.Release()
+		return nil, nil, joinUndo(err, restoreFiles{inst})
+	}
+	return sub, space, nil
+}
+
+// joinUndo undoes files after err and returns both errors, or err itself when that worked.
+func joinUndo(err error, files restoreFiles) error {
+	if undoErr := files.undo(); undoErr != nil {
+		return errors.Join(err, undoErr)
+	}
+	return err
+}
+
 // run is the rollback job for the server as it was when asked. No step runs after one that failed.
 func (r *SetupRollback) run(asked *store.Instance, p *RollbackPayload, requestedBy string) jobs.Runner {
 	id, ran := asked.ID, instance.State(asked.State) == instance.StateRunning
@@ -76,7 +116,11 @@ func (r *SetupRollback) run(asked *store.Instance, p *RollbackPayload, requested
 		if err != nil {
 			return jobs.Failed(errcode.Internal, err)
 		}
-		sub, space, err := r.prepare(ctx, jh, inst, p, requestedBy)
+		sub, space, err := r.ready(ctx, jh, inst, p, requestedBy)
+		if errors.Is(err, jobs.ErrCancelRequested) {
+			jh.Progress(ctx, 100, "cancelled; nothing was changed")
+			return jobs.Outcome{Status: jobs.StatusCancelled}
+		}
 		if err != nil {
 			return r.unchanged(ctx, id, err)
 		}
@@ -128,7 +172,7 @@ func (r *SetupRollback) prepare(
 		return nil, nil, err
 	}
 	sub.Rollback = jh.ID()
-	space, err := r.Setups.StageRestore(ctx, jh, inst, sub.Setup, sub.Refs, sub.World)
+	space, err := r.Setups.StageRestore(ctx, jh, sub)
 	if err != nil {
 		if !errors.Is(err, errUnsettled) {
 			err = errors.Join(err, restoreFiles{inst}.undo())
@@ -157,7 +201,18 @@ func (r *SetupRollback) submission(
 			return nil, err
 		}
 	}
+	if p.Game {
+		sub.Game = GameToRestore(inst, row)
+	}
 	return sub, nil
+}
+
+// GameToRestore is the game build a rollback of inst to the setup row puts in place, "" when inst runs it already.
+func GameToRestore(inst *store.Instance, row *store.SavedSetup) string {
+	if installed, err := instance.InstalledBuildID(inst.DataDir); err == nil && installed == row.GameBuildID {
+		return ""
+	}
+	return row.GameBuildID
 }
 
 // stop stops the server when it still runs and reports whether it did. A server that stopped by itself or was
@@ -194,6 +249,9 @@ func (r *SetupRollback) restore(
 	inst, err := r.Chainer.fresh(ctx, sub.Instance.ID)
 	if err == nil {
 		err = r.Check(ctx, inst, p)
+	}
+	if err == nil && p.Game && sub.Game == "" && GameToRestore(inst, sub.Setup) != "" {
+		err = errors.New("the server's game was changed while the version was unpacked")
 	}
 	if err == nil && sub.ETag == "" {
 		_, sub.ETag, err = (&SetupState{DB: r.Setups.DB}).Current(ctx, inst)
@@ -267,9 +325,24 @@ func (r *SetupRollback) unchanged(ctx context.Context, id string, err error) job
 }
 
 // Check returns a WorldTooNewError when the rollback p would restore, or start inst on, a world its game
-// cannot read, since a rollback keeps the installed game, and an InTheWayError when a folder rules out the
-// restore of its world.
+// cannot read, a GameNotRestorableError when it cannot bring back its game, and an InTheWayError when a folder
+// rules out the restore of its world.
 func (r *SetupRollback) Check(ctx context.Context, inst *store.Instance, p *RollbackPayload) error {
+	if p.Game {
+		row, _, err := r.Setups.DB.SetupByID(ctx, inst.ID, p.SetupID)
+		if err != nil {
+			return fmt.Errorf("read the version: %w", err)
+		}
+		if row == nil {
+			return errors.New("the version no longer exists")
+		}
+		if err := r.CheckGame(ctx, inst, row); err != nil {
+			return err
+		}
+		if build := GameToRestore(inst, row); build != "" {
+			return r.checkGameWorld(ctx, inst, p, build)
+		}
+	}
 	switch {
 	case p.World:
 		b, err := r.world(ctx, inst.ID, p)
@@ -283,6 +356,45 @@ func (r *SetupRollback) Check(ctx context.Context, inst *store.Instance, p *Roll
 	return nil
 }
 
+// CheckGame returns a GameNotRestorableError when the panel cannot put the game of the setup row on inst.
+func (r *SetupRollback) CheckGame(ctx context.Context, inst *store.Instance, row *store.SavedSetup) error {
+	const without = " Roll back without the game, which keeps the installed one."
+	switch build := GameToRestore(inst, row); {
+	case !instance.KnownBuildID(row.GameBuildID):
+		return &GameNotRestorableError{"It is not known which game this version was saved with." + without}
+	case build == "":
+		return nil
+	case instance.RestorePending(inst.DataDir):
+		return &GameNotRestorableError{"This server came from an installation export and its game is not installed " +
+			"yet. Update the game first."}
+	case !instance.BuildCached(instance.CacheDir(r.Setups.DataRoot), build):
+		game := r.Setups.GameBuilds.builtFrom(ctx, build)
+		return &GameNotRestorableError{"The panel no longer has the files of " + gameName(&game) + "." + without}
+	}
+	err := instance.CanSwapNext(inst.DataDir)
+	if errors.Is(err, instance.ErrNotSwappable) {
+		return &GameNotRestorableError{"In this server's folder, " + err.Error() + "." + without}
+	}
+	return err
+}
+
+// checkGameWorld checks the world the rollback p leaves on inst against the game build it installs.
+func (r *SetupRollback) checkGameWorld(
+	ctx context.Context, inst *store.Instance, p *RollbackPayload, build string,
+) error {
+	if !p.World {
+		return r.Setups.GameBuilds.CheckRollback(ctx, inst, build, nil)
+	}
+	b, err := r.world(ctx, inst.ID, p)
+	if err != nil {
+		return err
+	}
+	if err := r.Setups.GameBuilds.CheckRollback(ctx, inst, build, b); err != nil {
+		return err
+	}
+	return checkNotSetAside(inst, worldsLocalDir(inst))
+}
+
 // CheckSpace returns a NotEnoughSpaceError when the disk has no room for the rollback p.
 func (r *SetupRollback) CheckSpace(ctx context.Context, inst *store.Instance, p *RollbackPayload) error {
 	sub, err := r.submission(ctx, inst, p, "")
@@ -293,7 +405,7 @@ func (r *SetupRollback) CheckSpace(ctx context.Context, inst *store.Instance, p 
 	if err != nil {
 		return err
 	}
-	return r.Setups.CheckSpace(inst, &snap, sub.Refs, sub.World)
+	return r.Setups.CheckSpace(inst, &snap, sub.Refs, sub.World, sub.Game)
 }
 
 // world returns the backup p restores on instance id: the one it names, or the one its setup links.

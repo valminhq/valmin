@@ -24,6 +24,7 @@ const (
 	keptField = "kept"
 	// rollbackWorldField is the rollback request's field that restores the linked world too.
 	rollbackWorldField = "world"
+	rollbackGameField  = "game"
 	// worldBackupIDField names the world backup a setup links or a rollback restores.
 	worldBackupIDField = "world_backup_id"
 )
@@ -235,7 +236,7 @@ func (h *Instances) restoreSetup(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	preview, err := h.setupPreview(r.Context(), inst, row, refs, false)
+	preview, err := h.setupPreview(r.Context(), inst, row, refs, &previewScope{})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -368,6 +369,8 @@ type setupRollbackRequest struct {
 	// WorldBackupID restores this backup with the setup in place of the linked one. It must be
 	// one of the setup's world backups: any backup of the server still on disk.
 	WorldBackupID string `json:"world_backup_id,omitempty"`
+	// Game brings back the game build the setup was saved with. It needs the right to update the game.
+	Game bool `json:"game,omitempty"`
 	// Start starts the server once everything is restored.
 	Start bool `json:"start,omitempty"`
 	// ModsOnly restores mods and config files and keeps the current launch and backup settings,
@@ -376,8 +379,8 @@ type setupRollbackRequest struct {
 }
 
 // rollbackSetup handles POST /instances/{id}/setups/{sid}/rollback: one job that stops the
-// server if it runs, restores the setup and, if asked, its linked world, and starts the server if
-// asked. An If-Match on a stopped server must be the preview's ETag.
+// server if it runs, restores the setup and, if asked, its game and its linked world, and starts the server
+// if asked. An If-Match on a stopped server must be the preview's ETag.
 func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -417,7 +420,7 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 		Instance: inst, Payload: *payload, RequestedBy: u.ID,
 		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesSetupsRollback, map[string]any{
 			setupIDField: row.ID, setupNameField: row.Name, rollbackWorldField: req.World, "start": req.Start,
-			"mods_only": req.ModsOnly, worldBackupIDField: payload.WorldBackupID,
+			rollbackGameField: req.Game, "mods_only": req.ModsOnly, worldBackupIDField: payload.WorldBackupID,
 		}),
 	})
 	if err != nil {
@@ -430,7 +433,7 @@ func (h *Instances) rollbackSetup(w http.ResponseWriter, r *http.Request) {
 // checkRollback checks a rollback of the setup the request names onto inst and returns that setup
 // and the job's payload: the rights to stop, start and restore the world as req needs them, a
 // linked world backup that is still there, a ready preview, a current If-Match on a stopped server, and
-// a world the installed game reads.
+// a world that the game the server then has reads.
 func (h *Instances) checkRollback(
 	r *http.Request, u *store.User, inst *store.Instance, req *setupRollbackRequest,
 ) (*store.SavedSetup, *control.RollbackPayload, error) {
@@ -446,7 +449,7 @@ func (h *Instances) checkRollback(
 	if row == nil {
 		return nil, nil, apierr.New(errcode.NotFound)
 	}
-	preview, err := h.setupPreview(ctx, inst, row, refs, req.ModsOnly)
+	preview, err := h.setupPreview(ctx, inst, row, refs, &previewScope{ModsOnly: req.ModsOnly, Game: req.Game})
 	if err != nil {
 		return nil, nil, apierr.New(errcode.Internal).Wrap(err)
 	}
@@ -454,7 +457,8 @@ func (h *Instances) checkRollback(
 		return nil, nil, err
 	}
 	payload := &control.RollbackPayload{
-		SetupID: row.ID, World: req.World, WorldBackupID: req.WorldBackupID, Start: req.Start, ModsOnly: req.ModsOnly,
+		SetupID: row.ID, World: req.World, WorldBackupID: req.WorldBackupID, Game: req.Game,
+		Start: req.Start, ModsOnly: req.ModsOnly,
 	}
 	if err := h.ctl.SetupRollback.CheckSpace(ctx, inst, payload); err != nil {
 		return nil, nil, err
@@ -495,12 +499,13 @@ func checkRollbackWorld(req *setupRollbackRequest, setup *setupDetailView) error
 }
 
 // canRollBack reports whether u holds the rights a rollback's steps need on the instance id: to
-// stop it when it runs, to start it when req starts it, and to restore backups when req restores
-// the world.
+// stop it when it runs, to start it when req starts it, to restore backups when req restores the world, and to
+// update the game when req changes it.
 func (h *Instances) canRollBack(
 	ctx context.Context, u *store.User, id string, running bool, req *setupRollbackRequest,
 ) bool {
 	return (!running || h.Authz.Can(ctx, u, authz.InstanceStop, id)) &&
 		(!req.Start || h.Authz.Can(ctx, u, authz.InstanceStart, id)) &&
-		(!req.World || h.Authz.Can(ctx, u, authz.BackupsRestore, id))
+		(!req.World || h.Authz.Can(ctx, u, authz.BackupsRestore, id)) &&
+		(!req.Game || h.Authz.Can(ctx, u, authz.InstanceUpdate, id))
 }

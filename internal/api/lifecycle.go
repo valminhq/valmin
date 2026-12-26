@@ -53,6 +53,11 @@ func writeJobSubmitError(w http.ResponseWriter, r *http.Request, err error) {
 		apierr.Write(w, r, worldTooNew(tooNew))
 		return
 	}
+	var noGame *control.GameNotRestorableError
+	if errors.As(err, &noGame) {
+		apierr.Write(w, r, apierr.New(noGame.Code()).Msg(noGame.Error()))
+		return
+	}
 	var inTheWay *control.InTheWayError
 	if errors.As(err, &inTheWay) {
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(inTheWay.Error()+"."))

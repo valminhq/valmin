@@ -44,7 +44,10 @@ type SetupJobs struct {
 	// Flush replaces fsutil.SyncFS, so a test can see when a restore flushes the disk.
 	Flush func(dir string) error
 	// Space is where a restore reserves the disk space it is going to use.
-	Space *instance.DiskSpace
+	Space *JobSpace
+	// GameBuilds knows what each game build reads, and GameOwner is the user the copy of a game must belong to.
+	GameBuilds *GameBuilds
+	GameOwner  int
 	// Engine runs the restores SubmitRestore queues.
 	Engine *jobs.Engine
 }
@@ -60,6 +63,8 @@ type SetupRestoreSubmission struct {
 	ModsOnly bool
 	// World is the backup whose world replaces the server's, nil to keep that.
 	World *store.Backup
+	// Game is the game build that replaces the server's, "" to keep that. Only a rollback has one.
+	Game string
 	// Rollback is the job this restore is a step of, which holds the server's chain lock and has staged the
 	// version. It is empty for a restore on its own.
 	Rollback    string

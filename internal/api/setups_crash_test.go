@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/valminhq/valmin/internal/backup"
+	"github.com/valminhq/valmin/internal/command"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/jobs"
@@ -55,16 +56,19 @@ func diskTree(t *testing.T, root string) []string {
 	return out
 }
 
-// serverIs is everything a rollback changes of inst-a: its files, its mods and settings, what its world was
-// played with, and its versions.
+// serverIs is everything a rollback changes of inst-a: its files, its mods and settings, its game with the branch
+// and the skips, what its world was played with, and its versions.
 func serverIs(t *testing.T, db *store.DB, dataDir string) string {
 	t.Helper()
-	var name, played string
-	if err := db.Reader.QueryRowContext(t.Context(), `SELECT server_name, COALESCE(world_game_build, '')
-		FROM instances WHERE id = 'inst-a'`).Scan(&name, &played); err != nil {
+	var name, played, build, branch, skips string
+	if err := db.Reader.QueryRowContext(t.Context(), `SELECT server_name, COALESCE(world_game_build, ''),
+		COALESCE(game_build_id, ''), game_branch || ' ' || COALESCE(game_branch_password, 'no password'),
+		(SELECT COALESCE(GROUP_CONCAT(version), '') FROM update_skips WHERE instance_id = 'inst-a' AND full_name = '')
+		FROM instances WHERE id = 'inst-a'`).Scan(&name, &played, &build, &branch, &skips); err != nil {
 		t.Fatal(err)
 	}
-	lines := append(diskTree(t, dataDir), "server name "+name, "world played on "+played)
+	lines := append(diskTree(t, dataDir), "server name "+name, "world played on "+played,
+		"game "+build, "branch "+branch, "skips game "+skips)
 	rows, err := db.InstanceMods(t.Context(), "inst-a")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +88,60 @@ func serverIs(t *testing.T, db *store.DB, dataDir string) string {
 }
 
 // crashCase is what a rollback in the crash tests changes besides configs and settings.
-type crashCase struct{ mods, world bool }
+type crashCase struct{ mods, world, game bool }
+
+// The game builds of the rollback tests: a server saved on the first and updated to the second.
+const (
+	savedBuild = "90"
+	laterBuild = "100"
+)
+
+// writeBuild makes serverDir hold the game build id from branch, with a file only that build has.
+func writeBuild(t *testing.T, serverDir, id, branch string) {
+	t.Helper()
+	dataDir := filepath.Dir(serverDir)
+	if filepath.Base(serverDir) != "server" {
+		dataDir = t.TempDir()
+	}
+	writeManifest(t, dataDir, id, branch)
+	writeServerFile(t, dataDir, "valheim_server.x86_64", "game "+id)
+	writeServerFile(t, dataDir, "valheim_server_Data/only-"+id, "data of "+id)
+	if filepath.Base(serverDir) != "server" {
+		if err := os.CopyFS(serverDir, os.DirFS(filepath.Join(dataDir, "server"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// keepBuild gives the panel a copy of the game build id, which states version and reads the worlds of Valheim 1.0.
+func keepBuild(t *testing.T, rt *Server, db *store.DB, id, branch, version string) {
+	t.Helper()
+	writeBuild(t, filepath.Join(instance.CacheDir(rt.instances.Cfg.Data.Root), id), id, branch)
+	if err := db.SaveGameBuild(t.Context(), &store.GameBuild{
+		BuildID: id, GameVersion: version, WorldVersion: 42, NetworkVersion: 42, ItemVersion: 110, Downloaded: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rt.instances.ctl.SetupJobs.GameOwner = os.Getuid()
+}
+
+// runBuild puts the game build id, of which the panel has a copy, on inst-a in place of the one it runs.
+func runBuild(t *testing.T, db *store.DB, dataDir, id, branch string) {
+	t.Helper()
+	server := instance.ServerDir(dataDir)
+	old, err := filepath.Glob(filepath.Join(server, "valheim_server_Data", "only-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range old {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeBuild(t, server, id, branch)
+	seed(t, db, `UPDATE instances SET game_build_id = ?, world_game_build = ?, game_branch = ? WHERE id = 'inst-a'`,
+		id, id, branch)
+}
 
 // rollBackRecordingEachStep rolls a server back to a version with other configs and settings, and with the mods
 // and the world of its case, and copies the disk at every step.
@@ -99,6 +156,11 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 	writeServerFile(t, dataDir, "BepInEx/config/one.cfg", "a = 1\n")
 	seedWorldOnDisk(t, db)
 	seed(t, db, `UPDATE instances SET world_game_build = '90', server_name = 'Then' WHERE id = 'inst-a'`)
+	if changes.game {
+		keepBuild(t, rt, db, savedBuild, "default_old", "1.0.21")
+		keepBuild(t, rt, db, laterBuild, "public", "1.0.32")
+		runBuild(t, db, dataDir, savedBuild, "default_old")
+	}
 	if job := waitJob(t, rt, admin, postBackup(t, rt, admin, "").JobID); job.Status != "succeeded" {
 		t.Fatalf("backup job = %+v", job)
 	}
@@ -112,6 +174,7 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 		}
 		setupTestMod(t, db, dataDir, "Ns-One", source.Thunderstore, "2.0.0", "one v2", false, true, false, "unknown")
 		setupTestMod(t, db, dataDir, "Ns-Extra", source.Thunderstore, "1.0.0", "extra", false, true, false, "unknown")
+		setupTestMod(t, db, dataDir, "Ns-Gone", source.Thunderstore, "1.0.0", "gone", true, false, false, "unknown")
 	}
 	writeServerFile(t, dataDir, "BepInEx/config/one.cfg", "a = 2\n")
 	writeServerFile(t, dataDir, "BepInEx/config/one.cfg.pending", "a = 3\n")
@@ -122,6 +185,20 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 		t.Fatal(err)
 	}
 	seed(t, db, `UPDATE instances SET world_game_build = '100', server_name = 'Now' WHERE id = 'inst-a'`)
+	if changes.game {
+		runBuild(t, db, dataDir, laterBuild, "public")
+		seed(t, db, `UPDATE instances SET game_branch_password = 'sealed' WHERE id = 'inst-a'`)
+	}
+	writeServerFile(t, dataDir, "BepInEx/plugins/mine.dll", "added by hand")
+	writeServerFile(t, dataDir, "BepInEx/config/"+command.ConfigFile, "password of now")
+	writeServerFile(t, dataDir, "added.cfg", "by hand")
+	parkedByHand := filepath.Join(instance.ParkedModsDir(dataDir), "Ns-Hand", "notes.txt")
+	if err := os.MkdirAll(filepath.Dir(parkedByHand), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(parkedByHand, []byte("by hand"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	run := &crashedRollback{rt: rt, fake: fake, old: serverIs(t, db, dataDir)}
 	stash := t.TempDir()
@@ -146,7 +223,7 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 		record("old files removed")
 		return control.ApplySetupPaths(inst, staging, nil, target)
 	}
-	body := map[string]any{}
+	body := map[string]any{"game": changes.game}
 	if changes.world {
 		body["world_backup_id"] = world
 	}
@@ -161,10 +238,28 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 	if changes.world == strings.Contains(run.new, "played since") {
 		t.Fatalf("the rollback left the wrong world:\n%s", run.new)
 	}
+	run.checkGame(t, changes.game)
 	if run.new == run.old {
 		t.Fatal("the rollback changed nothing, so the test proves nothing")
 	}
 	return run
+}
+
+// checkGame asserts the rolled back server has the saved game when game, with nothing left of the later one, and
+// still the files no setup manages.
+func (c *crashedRollback) checkGame(t *testing.T, game bool) {
+	t.Helper()
+	for want, there := range map[string]bool{
+		"game " + savedBuild: game, "data of " + savedBuild: game, "data of " + laterBuild: false,
+		"branch default_old no password": game, "skips game " + laterBuild: game,
+		"added by hand": true, "password of now": true, "server/added.cfg": true, "Ns-Hand/notes.txt": true,
+		// What the current setup manages is not carried over.
+		"Ns-Extra.dll": false, "Ns-Gone.dll": false, "one v2": false, "config/new.cfg": false,
+	} {
+		if strings.Contains(c.new, want) != there {
+			t.Errorf("the rolled back server has %q: %t, want %t in\n%s", want, !there, there, c.new)
+		}
+	}
 }
 
 // restart puts image back on the disk and starts a panel on it, returning its database.
@@ -313,6 +408,8 @@ func TestAPanelKilledAtAnyStepOfARollbackLeavesOneVersion(t *testing.T) {
 	t.Parallel()
 	for name, changes := range map[string]crashCase{
 		"only configs": {}, "keeping the world": {mods: true}, "restoring the world": {mods: true, world: true},
+		"only the game": {game: true}, "the game, keeping the world": {mods: true, game: true},
+		"the game and the world": {mods: true, world: true, game: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -344,6 +441,56 @@ func TestAPanelKilledAtAnyStepOfARollbackLeavesOneVersion(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// TestAPanelKilledWhileItSwapsTheGameSettlesItAgain asserts a panel that dies between two moves of putting another
+// game in place completes that at the next start, also when Docker made an empty folder where the server's was.
+func TestAPanelKilledWhileItSwapsTheGameSettlesItAgain(t *testing.T) {
+	t.Parallel()
+	run := rollBackRecordingEachStep(t, crashCase{mods: true, world: true, game: true})
+	i := slices.IndexFunc(run.images, func(image diskImage) bool { return image.step == "committed" })
+	if i < 0 {
+		t.Fatal("no committed step")
+	}
+	move := func(from, to string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	aside := func(d, name string) {
+		move(filepath.Join(d, name), filepath.Join(instance.RollbackDir(d), "old", name))
+	}
+	inPlace := func(d, name string) { move(filepath.Join(instance.NextDir(d), name), filepath.Join(d, name)) }
+	for name, change := range map[string]func(d string){
+		"server set aside": func(d string) { aside(d, "server") },
+		"server set aside and made again by Docker": func(d string) {
+			aside(d, "server")
+			if err := os.Mkdir(filepath.Join(d, "server"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"server in place": func(d string) {
+			aside(d, "server")
+			inPlace(d, "server")
+		},
+		"disabled mods set aside": func(d string) {
+			aside(d, "server")
+			inPlace(d, "server")
+			aside(d, "mods-disabled")
+		},
+		"all in place": func(d string) {
+			for _, dir := range []string{"server", "mods-disabled"} {
+				aside(d, dir)
+				inPlace(d, dir)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) { run.check(t, run.restart(t, &run.images[i], change), true) })
 	}
 }
 

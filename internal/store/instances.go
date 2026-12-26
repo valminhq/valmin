@@ -692,6 +692,11 @@ func (db *DB) UpdateInstanceBranch(ctx context.Context, id, branch, password str
 	return updateInstanceBranch(ctx, db.Writer, id, branch, password)
 }
 
+// TxUpdateInstanceBranch is UpdateInstanceBranch inside a caller's transaction.
+func TxUpdateInstanceBranch(ctx context.Context, tx *sql.Tx, id, branch, password string) error {
+	return updateInstanceBranch(ctx, tx, id, branch, password)
+}
+
 func updateInstanceBranch(ctx context.Context, ex execer, id, branch, password string) error {
 	res, err := ex.ExecContext(ctx,
 		`UPDATE instances SET game_branch = ?, game_branch_password = ?, updated_at = ? WHERE id = ?`,

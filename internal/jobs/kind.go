@@ -114,8 +114,8 @@ var (
 	// never resumed.
 	KindUpdateApply = Kind{"update_apply"}
 	// KindSetupRollback puts a server back on a saved setup: it stops the server if it runs,
-	// restores the setup and, if asked, its linked world, and starts the server again if asked,
-	// each as its own job. It holds a chain lock, is never cancellable and never resumed.
+	// restores the setup and, if asked, its game and a world backup, and starts the server again if
+	// asked, each as its own job. It holds a chain lock, is cancellable while it prepares and never resumed.
 	KindSetupRollback = Kind{"setup_rollback"}
 	// KindStopAndRestore stops a running server, replaces its world with a backup or a world
 	// from its save folder and starts it again if asked, each as its own job. It holds a chain

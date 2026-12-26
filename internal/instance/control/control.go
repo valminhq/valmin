@@ -211,7 +211,8 @@ func newDeleter(d *Deps, dataRoot string, stopTimeout time.Duration) (*Recovery,
 func newSetupJobs(d *Deps, dataRoot string, backups *Backupper) *SetupJobs {
 	s := &SetupJobs{
 		DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot, Keeper: d.Keeper, Worlds: d.Worlds, Backups: backups,
-		Engine: d.Engine, Space: backups.Space.Disk,
+		Engine: d.Engine, Space: backups.Space, GameBuilds: NewGameBuilds(d.DB, dataRoot),
+		GameOwner: instance.WantCloneUID,
 	}
 	if d.Installer != nil {
 		s.Archives = d.Installer

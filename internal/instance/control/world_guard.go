@@ -40,6 +40,14 @@ func (e *WorldTooNewError) Error() string {
 // Code is the error code the refusal is reported with.
 func (e *WorldTooNewError) Code() errcode.Code { return errcode.WorldTooNew }
 
+// GameNotRestorableError refuses to bring back the game of a saved version.
+type GameNotRestorableError struct{ Reason string }
+
+func (e *GameNotRestorableError) Error() string { return e.Reason }
+
+// Code is the error code the refusal is reported with.
+func (e *GameNotRestorableError) Code() errcode.Code { return errcode.InvalidState }
+
 // Installed returns what the build in the server folder of dataDir states, the zero GameBuild when that
 // is not known. The panel's own download is believed over the folder, which the server can change.
 func (g *GameBuilds) Installed(ctx context.Context, dataDir string) store.GameBuild {
@@ -123,18 +131,120 @@ func (g *GameBuilds) CheckUpdate(ctx context.Context, inst *store.Instance, id s
 // CheckRestore returns a WorldTooNewError when the game installed for inst cannot read the world in b.
 // It reads the archive when the version of its world was never recorded.
 func (g *GameBuilds) CheckRestore(ctx context.Context, inst *store.Instance, b *store.Backup) error {
-	world := 0
+	build := g.Installed(ctx, inst.DataDir)
+	return g.refuse(ctx, backupWorldVersion(ctx, inst, b), b.GameBuild, &build, "Update the game first.")
+}
+
+// backupWorldVersion is the version of the world in b, a backup of inst, 0 when it is not known.
+func backupWorldVersion(ctx context.Context, inst *store.Instance, b *store.Backup) int {
 	if b.WorldVersion != nil {
-		world = *b.WorldVersion
-	} else if version, err := backup.ArchiveWorldVersion(ctx, b.Path, b.WorldName); err == nil {
-		world = version
-	} else {
+		return *b.WorldVersion
+	}
+	version, err := backup.ArchiveWorldVersion(ctx, b.Path, b.WorldName)
+	if err != nil {
 		// The restore reads the archive itself and says what is wrong with it.
 		slog.WarnContext(ctx, "backup's world version not read before a restore",
 			slog.String("instance_id", inst.ID), slog.String("backup_id", b.ID), slog.Any("error", err))
+		return 0
 	}
-	build := g.Installed(ctx, inst.DataDir)
-	return g.refuse(ctx, world, b.GameBuild, &build, "Update the game first.")
+	return version
+}
+
+// playedWorld is what is known of a world: the version it was saved with and the build it was last played on.
+type playedWorld struct {
+	version int
+	build   store.GameBuild
+}
+
+// CheckRollback returns an error when the build id, once put on inst, may not read the world it finds: the one in
+// b or, with a nil b, the server's own. A world whose version or build is not known is refused too, unless it was
+// last played on that very build.
+func (g *GameBuilds) CheckRollback(ctx context.Context, inst *store.Instance, id string, b *store.Backup) error {
+	build := g.Downloaded(ctx, id)
+	build.BuildID = id
+	if b != nil {
+		return g.checkPlayed(ctx, &build, &playedWorld{
+			version: backupWorldVersion(ctx, inst, b), build: g.builtFrom(ctx, b.GameBuild),
+		}, true)
+	}
+	running := inst.State != string(instance.StateStopped)
+	if !running {
+		played, err := instance.HasWorldFiles(inst.DataDir)
+		if err != nil {
+			return fmt.Errorf("look for a world: %w", err)
+		}
+		if !played {
+			return nil
+		}
+	}
+	world := playedWorld{version: g.SavedWorld(ctx, inst), build: g.builtFrom(ctx, g.playedOn(ctx, inst))}
+	if installed, err := instance.InstalledBuildID(inst.DataDir); running && err == nil {
+		// The game saves the world once more when it stops.
+		world.build = g.Installed(ctx, inst.DataDir)
+		world.build.BuildID = installed
+		world.version = world.build.WorldVersion
+	}
+	return g.checkPlayed(ctx, &build, &world, false)
+}
+
+// FitsRollback says whether the build id reads the world in b, going by what is recorded, nil when that is not
+// known.
+func (g *GameBuilds) FitsRollback(ctx context.Context, id string, b *store.Backup) *bool {
+	build, played := g.Downloaded(ctx, id), g.builtFrom(ctx, b.GameBuild)
+	world := 0
+	if b.WorldVersion != nil {
+		world = *b.WorldVersion
+	}
+	fit := instance.FitWorld(world, build.WorldVersion)
+	if b.GameBuild == id && id != "" && fit != instance.WorldTooNew {
+		return new(true)
+	}
+	fits := fit.Known()
+	if fits != nil && played.ItemVersion > build.ItemVersion && build.ItemVersion > 0 {
+		*fits = false
+	}
+	return fits
+}
+
+// builtFrom is what is recorded for the build id, with that id even when nothing is.
+func (g *GameBuilds) builtFrom(ctx context.Context, id string) store.GameBuild {
+	build := g.recorded(ctx, id)
+	build.BuildID = id
+	return build
+}
+
+// checkPlayed is CheckRollback for world. The items in a world whose build is not known pass when a person chose it,
+// which chosen says.
+func (g *GameBuilds) checkPlayed(ctx context.Context, build *store.GameBuild, world *playedWorld, chosen bool) error {
+	const remedy = "Choose a world backup made with that game, or roll back without the game."
+	if err := g.refuse(ctx, world.version, world.build.BuildID, build, remedy); err != nil {
+		return err
+	}
+	if world.build.BuildID == build.BuildID {
+		return nil
+	}
+	name := gameName(build)
+	if instance.FitWorld(world.version, build.WorldVersion) == instance.WorldFitUnknown {
+		return &GameNotRestorableError{"It is not known whether " + name + " can read this world, and a game that " +
+			"cannot starts a new, empty one. " + remedy}
+	}
+	switch items := world.build.ItemVersion; {
+	case items > build.ItemVersion && build.ItemVersion > 0:
+		return &GameNotRestorableError{"This world was last played on " + gameName(&world.build) + ", whose items " +
+			name + " may not read. " + remedy}
+	case !chosen && (items == 0 || build.ItemVersion == 0):
+		return &GameNotRestorableError{"It is not known whether " + name + " can read the items in this world. " +
+			remedy}
+	}
+	return nil
+}
+
+// gameName names a build as players know it, or by its number.
+func gameName(b *store.GameBuild) string {
+	if b.GameVersion == "" {
+		return "game build " + b.BuildID
+	}
+	return "Valheim " + b.GameVersion
 }
 
 // CheckImport returns a WorldTooNewError when the game installed for inst cannot read a world saved

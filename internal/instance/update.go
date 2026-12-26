@@ -97,18 +97,16 @@ func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string, report
 	if _, err := validSteamBuild(buildID); err != nil {
 		return err
 	}
-	cache := filepath.Join(cacheRoot, buildID)
-	if _, err := cachedBuildID(cache, buildID); err != nil {
+	if _, err := cachedBuildID(filepath.Join(cacheRoot, buildID), buildID); err != nil {
 		return err
 	}
 
-	staged := StagedServerDir(dataDir)
 	// Not a bare RemoveAll: a previous attempt's completion marker is a sibling of this tree,
 	// and one left behind would let a clone this crashes inside be published (ADR-177).
 	if err := backup.DiscardStaged(ServerDir(dataDir)); err != nil {
 		return fmt.Errorf("clear the staged server: %w", err)
 	}
-	if err := CloneWithProgress(ctx, cache, staged, time.Second, report); err != nil {
+	if err := CloneBuild(ctx, cacheRoot, buildID, StagedServerDir(dataDir), report); err != nil {
 		return err
 	}
 
@@ -118,6 +116,25 @@ func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string, report
 	marker := filepath.Join(UpdateStaging(dataDir), buildIDFile)
 	if err := fsutil.WriteFileAtomic(marker, []byte(buildID)); err != nil {
 		return fmt.Errorf("record the staged build: %w", err)
+	}
+	return nil
+}
+
+// CloneBuild copies the complete build buildID from cacheRoot to dst, whose parent exists. A build that leaves the
+// cache meanwhile is an error, since the copy may lack files.
+func CloneBuild(ctx context.Context, cacheRoot, buildID, dst string, report func(pct int)) error {
+	if _, err := validSteamBuild(buildID); err != nil {
+		return err
+	}
+	cache := filepath.Join(cacheRoot, buildID)
+	if _, err := cachedBuildID(cache, buildID); err != nil {
+		return err
+	}
+	if err := CloneWithProgress(ctx, cache, dst, time.Second, report); err != nil {
+		return err
+	}
+	if _, err := cachedBuildID(cache, buildID); err != nil {
+		return fmt.Errorf("build %s was deleted while it was copied: %w", buildID, err)
 	}
 	return nil
 }
@@ -262,19 +279,34 @@ type Carried struct {
 	Left []string
 }
 
-// CarryOver copies into the staged server the files the live one holds under BepInEx, and the mod
-// loader's outside it, that it lacks: mods copied in by hand and data mods wrote. It runs after
-// ApplyStagedFiles, so a file the update placed always wins. The loader's log and cache, which
-// describe the old server's boot, are left behind.
-func CarryOver(dataDir string) (Carried, error) {
-	live, err := os.OpenRoot(ServerDir(dataDir))
+// CarryOver copies into the server folder next the files the server folder live holds under BepInEx, and the mod
+// loader's and `.cfg` files outside it, that next lacks: mods copied in by hand and data mods wrote. It runs once
+// next has its own files, which always win. The loader's log and cache, which describe the old server's boot, are
+// left behind, and so is every path that leaveOut, unless nil, names.
+func CarryOver(live, next string, leaveOut func(rel string) bool) (Carried, error) {
+	return carryOver(live, next, carries, leaveOut)
+}
+
+// CarryOverAll is CarryOver for a folder of which everything is carried. A folder live that does not exist holds
+// nothing.
+func CarryOverAll(live, next string, leaveOut func(rel string) bool) (Carried, error) {
+	if _, err := os.Lstat(live); errors.Is(err, os.ErrNotExist) {
+		return Carried{}, nil
+	}
+	return carryOver(live, next, func(string) bool { return true }, leaveOut)
+}
+
+// carryOver copies what of the entries of from that pick names, a folder's name ending in a slash, is missing in
+// to.
+func carryOver(from, to string, pick, leaveOut func(rel string) bool) (Carried, error) {
+	live, err := os.OpenRoot(from)
 	if err != nil {
-		return Carried{}, fmt.Errorf("open server directory: %w", err)
+		return Carried{}, fmt.Errorf("open the folder to keep files of: %w", err)
 	}
 	defer func() { _ = live.Close() }()
-	staged, err := os.OpenRoot(StagedServerDir(dataDir))
+	staged, err := os.OpenRoot(to)
 	if err != nil {
-		return Carried{}, fmt.Errorf("open staged server: %w", err)
+		return Carried{}, fmt.Errorf("open the new folder: %w", err)
 	}
 	defer func() { _ = staged.Close() }()
 
@@ -288,22 +320,22 @@ func CarryOver(dataDir string) (Carried, error) {
 		if e.IsDir() {
 			root += "/"
 		}
-		if !carries(root) {
+		if !pick(root) {
 			continue
 		}
-		if err := c.addMissing(live, staged, e.Name()); err != nil {
+		if err := c.addMissing(live, staged, e.Name(), leaveOut); err != nil {
 			return Carried{}, err
 		}
 	}
-	if err := installer.CopyFiles(live, c.Kept, StagedServerDir(dataDir)); err != nil {
+	if err := installer.CopyFiles(live, c.Kept, to); err != nil {
 		return Carried{}, fmt.Errorf("carry over added files: %w", err)
 	}
 	return c, nil
 }
 
-// addMissing adds to c what live holds at tree, a file or a folder, that staged lacks. A link is
-// left behind and never followed.
-func (c *Carried) addMissing(live, staged *os.Root, tree string) error {
+// addMissing adds to c what live holds at tree, a file or a folder, that staged lacks and leaveOut, unless nil,
+// does not name. A link is left behind and never followed.
+func (c *Carried) addMissing(live, staged *os.Root, tree string, leaveOut func(rel string) bool) error {
 	info, err := live.Lstat(tree)
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", tree, err)
@@ -321,7 +353,7 @@ func (c *Carried) addMissing(live, staged *os.Root, tree string) error {
 				return fs.SkipDir
 			}
 			return nil
-		case d.IsDir():
+		case d.IsDir(), leaveOut != nil && leaveOut(rel):
 			return nil
 		}
 		_, err = staged.Lstat(filepath.FromSlash(rel))
@@ -345,11 +377,11 @@ func (c *Carried) addMissing(live, staged *os.Root, tree string) error {
 }
 
 // carries reports whether an update keeps what the server root holds at the slash-separated path
-// rel, a folder's ending in a slash: the BepInEx tree, and the files of a mod loader beside it. An
-// installed loader's files are put back by its manifest, so these matter for one copied in by hand.
+// rel, a folder's ending in a slash: the BepInEx tree, and the `.cfg` files and those of a mod loader beside it.
+// An installed loader's files are put back by its manifest, so these matter for one copied in by hand.
 func carries(rel string) bool {
 	top, _, nested := strings.Cut(rel, "/")
-	return top == "BepInEx" || top == doorstopDir || (!nested && isLoaderFile(top))
+	return top == "BepInEx" || top == doorstopDir || (!nested && (isLoaderFile(top) || strings.Contains(top, ".cfg")))
 }
 
 // isLoaderFile reports whether the file name at the server root belongs to the mod framework, as

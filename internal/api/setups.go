@@ -66,8 +66,8 @@ type setupBackupView struct {
 	// ModsMatch, in world_backups, is whether the world was played with the setup's mods: true for
 	// the linked backup, null when the backup or the setup recorded no mods.
 	ModsMatch *bool `json:"mods_match,omitempty"`
-	// FitsGame, in world_backups, is whether the installed game reads the world, absent when the version
-	// of either is not known.
+	// FitsGame, in world_backups, is whether the installed game reads the world, or the setup's own in a preview
+	// that asks for it, absent when the version of either is not known.
 	FitsGame *bool `json:"fits_game,omitempty"`
 }
 
@@ -138,9 +138,12 @@ type setupPreviewView struct {
 	StopRequired bool     `json:"stop_required"`
 	Problems     []string `json:"problems"`
 	// Skips is the mod versions the restore lowers, which automatic updates then leave alone.
-	Skips   []manager.PackageVersion `json:"skips"`
-	Current setupStateView           `json:"current"`
-	Setup   setupDetailView          `json:"setup"`
+	Skips []manager.PackageVersion `json:"skips"`
+	// KeepWorldProblem says why a rollback that brings back the setup's game cannot keep the server's world, null
+	// when it can or the preview does not ask for the game.
+	KeepWorldProblem *string         `json:"keep_world_problem"`
+	Current          setupStateView  `json:"current"`
+	Setup            setupDetailView `json:"setup"`
 }
 
 func setupModsView(mods []control.SetupMod) []setupModView {
@@ -278,7 +281,7 @@ func (h *Instances) getSetup(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	view, err := h.setupDetailWithWorlds(r.Context(), row, &snap)
+	view, err := h.setupDetailWithWorlds(r.Context(), row, &snap, "")
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -401,9 +404,9 @@ func (h *Instances) setupDetail(
 }
 
 // setupDetailWithWorlds is setupDetail with the state of the copy of row's game and the backups a rollback to
-// row can restore.
+// row, with the game build game unless it is "", can restore.
 func (h *Instances) setupDetailWithWorlds(
-	ctx context.Context, row *store.SavedSetup, snap *control.SetupSnapshot,
+	ctx context.Context, row *store.SavedSetup, snap *control.SetupSnapshot, game string,
 ) (setupDetailView, error) {
 	view, err := h.setupDetail(ctx, row, snap)
 	if err != nil {
@@ -414,13 +417,16 @@ func (h *Instances) setupDetailWithWorlds(
 		return view, err
 	}
 	view.GameFiles = optional(string(gameFiles(view.GameBuildID)))
-	view.WorldBackups, err = h.setupWorldBackups(ctx, row)
+	view.WorldBackups, err = h.setupWorldBackups(ctx, row, game)
 	return view, err
 }
 
 // setupWorldBackups lists the backups a rollback to row can restore, newest first: every backup
-// of its server, marked with whether its world was played with row's mods and the installed game reads it.
-func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup) ([]setupBackupView, error) {
+// of its server, marked with whether its world was played with row's mods and whether the game build game, or the
+// installed one when that is "", reads it.
+func (h *Instances) setupWorldBackups(
+	ctx context.Context, row *store.SavedSetup, game string,
+) ([]setupBackupView, error) {
 	rows, err := h.DB.SetupWorldBackups(ctx, row)
 	if err != nil {
 		return nil, err
@@ -433,10 +439,14 @@ func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup
 		if err != nil {
 			return nil, fmt.Errorf("inspect backup %s: %w", b.ID, err)
 		}
+		fits := instance.FitWorld(deref(b.WorldVersion), reads).Known()
+		if game != "" {
+			fits = h.ctl.GameBuilds.FitsRollback(ctx, game, b)
+		}
 		out = append(out, setupBackupView{
 			ID: b.ID, WorldName: b.WorldName, CreatedAt: b.CreatedAt, Consistent: b.Consistent,
 			Available: available, SizeBytes: b.SizeBytes, Trigger: b.Trigger, Linked: b.ID == row.BackupID,
-			ModsMatch: worldModsMatch(b, row), FitsGame: instance.FitWorld(deref(b.WorldVersion), reads).Known(),
+			ModsMatch: worldModsMatch(b, row), FitsGame: fits,
 		})
 	}
 	return out, nil
@@ -504,8 +514,10 @@ func (h *Instances) previewSetup(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	modsOnly := r.URL.Query().Get("mods_only") == "true" || !h.Authz.Can(r.Context(), u, authz.SetupsManage, id)
-	preview, err := h.setupPreview(r.Context(), inst, row, refs, modsOnly)
+	preview, err := h.setupPreview(r.Context(), inst, row, refs, &previewScope{
+		ModsOnly: r.URL.Query().Get("mods_only") == "true" || !h.Authz.Can(r.Context(), u, authz.SetupsManage, id),
+		Game:     r.URL.Query().Get("game") == "true",
+	})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -529,17 +541,25 @@ func restoreSkips(current, target []control.SetupMod) []manager.PackageVersion {
 	return out
 }
 
+// previewScope is what the previewed restore covers. ModsOnly keeps the current launch and backup settings, so the
+// saved ones are not checked, and Game brings back the setup's game.
+type previewScope struct{ ModsOnly, Game bool }
+
 // setupPreview compares row with inst's current setup and lists what keeps a restore of it from
-// running. A mods-only restore keeps the current launch and backup settings, so the saved ones
-// are not checked.
+// running.
 func (h *Instances) setupPreview(
-	ctx context.Context, inst *store.Instance, row *store.SavedSetup, refs []store.SetupArtifactRef, modsOnly bool,
+	ctx context.Context, inst *store.Instance, row *store.SavedSetup, refs []store.SetupArtifactRef,
+	scope *previewScope,
 ) (setupPreviewView, error) {
 	snap, err := control.DecodeSetupSnapshot(row)
 	if err != nil {
 		return setupPreviewView{}, err
 	}
-	detail, err := h.setupDetailWithWorlds(ctx, row, &snap)
+	game := ""
+	if scope.Game {
+		game = control.GameToRestore(inst, row)
+	}
+	detail, err := h.setupDetailWithWorlds(ctx, row, &snap, game)
 	if err != nil {
 		return setupPreviewView{}, err
 	}
@@ -559,25 +579,23 @@ func (h *Instances) setupPreview(
 			return p, err
 		}
 	}
-	if err := h.ctl.SetupJobs.ValidateSettings(ctx, inst, &snap.Instance); err != nil && !modsOnly {
+	if err := h.ctl.SetupJobs.ValidateSettings(ctx, inst, &snap.Instance); err != nil && !scope.ModsOnly {
 		p.Problems = append(p.Problems, err.Error())
 	}
-	targetPaths, err := control.SetupPaths(snap.Mods, snap.ConfigPaths())
+	files, err := setupFileProblems(inst, &currentSnap, &snap)
 	if err != nil {
-		p.Problems = append(p.Problems, fmt.Sprintf("This version's files or configuration are invalid: %v", err))
-	} else {
-		currentPaths, err := control.SetupPaths(currentSnap.Mods, currentSnap.ConfigPaths())
-		if err != nil {
-			return p, err
-		}
-		if err := control.PreflightSetupTargets(inst, currentPaths, targetPaths); err != nil {
-			p.Problems = append(p.Problems, fmt.Sprintf("Restore target conflicts with current files: %v", err))
-		}
+		return p, err
 	}
+	p.Problems = append(p.Problems, files...)
 	if err := control.ValidateSetupRefs(&snap, refs); err != nil {
 		p.Problems = append(p.Problems, "A saved package payload is missing or invalid.")
 	}
-	more, err := h.setupResourceProblems(ctx, inst, &snap, refs)
+	if scope.Game {
+		if err := h.previewGame(ctx, inst, row, game, &p); err != nil {
+			return p, err
+		}
+	}
+	more, err := h.setupResourceProblems(ctx, inst, &snap, refs, game)
 	if err != nil {
 		return p, err
 	}
@@ -587,10 +605,47 @@ func (h *Instances) setupPreview(
 	return p, nil
 }
 
-// setupResourceProblems says what a restore of snap on inst would lack: a package no registry has, and disk
-// space.
+// setupFileProblems says what keeps the files of target from replacing those of current on inst.
+func setupFileProblems(inst *store.Instance, current, target *control.SetupSnapshot) ([]string, error) {
+	targetPaths, err := control.SetupPaths(target.Mods, target.ConfigPaths())
+	if err != nil {
+		return []string{fmt.Sprintf("This version's files or configuration are invalid: %v", err)}, nil
+	}
+	currentPaths, err := control.SetupPaths(current.Mods, current.ConfigPaths())
+	if err != nil {
+		return nil, err
+	}
+	if err := control.PreflightSetupTargets(inst, currentPaths, targetPaths); err != nil {
+		return []string{fmt.Sprintf("Restore target conflicts with current files: %v", err)}, nil
+	}
+	return nil, nil
+}
+
+// previewGame adds to p what keeps a rollback of inst to row from bringing back its game build game, "" when inst
+// runs it already, or from keeping the server's world with it.
+func (h *Instances) previewGame(
+	ctx context.Context, inst *store.Instance, row *store.SavedSetup, game string, p *setupPreviewView,
+) error {
+	var refused *control.GameNotRestorableError
+	if err := h.ctl.SetupRollback.CheckGame(ctx, inst, row); errors.As(err, &refused) {
+		p.Problems = append(p.Problems, refused.Error())
+		return nil
+	} else if err != nil || game == "" {
+		return err
+	}
+	var tooNew *control.WorldTooNewError
+	err := h.ctl.GameBuilds.CheckRollback(ctx, inst, game, nil)
+	if errors.As(err, &refused) || errors.As(err, &tooNew) {
+		p.KeepWorldProblem = optional(err.Error())
+		return nil
+	}
+	return err
+}
+
+// setupResourceProblems says what a restore of snap on inst, with the game build game unless it is "", would lack:
+// a package no registry has, and disk space.
 func (h *Instances) setupResourceProblems(
-	ctx context.Context, inst *store.Instance, snap *control.SetupSnapshot, refs []store.SetupArtifactRef,
+	ctx context.Context, inst *store.Instance, snap *control.SetupSnapshot, refs []store.SetupArtifactRef, game string,
 ) ([]string, error) {
 	missing, err := h.ctl.SetupJobs.UnavailableArchives(ctx, snap, refs)
 	if err != nil {
@@ -602,7 +657,7 @@ func (h *Instances) setupResourceProblems(
 			"registry lists it, so this light setup cannot restore it.", name))
 	}
 	var noSpace *instance.NotEnoughSpaceError
-	if err := h.ctl.SetupJobs.CheckSpace(inst, snap, refs, nil); errors.As(err, &noSpace) {
+	if err := h.ctl.SetupJobs.CheckSpace(inst, snap, refs, nil, game); errors.As(err, &noSpace) {
 		problems = append(problems, noSpace.Error())
 	} else if err != nil {
 		return nil, err

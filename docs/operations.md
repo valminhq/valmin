@@ -377,7 +377,7 @@ change, and starts the server again if asked. The stop, the restore and the star
 appear as jobs of their own.
 
 A rollback either happens completely or not at all. If anything fails before the
-restored version is recorded, the server has its old mods, configs, settings and world,
+restored version is recorded, the server has its old game, mods, configs, settings and world,
 and the message starts with **Nothing was changed**. A server that was already stopped
 for the rollback then stays stopped, so start it yourself. The same holds when the panel
 is killed or the power fails: the next start of the panel puts the old files back, or
@@ -395,7 +395,8 @@ server state changes; reload it before retrying.
 
 A member who may manage mods can roll back too, restoring mods and config files only, and an
 administrator can do the same by turning off **Also restore launch and backup settings**. A
-setup restore does not change the game build, selected world, or server password. The world
+setup restore does not change the selected world or server password, and it changes the game build
+only through the [API](api.md), with `game`. The world
 changes only if the rollback restores the linked archive, following the
 [world restore procedure](#back-up-or-restore-a-world). The current world is
 backed up once before it, so a rollback adds at most one archive.

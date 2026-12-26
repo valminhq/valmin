@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/valminhq/valmin/internal/backup"
@@ -352,7 +354,7 @@ func TestAddedFilesSurviveTheNewBuild(t *testing.T) {
 
 	w.stageEverything(t)
 	writeAt(t, filepath.Join(StagedServerDir(w.dataDir), "BepInEx", "plugins", "Mod", "Mod.dll"), "shipped")
-	carried, err := CarryOver(w.dataDir)
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
 	if err != nil {
 		t.Fatalf("CarryOver: %v", err)
 	}
@@ -397,7 +399,7 @@ func TestCarryOverNamesWhatItLeavesBehind(t *testing.T) {
 	w.stageEverything(t)
 	writeAt(t, filepath.Join(StagedServerDir(w.dataDir), "BepInEx", "plugins", "Foo"), "shipped")
 
-	carried, err := CarryOver(w.dataDir)
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
 	if err != nil {
 		t.Fatalf("CarryOver: %v", err)
 	}
@@ -416,7 +418,7 @@ func TestCarryOverOfAServerWithoutModsKeepsNothing(t *testing.T) {
 		}
 	}
 	w.stageEverything(t)
-	carried, err := CarryOver(w.dataDir)
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
 	if err != nil || len(carried.Kept) != 0 || len(carried.Left) != 0 {
 		t.Errorf("CarryOver = %+v, %v; want nothing", carried, err)
 	}
@@ -481,5 +483,70 @@ func TestBuildCachedRefusesAnInvalidOrMissingBuild(t *testing.T) {
 		if BuildCached(cacheRoot, id) {
 			t.Errorf("BuildCached(%q) = true, want false", id)
 		}
+	}
+}
+
+// TestABuildDeletedWhileItIsCopiedIsAnError asserts a copy of a game whose build leaves the cache meanwhile is not
+// taken for a complete one.
+func TestABuildDeletedWhileItIsCopiedIsAnError(t *testing.T) {
+	w := newUpdateWorld(t)
+	cached := filepath.Join(w.cacheRoot, buildManifestID)
+	cp, err := exec.LookPath("cp")
+	if err != nil {
+		t.Skip("no cp on this host")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" + cp + " \"$@\" && mv " + cached + " " + cached + ".trash\n"
+	if err := os.WriteFile(filepath.Join(dir, "cp"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err = CloneBuild(t.Context(), w.cacheRoot, buildManifestID, filepath.Join(t.TempDir(), "server"), nil)
+	if err == nil || !strings.Contains(err.Error(), "deleted while it was copied") {
+		t.Errorf("CloneBuild = %v, want it to notice", err)
+	}
+}
+
+// TestOnlyFoldersOfTheServersDiskAreSwapped asserts a server folder that is a link is found out before a rollback
+// changes anything, and plain or missing folders pass.
+func TestOnlyFoldersOfTheServersDiskAreSwapped(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := CanSwapNext(dataDir); err != nil {
+		t.Errorf("without folders = %v", err)
+	}
+	if err := os.Mkdir(ServerDir(dataDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := CanSwapNext(dataDir); err != nil {
+		t.Errorf("with a folder = %v", err)
+	}
+	if err := os.Symlink(t.TempDir(), ParkedModsDir(dataDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CanSwapNext(dataDir); err == nil || !strings.Contains(err.Error(), "mods-disabled") {
+		t.Errorf("with a link = %v, want it refused", err)
+	}
+}
+
+// TestASwapKeepsWhatItDoesNotKnow asserts a swap that finds files where it had moved the server's folder away stops
+// and deletes none of them.
+func TestASwapKeepsWhatItDoesNotKnow(t *testing.T) {
+	dataDir := t.TempDir()
+	for _, dir := range []string{
+		ServerDir(dataDir), ServerDir(NextDir(dataDir)), filepath.Join(replacedDir(dataDir), "server"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(ServerDir(dataDir), "mine.txt")
+	if err := os.WriteFile(file, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SwapNext(dataDir); err == nil {
+		t.Error("SwapNext over a folder with files succeeded, want an error")
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the file is gone: %v", err)
 	}
 }

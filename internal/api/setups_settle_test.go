@@ -256,7 +256,7 @@ func TestAnInterruptedRollbackSaysOnlyWhatIsSo(t *testing.T) {
 				t.Fatal(err)
 			}
 			job := jobRow(t, db, id)
-			got := strings.Contains(deref(job.Error), "No mods, config files or world were changed")
+			got := strings.Contains(deref(job.Error), "No game, mods, config files or world were changed")
 			if got != tt.unchanged {
 				t.Errorf("message = %q, want it to say nothing was changed: %v", deref(job.Error), tt.unchanged)
 			}
@@ -348,7 +348,7 @@ func TestARollbackCountsEveryDiskAndCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	const installed = 2 * half
-	space := rt.instances.ctl.SetupJobs.Space
+	space := rt.instances.ctl.SetupJobs.Space.Disk
 	for _, tt := range []struct {
 		name, full string
 		free       uint64
@@ -378,18 +378,18 @@ func TestARollbackGivesItsSpaceBackBeforeTheStart(t *testing.T) {
 	const installed = 1 << 20
 	writeServerFile(t, dataDir, "BepInEx/plugins/Ns-One.dll", strings.Repeat("x", installed))
 	setups := rt.instances.ctl.SetupJobs
-	setups.Space.Free = func(string) (uint64, error) { return 1 << 30, nil }
+	setups.Space.Disk.Free = func(string) (uint64, error) { return 1 << 30, nil }
 	var err error
 	setups.Reached = func(step string) {
 		switch step {
 		case "unpacked":
 			var full *instance.NotEnoughSpaceError
-			errors.As(setups.Space.Check(dataDir, 1<<30), &full)
+			errors.As(setups.Space.Disk.Check(dataDir, 1<<30), &full)
 			if full == nil || full.ReservedBytes < 3*installed {
 				t.Errorf("reserved once unpacked = %+v, want the copies of the installed files", full)
 			}
 		case "restored":
-			err = setups.Space.Check(dataDir, 1<<30)
+			err = setups.Space.Disk.Check(dataDir, 1<<30)
 		}
 	}
 	if job := rollbackJob(t, rt, admin, saved.ID, map[string]any{}); job.Status != "succeeded" {

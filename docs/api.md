@@ -1307,8 +1307,8 @@ and its preview add `world_backups`, every backup of the server newest first, fi
 each with `id`, `world_name`, `created_at`, `consistent`, `available` (the archive is on disk),
 `size_bytes`, `trigger`, `linked` (the backup the setup links) and `mods_match`: `true` when it
 fits, `false` when its world was played with other mods, left out when the backup or the setup
-recorded no mods, and `fits_game`: whether the installed game opens the world, left out when that is
-not known. Best-effort backups are included. Backups taken before backups recorded their mods fit
+recorded no mods, and `fits_game`: whether the installed game, or the setup's own in a preview with
+`game=true`, opens the world, left out when that is not known. Best-effort backups are included. Backups taken before backups recorded their mods fit
 only the setup that links them.
 `game_files` says what became of the setup's game build: `held` for a copy the panel has and a cache
 prune leaves, because a server runs the build or keeps it, `unheld` for a copy the next prune can
@@ -1358,8 +1358,8 @@ queued installs of the mods it lowers or removes off the queue. A restore that f
 nothing, and none ever starts the server. It is refused with `409 job_in_progress` while a rollback
 or another sequence of the server runs.
 
-`POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`,
-not cancellable): it stops the server if it runs, restores the setup, restores the world
+`POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`):
+it stops the server if it runs, restores the setup, restores the world
 backup the setup links with `{"world":true}` or any of its `world_backups`, whatever its
 `mods_match`, with `{"world_backup_id":"BACKUP_ID"}`, recording that backup's mods as those the
 world was played with, and starts the server again with
@@ -1369,7 +1369,8 @@ launch and backup settings, which it then leaves as they are; a caller without
 the saved settings out of `problems`, as a preview for a caller without `setups.manage` always
 does. It needs `setups.manage` or `mods.manage`, plus
 `instance.stop` for a running server,
-`instance.start` for `start` and `backups.restore` for `world` or `world_backup_id`. A server that
+`instance.start` for `start`, `backups.restore` for `world` or `world_backup_id` and
+`instance.update` for `game`. A server that
 is neither stopped nor running returns `409 invalid_state`; `world` without an available linked
 backup is `422` naming `world`, and a `world_backup_id` that is not one of the setup's available
 `world_backups` is `422` naming `world_backup_id`. On a stopped server an optional `If-Match` is checked against the preview's
@@ -1379,11 +1380,26 @@ other running jobs still write, it returns `409 insufficient_disk` with `need_by
 also when only the disk of the worlds or of the backups is too small;
 the preview lists the same in `problems`, without the room for a chosen world backup.
 
+`{"game":true}` also brings back the game build the setup was saved on, from the panel's own copy.
+The server then follows the Steam branch that build came from, unless its own branch serves that
+build now, and a saved branch password is deleted when the branch changes. Updates skip the newer
+build the server leaves. Files you added under `BepInEx`, those of a mod loader beside it and the
+`.cfg` files in the server's folder are kept; other files you added there are not. Without a copy
+of that build, or when the server's folder is a link or on another disk, it returns
+`409 invalid_state`. `GET …/preview?game=true` checks all this.
+Its `problems` then say why the game cannot come back, and `keep_world_problem` why the game cannot
+be trusted with the server's current world: it cannot read it, may not read the items in it, or
+that is not known. It is `null` when nothing speaks against it. Such a rollback is refused with
+`409 world_too_new` or `409 invalid_state` unless it restores a world backup that fits.
+
+Until everything is prepared, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
+changed nothing. It needs `mods.manage`. After that it returns `409 job_not_cancellable`.
+
 The job unpacks and checks everything while the server runs, then runs a `stop`, one
-`setup_restore` for the setup and the world, and a `start`, each only after the one
+`setup_restore` for the setup, the game and the world, and a `start`, each only after the one
 before succeeded. A step whose job meets another job holding a lock it needs waits for
 that job and tries again, up to three times. The restore is recorded in one transaction:
-a failure before it leaves mods, configs, settings and world as they were, with an
+a failure before it leaves mods, configs, settings, game and world as they were, with an
 `error` that starts with `Nothing was changed`, and a stop that was done stays done.
 When the files of a recorded version cannot be put in place, the job fails and the
 server is in `error`; `POST /instances/{id}/acknowledge` then finishes the rollback, or

@@ -32,7 +32,7 @@ func TestAFailedRollbackSaysHowItLeftTheServer(t *testing.T) {
 			"while unpacking", "running", "Nothing was changed, and the server keeps running. Reason: ",
 			func(t *testing.T, rt *Server, db *store.DB, saved *store.SavedSetup) {
 				t.Helper()
-				rt.instances.ctl.SetupJobs.Space.Free = func(string) (uint64, error) { return 0, errors.New("no disk") }
+				rt.instances.ctl.SetupJobs.Space.Disk.Free = func(string) (uint64, error) { return 0, errors.New("no disk") }
 			},
 		},
 		{
@@ -90,7 +90,7 @@ func TestAFailedRollbackSaysHowItLeftTheServer(t *testing.T) {
 			if state := instAState(t, db); state != wantState {
 				t.Errorf("state = %q, want %q", state, wantState)
 			}
-			space := rt.instances.ctl.SetupJobs.Space
+			space := rt.instances.ctl.SetupJobs.Space.Disk
 			space.Free = func(string) (uint64, error) { return 1 << 30, nil }
 			if err := space.Check(dataDir, 1<<30); err != nil {
 				t.Errorf("the failed rollback still holds space: %v", err)
@@ -211,7 +211,7 @@ func TestAFullDiskRefusesARollbackAtOnce(t *testing.T) {
 	rt, db, admin, _, dataDir := rollbackWorld(t, "running")
 	seedWorldOnDisk(t, db)
 	saved := setupTestSave(t, rt, db, admin, "known good")
-	space := rt.instances.ctl.SetupJobs.Space
+	space := rt.instances.ctl.SetupJobs.Space.Disk
 	space.Free = func(string) (uint64, error) { return 1 << 30, nil }
 	if p := setupTestPreview(t, rt, admin, saved.ID); !p.Ready {
 		t.Fatalf("preview with 1 GiB free = %v, want ready", p.Problems)

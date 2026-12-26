@@ -113,6 +113,11 @@ place of the old one. The journal names its job: recovery finishes the restore w
 server is marked with that job, and undoes it from the journal otherwise. The folder and
 the mark go last. Neither moves files that a running container uses.
 
+A restore with another game replaces no file in place. It builds a whole new server folder in
+`.rollback/new`: a copy of the game, the version's mods and configs, and the files no setup
+manages. After the transaction the new folders take the place of the old ones by renaming, so a
+kill in between is finished by the renames that are left.
+
 After startup, the supervisor runs the same reconciliation every 10 seconds. It joins
 containers to servers by their labels rather than by stored container IDs, so it also
 finds containers the database has lost; those appear as unclaimed servers that an

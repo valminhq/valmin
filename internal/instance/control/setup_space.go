@@ -9,12 +9,12 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// spaceFor estimates what a restore of snap on inst, and of the world in the backup world unless it is nil,
-// writes at its peak, from sizes that are known without unpacking anything. It returns a NotEnoughSpaceError when
-// the disk of the worlds or that of the backups, either of which can be another than the server's, has no room
-// for its part.
+// spaceFor estimates what a restore of snap on inst, of the world in the backup world unless it is nil, and of the
+// game build game unless it is "", writes at its peak, from sizes that are known without unpacking anything. It
+// returns a NotEnoughSpaceError when the disk of the worlds or that of the backups, either of which can be another
+// than the server's, has no room for its part.
 func (s *SetupJobs) spaceFor(
-	inst *store.Instance, snap *SetupSnapshot, refs []store.SetupArtifactRef, world *store.Backup,
+	inst *store.Instance, snap *SetupSnapshot, refs []store.SetupArtifactRef, world *store.Backup, game string,
 ) (int64, error) {
 	blobs := setupblob.New(s.DataRoot)
 	var files int64
@@ -35,27 +35,39 @@ func (s *SetupJobs) spaceFor(
 	if err := s.checkDisks(inst, world); err != nil {
 		return 0, err
 	}
+	if game != "" {
+		size, _, err := s.Space.game(game)
+		if err != nil {
+			return 0, err
+		}
+		own, err := modsSize(inst)
+		if err != nil {
+			return 0, err
+		}
+		// The files the server keeps are copied to the new game.
+		need += s.Space.copied(size) + own
+	}
 	copies, err := copiesSize(inst)
 	return need + copies, err
 }
 
-// CheckSpace returns a NotEnoughSpaceError when the disk has no room to restore snap on inst, and the world in
-// the backup world unless it is nil.
+// CheckSpace returns a NotEnoughSpaceError when the disk has no room to restore snap on inst, the world in the
+// backup world unless it is nil, and the game build game unless it is "".
 func (s *SetupJobs) CheckSpace(
-	inst *store.Instance, snap *SetupSnapshot, refs []store.SetupArtifactRef, world *store.Backup,
+	inst *store.Instance, snap *SetupSnapshot, refs []store.SetupArtifactRef, world *store.Backup, game string,
 ) error {
-	need, err := s.spaceFor(inst, snap, refs, world)
+	need, err := s.spaceFor(inst, snap, refs, world, game)
 	if err != nil {
 		return err
 	}
-	return s.Space.Check(inst.DataDir, need)
+	return s.Space.Disk.Check(inst.DataDir, need)
 }
 
 // checkDisks returns a NotEnoughSpaceError when the disk of the worlds has no room for the one in the backup
 // world, or that of the backups none for inst's.
 func (s *SetupJobs) checkDisks(inst *store.Instance, world *store.Backup) error {
 	if world != nil {
-		if err := s.Space.Check(instance.WorldsDir(inst.DataDir), unpackedWorlds(world)); err != nil {
+		if err := s.Space.Disk.Check(instance.WorldsDir(inst.DataDir), unpackedWorlds(world)); err != nil {
 			return err
 		}
 	}
@@ -63,7 +75,7 @@ func (s *SetupJobs) checkDisks(inst *store.Instance, world *store.Backup) error 
 	if err != nil {
 		return err
 	}
-	return s.Space.Check(instance.BackupsDir(s.DataRoot), worlds)
+	return s.Space.Disk.Check(instance.BackupsDir(s.DataRoot), worlds)
 }
 
 // copiesSize is what a restore on inst takes at most to keep the current files and world: a copy to undo from,

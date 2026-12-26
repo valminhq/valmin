@@ -99,7 +99,8 @@ func (s *Supervisor) Recover(ctx context.Context) error {
 }
 
 // recordInstalledBuilds corrects the build recorded for each server that has one to the build that is in
-// place, which an interrupted or failed game update can leave behind.
+// place, which an interrupted or failed game update can leave behind. A server with an unfinished rollback is left
+// alone, since its recorded build is the one still to be put in place.
 func (s *Supervisor) recordInstalledBuilds(ctx context.Context) {
 	instances, err := s.DB.ListInstances(ctx, nil)
 	if err != nil {
@@ -109,7 +110,7 @@ func (s *Supervisor) recordInstalledBuilds(ctx context.Context) {
 	for i := range instances {
 		inst := &instances[i]
 		record := recordInstalledBuild(inst)
-		if inst.GameBuildID == nil || record == nil {
+		if inst.GameBuildID == nil || record == nil || inst.UnfinishedRollback != "" {
 			continue
 		}
 		if err := s.DB.InTx(ctx, record); err != nil {
@@ -306,7 +307,7 @@ func (s *Supervisor) closeInterrupted(ctx context.Context, j *store.Job, message
 			return fmt.Errorf("sweep dead job %s: %w", j.ID, err)
 		}
 	default:
-		message = "The panel stopped during this job. No mods, config files or world were changed. " +
+		message = "The panel stopped during this job. No game, mods, config files or world were changed. " +
 			"If the server was stopped for it, start it yourself."
 	}
 	if err := s.DB.FinishJob(

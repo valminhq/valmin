@@ -87,7 +87,13 @@ func setupTestSave(t *testing.T, rt *Server, db *store.DB, admin *store.User, na
 
 func setupTestPreview(t *testing.T, rt *Server, admin *store.User, id string) setupPreviewView {
 	t.Helper()
-	rec := as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id+"/preview", http.NoBody))
+	return setupTestPreviewOf(t, rt, admin, id, "")
+}
+
+// setupTestPreviewOf is setupTestPreview with the query of what the restore covers.
+func setupTestPreviewOf(t *testing.T, rt *Server, admin *store.User, id, query string) setupPreviewView {
+	t.Helper()
+	rec := as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id+"/preview"+query, http.NoBody))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("preview = %d %s, want 200", rec.Code, rec.Body.String())
 	}

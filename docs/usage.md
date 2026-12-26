@@ -1603,7 +1603,7 @@ running or a stopped server. Valmin stops a running server, saves the current se
 change, then applies the saved mod set, configuration, and settings together. Roll back to that
 automatic setup to undo the rollback. Everything is checked and unpacked first, so the server
 stops only when the rollback is ready. A rollback that fails changes nothing and says so first;
-a server it had already stopped stays stopped. The job is not cancellable.
+a server it had already stopped stays stopped.
 
 A rollback leaves the game alone; when the version was saved on another game than the server
 runs, a line above the button says so. A note there also says when the server already has
