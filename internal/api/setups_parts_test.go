@@ -389,6 +389,9 @@ func TestLinksAmongTheConfigsAreNamedWhenTheyGetLost(t *testing.T) {
 	if !strings.Contains(got, "These links among the config files are removed: Shared.") {
 		t.Errorf("the notes are %q, want only the lost link named", got)
 	}
+	if n := strings.Count(got, "Shared"); n != 1 {
+		t.Errorf("the notes name the lost link %d times, want once: %q", n, got)
+	}
 	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"game": true, "configs": false})
 	if job.Status != jobs.StatusSucceeded {
 		t.Fatalf("rollback = %s %q", job.Status, deref(job.Error))

@@ -186,8 +186,13 @@ func (h *Instances) updatePreview(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
+	removed := added.Removed
+	if len(added.ConfigLinks) > 0 {
+		links := instance.AddedGroup{Kind: instance.AddedOther, Name: instance.ConfigDir, Files: added.ConfigLinks}
+		removed = append([]instance.AddedGroup{links}, removed...)
+	}
 	JSON(w, r, http.StatusOK, updatePreviewView{
-		Kept: addedGroupViews(added.Kept), Removed: addedGroupViews(added.Removed), RemovedKnown: added.RemovedKnown,
+		Kept: addedGroupViews(added.Kept), Removed: addedGroupViews(removed), RemovedKnown: added.RemovedKnown,
 	})
 }
 

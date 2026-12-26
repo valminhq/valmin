@@ -730,10 +730,11 @@ build newer than the one it runs, and `update_available` stays `null`.
 ### Preview a game update
 
 `GET /api/v1/instances/{id}/update-preview` says what a game update does with the files that
-neither the game nor an installed mod placed, configs aside. It needs `instance.update`. `kept`
+neither the game nor an installed mod placed. It needs `instance.update`. `kept`
 lists what the update carries over, everything under `BepInEx` and a mod
-loader's files beside it; `removed`
-lists links there and files added elsewhere in the server's folder. Each entry is a group of
+loader's files beside it. Configs are kept too and are not listed. `removed`
+lists links there and files added elsewhere in the server's folder. Its group `BepInEx/config`
+holds the links that lead to no file in that folder; the others are kept as copies. Each entry is a group of
 files that look like one thing from their names: `kind` is `loader` (a mod framework copied in
 by hand), `mod` (a mod copied in by hand), `mod_files` (data of the installed package `name`) or
 `other`, with `name`, `file_count` and up to five paths in `files`. Each list has at most 50

@@ -103,6 +103,85 @@ func TestStagingLeavesTheLiveServerAndWorldAlone(t *testing.T) {
 	}
 }
 
+// TestLinksAmongTheConfigsDoNotStopAnUpdate asserts a link to another config file becomes a copy of it on the new
+// server, and that any other link is left out and found beforehand.
+func TestLinksAmongTheConfigsDoNotStopAnUpdate(t *testing.T) {
+	w := newUpdateWorld(t)
+	configs := filepath.Join(ServerDir(w.dataDir), filepath.FromSlash(ConfigDir))
+	writeAt(t, filepath.Join(configs, "sub", "real.cfg"), "a = 1")
+	outside := filepath.Join(t.TempDir(), "outside.cfg")
+	writeAt(t, outside, "secret")
+	for name, target := range map[string]string{
+		"linked.cfg": "sub/real.cfg", "Shared": t.TempDir(), "folder": "sub", "gone.cfg": "nothing.cfg",
+		"escapes.cfg": outside,
+	} {
+		symlink(t, target, filepath.Join(configs, name))
+	}
+	lost := []string{
+		"BepInEx/config/Shared",
+		"BepInEx/config/escapes.cfg",
+		"BepInEx/config/folder",
+		"BepInEx/config/gone.cfg",
+	}
+	added, err := FindAddedFiles(w.dataDir, w.cacheRoot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(added.ConfigLinks, lost) {
+		t.Errorf("the update says it removes %v, want %v", added.ConfigLinks, lost)
+	}
+
+	w.stageEverything(t)
+	staged := filepath.Join(StagedServerDir(w.dataDir), filepath.FromSlash(ConfigDir))
+	info, err := os.Lstat(filepath.Join(staged, "linked.cfg"))
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("linked.cfg on the new server = %v, %v, want a file", info, err)
+	}
+	if got := read(t, filepath.Join(staged, "linked.cfg")); got != "a = 1" {
+		t.Errorf("linked.cfg holds %q, want what the link led to", got)
+	}
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range lost {
+		if !slices.Contains(carried.Left, name) {
+			t.Errorf("the log leaves out %s: %v", name, carried.Left)
+		}
+		_, err := os.Lstat(filepath.Join(StagedServerDir(w.dataDir), filepath.FromSlash(name)))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s on the new server: %v, want nothing", name, err)
+		}
+	}
+}
+
+// TestAConfigFolderThatIsALinkIsSavedAndListed asserts a config folder that leads to another folder of the instance is
+// saved, and that the lost links in it are found.
+func TestAConfigFolderThatIsALinkIsSavedAndListed(t *testing.T) {
+	w := newUpdateWorld(t)
+	configs := filepath.Join(ServerDir(w.dataDir), filepath.FromSlash(ConfigDir))
+	elsewhere := filepath.Join(w.dataDir, "elsewhere")
+	if err := os.Rename(configs, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, filepath.Join(elsewhere, "own.cfg"), "a = 1")
+	symlink(t, "nothing.cfg", filepath.Join(elsewhere, "gone.cfg"))
+	symlink(t, "../../elsewhere", configs)
+
+	added, err := FindAddedFiles(w.dataDir, w.cacheRoot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"BepInEx/config/gone.cfg"}; !slices.Equal(added.ConfigLinks, want) {
+		t.Errorf("the update says it removes %v, want %v", added.ConfigLinks, want)
+	}
+	w.stageEverything(t)
+	saved := filepath.Join(StagedServerDir(w.dataDir), filepath.FromSlash(ConfigDir), "own.cfg")
+	if got := read(t, saved); got != "a = 1" {
+		t.Errorf("own.cfg on the new server holds %q", got)
+	}
+}
+
 // Asserts the operator's config edits win over the build's shipped defaults, and that the
 // saved copies a manifest cannot reconstruct come through byte for byte (ADR-125, ADR-138).
 func TestTheUsersConfigsSurviveTheNewBuild(t *testing.T) {

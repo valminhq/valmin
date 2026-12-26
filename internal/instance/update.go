@@ -142,7 +142,8 @@ func CloneBuild(ctx context.Context, cacheRoot, buildID, dst string, report func
 // SaveUpdateConfigs copies the user's whole config tree into the replay directory, `.bak` and
 // `.orig` included: those are edits and saved copies a package manifest cannot reconstruct
 // (ADR-125, ADR-138). The `.cfg` files at the root of the game installation, and their copies,
-// go with it. An instance with no config directory has nothing else to save.
+// go with it. A link to a file in the tree is saved as that file, and any other is left out. An
+// instance with no config directory has nothing else to save.
 func SaveUpdateConfigs(dataDir string) error { return saveUserFiles(dataDir, ConfigDir) }
 
 // SaveRestoredFiles is SaveUpdateConfigs for a server unpacked from an installation export.
@@ -163,19 +164,35 @@ func saveUserFiles(dataDir, dir string) error {
 		return err
 	}
 
-	tree, err := root.OpenRoot(filepath.Join(serverDirName, filepath.FromSlash(dir)))
+	tree, err := openUserTree(dataDir, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("open %s: %w", dir, err)
+		return err
 	}
 	defer func() { _ = tree.Close() }()
 
-	if err := installer.CopyTree(tree, filepath.Join(UpdateReplayDir(dataDir), filepath.FromSlash(dir))); err != nil {
+	saved := filepath.Join(UpdateReplayDir(dataDir), filepath.FromSlash(dir))
+	if err := installer.CopyLinkedTree(tree, saved); err != nil {
 		return fmt.Errorf("save the user's files under %s: %w", dir, err)
 	}
 	return nil
+}
+
+// openUserTree opens the server-relative directory dir, which may be a link to another folder of the instance. A
+// missing one is an error wrapping fs.ErrNotExist. The caller closes the root.
+func openUserTree(dataDir, dir string) (*os.Root, error) {
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("open instance: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	tree, err := root.OpenRoot(filepath.Join(serverDirName, filepath.FromSlash(dir)))
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", dir, err)
+	}
+	return tree, nil
 }
 
 // restorePendingFile marks an instance unpacked from an installation export whose game

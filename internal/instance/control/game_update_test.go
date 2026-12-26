@@ -84,13 +84,24 @@ func TestAGameUpdateNamesTheFilesItKeepsAndResets(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(live, "BepInEx", "plugins", "Linked")); err != nil {
 		t.Fatal(err)
 	}
+	putFile(t, staged, "BepInEx/config/shipped.cfg", "default")
+	for _, name := range []string{"shipped.cfg", "gone.cfg"} {
+		link := filepath.Join(live, filepath.FromSlash(instance.ConfigDir), name)
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("nothing.cfg", link); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	log := jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
 		return w.c.GameUpdater.carryAddedFiles(ctx, jh, inst)
 	})
 	for _, want := range []string{
 		"kept 1 file(s) that belong to no installed mod: BepInEx/plugins/Loose.dll",
-		"1 added link(s) or file(s) could not be kept: BepInEx/plugins/Linked",
+		"2 added link(s) or file(s) could not be kept: BepInEx/config/gone.cfg, BepInEx/plugins/Linked",
+		"1 link(s) among the config files are removed: BepInEx/config/shipped.cfg",
 		"1 file(s) added outside BepInEx are removed: start-mine.sh",
 		"1 mod file(s) edited since they were installed are put back as shipped: BepInEx/plugins/Ns-Mod/words.json",
 	} {

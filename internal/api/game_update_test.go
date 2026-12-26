@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -302,6 +303,10 @@ func TestUpdatePreviewListsAddedFiles(t *testing.T) {
 	for i := range maxAddedGroups + 2 {
 		writeServerFile(t, inst.DataDir, fmt.Sprintf("extra-%02d", i), "x")
 	}
+	writeServerFile(t, inst.DataDir, "BepInEx/config/real.cfg", "x")
+	if err := os.Symlink("nothing.cfg", serverPath(inst.DataDir, "BepInEx/config/gone.cfg")); err != nil {
+		t.Fatal(err)
+	}
 
 	rec := as(rt, admin, httptest.NewRequest(http.MethodGet, "/api/v1/instances/inst-a/update-preview", http.NoBody))
 	if rec.Code != http.StatusOK {
@@ -321,7 +326,16 @@ func TestUpdatePreviewListsAddedFiles(t *testing.T) {
 			maxAddedGroups,
 		)
 	}
-	if last := got.Removed[maxAddedGroups-1]; last.Name != "" || last.FileCount != 3 {
-		t.Errorf("last removed group = %+v, want the 3 groups past the cap folded together", last)
+	if last := got.Removed[maxAddedGroups-1]; last.Name != "" || last.FileCount != 4 {
+		t.Errorf("last removed group = %+v, want the 4 groups past the cap folded together", last)
+	}
+	links := addedGroupView{
+		Kind:      "other",
+		Name:      "BepInEx/config",
+		FileCount: 1,
+		Files:     []string{"BepInEx/config/gone.cfg"},
+	}
+	if !reflect.DeepEqual(got.Removed[0], links) {
+		t.Errorf("first removed group = %+v, want the lost link %+v", got.Removed[0], links)
 	}
 }

@@ -48,7 +48,20 @@ func Replay(manifest []ManifestEntry, extracted, dest string) error {
 }
 
 // CopyTree copies regular files from a confined source tree; links and devices are refused.
-func CopyTree(src *os.Root, dest string) error {
+func CopyTree(src *os.Root, dest string) error { return copyTree(src, dest, false) }
+
+// CopyLinkedTree is CopyTree for a tree a person may have put links in. A link to a file inside src becomes a copy of
+// that file, and any other is left out.
+func CopyLinkedTree(src *os.Root, dest string) error { return copyTree(src, dest, true) }
+
+// LinksToFile reports whether the link name leads to a regular file inside root.
+func LinksToFile(root *os.Root, name string) bool {
+	info, err := root.Stat(filepath.FromSlash(name))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// copyTree copies the files of src, and with links those that a link in it leads to.
+func copyTree(src *os.Root, dest string, links bool) error {
 	err := fs.WalkDir(src.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("walk saved files: %w", err)
@@ -56,7 +69,10 @@ func CopyTree(src *os.Root, dest string) error {
 		if d.IsDir() {
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		switch link := links && d.Type()&fs.ModeSymlink != 0; {
+		case link && !LinksToFile(src, name):
+			return nil
+		case !link && !d.Type().IsRegular():
 			return ErrUnsupportedEntry
 		}
 		f, err := src.Open(name)

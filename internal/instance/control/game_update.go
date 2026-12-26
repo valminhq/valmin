@@ -534,21 +534,26 @@ func (g *GameUpdater) carryAddedFiles(ctx context.Context, jh *jobs.Handle, inst
 	return nil
 }
 
-// reportRemoved names in the job log the files added outside the trees CarryOver copies, which the
-// update removes. named were already reported.
+// reportRemoved names in the job log the files added outside the trees CarryOver copies and the links among the
+// configs, which the update removes. named are files that were already reported.
 func (g *GameUpdater) reportRemoved(jh *jobs.Handle, inst *store.Instance, mods []store.InstanceMod, named []string) {
 	added, err := instance.FindAddedFiles(inst.DataDir, instance.CacheDir(g.Config.Data.Root), mods)
 	if err != nil {
 		jh.Log("warning: could not look for added files the update removes: " + err.Error())
 		return
 	}
+	unnamed := func(files []string) []string {
+		return slices.DeleteFunc(files, func(f string) bool { return slices.Contains(named, f) })
+	}
+	links := unnamed(added.ConfigLinks)
+	if n := len(links); n > 0 {
+		jh.Log(
+			fmt.Sprintf("warning: %d link(s) among the config files are removed: %s", n, listFiles(links)),
+		)
+	}
 	var removed []string
 	for _, group := range added.Removed {
-		for _, f := range group.Files {
-			if !slices.Contains(named, f) {
-				removed = append(removed, f)
-			}
-		}
+		removed = append(removed, unnamed(group.Files)...)
 	}
 	if n := len(removed); n > 0 {
 		jh.Log(fmt.Sprintf("warning: %d file(s) added outside BepInEx are removed: %s", n, listFiles(removed)))

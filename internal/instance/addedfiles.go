@@ -44,27 +44,21 @@ type AddedGroup struct {
 type AddedFiles struct {
 	// Kept are the files the update carries over, as CarryOver does.
 	Kept []AddedGroup
-	// Removed are the files and links the update leaves out.
+	// Removed are the files and links the update leaves out, links among the configs aside.
 	Removed []AddedGroup
 	// RemovedKnown is whether the files outside BepInEx could be compared with the game build the
 	// server runs. When false, Removed holds none of them.
 	RemovedKnown bool
+	// ConfigLinks are the links in the config tree that lead to no file in it. The update leaves them out too.
+	ConfigLinks []string
 }
 
 // FindAddedFiles lists the files added to the server in dataDir, whose installed mods are mods.
 // The build it runs is read from cacheRoot to tell the game's own files apart.
 func FindAddedFiles(dataDir, cacheRoot string, mods []store.InstanceMod) (AddedFiles, error) {
-	managed, manifests := map[string]bool{}, make(map[string][]string, len(mods))
-	for i := range mods {
-		var manifest []installer.ManifestEntry
-		if err := json.Unmarshal([]byte(mods[i].FileManifest), &manifest); err != nil {
-			return AddedFiles{}, fmt.Errorf("decode the manifest of %s: %w", mods[i].FullName, err)
-		}
-		inServer, _ := installer.Split(manifest)
-		for _, e := range inServer {
-			managed[e.Path] = true
-		}
-		manifests[mods[i].FullName] = installer.Paths(manifest)
+	managed, manifests, err := placedFiles(mods)
+	if err != nil {
+		return AddedFiles{}, err
 	}
 	live, err := os.OpenRoot(ServerDir(dataDir))
 	if err != nil {
@@ -98,9 +92,32 @@ func FindAddedFiles(dataDir, cacheRoot string, mods []store.InstanceMod) (AddedF
 	if err != nil {
 		return AddedFiles{}, fmt.Errorf("list server files: %w", err)
 	}
+	links, err := lostConfigLinks(dataDir)
+	if err != nil {
+		return AddedFiles{}, err
+	}
 	return AddedFiles{
 		Kept: groupAdded(kept, manifests), Removed: groupAdded(removed, manifests), RemovedKnown: build != nil,
+		ConfigLinks: links,
 	}, nil
+}
+
+// placedFiles reads the manifests of mods: the paths they placed in the server folder, and all of each mod's by its
+// name.
+func placedFiles(mods []store.InstanceMod) (inServer map[string]bool, byMod map[string][]string, err error) {
+	inServer, byMod = map[string]bool{}, make(map[string][]string, len(mods))
+	for i := range mods {
+		var manifest []installer.ManifestEntry
+		if err := json.Unmarshal([]byte(mods[i].FileManifest), &manifest); err != nil {
+			return nil, nil, fmt.Errorf("decode the manifest of %s: %w", mods[i].FullName, err)
+		}
+		placed, _ := installer.Split(manifest)
+		for _, e := range placed {
+			inServer[e.Path] = true
+		}
+		byMod[mods[i].FullName] = installer.Paths(manifest)
+	}
+	return inServer, byMod, nil
 }
 
 // ConfigLinks lists the links in the config tree of the server in dataDir, slash-separated and relative to the config
@@ -114,8 +131,13 @@ func ConfigLinks(dataDir string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	return linksIn(root)
+}
+
+// linksIn lists the links of the config tree root, slash-separated.
+func linksIn(root *os.Root) ([]string, error) {
 	var links []string
-	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type()&fs.ModeSymlink != 0 {
 			links = append(links, rel)
 		}
@@ -125,6 +147,30 @@ func ConfigLinks(dataDir string) ([]string, error) {
 		return nil, fmt.Errorf("list the links among the configs: %w", err)
 	}
 	return links, nil
+}
+
+// lostConfigLinks lists the links in the config tree of the server in dataDir that lead to no file in it, relative to
+// the server folder. It reads the tree SaveUpdateConfigs copies.
+func lostConfigLinks(dataDir string) ([]string, error) {
+	root, err := openUserTree(dataDir, ConfigDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	links, err := linksIn(root)
+	if err != nil {
+		return nil, err
+	}
+	var lost []string
+	for _, link := range links {
+		if !installer.LinksToFile(root, link) {
+			lost = append(lost, ConfigDir+"/"+link)
+		}
+	}
+	return lost, nil
 }
 
 // openInstalledBuild opens the cached copy of the build the server runs, nil when that build is
