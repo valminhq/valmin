@@ -85,8 +85,15 @@ export interface Job {
 	/** The backup the job took of the world before changing it. Restoring it undoes the job's
 	 * change to the world. */
 	snapshot_backup_id?: string;
+	/** The job this one was a step of. The history may no longer hold it. */
+	parent_job_id?: string;
 	/** True while the job can still be cancelled. Only the job's own row and live events say it. */
 	cancellable?: boolean;
+}
+
+/** A job in a nested history, with the jobs it ran on the same server, oldest first. */
+export interface JobEntry extends Job {
+	steps?: Job[];
 }
 
 export type JobChangeAction = 'install' | 'update' | 'uninstall' | 'enable' | 'disable';

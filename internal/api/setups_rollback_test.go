@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -464,5 +465,64 @@ func TestAViewerCannotSeeSetups(t *testing.T) {
 		map[string]any{"mods_only": true},
 	); rec.Code != http.StatusForbidden {
 		t.Errorf("rollback = %d, want 403", rec.Code)
+	}
+}
+
+// TestARollbackIsOneOperation asserts the nested history lists a rollback as one entry that holds its stop, restore
+// and start in order, and the plain one every job with the one it belongs to.
+func TestARollbackIsOneOperation(t *testing.T) {
+	t.Parallel()
+	w := newGameRollback(t, "running")
+	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"game": true, "start": true})
+	if job.Status != jobs.StatusSucceeded {
+		t.Fatalf("rollback = %s %q", job.Status, deref(job.Error))
+	}
+	list := func(query string) []jobEntryView {
+		t.Helper()
+		rec := as(
+			w.rt,
+			w.admin,
+			httptest.NewRequest(http.MethodGet, "/api/v1/instances/inst-a/jobs?"+query, http.NoBody),
+		)
+		var page Page[jobEntryView]
+		decodeInto(t, rec, &page)
+		return page.Items
+	}
+	listed := func(entries []jobEntryView) []string {
+		kinds := make([]string, len(entries))
+		for i := range entries {
+			kinds[i] = entries[i].Kind
+		}
+		return kinds
+	}
+	nested := list("nested=true")
+	at := slices.IndexFunc(nested, func(v jobEntryView) bool { return v.JobID == job.JobID })
+	if at < 0 {
+		t.Fatalf("the rollback is not listed among %q", listed(nested))
+	}
+	steps := []string{"stop", "setup_restore", "start"}
+	got := make([]string, len(nested[at].Steps))
+	for i := range got {
+		got[i] = nested[at].Steps[i].Kind
+	}
+	if !slices.Equal(got, steps) {
+		t.Errorf("the rollback holds %q, want %q", got, steps)
+	}
+	for _, kind := range listed(nested) {
+		if slices.Contains(steps, kind) {
+			t.Errorf("%s stands beside the rollback: %q", kind, listed(nested))
+		}
+	}
+	belong := 0
+	for _, v := range list("") {
+		if v.Steps != nil {
+			t.Errorf("the plain list nests %s", v.Kind)
+		}
+		if deref(v.ParentJobID) == job.JobID {
+			belong++
+		}
+	}
+	if belong != len(steps) {
+		t.Errorf("%d jobs name the rollback, want %d", belong, len(steps))
 	}
 }

@@ -1,8 +1,8 @@
 import { formatInstant } from '#lib/format.js';
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { actions } from '#lib/api/instances.js';
-import type { Job } from '#lib/api/types.js';
+import type { Job, JobEntry } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { job, permissions } from '#lib/testing/daemon.js';
 import { click, text } from '#lib/testing/interact.js';
@@ -30,7 +30,7 @@ function failedUpdate(overrides: Partial<Job> = {}): Job {
 	});
 }
 
-function open(jobs: Job[], held: string[] = [], global: string[] = [], props = {}) {
+function open(jobs: JobEntry[], held: string[] = [], global: string[] = [], props = {}) {
 	session.permissions = permissions('inst-a', held, global);
 	return render(JobHistory, { instanceId: 'inst-a', jobs, ...props });
 }
@@ -83,6 +83,46 @@ describe('the operation history', () => {
 	it('says a failure recorded no details rather than showing nothing', () => {
 		open([failedUpdate({ error: undefined, error_code: undefined })]);
 		expect(text(row('Game update'))).toContain('No error details recorded.');
+	});
+
+	it('holds the steps of an operation inside it, each with its own details', async () => {
+		open([
+			{
+				...job({ job_id: 'job-1', kind: 'setup_rollback', status: 'succeeded' }),
+				steps: [
+					job({
+						job_id: 'job-2',
+						kind: 'stop',
+						status: 'succeeded',
+						started_at: '2026-09-20T12:00:00Z',
+						finished_at: '2026-09-20T12:00:04Z'
+					}),
+					job({ job_id: 'job-3', kind: 'start', status: 'failed', error: 'the port is taken' })
+				]
+			}
+		]);
+		const rollback = row('Setup rollback');
+		expect(rollback.parentElement?.children, 'the steps are no entries of their own').toHaveLength(
+			1
+		);
+		expect(text(rollback.querySelector('summary'))).toContain('A step failed');
+		const steps = within(screen.getByRole('list', { name: 'Steps of Setup rollback' }));
+		expect(steps.getAllByRole('listitem')).toHaveLength(2);
+		expect(text(row('Stop').querySelector('summary'))).toContain('4s');
+		const start = row('Start');
+		expect(start.className).toContain('border-l-destructive');
+		await click(start.querySelector('summary') as HTMLElement);
+		expect(text(start)).toContain('the port is taken');
+	});
+
+	it('says nothing about steps when all went well or there are none', () => {
+		const stop = job({ job_id: 'job-2', kind: 'stop', status: 'succeeded' });
+		open([
+			{ ...job({ job_id: 'job-1', kind: 'setup_rollback', status: 'succeeded' }), steps: [stop] },
+			job({ job_id: 'job-3', kind: 'backup', status: 'succeeded' })
+		]);
+		expect(screen.queryByText('A step failed')).toBeNull();
+		expect(row('Backup').querySelector('ol')).toBeNull();
 	});
 
 	it('credits the schedule, or the panel, when no person started an operation', () => {

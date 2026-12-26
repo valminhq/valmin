@@ -31,7 +31,10 @@ func TestContract(t *testing.T) {
 				Full: contracttest.Full[instanceView](),
 				Zero: instanceView{Instance: &store.Instance{}},
 			},
-			"job":  {Full: contracttest.Full[jobView](), Zero: toJobView(&store.Job{})},
+			"job": {Full: contracttest.Full[jobView](), Zero: toJobView(&store.Job{})},
+			"job_entry": {
+				Full: contracttest.Full[jobEntryView](), Zero: jobEntryView{jobView: toJobView(&store.Job{})},
+			},
 			"user": {Full: contracttest.Full[store.User](), Zero: store.User{}},
 			"permissions": {
 				Full: contracttest.Full[myPermissions](),

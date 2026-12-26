@@ -2,10 +2,18 @@ import type { OperationStep } from '#lib/api/operations.js';
 import type { AuditOutcome } from '#lib/api/admin.js';
 import { actions, type Action } from '#lib/api/instances.js';
 import { upperFirst } from '#lib/format.js';
-import type { Job, JobChange, JobChangeAction, JobStatus } from '#lib/api/types.js';
+import type { Job, JobChange, JobEntry, JobChangeAction, JobStatus } from '#lib/api/types.js';
 
 /** A job's own message as a sentence, whatever case the step that wrote it used. */
 export const jobMessage = (message: string) => upperFirst(message.trim());
+
+/** The jobs of a nested history and the steps they ran, newest first. A step can be newer than a job listed above
+ * the one it belongs to. */
+export function jobsAndSteps(entries: readonly JobEntry[]): Job[] {
+	return entries
+		.flatMap((entry) => [entry, ...(entry.steps ?? [])].reverse())
+		.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
 
 /** Kinds whose own name is not what the panel calls them. */
 export const KIND_NAMES: Record<string, string> = { chain: 'Sequence' };

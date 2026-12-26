@@ -401,6 +401,7 @@
                 }
               ],
               "snapshot_backup_id": "x",
+              "parent_job_id": "x",
               "cancellable": true
             }
           ],
@@ -707,7 +708,74 @@
           }
         ],
         "snapshot_backup_id": "x",
+        "parent_job_id": "x",
         "cancellable": true
+      },
+      "zero": {
+        "job_id": "",
+        "kind": "",
+        "status": "",
+        "progress": 0,
+        "created_at": "0001-01-01T00:00:00Z",
+        "scheduled": false
+      }
+    },
+    "job_entry": {
+      "full": {
+        "job_id": "x",
+        "kind": "x",
+        "status": "x",
+        "instance_id": "x",
+        "progress": 1,
+        "message": "x",
+        "error_code": "x",
+        "error": "x",
+        "clean": true,
+        "created_at": "x",
+        "started_at": "x",
+        "finished_at": "x",
+        "requested_by_name": "x",
+        "scheduled": true,
+        "changes": [
+          {
+            "action": "x",
+            "full_name": "x",
+            "from_version": "x",
+            "to_version": "x"
+          }
+        ],
+        "snapshot_backup_id": "x",
+        "parent_job_id": "x",
+        "cancellable": true,
+        "steps": [
+          {
+            "job_id": "x",
+            "kind": "x",
+            "status": "x",
+            "instance_id": "x",
+            "progress": 1,
+            "message": "x",
+            "error_code": "x",
+            "error": "x",
+            "clean": true,
+            "created_at": "x",
+            "started_at": "x",
+            "finished_at": "x",
+            "requested_by_name": "x",
+            "scheduled": true,
+            "changes": [
+              {
+                "action": "x",
+                "full_name": "x",
+                "from_version": "x",
+                "to_version": "x"
+              }
+            ],
+            "snapshot_backup_id": "x",
+            "parent_job_id": "x",
+            "cancellable": true
+          }
+        ]
       },
       "zero": {
         "job_id": "",
@@ -1063,6 +1131,7 @@
               }
             ],
             "snapshot_backup_id": "x",
+            "parent_job_id": "x",
             "cancellable": true
           }
         ],

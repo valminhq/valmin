@@ -319,6 +319,7 @@ func TestJobHistoryRefusesAnUnreadableFilter(t *testing.T) {
 
 	for _, tc := range []struct{ query, parameter string }{
 		{"scheduled=maybe", "scheduled"},
+		{"nested=maybe", "nested"},
 		{"since=yesterday", "since"},
 		{"until=2026-05-01", "until"},
 	} {

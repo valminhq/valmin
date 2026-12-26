@@ -25,7 +25,7 @@ import { LABELS, NOTIFY_OPERATIONS, PANEL_OPERATIONS } from '#lib/audit.js';
 import { KIND_NAMES, nextActions } from '#lib/job-history.js';
 import { LAYOUTS } from '#lib/message.js';
 import { NOTIFY_EVENTS } from '#lib/notification-events.js';
-import type { Job, MyPermissions, Page, User } from '#lib/api/types.js';
+import type { Job, JobEntry, MyPermissions, Page, User } from '#lib/api/types.js';
 import type {
 	ConsoleMessage,
 	ErrorMessage,
@@ -97,6 +97,10 @@ const v = api.views;
 const _views = {
 	instance: [v.instance.full, v.instance.zero, {}] satisfies Checked<Instance, typeof v.instance>,
 	job: [v.job.full, v.job.zero, {}] satisfies Checked<Job, typeof v.job>,
+	job_entry: [v.job_entry.full, v.job_entry.zero, {}] satisfies Checked<
+		JobEntry,
+		typeof v.job_entry
+	>,
 	user: [v.user.full, v.user.zero, {}] satisfies Checked<User, typeof v.user>,
 	permissions: [v.permissions.full, v.permissions.zero, {}] satisfies Checked<
 		MyPermissions,

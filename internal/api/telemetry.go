@@ -472,9 +472,31 @@ func (h *Instances) loadVisible(w http.ResponseWriter, r *http.Request) (*store.
 	return h.mustLoadInstance(w, r, strings.TrimSpace(r.PathValue("id")))
 }
 
+// jobFilterOf reads which jobs a request for a history asks for.
+func jobFilterOf(r *http.Request) (filter store.JobFilter, err error) {
+	for _, flag := range []struct {
+		name string
+		into *bool
+	}{{"scheduled", &filter.ScheduledOnly}, {"nested", &filter.Nested}} {
+		raw := r.URL.Query().Get(flag.name)
+		if raw == "" {
+			continue
+		}
+		if *flag.into, err = strconv.ParseBool(raw); err != nil {
+			return filter, apierr.New(errcode.InvalidParameter).With("parameter", flag.name).
+				Wrap(fmt.Errorf("%s %q is not a boolean", flag.name, raw))
+		}
+	}
+	if filter.Since, err = ParseTime(r, "since"); err != nil {
+		return filter, err
+	}
+	filter.Until, err = ParseTime(r, "until")
+	return filter, err
+}
+
 // jobHistory is GET /instances/{id}/jobs, the server's jobs newest first. scheduled=true keeps
-// the runs a schedule started; since (inclusive) and until (exclusive) bound when each job
-// finished, or was created while it has not.
+// the runs a schedule started, and nested=true lists the steps of a job inside it. since (inclusive)
+// and until (exclusive) bound when each job finished, or was created while it has not.
 // Authorized on instance.view, the same as GET /jobs/{id}.
 func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
@@ -500,19 +522,8 @@ func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	var filter store.JobFilter
-	if raw := r.URL.Query().Get("scheduled"); raw != "" {
-		if filter.ScheduledOnly, err = strconv.ParseBool(raw); err != nil {
-			apierr.Write(w, r, apierr.New(errcode.InvalidParameter).With("parameter", "scheduled").
-				Wrap(fmt.Errorf("scheduled %q is not a boolean", raw)))
-			return
-		}
-	}
-	if filter.Since, err = ParseTime(r, "since"); err != nil {
-		apierr.Write(w, r, err)
-		return
-	}
-	if filter.Until, err = ParseTime(r, "until"); err != nil {
+	filter, err := jobFilterOf(r)
+	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
@@ -532,6 +543,15 @@ func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 		next = &encoded
 	}
 
+	if filter.Nested {
+		entries, err := jobEntries(r.Context(), h.DB, id, rows)
+		if err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+		JSON(w, r, http.StatusOK, NewPage(entries, next))
+		return
+	}
 	views, err := jobViewsNamed(r.Context(), h.DB, rows)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

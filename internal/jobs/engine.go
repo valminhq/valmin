@@ -312,6 +312,7 @@ func (e *Engine) submit(ctx context.Context, spec *Spec, run Runner) (*store.Job
 		Payload:      string(payload),
 		ResumeAfter:  spec.ResumeAfter,
 		RequestedBy:  requestedBy,
+		ParentID:     e.parentOf(ctx),
 	}
 	e.workersMu.Lock()
 	if e.draining {
@@ -340,7 +341,7 @@ func (e *Engine) submit(ctx context.Context, spec *Spec, run Runner) (*store.Job
 		if spec.Space != nil {
 			defer spec.Space.Release()
 		}
-		e.run(context.WithoutCancel(ctx), j.ID, spec, e.hooked(j.ID, spec, run))
+		e.run(context.WithoutCancel(ctx), j, spec, e.hooked(j.ID, spec, run))
 	}()
 	return j, nil
 }
@@ -420,8 +421,27 @@ func (e *Engine) hooked(jobID string, spec *Spec, run Runner) Runner {
 	}
 }
 
+// rootKey is the context key of the id of the outermost job whose work runs.
+type rootKey struct{}
+
+// parentOf is the outermost job whose work submits a job with ctx, nil for none and for one that has ended: what it
+// set off may act long after it.
+func (e *Engine) parentOf(ctx context.Context) *string {
+	id, ok := ctx.Value(rootKey{}).(string)
+	if !ok {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.handles[id] == nil {
+		return nil
+	}
+	return &id
+}
+
 // run is the Work and Finish phases, entirely off the request goroutine.
-func (e *Engine) run(parent context.Context, jobID string, spec *Spec, run Runner) {
+func (e *Engine) run(parent context.Context, job *store.Job, spec *Spec, run Runner) {
+	jobID := job.ID
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stop := context.AfterFunc(e.ctx, cancel) //nolint:contextcheck // The job also inherits request values from parent.
@@ -440,7 +460,11 @@ func (e *Engine) run(parent context.Context, jobID string, spec *Spec, run Runne
 	leaseLost := make(chan struct{})
 	go e.renewLease(ctx, jobID, cancel, leaseLost)
 
-	outcome := run(ctx, h)
+	root := jobID
+	if job.ParentID != nil {
+		root = *job.ParentID
+	}
+	outcome := run(context.WithValue(ctx, rootKey{}, root), h)
 
 	if e.ctx.Err() != nil {
 		slog.InfoContext(parent, "job interrupted by daemon shutdown",

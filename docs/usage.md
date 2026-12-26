@@ -410,7 +410,10 @@ loading ten more each time. Each row
 names the operation, how it ended when it did not succeed, and how long ago it ran. Expand a row for when it
 ran, who started it (a person, **Schedule** for a scheduled run, or **Panel** for system
 work or a user since deleted), how long it took, its outcome and message, and, for mod
-operations, the packages it was asked to change with their versions where known. A failed
+operations, the packages it was asked to change with their versions where known. An operation that
+runs others, such as a rollback, which stops, restores and starts the server, or a sequence, is one row and
+lists those as **Steps**, each with how long it took, which open in the same way. **A step failed** marks one that went on after a step
+of it failed. A failed
 operation also shows its error and error code. **No error details recorded.** appears
 only for a failed operation that has neither an error nor a message.
 

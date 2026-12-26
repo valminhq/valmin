@@ -387,7 +387,7 @@ The job includes `status`, `progress`, and timestamps. It can also include
 `message`, `error_code`, and `error`. Terminal statuses are `succeeded`, `failed`,
 and `cancelled`. Reading a failed job still returns HTTP 200: inspect its status.
 
-A job also carries four fields that say who started it and what it changed. They
+A job also carries five fields that say who started it, what it belongs to and what it changed. They
 appear on `GET /api/v1/jobs/{id}`, on each item of `GET /api/v1/instances/{id}/jobs`,
 and in the body of a `202` response:
 
@@ -395,6 +395,7 @@ and in the body of a `202` response:
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `requested_by_name` | Username of the person who started the job, or who ran a schedule now. Omitted for system work, runs the schedule clock started, and users since deleted. |
 | `scheduled`         | `true` when a schedule started the job, run now included. Always present, and still `true` after the schedule is deleted.                                 |
+| `parent_job_id`     | The job this one is a step of: the outermost that ran when it was started. Omitted for a job of its own. The job it names can be on another server or no longer in the history. |
 | `changes`           | Mod jobs only, omitted for every other kind. The packages the job was asked to change, as `action` and `full_name` entries.                               |
 | `snapshot_backup_id` | The backup the job took of the world before changing it, such as a restore's `pre_restore` or an import's `pre_import` archive, or the existing backup kept because it already held that world. A chain carries the one its step took. Restoring it undoes the job's change to the world. Omitted when the job took none, or when what it archived did not hold the server's own world; the backup may since have been removed by retention. |
 
@@ -498,7 +499,10 @@ answers that hold a job never carry it.
 `cursor` and `limit` pagination. It needs `instance.view` and nothing more. Add
 `scheduled=true` to list only the runs a schedule started. `since` (inclusive) and `until`
 (exclusive), as RFC 3339 timestamps, keep the jobs that finished in that window; a job that
-has not finished counts by when it was created. A `scheduled` that is not a boolean, or a
+has not finished counts by when it was created. Add `nested=true` to leave
+out the steps of a listed job, such as the stop, restore and start of a rollback: the job then holds
+them as `steps`, oldest first. A step whose job is on another server, no longer in the history or not in
+the window is listed on its own; `scheduled`, `since` and `until` do not leave out any of `steps`. A `scheduled` or `nested` that is not a boolean, or a
 timestamp that does not parse, returns `400 invalid_parameter`. A skipped scheduled run, such as one that found another
 job holding the server, is recorded as `cancelled` with an `error_code` and an `error`
 that explains why. A job an operator cancelled has no `error_code`.
@@ -570,7 +574,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/operation`               | The unfinished create or import operation, or `null`.                 |
 | `POST`   | `/instances/{id}/operation/resume`        | Continue an interrupted operation; returns a job.                     |
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
-| `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
+| `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `nested=true` puts steps inside their job, `since`/`until` bound it. |
 | `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes`, `world_version`, `game_version`, `world_attention` and `world_check`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
 | `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. A stopped server with no world on disk is `409 invalid_state`. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |

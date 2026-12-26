@@ -205,7 +205,8 @@ built, explored or destroyed.
   kept for 30 days, so for an older period this section says it is not covered.
 - **Operations**: every job that finished on the server in the period, or started and is
   still running, such as starts, stops, restarts, mod changes, game updates and restores,
-  with who started it and how it ended. A restore, import, world deletion or game update
+  with who started it and how it ended. An operation that ran others, such as a rollback, holds all
+  of them as its steps, also one that ran before the period. A restore, import, world deletion or game update
   records the snapshot it took first before it changes anything, so that job is listed in the
   period that starts at its snapshot, not the one that ends there.
   Finished jobs are kept for 30 days by default (`jobs.retention_days`) and at most the

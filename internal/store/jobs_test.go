@@ -457,6 +457,65 @@ func TestListJobsForInstanceKeepsTheKindsAsked(t *testing.T) {
 	}
 }
 
+// TestNestedJobsLeaveOutTheStepsOfAListedJob asserts a nested list leaves out a step only while the job it belongs to
+// is in the same list, so that nothing a server did is missing.
+func TestNestedJobsLeaveOutTheStepsOfAListedJob(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	mine, other := seedInstance(t, db, NewID(), 2471), seedInstance(t, db, NewID(), 2481)
+	base := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for i, j := range []struct {
+		id, instance string
+		parent       any
+	}{
+		{"outer", mine, nil},
+		{"step-1", mine, "outer"},
+		{"step-2", mine, "outer"},
+		{"on-the-copy", mine, "elsewhere"},
+		{"elsewhere", other, nil},
+		{"swept-parent", mine, "gone"},
+	} {
+		exec(t, db.Writer, `
+			INSERT INTO job_runs (id, kind, status, lock_key, instance_id, instance_name, payload, parent_job_id, created_at,
+				finished_at)
+			VALUES (?, 'start', 'succeeded', ?, ?, 'test', '{}', ?, ?, ?)`,
+			j.id, "instance:"+j.id, j.instance, j.parent, FormatTime(base.Add(time.Duration(i)*time.Minute)),
+			FormatTime(base.Add(time.Duration(i)*time.Minute)))
+	}
+	ids := func(rows []Job, err error) []string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, len(rows))
+		for i := range rows {
+			out[i] = rows[i].ID
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		filter JobFilter
+		want   []string
+	}{
+		"all":    {JobFilter{}, []string{"swept-parent", "on-the-copy", "step-2", "step-1", "outer"}},
+		"nested": {JobFilter{Nested: true}, []string{"swept-parent", "on-the-copy", "outer"}},
+		"nested, with the job before the window": {
+			JobFilter{Nested: true, Since: base.Add(2 * time.Minute)}, []string{"swept-parent", "on-the-copy", "step-2"},
+		},
+	} {
+		if got := ids(db.ListJobsForInstance(t.Context(), mine, "", "", 10, &tt.filter)); !slices.Equal(got, tt.want) {
+			t.Errorf("%s = %q, want %q", name, got, tt.want)
+		}
+	}
+	if got, want := ids(db.StepsOfJobs(t.Context(), mine, []string{"outer", "elsewhere"})),
+		[]string{"step-1", "step-2", "on-the-copy"}; !slices.Equal(got, want) {
+		t.Errorf("steps = %q, want %q", got, want)
+	}
+	if got := ids(db.StepsOfJobs(t.Context(), mine, nil)); len(got) != 0 {
+		t.Errorf("the steps of no job = %q", got)
+	}
+}
+
 // TestListJobsForInstancePagesNewestFirst is the keyset walk behind GET
 // /instances/{id}/jobs (ADR-099). The page boundary has to be stable while jobs are still
 // being written, which is why the cursor carries the id as well as the timestamp — two rows

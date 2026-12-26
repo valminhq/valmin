@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { actions, type DiskUsage } from '#lib/api/instances.js';
 import type { Operation } from '#lib/api/operations.js';
 import type { LastRollback } from '#lib/api/setups.js';
-import type { Job } from '#lib/api/types.js';
+import type { JobEntry } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
 import { instance, job, permissions, capabilities, savedSetup } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
@@ -38,7 +38,7 @@ async function open(
 	held: string[],
 	{
 		row = instance(),
-		history = [] as Job[],
+		history = [] as JobEntry[],
 		next = null as string | null,
 		channel = 'rcon' as 'rcon' | 'none',
 		usage = disk(),
@@ -270,6 +270,31 @@ describe('the server page', () => {
 		});
 
 		expect(text(screen.getByRole('alert'))).toContain('container exited with code 1');
+	});
+
+	it('says which step failed, also after an operation that began later', async () => {
+		const at = (time: string) => `2026-10-11T${time}:00Z`;
+		await open([actions.view], {
+			row: instance({ state: 'error' }),
+			history: [
+				job({ job_id: 'job-2', kind: 'backup', status: 'succeeded', created_at: at('03:10') }),
+				{
+					...job({ job_id: 'job-1', kind: 'chain', status: 'failed', created_at: at('03:00') }),
+					steps: [
+						job({
+							job_id: 'job-3',
+							kind: 'restart',
+							status: 'failed',
+							error: 'container exited with code 1',
+							created_at: at('03:40')
+						})
+					]
+				}
+			]
+		});
+		const alert = text(screen.getByRole('alert'));
+		expect(alert).toContain('The last restart failed');
+		expect(alert).toContain('container exited with code 1');
 	});
 
 	it('raises one red alert at a time', async () => {
@@ -529,6 +554,10 @@ describe('the operation history', () => {
 		expect(await screen.findByText('Game update')).toBeTruthy();
 		expect(screen.getByText('Backup')).toBeTruthy();
 		const sent = daemon.requests('GET', '/instances/inst-a/jobs').at(-1);
+		const nested = daemon
+			.requests('GET', '/instances/inst-a/jobs')
+			.map((r) => r.query.get('nested'));
+		expect(new Set(nested), 'steps are in the job they belong to').toEqual(new Set(['true']));
 		expect(sent?.query.get('cursor')).toBe('cursor-1');
 		expect(screen.queryByRole('button', { name: 'Show older operations' })).toBeNull();
 	});
@@ -588,6 +617,25 @@ describe('the operation history', () => {
 			job({ job_id, kind: 'stop', status: 'succeeded', clean });
 		await open([actions.view], { history: [stop('job-2', true), stop('job-1', false)] });
 		expect(screen.queryByText('The last stop was not confirmed')).toBeNull();
+	});
+
+	it.each([
+		{ rolledBack: false, before: true, warns: true },
+		{ rolledBack: true, before: false, warns: false }
+	])('counts the stop inside a rollback: $warns', async ({ rolledBack, before, warns }) => {
+		const stop = (job_id: string, clean: boolean, created_at: string) =>
+			job({ job_id, kind: 'stop', status: 'succeeded', clean, created_at });
+		await open([actions.view], {
+			history: [
+				{
+					...job({ job_id: 'job-2', kind: 'setup_rollback', status: 'succeeded' }),
+					created_at: '2026-10-11T10:00:00Z',
+					steps: [stop('job-3', rolledBack, '2026-10-11T10:00:00Z')]
+				},
+				stop('job-1', before, '2026-10-11T09:00:00Z')
+			]
+		});
+		expect(screen.queryByText('The last stop was not confirmed') !== null).toBe(warns);
 	});
 
 	it('warns when the newest stop was not confirmed', async () => {

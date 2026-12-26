@@ -14,8 +14,8 @@
 		type StatsReading
 	} from '#lib/api/instances.js';
 	import { installOutstanding, operations, type Operation } from '#lib/api/operations.js';
-	import type { Job } from '#lib/api/types.js';
-	import { jobLabel } from '#lib/job-history.js';
+	import type { JobEntry } from '#lib/api/types.js';
+	import { jobLabel, jobsAndSteps } from '#lib/job-history.js';
 	import { latestCall } from '#lib/latest.js';
 	import { setups, type SetupList } from '#lib/api/setups.js';
 	import { gameAlone, rollbackQuery } from '#lib/rollback-form.js';
@@ -46,7 +46,7 @@
 	const id = $derived(page.params.id ?? '');
 
 	let instance = $state<Instance | null>(null);
-	let history = $state<Job[]>([]);
+	let history = $state<JobEntry[]>([]);
 	let historyNext = $state<string | null>(null);
 	let loadingOlder = $state(false);
 	let disk = $state<DiskUsage | null>(null);
@@ -83,7 +83,7 @@
 	/** Reads the newest page of operations and merges it over the list, so older pages stay open. */
 	async function loadHistory() {
 		const current = beginHistory();
-		const page = await instances.jobPage(id, historyPage);
+		const page = await instances.jobPage(id, historyPage, null, { nested: true });
 		if (!current()) return;
 		if (history.length <= page.items.length) {
 			history = page.items;
@@ -99,7 +99,7 @@
 		if (!historyNext || loadingOlder) return;
 		loadingOlder = true;
 		try {
-			const page = await instances.jobPage(id, historyPage, historyNext);
+			const page = await instances.jobPage(id, historyPage, historyNext, { nested: true });
 			history = [...history, ...page.items];
 			historyNext = page.next_cursor;
 		} catch (err) {
@@ -171,12 +171,13 @@
 	$effect(() => (canConsole ? consoleBuffer.open() : undefined));
 	$effect(() => (canStats ? stats.open() : undefined));
 
-	const lastJob = $derived(history[0] ?? null);
+	const ran = $derived(jobsAndSteps(history));
+	const lastJob = $derived(ran[0] ?? null);
 	/** The newest stop that reported whether it was clean, and only when it was not: the server
 	 * stopped without the panel seeing the world save finish. Older stops that the history
 	 * lists further down do not count. */
 	const uncleanStop = $derived.by(() => {
-		const stop = history.find((j) => j.clean !== undefined);
+		const stop = ran.find((j) => j.clean !== undefined);
 		return stop?.clean === false ? stop : null;
 	});
 	const parked = $derived(instance?.state === 'error' && !installOutstanding(operation));

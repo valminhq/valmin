@@ -1,7 +1,7 @@
 import { api, apiUrl } from './client';
 import { ApiError } from './errors';
 import type { ModSource } from './mods';
-import type { AroundStop, Job, Page, PlayerWait } from './types';
+import type { AroundStop, Job, JobEntry, Page, PlayerWait } from './types';
 
 /** One line of `GET /instances/{id}/logs`. No `seq`: these come from Docker, while sequence
  * numbers belong to the panel's ring buffer, so the two cannot be spliced together. */
@@ -660,17 +660,19 @@ export const instances = {
 			.get<Page<Job>>(`/instances/${id}/jobs?limit=${limit}${scheduled ? '&scheduled=true' : ''}`)
 			.then((p) => p.items),
 	/** One page of this instance's job history with the cursor for the next, newest first.
-	 * `window` keeps jobs that finished from `since` (inclusive) to `until` (exclusive), or
-	 * were created then while unfinished. */
+	 * `since` (inclusive) and `until` (exclusive) keep the jobs that finished then, or were
+	 * created then while unfinished. `nested` puts the steps of a job inside it. */
 	jobPage: (
 		id: string,
 		limit: number,
 		cursor?: string | null,
-		window?: { since: string; until: string }
+		filter: { since?: string; until?: string; nested?: boolean } = {}
 	) => {
+		const { nested, ...window } = filter;
 		const params = new URLSearchParams({ limit: String(limit), ...window });
+		if (nested) params.set('nested', 'true');
 		if (cursor) params.set('cursor', cursor);
-		return api.get<Page<Job>>(`/instances/${id}/jobs?${params}`);
+		return api.get<Page<JobEntry>>(`/instances/${id}/jobs?${params}`);
 	},
 
 	// Every one of these returns a job, never the resource (ADR-028, `11 §3`). The job holds its

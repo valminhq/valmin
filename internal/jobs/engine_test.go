@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1251,5 +1252,79 @@ func TestPrependFinishRunsBeforeOutcomeFinish(t *testing.T) {
 	}
 	if out := (Outcome{Status: StatusSucceeded}).PrependFinish(nil); out.OnFinish != nil {
 		t.Error("a nil finish still installed a hook")
+	}
+}
+
+// TestAJobKnowsWhichOneItIsAStepOf asserts a job submitted by the work of another is recorded as a step of the
+// outermost one, and one submitted after that has ended, by what it set off, as a job of its own.
+func TestAJobKnowsWhichOneItIsAStepOf(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	t.Cleanup(func() { e.Shutdown(context.Background()) })
+	submit := func(ctx context.Context, name string, run Runner) string {
+		t.Helper()
+		j, err := e.Submit(ctx, &Spec{Kind: KindStart, LockKey: "instance:" + name}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	var left context.Context
+	ids, done := make(chan string, 3), make(chan struct{})
+	outer := submit(t.Context(), "outer", func(ctx context.Context, h *Handle) Outcome {
+		left = ctx
+		step := submit(ctx, "step", func(ctx context.Context, _ *Handle) Outcome {
+			ids <- submit(ctx, "inner", noop)
+			close(done)
+			return Outcome{Status: StatusSucceeded}
+		})
+		ids <- step
+		<-done
+		return Outcome{Status: StatusSucceeded, AfterFinish: func(ctx context.Context) {
+			ids <- submit(ctx, "after", noop)
+		}}
+	})
+	parents := map[string]string{}
+	names := map[string]string{}
+	for range 3 {
+		id := <-ids
+		job, err := db.JobByID(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[job.LockKey] = id
+		if job.ParentID != nil {
+			parents[job.LockKey] = *job.ParentID
+		}
+	}
+	want := map[string]string{"instance:step": outer, "instance:inner": outer}
+	if len(names) != 3 || !maps.Equal(parents, want) {
+		t.Errorf("parents = %v of %v, want %v and none for the one after it", parents, names, want)
+	}
+
+	// Something the job set off that acts once it has ended.
+	for ended := false; !ended; time.Sleep(time.Millisecond) {
+		e.mu.Lock()
+		ended = e.handles[outer] == nil
+		e.mu.Unlock()
+	}
+	late := make(chan string, 1)
+	own := submit(context.WithoutCancel(left), "late", func(ctx context.Context, _ *Handle) Outcome {
+		late <- submit(ctx, "late-step", noop)
+		return Outcome{Status: StatusSucceeded}
+	})
+	for id, want := range map[string]string{own: "", <-late: own} {
+		job, err := db.JobByID(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if job.ParentID != nil {
+			got = *job.ParentID
+		}
+		if got != want {
+			t.Errorf("parent of %s = %q, want %q", job.LockKey, got, want)
+		}
 	}
 }
