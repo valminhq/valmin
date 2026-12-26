@@ -122,6 +122,9 @@ type setupDetailView struct {
 type setupListView struct {
 	Items       []setupDetailView `json:"items"`
 	CurrentGame setupGameView     `json:"current_game"`
+	// SetupBeforeUpdate is the setup saved before the newest game update, null once another was saved, after a
+	// restore, and when the panel has no copy of its game.
+	SetupBeforeUpdate *string `json:"setup_before_update"`
 	// LastRollback is null when there was none, or when something else has changed the server since.
 	LastRollback *lastRollbackView `json:"last_rollback"`
 }
@@ -208,49 +211,53 @@ func (h *Instances) listSetups(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := h.DB.ListSetups(r.Context(), inst.ID)
+	view, err := h.setupList(r.Context(), inst)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	configs, err := h.DB.SetupConfigsOf(r.Context(), inst.ID)
+	JSON(w, r, http.StatusOK, view)
+}
+
+// setupList reads the setups of inst without their config files, the game it runs and the ways back.
+func (h *Instances) setupList(ctx context.Context, inst *store.Instance) (*setupListView, error) {
+	rows, err := h.DB.ListSetups(ctx, inst.ID)
 	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+		return nil, err
 	}
-	gameFiles, err := h.ctl.CachePruner.GameFiles(r.Context())
+	configs, err := h.DB.SetupConfigsOf(ctx, inst.ID)
 	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+		return nil, err
 	}
-	view := setupListView{Items: make([]setupDetailView, 0, len(rows))}
-	if view.CurrentGame, err = h.gameView(r.Context(), deref(inst.GameBuildID), gameFiles); err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+	gameFiles, err := h.ctl.CachePruner.GameFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view := &setupListView{Items: make([]setupDetailView, 0, len(rows))}
+	if view.CurrentGame, err = h.gameView(ctx, deref(inst.GameBuildID), gameFiles); err != nil {
+		return nil, err
 	}
 	for i := range rows {
 		rows[i].Configs = configs[rows[i].ID]
 		snap, err := control.DecodeSetupSnapshot(&rows[i])
 		if err != nil {
-			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-			return
+			return nil, err
 		}
 		digest := configsDigest(&snap)
 		snap.Configs, snap.ConfigFiles = nil, nil
-		item, err := h.setupDetail(r.Context(), &rows[i], &snap)
+		item, err := h.setupDetail(ctx, &rows[i], &snap)
 		if err != nil {
-			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-			return
+			return nil, err
 		}
 		item.Configs, item.ConfigsDigest = nil, digest
 		item.GameFiles = optional(string(gameFiles(item.GameBuildID)))
 		view.Items = append(view.Items, item)
 	}
-	if view.LastRollback, err = h.lastRollback(r.Context(), inst, rows, gameFiles); err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+	if view.SetupBeforeUpdate, err = h.setupBeforeUpdate(ctx, inst, rows, gameFiles); err != nil {
+		return nil, err
 	}
-	JSON(w, r, http.StatusOK, view)
+	view.LastRollback, err = h.lastRollback(ctx, inst, rows, gameFiles)
+	return view, err
 }
 
 func (h *Instances) getSetup(w http.ResponseWriter, r *http.Request) {

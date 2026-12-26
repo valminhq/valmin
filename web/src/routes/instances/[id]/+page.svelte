@@ -17,6 +17,9 @@
 	import type { Job } from '#lib/api/types.js';
 	import { jobLabel } from '#lib/job-history.js';
 	import { latestCall } from '#lib/latest.js';
+	import { setups, type SetupList } from '#lib/api/setups.js';
+	import { gameAlone, rollbackQuery } from '#lib/rollback-form.js';
+	import { gameNameBeside, gameOf } from '#lib/versions.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { ConsoleBuffer } from '#lib/state/console.svelte.js';
 	import { StatsWindow } from '#lib/state/stats.svelte.js';
@@ -35,6 +38,7 @@
 	import StartupDiagnosis from '#lib/components/startup-diagnosis.svelte';
 	import JobHistory from '#lib/components/job-history.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
+	import LastRollback from '#lib/components/last-rollback.svelte';
 	import UpdateNotice from '#lib/components/update-notice.svelte';
 	import UpdateTestCard from '#lib/components/update-test-card.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -48,6 +52,8 @@
 	let disk = $state<DiskUsage | null>(null);
 	let operation = $state<Operation | null>(null);
 	let capabilities = $state<CommandCapabilities | null>(null);
+	/** The server's versions and its last rollback, null when they cannot be read. */
+	let versions = $state<SetupList | null>(null);
 	let failure = $state<unknown>(null);
 	let busy = $state(false);
 
@@ -59,9 +65,20 @@
 	const canStats = $derived(allowed.includes(actions.statsRead));
 	const canSendCommands = $derived(allowed.includes(actions.commandsSend));
 
+	/** The version with the game from before an update, for someone who may bring it back. */
+	const gameBefore = $derived(
+		allowed.includes(actions.gameUpdate)
+			? versions?.items.find((setup) => setup.id === versions?.setup_before_update)
+			: undefined
+	);
+	const canSeeVersions = $derived(
+		allowed.includes(actions.modsManage) || allowed.includes(actions.setupsManage)
+	);
+
 	const historyPage = 10;
 	const beginLoad = latestCall();
 	const beginHistory = latestCall();
+	const beginVersions = latestCall();
 
 	/** Reads the newest page of operations and merges it over the list, so older pages stay open. */
 	async function loadHistory() {
@@ -92,6 +109,13 @@
 		}
 	}
 
+	/** Reads the versions for the ways back. The page stays usable without them. */
+	async function loadVersions() {
+		const current = beginVersions();
+		const list = canSeeVersions ? await setups.list(id).catch(() => null) : null;
+		if (current()) versions = list;
+	}
+
 	async function load() {
 		const current = beginLoad();
 		try {
@@ -120,6 +144,7 @@
 		} catch (err) {
 			if (current()) failure = err;
 		}
+		void loadVersions();
 	}
 
 	// Subscribe, then fetch (G3, `14 §7.2`), and again on every reconnect: the socket cannot say
@@ -135,6 +160,7 @@
 			if (m.type !== 'state') return;
 			// A transition finished; the job that drove it is what carries the warning.
 			loadHistory().catch((err) => (failure = err));
+			void loadVersions();
 		});
 		untrack(() => void load());
 		return off;
@@ -238,7 +264,11 @@
 		{/if}
 
 		{#if canConsole}
-			<StartupDiagnosis instance={inst} onchange={load} />
+			<StartupDiagnosis instance={inst} {versions} onchange={load} />
+		{/if}
+
+		{#if versions?.last_rollback}
+			<LastRollback instanceId={id} last={versions.last_rollback} />
 		{/if}
 
 		<OperationNotice
@@ -415,6 +445,19 @@
 						onchange={load}
 						test={inst.test_of ? undefined : updateTest}
 					/>
+					{#if versions && gameBefore}
+						<a
+							class="justify-self-start text-sm underline"
+							href="{resolve('/instances/[id]/setups', { id })}?{rollbackQuery(
+								gameBefore.id,
+								gameAlone
+							)}"
+							>Go back to {gameNameBeside(gameOf(gameBefore), {
+								build: versions.current_game.build,
+								version: versions.current_game.game_version
+							})}</a
+						>
+					{/if}
 				{/if}
 			{/snippet}
 		</JobHistory>

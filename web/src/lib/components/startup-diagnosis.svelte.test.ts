@@ -9,6 +9,7 @@ import {
 	type InstanceState,
 	type StartChanges
 } from '#lib/api/instances.js';
+import type { LastRollback, SavedSetup, SetupList } from '#lib/api/setups.js';
 import { session } from '#lib/state/session.svelte.js';
 import StartupDiagnosis from './startup-diagnosis.svelte';
 
@@ -80,11 +81,16 @@ function answerPreview() {
 }
 
 /** Shows the diagnosis of a server in state to someone holding held, and returns what its page is told. */
-async function open(state: InstanceState, held: string[], changes: StartChanges | null) {
+async function open(
+	state: InstanceState,
+	held: string[],
+	changes: StartChanges | null,
+	versions: SetupList | null = null
+) {
 	answer([failed], changes);
 	session.permissions = permissions('inst-a', held);
 	const onchange = vi.fn();
-	view = render(StartupDiagnosis, { instance: instance({ state }), onchange });
+	view = render(StartupDiagnosis, { instance: instance({ state }), versions, onchange });
 	await screen.findByText('Example-Thing did not load');
 	return onchange;
 }
@@ -241,30 +247,163 @@ describe('what changed before the start', () => {
 		expect(screen.getByText(/Changes made before that version stay/)).toBeTruthy();
 	});
 
-	it('says that a game update alone cannot be undone yet', async () => {
+	describe('after a game update alone', () => {
 		const game = job({ job_id: 'game', kind: 'game_update', status: 'succeeded' });
-		const may = [actions.view, actions.modsManage];
-		const yet = 'Valmin cannot put the old game back yet.';
-
-		await open('stopped', may, changed({ jobs: [game], undo: null }));
-		expect(screen.getByText(yet)).toBeTruthy();
-		expect(screen.queryByRole('link', { name: 'Open mod history' })).toBeNull();
-		cleanup();
-
-		const others: Partial<StartChanges>[] = [
-			{ jobs: [game, ...changed().jobs] },
-			{
-				jobs: [game],
-				configs: [{ file: 'a.cfg', saved_at: '2026-10-10T11:00:00Z', saved_by: 'Odin' }]
-			},
-			{ jobs: [game], more: 1 }
+		const administrator = [
+			actions.view,
+			actions.modsManage,
+			actions.setupsManage,
+			actions.gameUpdate
 		];
-		for (const other of others) {
-			await open('stopped', may, changed({ ...other, undo: null }));
-			expect(screen.queryByText(yet)).toBeNull();
-			expect(screen.getByRole('link', { name: 'Open mod history' })).toBeTruthy();
+		const list = (over: Partial<SetupList> = {}, files: SavedSetup['game_files'] = 'held') => ({
+			items: [
+				savedSetup({
+					id: 'auto-1',
+					game_build_id: '100',
+					game_version: '1.0.21',
+					game_files: files
+				})
+			],
+			current_game: { build: '200', game_version: '1.0.32', game_files: 'held' as const },
+			setup_before_update: null,
+			last_rollback: null,
+			...over
+		});
+		const last_rollback: LastRollback = {
+			setup_id: 'auto-1',
+			name: 'Before',
+			finished_at: '2026-10-10T10:00:00Z',
+			start_failed: true,
+			undo: {
+				setup_id: 'later',
+				mods: false,
+				configs: false,
+				settings: false,
+				game: true,
+				world: false,
+				world_backup_id: null
+			},
+			lost: [],
+			game: null
+		};
+		const box = () => text(screen.getByTestId('start-changes'));
+		const undo = () => screen.queryByRole('button', { name: /^(Undo|Go back)/ });
+
+		it('goes back to the game and nothing else', async () => {
+			await open('stopped', administrator, changed({ jobs: [game] }), list());
+			answerPreview();
+			await click(screen.getByRole('button', { name: 'Go back to game 1.0.21' }));
+			await screen.findByTestId('setup-rollback');
+			await vi.waitFor(() => {
+				const asked = daemon.requests('GET', '/instances/inst-a/setups/auto-1/preview').at(-1);
+				expect(Object.fromEntries(asked!.query)).toEqual({
+					mods: 'false',
+					configs: 'false',
+					mods_only: 'true',
+					game: 'true'
+				});
+			});
+			expect(box()).not.toContain('mods and config files');
+		});
+
+		it('says why it offers no way back', async () => {
+			await open('stopped', [actions.view, actions.modsManage], changed({ jobs: [game] }), list());
+			expect(box()).toContain('Ask an administrator to go back to game 1.0.21.');
+			expect(undo()).toBeNull();
 			cleanup();
-		}
+			await open('stopped', administrator, changed({ jobs: [game] }), list({}, 'missing'));
+			expect(box()).toContain('Valmin has no copy of the game from before.');
+			expect(undo()).toBeNull();
+			cleanup();
+			await open('stopped', administrator, changed({ jobs: [game] }), null);
+			expect(screen.getByRole('link', { name: 'Open mod history' })).toBeTruthy();
+			expect(undo()).toBeNull();
+			cleanup();
+			await open('stopped', administrator, changed({ jobs: [game], undo: null }), list());
+			expect(box()).toContain('No saved version undoes these changes');
+		});
+
+		it('says that a reinstall changed no game', async () => {
+			const current_game = { build: '100', game_version: '1.0.21', game_files: 'held' as const };
+			await open('stopped', administrator, changed({ jobs: [game] }), list({ current_game }));
+			expect(box()).toContain('The update put the same game back');
+			expect(undo()).toBeNull();
+		});
+
+		it('stays open while its own rollback changes the game', async () => {
+			await open('stopped', administrator, changed({ jobs: [game] }), list());
+			answerPreview();
+			daemon.on('POST', '/instances/inst-a/setups/auto-1/rollback', () => Response.json(job()));
+			const end = Promise.withResolvers<Response>();
+			daemon.on('GET', '/jobs/job-1', () => end.promise);
+			await click(undo()!);
+			await screen.findByTestId('rollback-preview');
+			await flush();
+			await click(screen.getByRole('button', { name: 'Roll back' }));
+			await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' }));
+
+			const current_game = { build: '100', game_version: '1.0.21', game_files: 'held' as const };
+			for (const versions of [list({ current_game, last_rollback }), null]) {
+				await view.rerender({ versions });
+				await flush();
+				expect(screen.getByTestId('setup-rollback')).toBeTruthy();
+				expect(undo()?.textContent).toContain('Go back to game 1.0.21');
+			}
+
+			answer([{ ...failed, title: 'Another-Mod did not load' }], changed());
+			await view.rerender({ versions: list({ current_game, last_rollback }) });
+			end.resolve(Response.json(job({ kind: 'setup_rollback', status: 'failed', error: 'x' })));
+			expect(await screen.findByText('Another-Mod did not load')).toBeTruthy();
+			await vi.waitFor(() => expect(screen.queryByTestId('setup-rollback')).toBeNull());
+			expect(undo(), 'the last rollback has its own').toBeNull();
+
+			answer([]);
+			await view.rerender({ instance: instance({ state: 'running' }) });
+			await vi.waitFor(() =>
+				expect(screen.queryByText('Another-Mod did not load'), 'later answers count').toBeNull()
+			);
+		});
+
+		it('closes once its own rollback is recorded, also one without a way on', async () => {
+			const nothing = { ...last_rollback, undo: null };
+			await open('stopped', administrator, changed(), list({ last_rollback: nothing }));
+			answerPreview();
+			await click(undo()!);
+			await screen.findByTestId('rollback-preview');
+			await view.rerender({ versions: list({ last_rollback: { ...nothing } }) });
+			expect(screen.getByTestId('setup-rollback'), 'the same one as before').toBeTruthy();
+			const newer = { ...nothing, finished_at: '2026-10-10T12:00:00Z' };
+			await view.rerender({ versions: list({ last_rollback: newer }) });
+			expect(screen.queryByTestId('setup-rollback')).toBeNull();
+			expect(undo()?.textContent).toContain('Undo these changes');
+		});
+
+		it('undoes other changes that came with it as before', async () => {
+			const others: Partial<StartChanges>[] = [
+				{ jobs: [game, ...changed().jobs] },
+				{
+					jobs: [game],
+					configs: [{ file: 'a.cfg', saved_at: '2026-10-10T11:00:00Z', saved_by: 'Odin' }]
+				},
+				{ jobs: [game], more: 1 }
+			];
+			for (const other of others) {
+				await open('stopped', administrator, changed(other), list());
+				expect(screen.getByRole('button', { name: 'Undo these changes' })).toBeTruthy();
+				expect(box()).toContain('and the game only if you tick it');
+				cleanup();
+			}
+		});
+
+		it('leaves the way back from a rollback to the rollback', async () => {
+			await open('stopped', administrator, changed(), list({ last_rollback }));
+			expect(undo()).toBeNull();
+			expect(box()).not.toContain('No saved version');
+			cleanup();
+			const nothing = { ...last_rollback, undo: null };
+			await open('stopped', administrator, changed(), list({ last_rollback: nothing }));
+			expect(undo(), 'it has no way back of its own').toBeTruthy();
+		});
 	});
 
 	it('undoes the changes and reads the explanation again', async () => {

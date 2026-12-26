@@ -3,7 +3,7 @@
 	import { actions } from '#lib/api/instances.js';
 	import type { LastRollback, RollbackChoice } from '#lib/api/setups.js';
 	import { formatInstant } from '#lib/format.js';
-	import { rollbackQuery, undoChoice } from '#lib/rollback-form.js';
+	import { gameAlone, rollbackQuery, undoChoice } from '#lib/rollback-form.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { gameName } from '#lib/versions.js';
 
@@ -37,8 +37,6 @@
 	const game = $derived(
 		last.game && gameName({ build: last.game.build, version: last.game.game_version })
 	);
-	/** Only the game, since the other parts are already as the version has them. */
-	const onlyGame = { mods: false, configs: false, settings: false, game: true };
 </script>
 
 {#snippet way(setupId: string, choice: Partial<RollbackChoice>, label: string)}
@@ -76,7 +74,7 @@
 				<span class="text-muted-foreground">Only an administrator can undo this.</span>
 			{/if}
 			{#if game && last.setup_id && mayUpdate}
-				{@render way(last.setup_id, onlyGame, `Also go back to ${game}`)}
+				{@render way(last.setup_id, gameAlone, `Also go back to ${game}`)}
 			{:else if game}
 				<span class="text-muted-foreground">Ask an administrator to go back to {game}.</span>
 			{/if}

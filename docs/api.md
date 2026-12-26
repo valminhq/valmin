@@ -766,8 +766,8 @@ no change is on record:
   `POST /instances/{id}/setups/{sid}/rollback`. When there is none, it is the oldest one saved
   between them and `partial` is `true`: rolling back to it keeps the changes before it. A setup older
   than the last successful start counts only when no change is on record between the two. Null when
-  there is neither, when the newest change was a restore of that setup, when every change is a game
-  update, which a rollback leaves as it is, or for a caller who cannot list saved setups.
+  there is neither, when the newest change was a restore of that setup, or for a caller who cannot list saved
+  setups. When every change is a game update, only a rollback with `game` undoes it.
 
 ### Test updates on a copy
 
@@ -1420,6 +1420,9 @@ against the same list. Each notice has a `text` for a person, the `part` it is a
   rollback can be undone: not at all, because files of an installed mod are missing, or apart from
   files you added that are removed. Only the first is said when both hold. When it cannot be
   undone, the job's last message says so too.
+
+`GET /instances/{id}/setups` names the setup saved before the newest game update as `setup_before_update`. It is `null`
+once another setup was saved, after a restore or a rollback, and when the panel has no copy of that setup's game.
 
 `GET /instances/{id}/setups` names the newest rollback or restore as `last_rollback`: `setup_id` (`null` once that
 setup is deleted), `name`, `finished_at` and `start_failed`, whether the newest start since then failed. `undo` is the

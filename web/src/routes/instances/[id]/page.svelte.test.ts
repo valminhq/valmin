@@ -2,11 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { actions, type DiskUsage } from '#lib/api/instances.js';
 import type { Operation } from '#lib/api/operations.js';
+import type { LastRollback } from '#lib/api/setups.js';
 import type { Job } from '#lib/api/types.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, job, permissions, capabilities } from '#lib/testing/daemon.js';
+import { instance, job, permissions, capabilities, savedSetup } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
-import { click, text } from '#lib/testing/interact.js';
+import { click, flush, text } from '#lib/testing/interact.js';
 import { socket } from '#lib/testing/socket.js';
 import Page from './+page.svelte';
 
@@ -103,6 +104,88 @@ describe('the server page', () => {
 		for (const path of ['', '/capabilities', '/operation', '/jobs', '/disk']) {
 			expect(daemon.requests('GET', `/instances/inst-a${path}`)).toHaveLength(1);
 		}
+	});
+
+	describe('the ways back', () => {
+		const versions = '/instances/inst-a/setups';
+		const manager = [actions.view, actions.modsManage];
+		const administrator = [...manager, actions.setupsManage, actions.gameUpdate];
+		const rolledBack: LastRollback = {
+			setup_id: 'good',
+			name: 'Known good',
+			finished_at: '2026-12-21T10:00:00Z',
+			start_failed: true,
+			undo: {
+				setup_id: 'before',
+				mods: true,
+				configs: false,
+				settings: false,
+				game: false,
+				world: false,
+				world_backup_id: null
+			},
+			lost: [],
+			game: null
+		};
+		const serve = (last_rollback: LastRollback | null = null) =>
+			daemon.on('GET', versions, () =>
+				Response.json({
+					items: [
+						savedSetup({
+							id: 'old',
+							game_build_id: '100',
+							game_version: '1.0.21',
+							game_files: 'held'
+						})
+					],
+					current_game: { build: '200', game_version: '1.0.32', game_files: 'held' },
+					setup_before_update: last_rollback ? null : 'old',
+					last_rollback
+				})
+			);
+		const goBack = () => screen.queryByRole('link', { name: 'Go back to game 1.0.21' });
+
+		it('leads back to the game from before an update', async () => {
+			serve();
+			await open(administrator);
+			await vi.waitFor(() =>
+				expect(goBack()?.getAttribute('href')).toBe('/instances/inst-a/setups?setup=old&parts=game')
+			);
+			expect(screen.queryByTestId('last-rollback')).toBeNull();
+		});
+
+		it('offers that game only to someone who may bring it back', async () => {
+			serve();
+			await open(manager);
+			await vi.waitFor(() => expect(daemon.requests('GET', versions)).toHaveLength(1));
+			await flush();
+			expect(goBack()).toBeNull();
+		});
+
+		it('shows the last rollback in place of that, once it has ended', async () => {
+			serve();
+			await open(administrator);
+			await vi.waitFor(() => expect(goBack()).toBeTruthy());
+			serve(rolledBack);
+			socket.push({
+				type: 'state',
+				instance: 'inst-a',
+				state: 'error',
+				restart_required: false,
+				pending_restart: false
+			});
+			expect(await screen.findByTestId('last-rollback')).toBeTruthy();
+			expect(goBack()).toBeNull();
+			expect(screen.getByRole('link', { name: 'Undo this' }).getAttribute('href')).toBe(
+				'/instances/inst-a/setups?setup=before&parts=mods'
+			);
+		});
+
+		it('does not ask for the versions without the right to see them', async () => {
+			await open([actions.view, actions.gameUpdate]);
+			await flush();
+			expect(daemon.requests('GET', versions)).toHaveLength(0);
+		});
 	});
 
 	// `error` is a parking state whose only exit is a human's. Acknowledging re-runs

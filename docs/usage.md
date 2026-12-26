@@ -470,7 +470,11 @@ Config files count for 30 days, and other changes for as long as the panel keeps
 tick **Settings**, which needs the right to manage setups.
 
 - The game stays unless you tick **Game**, which needs the right to update it. When only the
-  game changed, there is nothing to undo, and the overview says so.
+  game changed, the button is called **Go back to game** with its version, and only that is ticked. The overview says
+  so when Valmin has no copy of that game, when only an administrator can bring it back, or when the update put the same
+  game back.
+- When the last change was a rollback, the overview shows the same box as **Mod history**, with **Undo this** and
+  **Also go back to game**, instead of this undo.
 - Enabling or disabling a mod and saving a config file do not save a version. When such a change
   came first, undo goes back to the oldest version saved after it: changes made before that
   version stay, and the overview says so. When no version undoes the changes, the overview links
@@ -654,8 +658,9 @@ saved, or why none was.
 The old game stays on disk too, as one of the server's [older game
 versions](operations.md#older-game-versions), when Valmin has a copy of it. It has none of the
 game an adopted server came with, and then the confirmation and the job say that you cannot get
-that game back. To go back to a game that is there, open the version saved before the update on
-**Mod history** and tick **Game** (see [Save and restore a setup](#save-and-restore-a-setup)).
+that game back. To go back to a game that is there, choose **Go back to game** under the game on the
+overview. It opens the version saved before the update on **Mod history** with only **Game** ticked. The link stays
+until another version is saved or the update leaves the job history; after that, open that version yourself and tick **Game** (see [Save and restore a setup](#save-and-restore-a-setup)).
 
 If the replaced server files cannot all be deleted, the update still succeeds and the **Game update**
 job in the server's job history names the folder to delete. While `server.old` is beside `server` in

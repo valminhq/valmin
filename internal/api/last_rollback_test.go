@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
@@ -386,5 +387,64 @@ func TestAnEditedModFileCountsAsAChangeOfTheMods(t *testing.T) {
 	same := setupTestSave(t, rt, db, admin, "with the edit")
 	if last := run(same.ID, map[string]any{}); last != nil {
 		t.Errorf("after a rollback that changed nothing it says %+v, want nothing", last)
+	}
+}
+
+// TestTheListNamesTheVersionBeforeAGameUpdate asserts the list names it only while it leads back to the game from
+// before the newest update: not after a rollback, whose own version holds the game just left.
+func TestTheListNamesTheVersionBeforeAGameUpdate(t *testing.T) {
+	t.Parallel()
+	w := newGameRollback(t, "stopped")
+	before := func() string {
+		t.Helper()
+		rec := as(w.rt, w.admin, httptest.NewRequest(http.MethodGet, setupsURL, http.NoBody))
+		var list setupListView
+		decodeInto(t, rec, &list)
+		return deref(list.SetupBeforeUpdate)
+	}
+	if got := before(); got != "" {
+		t.Errorf("without an update it names %q, want none", got)
+	}
+	seedRun(t, w.db, "update", jobs.KindGameUpdate, jobs.StatusSucceeded, "{}", time.Now().Add(-time.Minute))
+	seedRun(t, w.db, "failed", jobs.KindSetupRestore, jobs.StatusFailed, "{}", time.Now())
+	if got := before(); got != w.saved.ID {
+		t.Errorf("after an update it names %q, want %s", got, w.saved.ID)
+	}
+
+	cached := filepath.Join(instance.CacheDir(w.rt.instances.Cfg.Data.Root), savedBuild)
+	if err := os.Rename(cached, cached+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if got := before(); got != "" {
+		t.Errorf("without a copy of the game it names %q, want none", got)
+	}
+	if err := os.Rename(cached+"-away", cached); err != nil {
+		t.Fatal(err)
+	}
+
+	if job := rollbackJob(
+		t,
+		w.rt,
+		w.admin,
+		w.saved.ID,
+		map[string]any{"game": true},
+	); job.Status != jobs.StatusSucceeded {
+		t.Fatalf("rollback = %s %q", job.Status, deref(job.Error))
+	}
+	if err := w.db.ForgetLastRollback(t.Context(), "inst-a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := before(); got != "" {
+		t.Errorf("after a rollback it names %q, want none", got)
+	}
+	seed(t, w.db, `UPDATE job_runs SET status = ? WHERE kind = 'setup_restore'`, jobs.StatusFailed)
+	if got := before(); got != "" {
+		t.Errorf("after a rollback whose files were put in place later it names %q, want none", got)
+	}
+
+	seedRun(t, w.db, "later", jobs.KindGameUpdate, jobs.StatusSucceeded, "{}", time.Now().Add(time.Hour))
+	setupTestSave(t, w.rt, w.db, w.admin, "on the game that runs now")
+	if got := before(); got != "" {
+		t.Errorf("with a version saved since it names %q, want none", got)
 	}
 }

@@ -114,6 +114,7 @@ const listed = (
 	Response.json({
 		items,
 		current_game: { build: '200', game_version: '1.0.32', game_files: 'held', ...game },
+		setup_before_update: null,
 		last_rollback: lastRollback
 	});
 

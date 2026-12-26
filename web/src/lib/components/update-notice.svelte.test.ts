@@ -706,7 +706,7 @@ describe('the update notice', () => {
 			await vi.waitFor(() =>
 				expect(text(dialog)).toContain(
 					'Saved first: the world, your mods and settings, and game 1.0.21. ' +
-						'Valmin cannot put the old game back by itself yet.'
+						'You can go back to that game later.'
 				)
 			);
 			expect(text(dialog)).not.toContain(lost);

@@ -7,6 +7,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
+	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -73,6 +74,33 @@ func (h *Instances) lastRollback(
 		return nil, nil
 	}
 	return view, nil
+}
+
+// setupBeforeUpdate is the version that goes back to the game inst ran before its newest game update, nil when rows,
+// newest first, hold a later one, when a restore was newer than the update, and when the panel has no copy of that
+// game.
+func (h *Instances) setupBeforeUpdate(
+	ctx context.Context, inst *store.Instance, rows []store.SavedSetup, gameFiles gameFilesOf,
+) (*string, error) {
+	if len(rows) == 0 || !hasGame(gameFiles, &rows[0]) || control.GameToRestore(inst, &rows[0]) == "" {
+		return nil, nil
+	}
+	update := jobs.KindGameUpdate.String()
+	history, err := h.DB.ListJobsForInstance(ctx, inst.ID, "", "", startHistoryRows,
+		&store.JobFilter{Kinds: []string{update, jobs.KindSetupRestore.String()}})
+	if err != nil {
+		return nil, fmt.Errorf("read the last change of the game: %w", err)
+	}
+	for i := range history {
+		// A restore that recorded its version has changed the server, also when its files were put in place later.
+		switch j := &history[i]; {
+		case j.Status == jobs.StatusSucceeded && j.Kind == update:
+			return &rows[0].ID, nil
+		case j.Status == jobs.StatusSucceeded, deref(j.Checkpoint) == control.RestoreCommitted:
+			return nil, nil
+		}
+	}
+	return nil, nil
 }
 
 // undoOf puts into view what brings inst back to how it was before last, with the version before it, and what

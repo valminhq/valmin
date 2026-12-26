@@ -8,6 +8,7 @@
 		type Instance,
 		type StartChanges
 	} from '#lib/api/instances.js';
+	import type { SetupList } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
@@ -20,7 +21,16 @@
 
 	// Why a server's last start failed or left mods broken, what changed before it, and the ways
 	// back: disabling the mod at fault, or undoing the changes.
-	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
+	let {
+		instance,
+		versions = null,
+		onchange
+	}: {
+		instance: Instance;
+		/** The server's versions and its last rollback, null while they are not known. */
+		versions?: SetupList | null;
+		onchange?: () => void;
+	} = $props();
 
 	let findings = $state<Finding[]>([]);
 	let changes = $state<StartChanges | null>(null);
@@ -159,6 +169,7 @@
 			<StartChangesList
 				{instance}
 				{changes}
+				{versions}
 				bind:rolling={changing}
 				bind:undoing
 				onchange={changed}

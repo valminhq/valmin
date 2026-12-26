@@ -103,12 +103,16 @@
 	/** Whether the update costs a server its game, as far as that is known: a reinstall puts the same one
 	 * back, and nobody goes back on a test copy. */
 	const losesGame = $derived(verb !== 'Reinstall' && !instance.test_of);
+	/** Whether the panel keeps a copy of the game the update replaces. */
+	const keepsGame = $derived(
+		losesGame && Boolean(preview?.removed_known) && instance.game_builds_kept !== 0
+	);
 	/** What the update saves, naming the old game only when the panel holds a copy it will keep. A test copy
 	 * only has its world backed up. */
 	const savedFirst = $derived.by(() => {
 		if (instance.test_of) return 'the world';
 		const setup = instance.modded ? 'your mods and settings' : 'your settings';
-		if (!losesGame || !preview?.removed_known || instance.game_builds_kept === 0) {
+		if (!keepsGame) {
 			return `the world and ${setup}`;
 		}
 		const version = status?.installed_version;
@@ -407,9 +411,8 @@
 			? headLabel
 			: `the current build of branch ${branch}`}{instance.modded
 			? ', and every installed mod is put back onto the new build'
-			: ''}. The world is not touched. Saved first: {savedFirst}.{losesGame &&
-		preview?.removed_known !== false
-			? ' Valmin cannot put the old game back by itself yet.'
+			: ''}. The world is not touched. Saved first: {savedFirst}.{keepsGame
+			? ' You can go back to that game later.'
 			: ''}{startsAfter
 			? ''
 			: ' This server stays stopped afterwards so you can check it before starting.'}"

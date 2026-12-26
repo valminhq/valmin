@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { actions, type Instance, type StartChanges } from '#lib/api/instances.js';
+	import type { RollbackChoice, SetupList } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { formatInstant } from '#lib/format.js';
 	import { ago, changeLine, jobActor, jobLabel } from '#lib/job-history.js';
+	import { gameAlone } from '#lib/rollback-form.js';
 	import { session } from '#lib/state/session.svelte.js';
+	import { gameNameBeside, gameOf, hasGameCopy } from '#lib/versions.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
 
@@ -15,6 +18,7 @@
 		changes,
 		rolling = $bindable(false),
 		undoing = $bindable(null),
+		versions = null,
 		onchange
 	}: {
 		instance: Instance;
@@ -23,6 +27,8 @@
 		rolling?: boolean;
 		/** The version whose rollback is open, for the parent to keep this in view meanwhile. */
 		undoing?: string | null;
+		/** The server's versions and its last rollback, null while they are not known. */
+		versions?: SetupList | null;
 		/** Called once a rollback has ended, failed ones included. */
 		onchange?: (job: Job) => void;
 	} = $props();
@@ -34,15 +40,59 @@
 	const seesVersions = $derived(
 		allowed.includes(actions.modsManage) || allowed.includes(actions.setupsManage)
 	);
+	const mayUpdate = $derived(allowed.includes(actions.gameUpdate));
 	const settled = $derived(['stopped', 'running', 'error'].includes(instance.state));
 	const gameChanged = $derived(changes.jobs.some((job) => job.kind === 'game_update'));
-	/** Whether everything listed is a game update, which no version undoes. */
+	/** Whether everything listed is a game update, which only bringing back the game undoes. */
 	const onlyGame = $derived(
 		gameChanged &&
 			changes.jobs.every((job) => job.kind === 'game_update') &&
 			changes.configs.length === 0 &&
 			changes.more === 0
 	);
+
+	/** The version from before the changes, undefined while the versions are not known. */
+	const before = $derived(versions?.items.find((setup) => setup.id === changes.undo?.setup_id));
+	const sameGame = $derived(before?.game_build_id === versions?.current_game.build);
+	/** That version's game, '' when it is the running one or Valmin has no copy of it. */
+	const gameBefore = $derived.by(() => {
+		if (!versions || !before || sameGame || !hasGameCopy(before)) return '';
+		const { build, game_version: version } = versions.current_game;
+		return gameNameBeside(gameOf(before), { build, version });
+	});
+
+	interface Way {
+		label: string;
+		choice: Partial<RollbackChoice>;
+	}
+	/** The way back that can be opened now, null when there is none for this person. */
+	const way = $derived.by((): Way | null => {
+		if (!changes.undo) return null;
+		if (!onlyGame) return { label: 'Undo these changes', choice: { settings: false } };
+		return gameBefore && mayUpdate
+			? { label: `Go back to ${gameBefore}`, choice: gameAlone }
+			: null;
+	});
+	/** The way back that is open, and when the last rollback before it finished. It stays what it was, since the
+	 * rollback itself changes the server. */
+	let opened = $state<(Way & { after?: string }) | null>(null);
+	const shown = $derived(undoing === null ? way : opened);
+
+	/** Whether the newest change was a rollback with a way on of its own, which the page shows. */
+	const rolledBack = $derived(
+		!rolling && Boolean(versions?.last_rollback?.undo || versions?.last_rollback?.game)
+	);
+	// A rollback recorded since this opened is most likely its own, and has ended it.
+	$effect(() => {
+		const last = versions?.last_rollback;
+		if (!rolling && last && last.finished_at !== opened?.after) undoing = null;
+	});
+
+	/** Opens the way back to the version setupId, or closes it when it is open. */
+	function toggle(setupId: string) {
+		opened = way && { ...way, after: versions?.last_rollback?.finished_at };
+		undoing = undoing === setupId ? null : setupId;
+	}
 
 	/** What a job changed: its packages by name, or the job itself when it names none. */
 	function jobLine(job: Job): string {
@@ -110,7 +160,9 @@
 			Something changed after this start.
 			{instance.state === 'running' ? 'Restart' : 'Start'} the server to see whether it helped.
 		</p>
-	{:else if changes.undo}
+	{:else if rolledBack}
+		<!-- Said once, by the last rollback itself. -->
+	{:else if changes.undo && shown}
 		{@const undo = changes.undo}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 			<Button
@@ -118,32 +170,41 @@
 				size="sm"
 				disabled={!settled || rolling}
 				aria-expanded={undoing === undo.setup_id}
-				onclick={() => (undoing = undoing === undo.setup_id ? null : undo.setup_id)}
-				>Undo these changes</Button
+				onclick={() => toggle(undo.setup_id)}>{shown.label}</Button
 			>
 			<a class="underline" href="{setupsUrl}?setup={encodeURIComponent(undo.setup_id)}"
 				>Compare first</a
 			>
 			<span class="text-muted-foreground">
-				Goes back to “{undo.name}”{gameChanged
+				Goes back to “{undo.name}”{gameChanged && !onlyGame
 					? ': mods and config files, and the game only if you tick it'
 					: ''}.
 				{#if undo.partial}Changes made before that version stay.{/if}
 			</span>
 		</div>
 		{#if undoing === undo.setup_id}
-			<section class="grid gap-3 border-t pt-3" aria-label="Undo these changes">
+			<section class="grid gap-3 border-t pt-3" aria-label={shown.label}>
 				<SetupRollback
 					{instance}
 					setupId={undo.setup_id}
-					opensWith={{ settings: false }}
+					opensWith={shown.choice}
 					bind:rolling
 					onfinish={finished}
 				/>
 			</section>
 		{/if}
-	{:else if onlyGame}
-		<p class="text-muted-foreground">Valmin cannot put the old game back yet.</p>
+	{:else if changes.undo}
+		<p class="text-muted-foreground">
+			{#if gameBefore}
+				Ask an administrator to go back to {gameBefore}.
+			{:else if before && sameGame}
+				The update put the same game back, so there is no other game to go back to.
+			{:else if before}
+				Valmin has no copy of the game from before.
+			{:else}
+				<a class="underline" href={setupsUrl}>Open mod history</a> to go back to the game from before.
+			{/if}
+		</p>
 	{:else if seesVersions && lines.length > 0}
 		<p class="text-muted-foreground">
 			No saved version undoes these changes in one step.

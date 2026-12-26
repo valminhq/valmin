@@ -270,7 +270,7 @@ func TestUndoVersion(t *testing.T) {
 		{"a game update alone", func(h *history) []store.SavedSetup {
 			h.ran("game", jobs.KindGameUpdate, ok, 7)
 			return []store.SavedSetup{byHand(h, "hand", 4)}
-		}, "", false},
+		}, "hand", false},
 		{"a game update and a config save", func(h *history) []store.SavedSetup {
 			h.edited("a.cfg", 5)
 			h.ran("game", jobs.KindGameUpdate, ok, 7)

@@ -165,6 +165,9 @@ const choiceFields = (choice: RollbackChoice): Record<string, string | boolean> 
 export interface SetupList {
 	items: SavedSetup[];
 	current_game: SetupGame;
+	/** The version saved before the newest game update, null once another was saved, after a rollback, and when the
+	 * panel has no copy of its game. */
+	setup_before_update: string | null;
 	/** Null when there was none, or when something else has changed the server since. */
 	last_rollback: LastRollback | null;
 }

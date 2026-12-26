@@ -55,7 +55,8 @@ every server gets its own copy.
   empty one.
 - Restore, download and delete backups, and copy them off the host over WebDAV or
   rclone (Google Drive, S3, OneDrive and others).
-- Save a named setup of mods, configuration and settings, and roll back to it later.
+- Save a named setup of mods, configuration and settings, and roll back to it later, whole or in parts, with its
+  game and a world backup if you choose.
 - Move the whole panel to a new host from one export: a light one leaves out what can be
   downloaded again, a full one also carries the game builds in use, mods and backups.
 - Keep the last game versions each server ran, which Steam rarely offers again, and prune

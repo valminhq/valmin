@@ -148,6 +148,9 @@ export function confirmationLines(
 /** The parts a page address can name; the world is named by its backup. */
 const linkedParts = ['mods', 'configs', 'settings', 'game'] as const;
 
+/** The choice that brings back only the game. */
+export const gameAlone = { mods: false, configs: false, settings: false, game: true };
+
 /** The choice that undo stands for. */
 export const undoChoice = (undo: RollbackUndo): Partial<RollbackChoice> => ({
 	mods: undo.mods,
