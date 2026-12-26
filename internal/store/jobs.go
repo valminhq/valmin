@@ -273,17 +273,22 @@ func (db *DB) CancelQueuedJob(ctx context.Context, jobID string, now time.Time) 
 	return true, nil
 }
 
-// RequestJobCancel sets cancel_requested_at (12 §8) — a request, not an effect. The
-// worker notices it at its next boundary; the row's checkpoint decides whether that
-// boundary exists at all.
-func (db *DB) RequestJobCancel(ctx context.Context, jobID string, now time.Time) error {
-	if _, err := db.Writer.ExecContext(ctx, `
-		UPDATE job_runs SET cancel_requested_at = ? WHERE id = ? AND cancel_requested_at IS NULL`,
-		FormatTime(now), jobID,
-	); err != nil {
-		return fmt.Errorf("request cancel for job %s: %w", jobID, err)
+// RequestJobCancel records that the running job is asked to cancel, which it notices at its next boundary. It
+// reports false, and records nothing, when the job has ended or is no longer at checkpoint, "" for none.
+func (db *DB) RequestJobCancel(ctx context.Context, jobID, checkpoint string, now time.Time) (bool, error) {
+	res, err := db.Writer.ExecContext(ctx, `
+		UPDATE job_runs SET cancel_requested_at = COALESCE(cancel_requested_at, ?)
+		WHERE id = ? AND status = 'running' AND COALESCE(checkpoint, '') = ?`,
+		FormatTime(now), jobID, checkpoint,
+	)
+	if err != nil {
+		return false, fmt.Errorf("request cancel for job %s: %w", jobID, err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("request cancel for job %s: %w", jobID, err)
+	}
+	return n == 1, nil
 }
 
 const jobColumns = `id, kind, status, lock_key, instance_id, instance_name, schedule_id, scheduled, payload,

@@ -348,7 +348,7 @@ func TestCancelledUpdateCheckDoesNotPublish(t *testing.T) {
 		close(release)
 		t.Fatal("query did not start")
 	}
-	err = db.RequestJobCancel(t.Context(), j.ID, time.Now())
+	err = rt.instances.Engine.Cancel(t.Context(), j.ID)
 	close(release)
 	if err != nil {
 		t.Fatal(err)

@@ -407,6 +407,43 @@ func TestCancelPastPointOfNoReturn(t *testing.T) {
 	}
 }
 
+// TestACancelThatComesTooLateIsRefused asserts a job that passes its point of no return while a cancel is being
+// decided is not marked as cancelled.
+func TestACancelThatComesTooLateIsRefused(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	started, release := make(chan *Handle, 1), make(chan struct{})
+	var h *Handle
+	e.RegisterCancelPolicy(KindProvision, func(checkpoint string) (bool, string) {
+		if checkpoint == "" {
+			if err := h.Checkpoint(t.Context(), "past"); err != nil {
+				t.Error(err)
+			}
+			return true, ""
+		}
+		return false, "the end"
+	})
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:late"},
+		func(_ context.Context, jh *Handle) Outcome {
+			started <- jh
+			<-release
+			return Outcome{Status: StatusSucceeded}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = <-started
+	var refused *ErrNotCancellable
+	if err := e.Cancel(t.Context(), j.ID); !errors.As(err, &refused) || refused.Phase != "the end" {
+		t.Errorf("cancel = %v, want it refused", err)
+	}
+	if h.CancelRequested(t.Context()) {
+		t.Error("the job is asked to cancel all the same")
+	}
+	close(release)
+	e.Shutdown(t.Context())
+}
+
 // TestCancelBeforePointOfNoReturn is the same policy's other branch.
 func TestCancelBeforePointOfNoReturn(t *testing.T) {
 	db := testDB(t)

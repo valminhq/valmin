@@ -61,8 +61,13 @@ func (e *Engine) Cancel(ctx context.Context, jobID string) error {
 		if !cancellable {
 			return &ErrNotCancellable{Phase: phase}
 		}
-		if err := e.db.RequestJobCancel(ctx, jobID, time.Now()); err != nil {
+		ok, err := e.db.RequestJobCancel(ctx, jobID, checkpoint, time.Now())
+		if err != nil {
 			return fmt.Errorf("cancel job %s: %w", jobID, err)
+		}
+		if !ok {
+			// The job went on or ended meanwhile, so the policy is asked again about where it is now.
+			return e.Cancel(ctx, jobID)
 		}
 		e.wakeCancel(jobID)
 		return nil

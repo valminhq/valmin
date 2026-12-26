@@ -215,7 +215,8 @@ func TestUpdateJobCheckpointWrites(t *testing.T) {
 	}
 }
 
-// TestRequestJobCancelIsIdempotent covers 12 §8's cancel_requested_at write.
+// TestRequestJobCancelIsIdempotent asserts a cancel is recorded once, for a running job that is still at the
+// checkpoint the caller read.
 func TestRequestJobCancelIsIdempotent(t *testing.T) {
 	t.Parallel()
 	db := open(t)
@@ -225,8 +226,11 @@ func TestRequestJobCancelIsIdempotent(t *testing.T) {
 	}
 
 	now := time.Now()
-	if err := db.RequestJobCancel(t.Context(), j.ID, now); err != nil {
-		t.Fatal(err)
+	if ok, err := db.RequestJobCancel(t.Context(), j.ID, "past", now); err != nil || ok {
+		t.Fatalf("cancel at another checkpoint = %t, %v, want false", ok, err)
+	}
+	if ok, err := db.RequestJobCancel(t.Context(), j.ID, "", now); err != nil || !ok {
+		t.Fatalf("cancel = %t, %v, want true", ok, err)
 	}
 	got, err := db.JobByID(t.Context(), j.ID)
 	if err != nil {
@@ -238,8 +242,8 @@ func TestRequestJobCancelIsIdempotent(t *testing.T) {
 	first := *got.CancelRequestedAt
 
 	// A second request must not move the timestamp.
-	if err := db.RequestJobCancel(t.Context(), j.ID, now.Add(time.Hour)); err != nil {
-		t.Fatal(err)
+	if ok, err := db.RequestJobCancel(t.Context(), j.ID, "", now.Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("second cancel = %t, %v, want true", ok, err)
 	}
 	got, err = db.JobByID(t.Context(), j.ID)
 	if err != nil {
