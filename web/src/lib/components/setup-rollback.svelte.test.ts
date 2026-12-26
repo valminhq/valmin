@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within, fireEvent } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import type {
@@ -73,7 +73,10 @@ function preview(over: Partial<SetupPreview> = {}): SetupPreview {
 			instance: launch({ server_name: 'Old name' }),
 			mods: [mod('1.0.0')],
 			configs: [file('dir/a.yaml', 'then'), file('old.json', 'o')],
-			world_backups: [world('bk-new', { mods_match: false }), world('bk-saved', { linked: true })]
+			world_backups: [
+				world('bk-new', { mods_match: false, consistent: false }),
+				world('bk-saved', { linked: true })
+			]
 		},
 		...over
 	};
@@ -111,6 +114,15 @@ const row = (name: string) => screen.getByRole('group', { name });
 const tick = (name: string) => screen.queryByRole<HTMLInputElement>('checkbox', { name });
 const start = () => screen.queryByRole<HTMLButtonElement>('button', { name: 'Roll back' });
 const lastQuery = () => Object.fromEntries(daemon.requests('GET', previews).at(-1)!.query);
+
+const menu = () => screen.getByTestId<HTMLSelectElement>('rollback-worlds');
+
+/** Picks a world backup, and waits until its meaning is known. */
+async function pick(backup: string) {
+	await fireEvent.change(menu(), { target: { value: backup } });
+	await flush();
+	await flush();
+}
 
 /** Ticks or unticks a part, and waits until its meaning is known. */
 async function toggle(name: string) {
@@ -286,6 +298,19 @@ describe('the rows of a rollback', () => {
 		);
 	});
 
+	it('leaves settings alone that are the same as now', async () => {
+		const { setup } = preview();
+		answers(() => preview({ setup: { ...setup, instance: launch() } }));
+		await open();
+		expect(tick('Settings')).toBeNull();
+		expect(text(row('Settings'))).toContain('Same as now');
+		expect((await rollBack()).body).toEqual({ mods_only: true });
+		cleanup();
+		await open();
+		for (const part of ['Mods', 'Configs']) await toggle(part);
+		expect(screen.getByTestId('rollback-blocked').textContent).toContain('Tick at least one part');
+	});
+
 	it('asks for at least one part', async () => {
 		await open();
 		for (const part of ['Mods', 'Configs', 'Settings']) await toggle(part);
@@ -300,15 +325,14 @@ describe('the world of a rollback', () => {
 		await open();
 		await toggle('World');
 		expect(lastQuery()).toEqual({ world_backup_id: 'bk-saved' });
-		const list = screen.getByTestId('rollback-worlds');
-		expect(within(list).getAllByRole('radio')).toHaveLength(1);
-		expect(text(list)).toMatch(/Play after .* is lost\. The current world is backed up first\./);
-
-		await click(within(list).getByRole('button', { name: 'Choose another backup' }));
-		const [other] = within(list).getAllByRole('radio');
+		expect(menu().value).toBe('bk-saved');
+		expect(text(screen.getByTestId('rollback-world-loss'))).toMatch(
+			/^Saved with this version\. Play after .* is lost\. The current world is backed up first\.\s*$/
+		);
 		expect(screen.queryByTestId('rollback-world-mods-warning')).toBeNull();
-		await click(other);
+		await pick('bk-new');
 		expect(screen.getByTestId('rollback-world-mods-warning')).toBeTruthy();
+		expect(text(screen.getByTestId('rollback-world-loss'))).toContain('may not restore');
 		await flush();
 		await flush();
 		const { body, asked, lines } = await rollBack();
@@ -325,13 +349,13 @@ describe('the world of a rollback', () => {
 		await toggle('World');
 		expect(start()?.disabled).toBe(true);
 		expect(screen.getByTestId('rollback-blocked').textContent).toBe('Choose a world backup.');
-		const list = screen.getByTestId('rollback-worlds');
-		const radios = () => within(list).getAllByRole<HTMLInputElement>('radio');
-		expect(radios().map((radio) => radio.disabled)).toEqual([false, true, false, false, false]);
-		expect(text(list)).toContain('Game 1.0.32 cannot read this world.');
-		await click(within(list).getByRole('button', { name: 'Show 2 more' }));
-		expect(radios()).toHaveLength(7);
-		await click(radios()[6]);
+		const offered = [...menu().options].slice(1);
+		expect(offered, 'all of them are in the one menu').toHaveLength(7);
+		expect(offered.filter((option) => option.disabled).map((option) => option.value)).toEqual([
+			'bk-1'
+		]);
+		expect(offered.at(-1)?.textContent).toContain('Game 1.0.32 cannot read it');
+		await pick('bk-6');
 		await vi.waitFor(() => expect(start()?.disabled).toBe(false));
 	});
 
@@ -339,7 +363,7 @@ describe('the world of a rollback', () => {
 		await open({ opensWith: { worldBackupId: 'bk-new' } });
 		expect(lastQuery()).toEqual({ world_backup_id: 'bk-new' });
 		expect(tick('World')?.checked).toBe(true);
-		expect(screen.getByRole<HTMLInputElement>('radio').checked).toBe(true);
+		expect(menu().value).toBe('bk-new');
 	});
 
 	it('keeps the world when the backup it opens with is gone', async () => {
@@ -600,6 +624,49 @@ describe('running a rollback', () => {
 		await vi.waitFor(() => expect(text(row('Game'))).toContain('Same as now'));
 		expect(setup.game_build_id).toBe('100');
 		expect([tick('Mods')?.checked, tick('Configs')?.checked]).toEqual([true, true]);
+	});
+
+	it('has something ticked after a rollback of the settings alone', async () => {
+		const { setup } = preview();
+		await open();
+		for (const part of ['Mods', 'Configs']) await toggle(part);
+		answers(() => preview({ setup: { ...setup, instance: launch() } }));
+		await rollBack();
+		await screen.findByRole('progressbar');
+		const done = { kind: 'setup_rollback', status: 'succeeded' } as const;
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job(done)));
+		socket.push({ type: 'job', id: 'job-1', ...done, progress: 100, message: '' });
+		await vi.waitFor(() => expect(tick('Settings')).toBeNull());
+		expect([tick('Mods')?.checked, tick('Configs')?.checked]).toEqual([true, true]);
+	});
+
+	it.each(['Settings', 'Game'])('leaves %s alone ticked after it failed', async (part) => {
+		await open();
+		for (const other of ['Mods', 'Configs', 'Settings']) if (other !== part) await toggle(other);
+		if (part === 'Game') await toggle('Game');
+		await rollBack();
+		await screen.findByRole('progressbar');
+		const failed = { kind: 'setup_rollback', status: 'failed' } as const;
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job(failed)));
+		socket.push({ type: 'job', id: 'job-1', ...failed, progress: 50, message: '' });
+		await vi.waitFor(() => expect(start()?.disabled).toBe(false));
+		const ticked = ['Mods', 'Configs', 'Settings', 'Game'].filter((name) => tick(name)?.checked);
+		expect(ticked).toEqual([part]);
+	});
+
+	it('is not held up by saved settings that it does not send', async () => {
+		const { setup } = preview();
+		const notices = [{ part: 'settings', level: 'block', text: 'Cannot be read.' }] as const;
+		answers((q) => {
+			const asked = !q.has('mods_only');
+			return preview({
+				setup: { ...setup, instance: launch() },
+				ready: !asked,
+				notices: asked ? [...notices] : []
+			});
+		});
+		await open();
+		await vi.waitFor(() => expect(start()?.disabled).toBe(false));
 	});
 
 	it('says that the server stays stopped to someone who may not start it', async () => {

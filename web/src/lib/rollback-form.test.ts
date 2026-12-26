@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RollbackChoice, SetupMod, SetupPreview } from '#lib/api/setups.js';
+import type { LinkedWorldBackup, RollbackChoice, SetupMod, SetupPreview } from '#lib/api/setups.js';
 import { launch, savedSetup } from '#lib/testing/daemon.js';
 import {
 	changesNothing,
@@ -12,7 +12,9 @@ import {
 	rollbackQuery,
 	savedWorld,
 	settingsSummary,
-	undoChoice
+	undoChoice,
+	worldGroupLabels,
+	worldGroups
 } from './rollback-form.js';
 
 const mod = (version = '1.0.0', over: Partial<SetupMod> = {}): SetupMod => ({
@@ -230,5 +232,39 @@ describe('the address of a rollback', () => {
 			settings: false,
 			game: true
 		});
+	});
+});
+
+describe('worldGroups', () => {
+	const backup = (id: string, over: Partial<LinkedWorldBackup> = {}): LinkedWorldBackup => ({
+		id,
+		world_name: 'World',
+		created_at: '2026-12-21T10:00:00Z',
+		consistent: true,
+		...over
+	});
+
+	it('lists the backups that suit the version best first, and those it cannot restore last', () => {
+		const groups = worldGroups([
+			backup('gone', { linked: true, available: false }),
+			backup('unread', { mods_match: true, fits_game: false }),
+			backup('unknown'),
+			backup('other', { mods_match: false }),
+			backup('new', { mods_match: true }),
+			backup('old', { mods_match: true, fits_game: true }),
+			backup('saved', { linked: true, mods_match: true })
+		]);
+		expect(groups.map((group) => [group.label, group.backups.map((b) => b.id)])).toEqual([
+			[worldGroupLabels.linked, ['saved']],
+			[worldGroupLabels.same, ['new', 'old']],
+			[worldGroupLabels.other, ['other']],
+			[worldGroupLabels.unknown, ['unknown']],
+			[worldGroupLabels.none, ['gone', 'unread']]
+		]);
+	});
+
+	it('leaves out headings without a backup', () => {
+		expect(worldGroups([])).toEqual([]);
+		expect(worldGroups([backup('a')])).toHaveLength(1);
 	});
 });

@@ -105,10 +105,7 @@ function mockPreview() {
 async function expectRollbackWithWorld(archiveId: string) {
 	const panel = await screen.findByTestId('restore-with-mods');
 	await within(panel).findByTestId('rollback-preview');
-	const chosen = within(panel)
-		.getAllByRole<HTMLInputElement>('radio')
-		.find((radio) => radio.checked);
-	expect(chosen?.value).toBe(archiveId);
+	expect(within(panel).getByTestId<HTMLSelectElement>('rollback-worlds').value).toBe(archiveId);
 	return panel;
 }
 

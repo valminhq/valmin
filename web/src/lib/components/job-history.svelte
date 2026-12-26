@@ -55,7 +55,8 @@
 	</Card.Header>
 	<Card.Content class="grid gap-3">
 		{#if offered}
-			<div class="grid gap-4 border-b pb-4 empty:hidden">{@render offered()}</div>
+			<!-- What is offered may turn out to be nothing, or a row without anything in it. -->
+			<div class="hidden gap-4 border-b pb-4 has-[>*>*,>a]:grid">{@render offered()}</div>
 		{/if}
 		{#if jobs.length}
 			<ul class="divide-y rounded-md border">

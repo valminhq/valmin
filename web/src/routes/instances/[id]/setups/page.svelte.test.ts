@@ -203,6 +203,8 @@ describe('Saved setups', () => {
 		await open();
 		await fireEvent.click(screen.getAllByRole('button', { name: /^Roll back or compare: / })[0]);
 		await screen.findByTestId('rollback-preview');
+		expect(screen.queryByLabelText('Compare with')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Compare with another version' }));
 		await fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'setup-0' } });
 		await screen.findByRole('columnheader', { name: /^Older/ });
 		expect(screen.getByRole('columnheader', { name: 'This version' })).toBeTruthy();
@@ -623,7 +625,7 @@ describe('Saved setups', () => {
 		});
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: /Working before update/ }));
-		expect(screen.getByText(/Game 1\.0\.21 stays too, about 2 GB\./)).toBeTruthy();
+		expect(screen.getByText(/it stays with game 1\.0\.21, about 2 GB, until/)).toBeTruthy();
 		expect(screen.queryByText('Kept')).toBeNull();
 		const remove = () =>
 			screen.getByRole<HTMLButtonElement>('button', { name: 'Delete this version' });

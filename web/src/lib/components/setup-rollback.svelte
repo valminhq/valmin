@@ -6,7 +6,7 @@
 	import { setups, type RollbackChoice, type SetupPreview } from '#lib/api/setups.js';
 	import type { Job } from '#lib/api/types.js';
 	import { compareMods } from '#lib/compare.js';
-	import { plural, upperFirst } from '#lib/format.js';
+	import { formatInstant, plural, upperFirst } from '#lib/format.js';
 	import { latestCall } from '#lib/latest.js';
 	import { leftVersionsText } from '#lib/mod-catalogue.js';
 	import {
@@ -90,7 +90,8 @@
 
 	const replacesWorld = $derived(restoresWorld && may.world);
 	const startAfter = $derived(startWish ?? running);
-	const choice = $derived<RollbackChoice>({
+	/** What is chosen, as the preview is asked for it. */
+	const asks = $derived<RollbackChoice>({
 		mods,
 		configs,
 		settings: settings && may.settings,
@@ -98,7 +99,7 @@
 		worldBackupId: replacesWorld ? worldId : '',
 		start: startAfter && may.start
 	});
-	const choiceKey = $derived(JSON.stringify(choice));
+	const choiceKey = $derived(JSON.stringify(asks));
 
 	let failure = $state<unknown>(null);
 	let actionFailure = $state<unknown>(null);
@@ -112,6 +113,11 @@
 	const latest = latestCall();
 
 	const found = $derived(preview && differences(preview));
+	/** What a rollback brings back: what is chosen, without settings that are the same as now. */
+	const choice = $derived<RollbackChoice>({
+		...asks,
+		settings: asks.settings && found?.settings.length !== 0
+	});
 	const notices = $derived(preview?.notices ?? []);
 	const backups = $derived(preview?.setup.world_backups ?? []);
 	const chosenWorld = $derived(
@@ -162,9 +168,22 @@
 		return { locked: false, summary: game ? `${now} → ${saved}` : stays };
 	});
 
+	const settingsRow = $derived.by(() => {
+		if (!found || found.settings.length === 0) return { locked: true, summary: 'Same as now' };
+		if (!may.settings)
+			return {
+				locked: true,
+				summary: 'Stay as they are. Only an administrator can change them'
+			};
+		return {
+			locked: false,
+			summary: settings ? settingsSummary(found.settings) : 'Stay as they are'
+		};
+	});
+
 	const worldRow = $derived.by(() => {
 		if (question.text) return { locked: true, summary: 'Choose what happens to it' };
-		if (replacesWorld) return { locked: false, summary: 'Replaced by a backup' };
+		if (replacesWorld) return { locked: false, summary: 'Replaced by' };
 		if (backups.length === 0)
 			return { locked: true, summary: 'Stays as it is. This server has no world backup' };
 		const count = plural(backups.length, 'backup');
@@ -182,7 +201,7 @@
 			previewOf = '';
 			return;
 		}
-		void load(instanceId, setupId, choice, choiceKey);
+		void load(instanceId, setupId, asks, choiceKey);
 	});
 	// A reply that lands after this closes must not reach the parent's bound preview.
 	$effect(() => () => void latest());
@@ -202,6 +221,12 @@
 			previewOf = key;
 			askAboutWorld(result, wanted);
 			if (gameRow.locked) game = false;
+			// Settings that are the same are not sent, so what is wrong with them must not hold up the rest.
+			if (
+				settingsRow.locked &&
+				noticesFor(result.notices, 'settings').some((n) => n.level === 'block')
+			)
+				settings = false;
 		} catch (err) {
 			if (!current()) return;
 			// Without a preview there is no row to untick a world backup that is gone, so the world stays instead.
@@ -271,13 +296,14 @@
 
 	function finished(job: Job) {
 		rolling = false;
-		// A cancelled rollback changed nothing, so the choices stand.
-		if (job.status !== 'cancelled') {
+		// The choices stand after one that was cancelled or failed, so that trying again does not bring back more.
+		if (job.status === 'succeeded') {
 			keepWorld();
 			game = false;
 			agreed = false;
-			// With nothing ticked there would be no answer about the server as it is now.
-			if (isEmpty(choice)) mods = configs = true;
+			// With nothing left to bring back there would be no answer about the server as it is now. The settings are
+			// not, since they are now the same.
+			if (!mods && !configs) mods = configs = true;
 		}
 		onfinish?.(job);
 	}
@@ -335,7 +361,7 @@
 			<Button
 				variant="outline"
 				size="sm"
-				onclick={() => void load(instanceId, setupId, choice, choiceKey)}>Check again</Button
+				onclick={() => void load(instanceId, setupId, asks, choiceKey)}>Check again</Button
 			>
 		</div>
 	{/if}
@@ -385,19 +411,14 @@
 				locked={worldRow.locked}
 				summary={worldRow.summary}
 				notices={noticesFor(notices, 'world').filter((notice) => notice.level !== 'confirm')}
-				children={question.text || replacesWorld ? worldChoice : undefined}
+				choice={replacesWorld && !question.text ? worldBackup : undefined}
+				children={question.text || chosenWorld ? worldDetails : undefined}
 			/>
 			<RollbackRow
 				label="Settings"
-				bind:checked={settings}
-				locked={!may.settings}
-				summary={!may.settings
-					? 'Stay as they are. Only an administrator can change them'
-					: found.settings.length === 0
-						? 'Same as now'
-						: settings
-							? settingsSummary(found.settings)
-							: 'Stay as they are'}
+				bind:checked={() => choice.settings, (on) => (settings = on)}
+				locked={settingsRow.locked}
+				summary={settingsRow.summary}
 				notices={noticesFor(notices, 'settings')}
 				details={found.settings.length > 0 ? settingDetails : undefined}
 			/>
@@ -485,7 +506,11 @@
 	<ComparisonSettings rows={found?.settings ?? []} {...heads} />
 {/snippet}
 
-{#snippet worldChoice()}
+{#snippet worldBackup()}
+	<RollbackWorlds {backups} game={gameAfter} bind:value={worldId} />
+{/snippet}
+
+{#snippet worldDetails()}
 	<div class="grid gap-2">
 		{#if question.text}
 			<div class="grid gap-2" role="radiogroup" aria-label="What happens to the world">
@@ -529,9 +554,25 @@
 				</label>
 			</div>
 		{/if}
-		{#if replacesWorld}
-			<div class={question.text ? 'pl-6' : ''}>
-				<RollbackWorlds {backups} game={gameAfter} bind:value={worldId} />
+		{#if replacesWorld && question.text}
+			<div class="pl-6">{@render worldBackup()}</div>
+		{/if}
+		{#if chosenWorld}
+			<div class={['text-sm', question.text && 'pl-6']} data-testid="rollback-world-loss">
+				<p>
+					{chosenWorld.linked ? 'Saved with this version. ' : ''}Play after
+					{formatInstant(chosenWorld.created_at)} is lost. The current world is backed up first.
+				</p>
+				{#if !chosenWorld.consistent}
+					<p class={warningText}>
+						This backup was copied while the server ran (best-effort) and may not restore.
+					</p>
+				{/if}
+				{#if chosenWorld.mods_match === false}
+					<p class={warningText} data-testid="rollback-world-mods-warning">
+						This world was played with other mods than this version holds.
+					</p>
+				{/if}
 			</div>
 		{/if}
 	</div>

@@ -50,8 +50,10 @@
 	import SetupComparison, { type ComparisonSide } from '#lib/components/setup-comparison.svelte';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import GitCompareArrows from '@lucide/svelte/icons/git-compare-arrows';
 	import Pin from '@lucide/svelte/icons/pin';
 	import PinOff from '@lucide/svelte/icons/pin-off';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 
 	const id = $derived(page.params.id ?? '');
 	/** May save and delete versions, choose what mod changes save, and roll back settings too. */
@@ -111,6 +113,8 @@
 	let foundRunning = $state(false);
 	/** The selected version's preview, as its rollback read it. */
 	let preview = $state<SetupPreview | null>(null);
+	/** Whether the open version is compared with another one. */
+	let comparing = $state(false);
 	/** The version the open one is compared with, '' for none. */
 	let compareWith = $state('');
 	let other = $state<SetupDetail | null>(null);
@@ -229,6 +233,7 @@
 	function show(setupId: string) {
 		asked = null;
 		preview = null;
+		comparing = false;
 		compareWith = '';
 		other = null;
 		otherFailure = null;
@@ -431,52 +436,55 @@
 									class={['grid scroll-mt-4 gap-4 py-3', isOpen && '-mx-3 bg-muted/40 px-3']}
 								>
 									<!-- The row opens on a click to what it saved, its worlds, and the rollback. -->
-									<button
-										type="button"
-										class="-mx-1 flex w-full cursor-pointer items-start gap-2 rounded-md px-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed"
-										aria-expanded={isOpen}
-										disabled={rolling}
-										onclick={() => open(setup)}
-									>
-										<ChevronRight
-											class={[
-												'mt-1 size-4 shrink-0 text-muted-foreground transition-transform',
-												isOpen && 'rotate-90'
-											]}
-											aria-hidden="true"
-										/>
-										<span class="grid min-w-0 gap-1">
-											<strong class={isOpen ? 'break-words' : 'truncate'} title={setup.name}
-												><span class="sr-only">Roll back or compare:</span> {setup.name}</strong
-											>
-											<span
-												class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
-											>
-												<span
-													>{when(setup.created_at)}{setup.created_by
-														? ` · by ${setup.created_by}`
-														: ''}</span
+									<div class="flex items-start gap-2">
+										<button
+											type="button"
+											class="-mx-1 flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md px-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed"
+											aria-expanded={isOpen}
+											disabled={rolling}
+											onclick={() => open(setup)}
+										>
+											<ChevronRight
+												class={[
+													'mt-1 size-4 shrink-0 text-muted-foreground transition-transform',
+													isOpen && 'rotate-90'
+												]}
+												aria-hidden="true"
+											/>
+											<span class="grid min-w-0 gap-1">
+												<strong class={isOpen ? 'break-words' : 'truncate'} title={setup.name}
+													><span class="sr-only">Roll back or compare:</span> {setup.name}</strong
 												>
-												{#if setup.automatic && !allAutomatic}<Badge variant="outline"
-														>Automatic</Badge
-													>{/if}
-												{#if setup.kept}<Badge variant="outline">Kept</Badge>{/if}
-												{#if hasGameCopy(setup) && gamesApart(gameOf(setup), running)}
-													<Badge variant="outline"
-														>{upperFirst(gameNameBeside(gameOf(setup), running))}</Badge
+												<span
+													class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+												>
+													<span
+														>{when(setup.created_at)}{setup.created_by
+															? ` · by ${setup.created_by}`
+															: ''}</span
 													>
-												{/if}
-												{#if holdsWorld(setup)}<Badge variant="outline">World</Badge>{/if}
-												{#if setup.light}<Badge variant="outline">Light</Badge>{/if}
-												{#if !setup.config_tree}
-													<Badge variant="outline">Top-level .cfg only</Badge>
-												{/if}
-												{#if setup.configs_truncated && !allTruncated}
-													<Badge variant="outline">Some configs left out</Badge>
-												{/if}
+													{#if setup.automatic && !allAutomatic}<Badge variant="outline"
+															>Automatic</Badge
+														>{/if}
+													{#if setup.kept}<Badge variant="outline">Kept</Badge>{/if}
+													{#if hasGameCopy(setup) && gamesApart(gameOf(setup), running)}
+														<Badge variant="outline"
+															>{upperFirst(gameNameBeside(gameOf(setup), running))}</Badge
+														>
+													{/if}
+													{#if holdsWorld(setup)}<Badge variant="outline">World</Badge>{/if}
+													{#if setup.light}<Badge variant="outline">Light</Badge>{/if}
+													{#if !setup.config_tree}
+														<Badge variant="outline">Top-level .cfg only</Badge>
+													{/if}
+													{#if setup.configs_truncated && !allTruncated}
+														<Badge variant="outline">Some configs left out</Badge>
+													{/if}
+												</span>
 											</span>
-										</span>
-									</button>
+										</button>
+										{#if isOpen}{@render versionActions(setup)}{/if}
+									</div>
 
 									{#if isOpen}
 										{@const kept = versionKeeps(setup, {
@@ -484,18 +492,50 @@
 											canKeep: canManage
 										})}
 										<section class="grid gap-4 border-t pt-4" aria-label="Roll back or compare">
-											<div class="grid gap-1">
-												<span class="text-sm" data-testid="setup-keeps">{kept.keeps}</span>
-												{#each kept.notes as note (note)}
-													<span class="text-sm text-muted-foreground">{note}</span>
-												{/each}
+											<div class="grid gap-1 text-sm">
+												<p class="flex flex-wrap gap-x-4 gap-y-1">
+													<span data-testid="setup-keeps">{kept.keeps}</span>
+													{#each [...kept.notes, ...(canManage ? [keepNote(setup)] : [])] as note (note)}
+														<span class="text-muted-foreground">{note}</span>
+													{/each}
+												</p>
 												{#if summaries[setup.id] && setup !== list[0]}
 													<span class="text-sm break-words" data-testid="setup-then"
 														>Then: {summaries[setup.id]}</span
 													>
 												{/if}
 											</div>
-											<h3 class="text-base font-semibold">Roll back</h3>
+											{#if comparing}
+												<div
+													class="grid gap-3 rounded-lg border bg-card p-3"
+													data-testid="setup-compare"
+												>
+													<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+														<Label for="setup-compare-with">Compare with</Label>
+														<NativeSelect
+															id="setup-compare-with"
+															class="max-w-lg min-w-48 flex-1"
+															bind:value={compareWith}
+															onchange={() => loadOther(compareWith)}
+														>
+															<option value="">Choose a version</option>
+															{#each list.filter((s) => s.id !== setup.id) as s (s.id)}
+																<option value={s.id}>{s.name} · {when(s.created_at)}</option>
+															{/each}
+														</NativeSelect>
+													</div>
+													<Problem error={otherFailure} />
+													{#if other && preview}
+														<SetupComparison
+															a={setupSide(other, `${other.name} (${when(other.created_at)})`)}
+															b={setupSide(preview.setup, 'This version')}
+															configTree={preview.setup.config_tree && other.config_tree}
+															readable={canReadConfigs}
+														/>
+													{/if}
+												</div>
+											{/if}
+											<h3 class="sr-only">Roll back</h3>
 											{#key asked}
 												<SetupRollback
 													{instance}
@@ -510,80 +550,6 @@
 													}}
 												/>
 											{/key}
-
-											{#if list.length > 1}
-												<details class="group border-t pt-4">
-													<summary
-														class="flex cursor-pointer list-none items-center gap-1 text-sm font-medium [&::-webkit-details-marker]:hidden"
-													>
-														<ChevronRight
-															class="size-4 transition-transform group-open:rotate-90"
-															aria-hidden="true"
-														/>
-														Compare with another version
-													</summary>
-													<div class="mt-3 grid gap-3">
-														<div class="grid max-w-lg gap-2">
-															<Label for="setup-compare-with">Compare with</Label>
-															<NativeSelect
-																id="setup-compare-with"
-																bind:value={compareWith}
-																onchange={() => loadOther(compareWith)}
-															>
-																<option value="">Choose a version</option>
-																{#each list.filter((s) => s.id !== setup.id) as s (s.id)}
-																	<option value={s.id}>{s.name} · {when(s.created_at)}</option>
-																{/each}
-															</NativeSelect>
-															<Problem error={otherFailure} />
-														</div>
-														{#if other && preview}
-															<SetupComparison
-																a={setupSide(other, `${other.name} (${when(other.created_at)})`)}
-																b={setupSide(preview.setup, 'This version')}
-																configTree={preview.setup.config_tree && other.config_tree}
-																readable={canReadConfigs}
-															/>
-														{/if}
-													</div>
-												</details>
-											{/if}
-
-											{#if canManage}
-												<div class="grid gap-2 border-t pt-4">
-													<div class="flex flex-wrap items-center gap-2">
-														<Button
-															variant="outline"
-															size="sm"
-															disabled={keeping || jobRunning || sending || rolling || foundRunning}
-															aria-describedby="keep-note-{setup.id}"
-															onclick={() => keep(setup)}
-														>
-															{#if setup.kept}
-																<PinOff /> Stop keeping this version
-															{:else}
-																<Pin /> Keep this version
-															{/if}
-														</Button>
-														<Button
-															variant="ghost"
-															size="sm"
-															class="hover:text-destructive focus-visible:text-destructive"
-															disabled={setup.kept ||
-																keeping ||
-																jobRunning ||
-																sending ||
-																rolling ||
-																foundRunning}
-															aria-describedby={setup.kept ? `keep-note-${setup.id}` : undefined}
-															onclick={() => (deleteOpen = true)}>Delete this version</Button
-														>
-													</div>
-													<p id="keep-note-{setup.id}" class="text-sm text-muted-foreground">
-														{keepNote(setup)}
-													</p>
-												</div>
-											{/if}
 										</section>
 									{/if}
 								</li>
@@ -727,3 +693,46 @@
 	confirmLabel="Delete version"
 	onconfirm={remove}
 />
+
+<!-- What can be done with the open version besides rolling back to it. Narrow screens get the icons alone. -->
+{#snippet versionActions(setup: SavedSetup)}
+	{@const locked = keeping || jobRunning || sending || rolling || foundRunning}
+	<div class="flex shrink-0 gap-1" data-testid="version-actions">
+		{#if list.length > 1}
+			<Button
+				variant="ghost"
+				size="sm"
+				aria-label="Compare with another version"
+				title="Compare with another version"
+				aria-expanded={comparing}
+				onclick={() => (comparing = !comparing)}
+				><GitCompareArrows /><span class="hidden sm:inline">Compare</span></Button
+			>
+		{/if}
+		{#if canManage}
+			<Button
+				variant="ghost"
+				size="sm"
+				disabled={locked}
+				aria-label={setup.kept ? 'Stop keeping this version' : 'Keep this version'}
+				title={setup.kept
+					? 'Stop keeping this version'
+					: 'Keep this version until you stop keeping it or delete the server'}
+				onclick={() => keep(setup)}
+			>
+				{#if setup.kept}<PinOff />{:else}<Pin />{/if}
+				<span class="hidden sm:inline">{setup.kept ? 'Stop keeping' : 'Keep'}</span>
+			</Button>
+			<Button
+				variant="ghost"
+				size="sm"
+				class="hover:text-destructive focus-visible:text-destructive"
+				disabled={setup.kept || locked}
+				aria-label="Delete this version"
+				title={setup.kept ? 'Stop keeping this version to delete it' : 'Delete this version'}
+				onclick={() => (deleteOpen = true)}
+				><Trash2 /><span class="hidden sm:inline">Delete</span></Button
+			>
+		{/if}
+	</div>
+{/snippet}

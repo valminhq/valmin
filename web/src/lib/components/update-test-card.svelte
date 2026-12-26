@@ -40,6 +40,9 @@
 	let chosen = false;
 	let tryGame = $state(true);
 	let tryMods = $state(true);
+	/** Whether what a test tries can be chosen. */
+	let choosing = $state(false);
+	let starting = $state(false);
 	let confirmingApply = $state(false);
 	/** Whether applying replaces the only copy of the game the server runs, as far as that is known. */
 	let losesLastCopy = $state(false);
@@ -141,8 +144,14 @@
 		}
 	}
 
-	const startTest = () =>
-		run(() => instances.startUpdateTest(id, { game: testGame, mods: testMods }));
+	/** Starts a test of what is ticked. A refused one leaves the choices open, since the answer is about them. */
+	async function startTest() {
+		if (starting) return;
+		starting = true;
+		await run(() => instances.startUpdateTest(id, { game: testGame, mods: testMods }));
+		starting = false;
+		if (jobId !== null) choosing = false;
+	}
 	/** Opens the confirmation to apply, and looks up whether the old game would be lost. */
 	async function askToApply() {
 		confirmingApply = true;
@@ -173,8 +182,9 @@
 		}`;
 </script>
 
+<!-- It stands in the row of the update's own buttons, and takes a line of its own for anything more. -->
 {#if isCopy}
-	<Alert.Root>
+	<Alert.Root class="basis-full">
 		<FlaskConical />
 		<Alert.Title>This is a copy made to test an update</Alert.Title>
 		<Alert.Description>
@@ -184,8 +194,8 @@
 			>.
 		</Alert.Description>
 	</Alert.Root>
-{:else if canTest}
-	<section id="update-test" class="grid gap-3" aria-labelledby="update-test-heading">
+{:else if canTest && ((busy && jobId) || test)}
+	<section id="update-test" class="grid basis-full gap-3" aria-labelledby="update-test-heading">
 		<h3 id="update-test-heading" class="text-sm font-semibold">Test on a copy</h3>
 		{#if busy && jobId}
 			<div class="rounded-lg border p-4">
@@ -372,82 +382,97 @@
 					running.
 				</p>
 			{/if}
-		{:else if loaded}
-			<div class="grid gap-3 text-sm">
-				<p class="text-muted-foreground">
-					The copy gets the latest world{modded ? ' and mods' : ''}, runs beside {instance.name} on half
-					the CPU, unlisted, and stops itself after 10 minutes with nobody on it.
-				</p>
-				<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
-					<div class="flex items-start gap-2">
-						<input
-							id="try-game"
-							type="checkbox"
-							class="mt-0.5 size-4 accent-primary"
-							bind:checked={() => testGame, (on) => (tryGame = on)}
-							disabled={gameUnreadable || !gameOffered}
-							onchange={() => (chosen = true)}
-						/>
-						<Label for="try-game" class="grid gap-1 text-sm font-normal">
-							Install the new game build
-							{#if gameUnreadable}
-								<span class="text-xs text-muted-foreground">
-									It cannot read this server's world.
-								</span>
-							{:else if status?.update_skipped}
-								<span class="text-xs text-muted-foreground">This server skips it.</span>
-							{:else if !gameOffered}
-								<span class="text-xs text-muted-foreground">
-									This server already has the newest {status?.branch ?? ''} build.
-								</span>
-							{/if}
-						</Label>
-					</div>
-					{#if modded}
-						<div class="flex items-start gap-2">
-							<input
-								id="try-mods"
-								type="checkbox"
-								class="mt-0.5 size-4 accent-primary"
-								bind:checked={tryMods}
-							/>
-							<Label for="try-mods" class="text-sm font-normal"
-								>Install the pending mod updates</Label
-							>
-						</div>
-					{/if}
-				</div>
-				<div>
-					<Button size="sm" variant="outline" disabled={!testGame && !testMods} onclick={startTest}>
-						Test on a copy
-					</Button>
-				</div>
-			</div>
 		{/if}
-
 		<Problem error={failure} />
 	</section>
-
-	{#if test}
-		<DestructiveConfirm
-			bind:open={confirmingApply}
-			name={instance.name}
-			title="Apply the update to {instance.name}?"
-			{description}
-			confirmLabel="Apply"
-			onconfirm={apply}
+{:else if canTest && loaded}
+	<Button
+		size="sm"
+		variant="outline"
+		aria-expanded={choosing}
+		aria-controls={choosing ? 'update-test' : undefined}
+		onclick={() => (choosing = !choosing)}
+	>
+		<FlaskConical /> Test on a copy
+	</Button>
+	{#if choosing}
+		<div
+			id="update-test"
+			role="group"
+			aria-label="Test on a copy"
+			class="grid basis-full gap-3 rounded-lg border p-3 text-sm"
 		>
-			{#if losesLastCopy}
-				<LastCopyWarning />
-			{/if}
-		</DestructiveConfirm>
-		<DestructiveConfirm
-			bind:open={confirmingDiscard}
-			name={test.copy_name}
-			title="Discard {test.copy_name}?"
-			description="The copy is deleted with its world and backups. {instance.name} is not touched."
-			confirmLabel="Discard"
-			onconfirm={discard}
-		/>
+			<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+				<div class="flex items-start gap-2">
+					<input
+						id="try-game"
+						type="checkbox"
+						class="mt-0.5 size-4 accent-primary"
+						bind:checked={() => testGame, (on) => (tryGame = on)}
+						disabled={gameUnreadable || !gameOffered}
+						onchange={() => (chosen = true)}
+					/>
+					<Label for="try-game" class="grid gap-1 text-sm font-normal">
+						New game build
+						{#if gameUnreadable}
+							<span class="text-xs text-muted-foreground">
+								It cannot read this server's world.
+							</span>
+						{:else if status?.update_skipped}
+							<span class="text-xs text-muted-foreground">This server skips it.</span>
+						{:else if !gameOffered}
+							<span class="text-xs text-muted-foreground">
+								This server already has the newest {status?.branch ?? ''} build.
+							</span>
+						{/if}
+					</Label>
+				</div>
+				{#if modded}
+					<div class="flex items-start gap-2">
+						<input
+							id="try-mods"
+							type="checkbox"
+							class="mt-0.5 size-4 accent-primary"
+							bind:checked={tryMods}
+						/>
+						<Label for="try-mods" class="text-sm font-normal">Pending mod updates</Label>
+					</div>
+				{/if}
+				<Button
+					size="sm"
+					aria-disabled={starting}
+					disabled={!testGame && !testMods}
+					onclick={startTest}>Start the test</Button
+				>
+			</div>
+			<p class="text-muted-foreground">
+				The copy runs beside {instance.name} on half the CPU, unlisted, and stops after 10 minutes with
+				nobody on it.
+			</p>
+		</div>
 	{/if}
+	{#if failure}<div class="basis-full"><Problem error={failure} /></div>{/if}
+{/if}
+
+{#if canTest && !isCopy && test}
+	<DestructiveConfirm
+		bind:open={confirmingApply}
+		name={instance.name}
+		title="Apply the update to {instance.name}?"
+		{description}
+		confirmLabel="Apply"
+		onconfirm={apply}
+	>
+		{#if losesLastCopy}
+			<LastCopyWarning />
+		{/if}
+	</DestructiveConfirm>
+	<DestructiveConfirm
+		bind:open={confirmingDiscard}
+		name={test.copy_name}
+		title="Discard {test.copy_name}?"
+		description="The copy is deleted with its world and backups. {instance.name} is not touched."
+		confirmLabel="Discard"
+		onconfirm={discard}
+	/>
 {/if}

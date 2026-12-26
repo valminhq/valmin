@@ -736,8 +736,8 @@ past that build.
 **Test on a copy** in the **Operations** card, under the game build, shows what an update
 would do before anything on the server changes. On a server without mods only the new game
 build can be tried. It needs permission to clone, update and manage
-mods, which administrators have. Choose whether to try the new game build, the pending mod
-updates, or both, and choose **Test on a copy**. A game build that cannot read the server's world
+mods, which administrators have. Choose **Test on a copy**, tick the new game build, the pending mod
+updates, or both, and choose **Start the test**. A game build that cannot read the server's world
 cannot be chosen, nor can one the server [skips](#skip-a-game-version). When the chosen parts have nothing to try,
 the test is refused instead of copying the server for nothing.
 
@@ -1618,17 +1618,19 @@ meet, or what is in the way. The arrow opens the details. For **Configs** these 
 are removed, added and changed, and a changed file opens to a line-by-line comparison. If only a
 mod update broke something, leave **Game** and **World** as they are and try that first.
 
-When nothing you ticked differs from the server, a line above the button says so. Rolling back then
-writes the same files again, which brings back mod files that are missing or damaged.
+**Game** and **Settings** have no tick box while they are the same as now. **Mods** and **Configs** always have one:
+rolling them back writes the same files again, which brings back files that are missing or damaged. When nothing
+you ticked differs from the server, a line above the button says so.
 
 - **Game** needs the right to update the game, and a copy of that build on the host. Its row
   names the files you added that are removed, the Steam branch the server then follows, and where
   players get that game. Files under `BepInEx`, those of a mod loader and `.cfg` files in the server's
   folder are kept.
-- **World**: ticking it picks the backup saved with the version. **Choose another backup** lists the
-  others, newest first, each with its date, age, reason and size. **Best-effort** marks one copied
-  while the server ran, and **Played with other mods** one whose mods differ from the version's. A backup that the
-  game cannot read cannot be chosen. Everything played since the chosen backup is lost.
+- **World**: ticking it picks the backup saved with the version. The menu beside it holds all others, grouped by
+  how well they suit the version: played with the same mods, with other mods, or with mods that are not known. Each
+  has its date, age, reason and size, and says **best-effort** when it was copied while the server ran. Backups
+  that are gone or that the game cannot read are listed last and cannot be chosen. Everything played since the
+  chosen backup is lost.
 - **When the game cannot read the world**, or Valmin does not know whether it can, you have to
   choose: **Keep it**, and the game may start a new, empty world, or **Restore a backup** that
   fits. Your world is backed up first, and that backup is kept. Only someone who may update the
@@ -1666,28 +1668,28 @@ the right to stop it, starting it the right to start it, and restoring the world
 `backups.restore`. Without `config.raw` the details name the changed config files but do
 not show their text.
 
-**Compare with another version** shows what two saved versions differ in.
+**Compare**, beside the name of an opened version, shows what it and another saved version differ in.
 
 A setup marked **Top-level .cfg only** was saved before setups held every config file, and
 restoring it changes only the `.cfg` files directly in `BepInEx/config`.
 
-Restoring a world from **Backups** stays available on its own. **Delete this version**, at the
-end of an opened version, releases its package references and its link to the backup. More detail is in
+Restoring a world from **Backups** stays available on its own. **Delete**, beside the
+name of an opened version, releases its package references and its link to the backup. More detail is in
 [recover a saved setup](operations.md#recover-a-saved-setup).
 
 ### Keep a version
 
-Choose **Keep this version** at the end of an opened version to hold on to it. A kept version is
+Choose **Keep** beside the name of an opened version to hold on to it. A kept version is
 marked **Kept**: the counts for automatic setups neither count nor remove it, and it keeps its
 world backup. **Prune cache** also leaves the downloaded copy of the game version it was saved
 on alone, about 2 GB for each game version no server needs otherwise. That copy has to be on the
 host: a game version already pruned does not come back, and Valmin has no copy of the game an
-adopted server came with. The line under the button names the game only when there is a copy.
+adopted server came with. The version names the game that stays with it only when there is a copy.
 
 An administrator can still delete that copy on the **Cache** page (see [Older game
 versions](operations.md#older-game-versions)); the version stays without its game.
 
-A kept version cannot be deleted; choose **Stop keeping this version** first. An automatic one
+A kept version cannot be deleted; choose **Stop keeping** first. An automatic one
 then counts again, and the next mod or game change can remove it. Deleting the server removes
 its kept versions too. Keeping needs the right to manage setups.
 

@@ -97,8 +97,5 @@ export function keepNote(setup: SavedSetup): string {
 			(setup.automatic ? ' Once you do, the next mod or game change can remove it.' : '')
 		);
 	}
-	return (
-		'A version you keep stays until you stop keeping it or delete the server.' +
-		(copy ? ` ${upperFirst(name)} stays too, about 2 GB.` : '')
-	);
+	return `If you keep this version, it stays${copy ? ` with ${name}, about 2 GB,` : ''} until you stop keeping it.`;
 }

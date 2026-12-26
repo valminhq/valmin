@@ -95,6 +95,34 @@ export const restorable = (backup: LinkedWorldBackup): boolean =>
 export const savedWorld = (backups: readonly LinkedWorldBackup[]): string =>
 	backups.find((backup) => backup.linked && restorable(backup))?.id ?? '';
 
+/** World backups a person picks from under one heading. */
+export interface WorldGroup {
+	label: string;
+	backups: LinkedWorldBackup[];
+}
+
+/** Groups the world backups by how well they suit a version, best first, and leaves out groups without any. */
+export function worldGroups(backups: readonly LinkedWorldBackup[]): WorldGroup[] {
+	const label = (backup: LinkedWorldBackup): string => {
+		if (!restorable(backup)) return worldGroupLabels.none;
+		if (backup.linked) return worldGroupLabels.linked;
+		if (backup.mods_match === undefined) return worldGroupLabels.unknown;
+		return backup.mods_match ? worldGroupLabels.same : worldGroupLabels.other;
+	};
+	return Object.values(worldGroupLabels)
+		.map((name) => ({ label: name, backups: backups.filter((backup) => label(backup) === name) }))
+		.filter((group) => group.backups.length > 0);
+}
+
+/** The headings of worldGroups, in the order they are listed. */
+export const worldGroupLabels = {
+	linked: 'Saved with this version',
+	same: 'Played with the same mods',
+	other: 'Played with other mods',
+	unknown: 'Mods not known',
+	none: 'Cannot be restored'
+} as const;
+
 /** What the world part still needs from a person, null for nothing. */
 export type WorldAnswer = 'backup' | 'question' | null;
 

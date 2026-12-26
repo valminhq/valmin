@@ -263,35 +263,27 @@
 				Branch {branch} has a different game build
 			{/if}
 		</h3>
-		<div class="grid gap-2 text-sm text-muted-foreground">
+		<p class="text-sm text-muted-foreground">
 			{#if available}
-				<p>
-					This server runs {installedLabel ?? 'an unknown build'}; the {branch} branch is on {headLabel}.
-				</p>
-				{#if !older}<PatchNotes />{/if}
+				This server runs {installedLabel ?? 'an unknown build'}; the {branch} branch is on {headLabel}.
 			{:else}
-				<p>
-					No update check has completed yet. Updating fetches the current build of the {branch}
-					branch directly.
-				</p>
+				No update check has completed yet. Updating fetches the current build of the {branch}
+				branch directly.
 			{/if}
 			{#if branch !== 'public'}
-				<p>Players need the same branch: in Steam, open Valheim's Properties, then Betas.</p>
+				Players need the same branch: in Steam, open Valheim's Properties, then Betas.
 			{/if}
 			{#if (older || maybeOlder) && !branchUnreadable && status?.world_fits_branch !== true}
-				<p>
-					An older build may not load a world a newer one saved, and may start a new, empty one. The
-					archive taken first restores it.
-				</p>
+				An older build may not load a world a newer one saved, and may start a new, empty one. The
+				archive taken first restores it.
 			{/if}
 			{#if instance.modded}
-				<p data-testid="modded-notice">
-					A new build can break a mod, and the panel cannot check which.{test
-						? ' Test it on a copy first.'
-						: ''}
-				</p>
+				<span data-testid="modded-notice"
+					>A new build can break a mod{test ? ', so test it on a copy first' : ''}.</span
+				>
 			{/if}
-		</div>
+		</p>
+		{#if available && !older}<PatchNotes />{/if}
 	</div>
 {:else if settled && skipped}
 	<div id="update" class="grid gap-3 text-sm" data-testid="skipped-build">
@@ -353,12 +345,11 @@
 	</div>
 {/if}
 
-{#key skipChanges}
-	{@render test?.()}
-{/key}
-
-{#if settled && newsworthy && canUpdate}
-	<div class="flex flex-wrap items-center gap-3">
+<div class="hidden flex-wrap items-center gap-3 has-[>*]:flex">
+	{#key skipChanges}
+		{@render test?.()}
+	{/key}
+	{#if settled && newsworthy && canUpdate}
 		<Button size="sm" disabled={blocked !== null} onclick={ask}>
 			{stopsFirst ? 'Stop and update' : 'Update the game'}
 		</Button>
@@ -380,8 +371,8 @@
 					? `Players are disconnected while the server stops. ${savedLine}.`
 					: `${savedLine}, and this server is left stopped afterwards.`)}
 		</span>
-	</div>
-{/if}
+	{/if}
+</div>
 
 <Problem error={failure} />
 

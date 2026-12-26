@@ -11,6 +11,7 @@
 		locked = false,
 		summary,
 		notices = [],
+		choice,
 		details,
 		children
 	}: {
@@ -23,6 +24,8 @@
 		/** What going back changes, or how the part stays. */
 		summary: string;
 		notices?: RollbackNotice[];
+		/** What there is to choose beside the summary, which then leads up to it. */
+		choice?: Snippet;
 		/** What the arrow opens. */
 		details?: Snippet;
 		/** What else there is to choose about the part. */
@@ -61,6 +64,7 @@
 			<span id="{id}-summary" class={['wrap-anywhere', !checked && 'text-muted-foreground']}
 				>{summary}</span
 			>
+			{#if choice}<div class="min-w-0 basis-full sm:-my-1.5 sm:flex-1">{@render choice()}</div>{/if}
 		</div>
 		{#if details}
 			<Button

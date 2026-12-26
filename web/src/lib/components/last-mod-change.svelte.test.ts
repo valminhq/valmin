@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SavedSetup } from '#lib/api/setups.js';
 import { actions } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, job, permissions, installedMod, savedSetup } from '#lib/testing/daemon.js';
+import {
+	launch,
+	instance,
+	job,
+	permissions,
+	installedMod,
+	savedSetup
+} from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { flush } from '#lib/testing/interact.js';
 import LastModChange from './last-mod-change.svelte';
@@ -42,8 +49,13 @@ function answerPreview() {
 			problems: [],
 			skips: [],
 			notices: [],
-			current: { build: '100', launch: {}, mods: [], configs: [] },
-			setup: { ...setup({}), instance: {}, configs: [], world_backups: [] }
+			current: { build: '100', launch: launch(), mods: [], configs: [] },
+			setup: {
+				...setup({}),
+				instance: launch({ server_name: 'Old name' }),
+				configs: [],
+				world_backups: []
+			}
 		})
 	);
 }

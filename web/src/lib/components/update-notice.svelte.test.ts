@@ -81,7 +81,7 @@ describe('the update notice', () => {
 		expect(mounts).toBe(1);
 		const slot = screen.getByTestId('copy-test');
 		expect(slot.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(text(screen.getByTestId('modded-notice'))).toContain('Test it on a copy first.');
+		expect(text(screen.getByTestId('modded-notice'))).toContain('so test it on a copy first.');
 	});
 
 	// An available update is a property of the server, stated beside it.
@@ -579,9 +579,7 @@ describe('the update notice', () => {
 		await open([actions.view, actions.gameUpdate], updateStatus(), instance({ modded: true }));
 
 		expect(await screen.findByTestId('modded-notice')).toBeTruthy();
-		expect(text(screen.getByTestId('modded-notice'))).toContain(
-			'A new build can break a mod, and the panel cannot check which.'
-		);
+		expect(text(screen.getByTestId('modded-notice'))).toContain('A new build can break a mod.');
 		await click(screen.getByRole('button', { name: 'Update the game' }));
 		const dialog = await screen.findByRole('dialog');
 		await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {

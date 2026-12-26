@@ -135,15 +135,15 @@ describe('keepNote', () => {
 	it.each<{ setup: Partial<SavedSetup>; want: string }>([
 		{
 			setup: {},
-			want: 'A version you keep stays until you stop keeping it or delete the server. Game 1.0.21 stays too, about 2 GB.'
+			want: 'If you keep this version, it stays with game 1.0.21, about 2 GB, until you stop keeping it.'
 		},
 		{
 			setup: { game_files: 'unheld' },
-			want: 'A version you keep stays until you stop keeping it or delete the server. Game 1.0.21 stays too, about 2 GB.'
+			want: 'If you keep this version, it stays with game 1.0.21, about 2 GB, until you stop keeping it.'
 		},
 		{
 			setup: { game_files: 'missing' },
-			want: 'A version you keep stays until you stop keeping it or delete the server.'
+			want: 'If you keep this version, it stays until you stop keeping it.'
 		},
 		{
 			setup: { kept: true },
