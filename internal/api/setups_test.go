@@ -659,15 +659,9 @@ func TestSetupRestoreRollsBackAfterFileWriteFailure(t *testing.T) {
 	}
 }
 
-// TestLegacySetupRestoreLeavesSubfolderConfigs asserts a setup saved before setups held the
-// whole config tree restores only its top-level .cfg files and leaves every other config file
-// as it is.
-func TestLegacySetupRestoreLeavesSubfolderConfigs(t *testing.T) {
-	t.Parallel()
-	rt, db, admin, _, dataDir := setupTestWorld(t)
-	writeServerFile(t, dataDir, "BepInEx/config/Mod.cfg", "saved config")
-	writeServerFile(t, dataDir, "BepInEx/config/EWD/a.yaml", "saved yaml")
-	saved := setupTestSave(t, rt, db, admin, "legacy")
+// makeSetupLegacy turns saved into a version from before setups held the whole config tree, with Mod.cfg as its config.
+func makeSetupLegacy(t *testing.T, db *store.DB, saved *store.SavedSetup) {
+	t.Helper()
 	var snap map[string]any
 	if err := json.Unmarshal([]byte(saved.SnapshotJSON), &snap); err != nil {
 		t.Fatal(err)
@@ -680,6 +674,18 @@ func TestLegacySetupRestoreLeavesSubfolderConfigs(t *testing.T) {
 	}
 	seed(t, db, `DELETE FROM saved_setup_configs WHERE setup_id = ?`, saved.ID)
 	seed(t, db, `UPDATE saved_setups SET snapshot_json = ? WHERE id = ?`, string(legacy), saved.ID)
+}
+
+// TestLegacySetupRestoreLeavesSubfolderConfigs asserts a setup saved before setups held the
+// whole config tree restores only its top-level .cfg files and leaves every other config file
+// as it is.
+func TestLegacySetupRestoreLeavesSubfolderConfigs(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, dataDir := setupTestWorld(t)
+	writeServerFile(t, dataDir, "BepInEx/config/Mod.cfg", "saved config")
+	writeServerFile(t, dataDir, "BepInEx/config/EWD/a.yaml", "saved yaml")
+	saved := setupTestSave(t, rt, db, admin, "legacy")
+	makeSetupLegacy(t, db, &saved)
 
 	writeServerFile(t, dataDir, "BepInEx/config/Mod.cfg", "changed config")
 	writeServerFile(t, dataDir, "BepInEx/config/EWD/a.yaml", "changed yaml")

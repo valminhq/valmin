@@ -258,6 +258,21 @@ func (s *SetupSnapshot) ScopedTo(target *SetupSnapshot) SetupSnapshot {
 	return scoped
 }
 
+// KeptParts are the parts of a setup that a restore leaves as the server has them.
+type KeptParts struct{ Mods, Configs, Settings bool }
+
+// cut returns s without the mods and config files that k keeps, so that neither of two setups cut alike has them.
+func (k KeptParts) cut(s *SetupSnapshot) SetupSnapshot {
+	rest := *s
+	if k.Mods {
+		rest.Mods = nil
+	}
+	if k.Configs {
+		rest.Configs, rest.ConfigFiles = nil, nil
+	}
+	return rest
+}
+
 func hashSetupFiles(hash io.Writer, inst *store.Instance, mods []SetupMod) error {
 	for _, mod := range mods {
 		var manifest []installer.ManifestEntry

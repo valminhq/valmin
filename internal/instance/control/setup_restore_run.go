@@ -29,7 +29,7 @@ const restoreCommitted = "committed"
 func (s *SetupJobs) StageRestore(
 	ctx context.Context, jh *jobs.Handle, sub *SetupRestoreSubmission,
 ) (*instance.SpaceReservation, error) {
-	snap, err := DecodeSetupSnapshot(sub.Setup)
+	snap, err := sub.version()
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (s *SetupJobs) stageRestore(
 		left += found.WorldBytes
 	}
 	message := "unpacking the version"
-	if snap.Light {
+	if snap.Light && len(snap.Mods) > 0 {
 		message = "unpacking the version, and downloading the mods it does not keep"
 	}
 	jh.Progress(ctx, 12, message)
@@ -195,7 +195,7 @@ func (s *SetupJobs) RunRestore(sub *SetupRestoreSubmission, payload *SetupJobPay
 // protect does everything up to the commit: it backs up what the restore replaces, stages the world and
 // replaces the files of mods and configs, with a journal to undo it.
 func (r *setupRestore) protect(ctx context.Context) error {
-	s, inst := r.s, r.sub.Instance
+	s := r.s
 	if r.sub.Rollback == "" {
 		space, err := s.StageRestore(ctx, r.jh, r.sub)
 		if err != nil {
@@ -203,7 +203,7 @@ func (r *setupRestore) protect(ctx context.Context) error {
 		}
 		defer space.Release()
 	}
-	plan, err := s.planRestore(ctx, inst, r.sub.Setup, r.sub.ETag, r.sub.ModsOnly)
+	plan, err := s.planRestore(ctx, r.sub)
 	if err != nil {
 		return err
 	}
@@ -229,16 +229,16 @@ func (r *setupRestore) protect(ctx context.Context) error {
 	return r.replaceFiles(ctx)
 }
 
-// saveCurrent backs up the world when the mods, the game or the world change, and captures the current setup as the
-// version to go back to. The backup is recorded at once, the version by the commit. A version that cannot be
-// captured is logged, and only a failed backup is an error.
+// saveCurrent backs up the world when the mods, the game or the world change or the restore keeps it, and captures
+// the current setup as the version to go back to. The backup is recorded at once, the version by the commit. A
+// version that cannot be captured is logged, and only a failed backup is an error.
 func (r *setupRestore) saveCurrent(ctx context.Context) error {
 	s, plan := r.s, &r.plan
 	before := automaticSetup{
 		name: "Before rolling back", createdBy: r.sub.RequestedBy, spare: r.sub.Setup.ID,
 		staging: filepath.Join(r.files.dir(), "before"), before: "restore",
 	}
-	if plan.ModsChanged || r.sub.World != nil || r.sub.Game != "" {
+	if plan.ModsChanged || r.sub.World != nil || r.sub.Game != "" || r.sub.KeepWorld {
 		world, err := r.backUpWorld(ctx)
 		if err != nil {
 			return err
@@ -277,6 +277,7 @@ func (r *setupRestore) backUpWorld(ctx context.Context) (*store.Backup, error) {
 	if world == nil {
 		return nil, nil
 	}
+	world.Kept = r.sub.KeepWorld
 	record := joinFinish(keepArchive(ctx, r.jh, s.DB, inst, world), s.linkPending(ctx, r.jh, inst, world))
 	if err := s.DB.InTx(ctx, record); err != nil {
 		(&Recovery{DB: s.DB, DataRoot: s.DataRoot}).dropPlannedArchive(
@@ -352,10 +353,13 @@ func (r *setupRestore) replaceFiles(ctx context.Context) error {
 	return AssertStopped(ctx, r.s.Runtime, inst)
 }
 
-// carryOwnFiles copies into the new folders what no setup manages: files added by hand, data that mods wrote, and
-// configs the setups leave out. What the current setup manages is not the new version's and stays behind.
+// carryOwnFiles copies into the new folders the files of the parts that stay, and what no setup manages: files added by
+// hand, data that mods wrote, and configs the setups leave out. What the version replaces stays behind.
 func (r *setupRestore) carryOwnFiles() error {
-	inst, next, current := r.plan.Instance, r.files.next(), r.plan.CurrentPaths
+	inst, next, current := r.plan.Instance, r.files.next(), r.plan.Managed
+	if err := copySetupPaths(inst, next, current.without(r.plan.CurrentPaths)); err != nil {
+		return fmt.Errorf("keep the installed files: %w", err)
+	}
 	added, err := instance.CarryOver(instance.ServerDir(inst.DataDir), instance.ServerDir(next.DataDir),
 		func(rel string) bool { return current[SetupRoot{}][rel] })
 	if err != nil {
@@ -385,7 +389,7 @@ func (r *setupRestore) commit(ctx context.Context) error {
 		return err
 	}
 	settings := &store.SetupSettings{Launch: launch, Backup: policy}
-	if r.sub.ModsOnly {
+	if r.sub.Keep.Settings {
 		settings = nil
 	}
 	manager.LogSkips(r.jh, r.plan.Moves)
@@ -395,7 +399,9 @@ func (r *setupRestore) commit(ctx context.Context) error {
 		return err
 	}
 	steps := joinFinish(
-		func(ctx context.Context, tx *sql.Tx) error { return txRestoreRows(ctx, tx, &r.plan, mods, settings) },
+		func(ctx context.Context, tx *sql.Tx) error {
+			return txRestoreRows(ctx, tx, &r.plan, mods, settings, r.sub.Keep.Mods)
+		},
 		func(ctx context.Context, tx *sql.Tx) error { return store.TxRecordConfigRevisions(ctx, tx, r.written) },
 		r.recordWorld(),
 		// Saving the version to go back to drops old ones, and the game decides which are kept.
@@ -452,7 +458,8 @@ func (r *setupRestore) recordGame(ctx context.Context) (func(context.Context, *s
 }
 
 // recordWorld returns the commit's step that records what the restored world was played with, nil without one.
-// Mods the backup does not name are taken to be the version's, which the world will be played with.
+// Mods the backup does not name are taken to be those the world will be played with: the version's, or the server's
+// own when they stay.
 func (r *setupRestore) recordWorld() func(context.Context, *sql.Tx) error {
 	b := r.sub.World
 	if b == nil {
@@ -460,7 +467,11 @@ func (r *setupRestore) recordWorld() func(context.Context, *sql.Tx) error {
 	}
 	played := store.WorldPlayed{ModsFingerprint: b.ModsFingerprint, GameBuild: b.GameBuild}
 	if played.ModsFingerprint == "" {
-		played.ModsFingerprint = ModsFingerprint(r.plan.Snapshot.Mods)
+		mods := r.plan.Snapshot.Mods
+		if r.sub.Keep.Mods {
+			mods = r.plan.Current.Mods
+		}
+		played.ModsFingerprint = ModsFingerprint(mods)
 	}
 	return func(ctx context.Context, tx *sql.Tx) error {
 		return store.TxSetWorldPlayed(ctx, tx, r.sub.Instance.ID, played)
@@ -479,7 +490,7 @@ func (r *setupRestore) complete(ctx context.Context) jobs.Outcome {
 		return r.parked("The version is restored, but its files are not all in place.", err)
 	}
 	r.s.reached("files in place")
-	message := restoredMessage(r.sub.Game != "", r.sub.World != nil)
+	message := restoredMessage(r.sub)
 	if r.final {
 		message += "; it cannot be undone, because the version before it could not be saved"
 	}
@@ -492,17 +503,29 @@ func (r *setupRestore) complete(ctx context.Context) jobs.Outcome {
 	}}
 }
 
-// restoredMessage says what a restore put back.
-func restoredMessage(game, world bool) string {
-	switch {
-	case game && world:
-		return "version, game and world restored"
-	case game:
-		return "version and game restored"
-	case world:
-		return "version and world restored"
+// restoredMessage says what sub put back.
+func restoredMessage(sub *SetupRestoreSubmission) string {
+	var parts []string
+	add := func(part string, restored bool) {
+		if restored {
+			parts = append(parts, part)
+		}
 	}
-	return "version restored"
+	whole := !sub.Keep.Mods && !sub.Keep.Configs
+	add("version", whole)
+	add("mods", !whole && !sub.Keep.Mods)
+	add("configs", !whole && !sub.Keep.Configs)
+	add("settings", !whole && !sub.Keep.Settings)
+	add("game", sub.Game != "")
+	add("world", sub.World != nil)
+	switch n := len(parts); n {
+	case 0:
+		return "nothing had to be restored"
+	case 1:
+		return parts[0] + " restored"
+	default:
+		return strings.Join(parts[:n-1], ", ") + " and " + parts[n-1] + " restored"
+	}
 }
 
 // undone puts back what the restore replaced and reports cause.

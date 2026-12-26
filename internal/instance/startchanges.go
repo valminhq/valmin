@@ -215,7 +215,7 @@ func (c *StartChanges) stateTime(v *store.SavedSetup) time.Time {
 	return v.CreatedAt
 }
 
-// wentBackTo reports whether the newest change was a restore of the version id.
+// wentBackTo reports whether the newest change was a restore of the version id with its mods and configs.
 func (c *StartChanges) wentBackTo(id string) bool {
 	if len(c.Jobs) == 0 || c.Jobs[0].Kind != jobs.KindSetupRestore.String() {
 		return false
@@ -224,9 +224,12 @@ func (c *StartChanges) wentBackTo(id string) bool {
 		return false
 	}
 	var payload struct {
-		SetupID string `json:"setup_id"`
+		SetupID     string `json:"setup_id"`
+		KeepMods    bool   `json:"keep_mods"`
+		KeepConfigs bool   `json:"keep_configs"`
 	}
-	return json.Unmarshal([]byte(c.Jobs[0].Payload), &payload) == nil && payload.SetupID == id
+	return json.Unmarshal([]byte(c.Jobs[0].Payload), &payload) == nil && payload.SetupID == id &&
+		!payload.KeepMods && !payload.KeepConfigs
 }
 
 // StartFailed reports whether the newest start, restart or stop in history, newest first, is a

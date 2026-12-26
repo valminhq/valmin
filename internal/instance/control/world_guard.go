@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -37,11 +38,28 @@ func (e *WorldTooNewError) Error() string {
 		"empty world. %s", saved, e.World, runs, e.Reads, e.Remedy)
 }
 
+// Anyway is what happens when the game is put on the world all the same.
+func (e *WorldTooNewError) Anyway() string {
+	game := "This game build"
+	if e.Game != "" {
+		game = "Valheim " + e.Game
+	}
+	return game + " cannot read this world and starts a new, empty one. What is played there can be lost at the next " +
+		"start."
+}
+
 // Code is the error code the refusal is reported with.
 func (e *WorldTooNewError) Code() errcode.Code { return errcode.WorldTooNew }
 
 // GameNotRestorableError refuses to bring back the game of a saved version.
-type GameNotRestorableError struct{ Reason string }
+type GameNotRestorableError struct {
+	Reason string
+	// Risk is what may happen when the game is put on the server's world all the same, "" when that cannot be done.
+	Risk string
+}
+
+// Anyway is what may happen when the game is brought back all the same.
+func (e *GameNotRestorableError) Anyway() string { return cmp.Or(e.Risk, e.Reason) }
 
 func (e *GameNotRestorableError) Error() string { return e.Reason }
 
@@ -242,16 +260,28 @@ func (g *GameBuilds) checkPlayed(ctx context.Context, build *store.GameBuild, wo
 	}
 	name := gameName(build)
 	if instance.FitWorld(world.version, build.WorldVersion) == instance.WorldFitUnknown {
-		return &GameNotRestorableError{"It is not known whether " + name + " can read this world, and a game that " +
-			"cannot starts a new, empty one. " + remedy}
+		risk := "Valmin does not know whether " + name + " can read this world. If it cannot, it starts a new, empty one."
+		if build.WorldVersion == 0 {
+			risk += " Valmin cannot warn you at later starts either."
+		}
+		return &GameNotRestorableError{
+			Reason: "It is not known whether " + name + " can read this world, and a game that cannot starts a new, " +
+				"empty one. " + remedy,
+			Risk: risk,
+		}
 	}
 	switch items := world.build.ItemVersion; {
 	case items > build.ItemVersion && build.ItemVersion > 0:
-		return &GameNotRestorableError{"This world was last played on " + gameName(&world.build) + ", whose items " +
-			name + " may not read. " + remedy}
+		return &GameNotRestorableError{
+			Reason: "This world was last played on " + gameName(&world.build) + ", whose items " + name +
+				" may not read. " + remedy,
+			Risk: name + " may not read items saved by " + gameName(&world.build) + ".",
+		}
 	case !chosen && (items == 0 || build.ItemVersion == 0):
-		return &GameNotRestorableError{"It is not known whether " + name + " can read the items in this world. " +
-			remedy}
+		return &GameNotRestorableError{
+			Reason: "It is not known whether " + name + " can read the items in this world. " + remedy,
+			Risk:   "Valmin does not know whether " + name + " can read the items in this world.",
+		}
 	}
 	return nil
 }

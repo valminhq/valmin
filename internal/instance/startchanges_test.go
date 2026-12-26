@@ -287,6 +287,18 @@ func TestUndoVersion(t *testing.T) {
 			h.jobs[0].Payload = `{"setup_id":"v1"}`
 			return []store.SavedSetup{auto(h, "v2", 8), auto(h, "v1", 5)}
 		}, "", false},
+		{"gone back to, but for the mods", func(h *history) []store.SavedSetup {
+			h.ran("m1", jobs.KindModInstall, ok, 5)
+			h.ran("undo", jobs.KindSetupRestore, ok, 8)
+			h.jobs[0].Payload = `{"setup_id":"v1","keep_mods":true}`
+			return []store.SavedSetup{auto(h, "v2", 8), auto(h, "v1", 5)}
+		}, "v1", false},
+		{"gone back to, but for the configs", func(h *history) []store.SavedSetup {
+			h.edited("a.cfg", 5)
+			h.ran("undo", jobs.KindSetupRestore, ok, 8)
+			h.jobs[0].Payload = `{"setup_id":"hand","keep_configs":true}`
+			return []store.SavedSetup{auto(h, "v2", 8), byHand(h, "hand", 4)}
+		}, "hand", false},
 		{"gone back to another version", func(h *history) []store.SavedSetup {
 			h.ran("m1", jobs.KindModInstall, ok, 5)
 			h.ran("undo", jobs.KindSetupRestore, ok, 8)

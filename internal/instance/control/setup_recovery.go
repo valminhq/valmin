@@ -63,6 +63,54 @@ func (f SetupFiles) add(root SetupRoot, path string) {
 	f[root][path] = true
 }
 
+// without returns the paths of f that other does not have.
+func (f SetupFiles) without(other SetupFiles) SetupFiles {
+	rest := SetupFiles{}
+	for root, paths := range f {
+		for p := range paths {
+			if !other[root][p] {
+				rest.add(root, p)
+			}
+		}
+	}
+	return rest
+}
+
+// copySetupPaths copies the files at paths from the server from to the server to, over what is there. A file that is
+// missing stays missing.
+func copySetupPaths(from, to *store.Instance, paths SetupFiles) error {
+	for rootName, names := range paths {
+		if err := copySetupRoot(rootName.dir(from), rootName.dir(to), names); err != nil {
+			return fmt.Errorf("copy %s files: %w", rootName, err)
+		}
+	}
+	return nil
+}
+
+// copySetupRoot is copySetupPaths for the files names under the folder from, which may not exist.
+func copySetupRoot(from, to string, names map[string]bool) error {
+	root, err := os.OpenRoot(from)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open %s: %w", from, err)
+	}
+	defer func() { _ = root.Close() }()
+	there := make([]string, 0, len(names))
+	for name := range names {
+		_, err := root.Stat(filepath.FromSlash(name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", name, err)
+		}
+		there = append(there, name)
+	}
+	return installer.CopyFiles(root, there, to)
+}
+
 // String is the root's name in a rollback journal.
 func (r SetupRoot) String() string {
 	if r.parked == "" {

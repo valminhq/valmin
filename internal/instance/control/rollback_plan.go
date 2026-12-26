@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,8 +27,25 @@ type RollbackChoice struct {
 	Game bool `json:"game,omitempty"`
 	// Start starts the server once everything is restored.
 	Start bool `json:"start,omitempty"`
-	// ModsOnly restores mods and config files and keeps the current launch and backup settings.
+	// ModsOnly keeps the current launch and backup settings.
 	ModsOnly bool `json:"mods_only,omitempty"`
+	// Mods and Configs restore the setup's mods and its config files, which they do when left out.
+	Mods    *bool `json:"mods,omitempty"`
+	Configs *bool `json:"configs,omitempty"`
+	// AllowNewWorld accepts that the game the server then has may not read the world that stays, and starts a new, empty
+	// one. The world is then backed up, and that backup is kept.
+	AllowNewWorld bool `json:"allow_new_world,omitempty"`
+}
+
+// keeps is the parts of the setup that c leaves as the server has them.
+func (c *RollbackChoice) keeps() KeptParts {
+	off := func(part *bool) bool { return part != nil && !*part }
+	return KeptParts{Mods: off(c.Mods), Configs: off(c.Configs), Settings: c.ModsOnly}
+}
+
+// Empty reports whether c brings nothing back.
+func (c *RollbackChoice) Empty() bool {
+	return c.keeps() == KeptParts{Mods: true, Configs: true, Settings: true} && !c.Game && !c.World
 }
 
 // NoticePart is the part of a rollback a notice is about.
@@ -93,6 +111,19 @@ func refusal(part NoticePart, level NoticeLevel, err error) ([]Notice, error) {
 	return nil, err
 }
 
+// consent is refusal for the world that stays on the server, which a person can agree to. The notice says what happens
+// then.
+func consent(err error) ([]Notice, error) {
+	found, err := refusal(PartWorld, LevelConfirm, err)
+	for i := range found {
+		var risk interface{ Anyway() string }
+		if errors.As(found[i].err, &risk) {
+			found[i].Text = risk.Anyway() + " Your world is backed up first, and that backup is kept."
+		}
+	}
+	return found, err
+}
+
 // refusalAt returns the first error behind notices at level, nil when there is none.
 func refusalAt(notices []Notice, level NoticeLevel) error {
 	for i := range notices {
@@ -103,9 +134,9 @@ func refusalAt(notices []Notice, level NoticeLevel) error {
 	return nil
 }
 
-// refuse returns why a rollback with notices must not run: an error with a code of its own before others, and what a
-// person has to agree to last. It is nil when nothing speaks against it.
-func refuse(notices []Notice) error {
+// refuse returns why a rollback with notices must not run: an error with a code of its own before others, and last what
+// a person has to agree to, unless they have, which agreed says. It is nil when nothing speaks against it.
+func refuse(notices []Notice, agreed bool) error {
 	if err := refusalAt(notices, LevelBlock); err != nil {
 		return err
 	}
@@ -114,6 +145,9 @@ func refuse(notices []Notice) error {
 			return errors.New(notices[i].Text)
 		}
 	}
+	if agreed {
+		return nil
+	}
 	return refusalAt(notices, LevelConfirm)
 }
 
@@ -121,9 +155,12 @@ func refuse(notices []Notice) error {
 type RollbackPlan struct {
 	// Restore is what would be restored. Its ETag is the fingerprint of the server the plan was made for.
 	Restore SetupRestoreSubmission
-	// Snapshot is the version, and Current the server's own setup cut to what the version covers.
+	// Snapshot is what the version brings back of itself. Current is the server's own setup with the config files that
+	// the version covers, parts that stay included.
 	Snapshot, Current SetupSnapshot
 	Notices           []Notice
+	// agreed is whether the person has agreed to what the notices ask.
+	agreed bool
 }
 
 // Problems is what keeps the plan from running, for a person.
@@ -150,8 +187,13 @@ func (p *RollbackPlan) blocked(part NoticePart) bool {
 	return slices.ContainsFunc(p.Notices, func(n Notice) bool { return n.Part == part && n.Level == LevelBlock })
 }
 
-// Unconfirmed is the first consequence of the plan that a person has to agree to, nil when there is none.
-func (p *RollbackPlan) Unconfirmed() error { return refusalAt(p.Notices, LevelConfirm) }
+// Unconfirmed is the first consequence of the plan that a person still has to agree to, nil when there is none.
+func (p *RollbackPlan) Unconfirmed() error {
+	if p.agreed {
+		return nil
+	}
+	return refusalAt(p.Notices, LevelConfirm)
+}
 
 // Plan works out what restoring choice of the version row, with its package references refs, on inst means. It reads
 // only, and what speaks against it is in the plan's notices.
@@ -169,7 +211,7 @@ func (r *SetupRollback) Plan(
 	}
 	p.Restore.ETag, p.Current = etag, current.ScopedTo(&p.Snapshot)
 	for _, check := range []func(context.Context, *RollbackPlan) ([]Notice, error){
-		r.serverNotices, r.fileNotices, r.gameNotices,
+		r.serverNotices, r.fileNotices, r.modsNotices, r.gameNotices,
 	} {
 		found, err := check(ctx, p)
 		if err != nil {
@@ -191,9 +233,15 @@ func (r *SetupRollback) planVersion(
 	if err != nil {
 		return nil, err
 	}
+	keep := choice.keeps()
+	if keep.Mods {
+		refs = nil
+	}
 	p := &RollbackPlan{
-		Snapshot: snap,
-		Restore:  SetupRestoreSubmission{Instance: inst, Setup: row, Refs: refs, ModsOnly: choice.ModsOnly},
+		Snapshot: keep.cut(&snap), agreed: choice.AllowNewWorld,
+		Restore: SetupRestoreSubmission{
+			Instance: inst, Setup: row, Refs: refs, Keep: keep, KeepWorld: choice.AllowNewWorld,
+		},
 	}
 	if choice.Game {
 		p.Restore.Game = GameToRestore(inst, row)
@@ -203,7 +251,7 @@ func (r *SetupRollback) planVersion(
 			return nil, err
 		}
 	}
-	if !choice.ModsOnly {
+	if !keep.Settings {
 		if err := r.Setups.ValidateSettings(ctx, inst, &snap.Instance); err != nil {
 			p.Notices = append(p.Notices, block(PartSettings, "%v", err))
 		}
@@ -236,7 +284,7 @@ func (r *SetupRollback) recheck(
 	if err != nil {
 		return err
 	}
-	return refuse(refusals)
+	return refuse(refusals, choice.AllowNewWorld)
 }
 
 // serverNotices refuses a server that runs in Docker although it is recorded as stopped.
@@ -330,7 +378,7 @@ func (r *SetupRollback) worldNotices(
 		return refusal(PartWorld, LevelBlock, r.Restorer.Check(ctx, inst, sub.World))
 	case sub.Game != "":
 		if err := builds.CheckRollback(ctx, inst, sub.Game, nil); err != nil {
-			return refusal(PartWorld, LevelConfirm, err)
+			return consent(err)
 		}
 		played, err := instance.HasWorldFiles(inst.DataDir)
 		if err != nil {
@@ -343,7 +391,7 @@ func (r *SetupRollback) worldNotices(
 		return []Notice{note(PartWorld, "It is not tested whether things built or stored on %s survive on %s. "+
 			"The world is backed up first.", gameName(&change.from), gameName(&change.to))}, nil
 	case start:
-		return refusal(PartWorld, LevelConfirm, builds.CheckStart(ctx, inst))
+		return consent(builds.CheckStart(ctx, inst))
 	}
 	return nil, nil
 }
@@ -360,6 +408,28 @@ func installedBuild(inst *store.Instance) string {
 		return id
 	}
 	return deref(inst.GameBuildID)
+}
+
+// modsNotices says when mods that differ from the version's meet its game, or the version's own meet another game than
+// they were saved with.
+func (r *SetupRollback) modsNotices(ctx context.Context, p *RollbackPlan) ([]Notice, error) {
+	inst, builds := p.Restore.Instance, r.Setups.GameBuilds
+	version, err := DecodeSetupSnapshot(p.Restore.Setup)
+	if err != nil || !setupModsChanged(p.Current.Mods, version.Mods) {
+		return nil, err
+	}
+	saved, runs := p.Restore.Setup.GameBuildID, cmp.Or(p.Restore.Game, installedBuild(inst))
+	before, after := builds.builtFrom(ctx, saved), builds.builtFrom(ctx, runs)
+	switch {
+	case p.Restore.Keep.Mods:
+		if p.Restore.Game != "" && len(p.Current.Mods) > 0 {
+			return []Notice{note(PartMods, "The installed mods stay and may not work on %s.", gameName(&after))}, nil
+		}
+	case instance.KnownBuildID(saved) && instance.KnownBuildID(runs) && saved != runs && len(version.Mods) > 0:
+		return []Notice{note(PartMods, "These mods were used with %s and may not work on %s.",
+			gameName(&before), gameName(&after))}, nil
+	}
+	return nil, nil
 }
 
 // gameNotices says what putting p's game in place changes besides the game itself. It says nothing when that game
@@ -395,7 +465,7 @@ func (r *SetupRollback) gameNotices(ctx context.Context, p *RollbackPlan) ([]Not
 	if err != nil {
 		return nil, err
 	}
-	added, err := r.addedNotices(ctx, inst)
+	added, err := r.addedNotices(ctx, inst, p.Current.ConfigPaths())
 	return slices.Concat(notices, players, added), err
 }
 
@@ -429,15 +499,16 @@ func (r *SetupRollback) playersNotice(ctx context.Context, change *gameChange, t
 }
 
 // addedNotices names the files a person added to inst that another game's folder does not get, as far as they can be
-// told.
-func (r *SetupRollback) addedNotices(ctx context.Context, inst *store.Instance) ([]Notice, error) {
+// told. Links are among them, except those to the config files configs, whose content is kept or saved.
+func (r *SetupRollback) addedNotices(ctx context.Context, inst *store.Instance, configs []string) ([]Notice, error) {
 	const lost = "outside the mods folder, other than config files and those of a mod loader, are removed and not saved."
 	mods, err := r.Setups.DB.InstanceMods(ctx, inst.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read the installed mods: %w", err)
 	}
 	added, err := instance.FindAddedFiles(inst.DataDir, instance.CacheDir(r.Setups.DataRoot), mods)
-	if err != nil {
+	links, linksErr := instance.ConfigLinks(inst.DataDir)
+	if err := errors.Join(err, linksErr); err != nil {
 		slog.WarnContext(ctx, "the files added to a server were not listed for a rollback",
 			slog.String("instance_id", inst.ID), slog.Any("error", err))
 		return []Notice{note(PartGame, "Valmin could not look for files you added. Those "+lost)}, nil
@@ -446,7 +517,14 @@ func (r *SetupRollback) addedNotices(ctx context.Context, inst *store.Instance) 
 	for _, group := range added.Removed {
 		files = append(files, group.Files...)
 	}
+	links = slices.DeleteFunc(links, func(link string) bool { return slices.Contains(configs, link) })
 	var notices []Notice
+	if len(links) > 0 {
+		notices = append(
+			notices,
+			note(PartGame, "These links among the config files are removed: %s.", listFiles(links)),
+		)
+	}
 	if len(files) > 0 {
 		notices = append(
 			notices,

@@ -114,8 +114,8 @@ server is marked with that job, and undoes it from the journal otherwise. The fo
 the mark go last. Neither moves files that a running container uses.
 
 A restore with another game replaces no file in place. It builds a whole new server folder in
-`.rollback/new`: a copy of the game, the version's mods and configs, and the files no setup
-manages. After the transaction the new folders take the place of the old ones by renaming, so a
+`.rollback/new`: a copy of the game, the version's mods and configs, the server's own where they
+stay, and the files no setup manages. After the transaction the new folders take the place of the old ones by renaming, so a
 kill in between is finished by the renames that are left.
 
 After startup, the supervisor runs the same reconciliation every 10 seconds. It joins

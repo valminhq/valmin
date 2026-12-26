@@ -442,9 +442,10 @@ refused a restart, or a stop that a later step of the same sequence would undo, 
 details hold `world_version`, `reads_up_to` (the highest
 version the build opens), `game_version` (the build's) and `world_game_version` (of the game that saved
 the world), the last two `null` when not known. A world or build whose version is not known is not
-refused.
+refused, except by a [rollback](#saved-setups) that brings back the game.
 
-An administrator can go ahead with a start or a game update. `POST /instances/{id}/start` takes an
+An administrator can go ahead with a start, a game update or a rollback, which describes its own
+`allow_new_world`. `POST /instances/{id}/start` takes an
 optional body: `"allow_new_world": true` starts the server once on such a world, and
 `"back_up_first": true` with it runs a `chain` job that takes a backup, marks it kept, and starts the
 server only if the backup succeeded. `POST /instances/{id}/update` takes `allow_new_world` too; the
@@ -1388,21 +1389,30 @@ build the server leaves. Files you added under `BepInEx`, those of a mod loader 
 of that build, or when the server's folder is a link or on another disk, it returns
 `409 invalid_state`.
 
+Parts can go back on their own. `{"mods":false}` keeps the installed mods with their skips and
+queued changes, `{"configs":false}` keeps the config files, and `mods_only` keeps the settings. Both
+default to `true`. A part that stays also needs none of the version's files. A rollback and a
+preview that bring nothing back are `422` naming `mods`.
+
 The preview takes the choices of the rollback as query parameters of the same names (`game`,
-`world`, `world_backup_id`, `start`, `mods_only`) and says in `notices` what they mean. With
-`game` it needs the right to update the game, since it names files added to the server, and is
-refused with `403` without it. A world backup that the setup does not have or that is gone is
-refused with `422`, as the rollback is. The rollback is checked against the same list. Each
-notice has a `text` for a person, the `part` it is about (`server`, `mods`, `configs`,
-`settings`, `game`, `world` or `undo`) and a `level`:
+`world`, `world_backup_id`, `start`, `mods_only`, `mods`, `configs`, `allow_new_world`) and says
+in `notices` what they mean. With `game` it needs the right to update the game, since it names
+files added to the server, and is refused with `403` without it. A world backup that the setup
+does not have or that is gone is refused with `422`, as the rollback is. The rollback is checked
+against the same list. Each notice has a `text` for a person, the `part` it is about (`server`,
+`mods`, `configs`, `settings`, `game`, `world` or `undo`) and a `level`:
 
 - `block`: the rollback cannot run. `problems` lists the same texts, and `ready` is `false`.
 - `confirm`: the game the server then has cannot be trusted with its world: it cannot read it, may
   not read the items in it, or that is not known. `ready` stays `true`, but the rollback is refused
-  with `409 world_too_new` or `409 invalid_state` until it restores a world backup that fits.
+  with `409 world_too_new` or `409 invalid_state` unless it restores a world backup that fits or
+  sends `{"allow_new_world":true}`. That needs `instance.update`. The world is then always backed up,
+  as a backup that is kept, and `start` starts the server on it. It does not cover a world backup
+  that the game cannot read.
 - `note`: a consequence to know. With `game`, for example, the files you added that are removed,
   the build that updates skip, a new Steam branch, where players get that game, and that Valmin has
-  no copy of the game the server leaves. `undo` says that the rollback cannot be undone, because
+  no copy of the game the server leaves. `mods` says when mods and the game come from different
+  versions. `undo` says that the rollback cannot be undone, because
   files of an installed mod are missing. The job's last message then says so too.
 
 Until everything is prepared and the server is free, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has

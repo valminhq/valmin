@@ -59,12 +59,14 @@ type SetupRestoreSubmission struct {
 	Setup    *store.SavedSetup
 	Refs     []store.SetupArtifactRef
 	ETag     string
-	// ModsOnly restores mods and config files and keeps the current launch and backup settings.
-	ModsOnly bool
+	// Keep is what the restore leaves as the server has it. Without the mods, Refs is empty.
+	Keep KeptParts
 	// World is the backup whose world replaces the server's, nil to keep that.
 	World *store.Backup
 	// Game is the game build that replaces the server's, "" to keep that. Only a rollback has one.
 	Game string
+	// KeepWorld backs up the world whatever the restore changes, as a backup that the operator keeps.
+	KeepWorld bool
 	// Check refuses the stopped server for what the caller knows of this restore. It runs once the restore has the
 	// server for itself, and nil checks nothing more.
 	Check func(context.Context, *store.Instance) error
@@ -81,7 +83,8 @@ type SetupRestoreSubmission struct {
 func (s *SetupJobs) SubmitRestore(ctx context.Context, sub *SetupRestoreSubmission) (*store.Job, error) {
 	id := sub.Instance.ID
 	payload := SetupJobPayload{
-		SetupID: sub.Setup.ID, ETag: sub.ETag, ModsOnly: sub.ModsOnly,
+		SetupID: sub.Setup.ID, ETag: sub.ETag, ModsOnly: sub.Keep.Settings,
+		KeepMods: sub.Keep.Mods, KeepConfigs: sub.Keep.Configs,
 		ArchivePlan: planArchive(s.DataRoot, sub.Instance),
 	}
 	if sub.World != nil {

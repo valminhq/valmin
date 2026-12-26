@@ -549,17 +549,29 @@ func restoreSkips(current, target []control.SetupMod) []manager.PackageVersion {
 func queriedChoice(q url.Values) control.RollbackChoice {
 	on := func(name string) bool { return q.Get(name) == "true" }
 	backup := q.Get(worldBackupIDField)
+	part := func(name string) *bool {
+		if q.Get(name) != "false" {
+			return nil
+		}
+		return new(false)
+	}
 	return control.RollbackChoice{
+		Mods: part(rollbackModsField), Configs: part("configs"), AllowNewWorld: on("allow_new_world"),
 		World: on(rollbackWorldField) || backup != "", WorldBackupID: backup, Game: on(rollbackGameField),
 		Start: on("start"), ModsOnly: on("mods_only"),
 	}
 }
 
-// setupPreview plans choice of row on inst and renders the plan. A world backup that row does not have is refused.
+// setupPreview plans choice of row on inst and renders the plan. A choice that brings nothing back is refused, and so
+// is a world backup that row does not have.
 func (h *Instances) setupPreview(
 	ctx context.Context, inst *store.Instance, row *store.SavedSetup, refs []store.SetupArtifactRef,
 	choice *control.RollbackChoice,
 ) (setupPreviewView, *control.RollbackPlan, error) {
+	if choice.Empty() {
+		return setupPreviewView{}, nil, apierr.New(errcode.ValidationFailed).With("field", rollbackModsField).
+			Msg("Choose at least one part to roll back.")
+	}
 	game := ""
 	if choice.Game {
 		game = control.GameToRestore(inst, row)

@@ -76,6 +76,12 @@ func serverIs(t *testing.T, db *store.DB, dataDir string) string {
 	for i := range rows {
 		lines = append(lines, fmt.Sprintf("mod %s %s enabled %v", rows[i].FullName, rows[i].Version, rows[i].Enabled))
 	}
+	var skipped string
+	if err := db.Reader.QueryRowContext(t.Context(), `SELECT COALESCE(GROUP_CONCAT(full_name || ' ' || version), '')
+		FROM update_skips WHERE instance_id = 'inst-a' AND full_name <> ''`).Scan(&skipped); err != nil {
+		t.Fatal(err)
+	}
+	lines = append(lines, "skips mod "+skipped)
 	setups, err := db.ListSetups(t.Context(), "inst-a")
 	if err != nil {
 		t.Fatal(err)
@@ -87,8 +93,34 @@ func serverIs(t *testing.T, db *store.DB, dataDir string) string {
 	return strings.Join(lines, "\n")
 }
 
-// crashCase is what a rollback in the crash tests changes besides configs and settings.
-type crashCase struct{ mods, world, game bool }
+// crashCase is a rollback in the crash tests. The server always differs from the version in its configs and settings.
+type crashCase struct {
+	// mods is whether it differs in its mods too.
+	mods bool
+	// world and game are whether the rollback restores them, and the others what it leaves as the server has it.
+	world, game                         bool
+	keepMods, keepConfigs, keepSettings bool
+	// gone is whether the panel no longer has the version's packages.
+	gone bool
+}
+
+// body is the request of the rollback, with the world backup world.
+func (c crashCase) body(world string) map[string]any {
+	body := map[string]any{"game": c.game}
+	if c.world {
+		body["world_backup_id"] = world
+	}
+	if c.keepMods {
+		body["mods"] = false
+	}
+	if c.keepConfigs {
+		body["configs"] = false
+	}
+	if c.keepSettings {
+		body["mods_only"] = true
+	}
+	return body
+}
 
 // The game builds of the rollback tests: a server saved on the first and updated to the second.
 const (
@@ -166,6 +198,9 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 	}
 	world := newestBackupID(t, db)
 	saved := setupTestSave(t, rt, db, admin, "known good")
+	if changes.gone {
+		seed(t, db, `DELETE FROM saved_setup_artifacts`)
+	}
 
 	if changes.mods {
 		seed(t, db, `DELETE FROM instance_mods WHERE instance_id = 'inst-a'`)
@@ -175,6 +210,10 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 		setupTestMod(t, db, dataDir, "Ns-One", source.Thunderstore, "2.0.0", "one v2", false, true, false, "unknown")
 		setupTestMod(t, db, dataDir, "Ns-Extra", source.Thunderstore, "1.0.0", "extra", false, true, false, "unknown")
 		setupTestMod(t, db, dataDir, "Ns-Gone", source.Thunderstore, "1.0.0", "gone", true, false, false, "unknown")
+		// A mod can have files that a game update would not carry over by itself.
+		seed(t, db, `UPDATE instance_mods SET file_manifest = json_insert(file_manifest, '$[#]',
+			json_object('path', 'extra/data.txt', 'sha256', '')) WHERE full_name = 'Ns-Extra'`)
+		writeServerFile(t, dataDir, "extra/data.txt", "extra data")
 	}
 	writeServerFile(t, dataDir, "BepInEx/config/one.cfg", "a = 2\n")
 	writeServerFile(t, dataDir, "BepInEx/config/one.cfg.pending", "a = 3\n")
@@ -223,38 +262,38 @@ func rollBackRecordingEachStep(t *testing.T, changes crashCase) *crashedRollback
 		record("old files removed")
 		return control.ApplySetupPaths(inst, staging, nil, target)
 	}
-	body := map[string]any{"game": changes.game}
-	if changes.world {
-		body["world_backup_id"] = world
-	}
-	job := rollbackJob(t, rt, admin, saved.ID, body)
+	job := rollbackJob(t, rt, admin, saved.ID, changes.body(world))
 	if job.Status != "succeeded" {
 		t.Fatalf("rollback = %+v, want succeeded", job)
 	}
 	run.new = serverIs(t, db, dataDir)
-	if strings.Contains(run.new, "one.cfg.pending") {
-		t.Error("an unsaved edit of a config the rollback replaced is still there")
-	}
 	if changes.world == strings.Contains(run.new, "played since") {
 		t.Fatalf("the rollback left the wrong world:\n%s", run.new)
 	}
-	run.checkGame(t, changes.game)
+	run.checkParts(t, changes)
 	if run.new == run.old {
 		t.Fatal("the rollback changed nothing, so the test proves nothing")
 	}
 	return run
 }
 
-// checkGame asserts the rolled back server has the saved game when game, with nothing left of the later one, and
-// still the files no setup manages.
-func (c *crashedRollback) checkGame(t *testing.T, game bool) {
+// checkParts asserts the rolled back server has the version's part wherever changes restores it, with nothing left of
+// the later one, its own part wherever not, and always the files no setup manages.
+func (c *crashedRollback) checkParts(t *testing.T, changes crashCase) {
 	t.Helper()
+	own, configs := changes.mods && changes.keepMods, changes.keepConfigs
 	for want, there := range map[string]bool{
-		"game " + savedBuild: game, "data of " + savedBuild: game, "data of " + laterBuild: false,
-		"branch default_old no password": game, "skips game " + laterBuild: game,
+		"game " + savedBuild: changes.game, "data of " + savedBuild: changes.game, "data of " + laterBuild: false,
+		"branch default_old no password": changes.game, "skips game " + laterBuild: changes.game,
 		"added by hand": true, "password of now": true, "server/added.cfg": true, "Ns-Hand/notes.txt": true,
-		// What the current setup manages is not carried over.
-		"Ns-Extra.dll": false, "Ns-Gone.dll": false, "one v2": false, "config/new.cfg": false,
+		// The mods, as files and as rows.
+		"one v1": !own, "Ns-Off.dll": !own, "mod Ns-Off 1.0.0 enabled false": !own,
+		"one v2": own, "Ns-Extra.dll": own, "Ns-Gone.dll": own, "extra data": own,
+		"mod Ns-One 2.0.0 enabled true": own, "mod Ns-Gone 1.0.0 enabled false": own,
+		"skips mod Ns-One 2.0.0": changes.mods && !own,
+		// The configs, with an edit that was not yet saved.
+		"a = 1": !configs, "a = 2": configs, "config/new.cfg": configs, "one.cfg.pending": configs,
+		"server name Then": !changes.keepSettings, "server name Now": changes.keepSettings,
 	} {
 		if strings.Contains(c.new, want) != there {
 			t.Errorf("the rolled back server has %q: %t, want %t in\n%s", want, !there, there, c.new)
@@ -409,7 +448,15 @@ func TestAPanelKilledAtAnyStepOfARollbackLeavesOneVersion(t *testing.T) {
 	for name, changes := range map[string]crashCase{
 		"only configs": {}, "keeping the world": {mods: true}, "restoring the world": {mods: true, world: true},
 		"only the game": {game: true}, "the game, keeping the world": {mods: true, game: true},
-		"the game and the world": {mods: true, world: true, game: true},
+		"the game and the world":        {mods: true, world: true, game: true},
+		"only mods":                     {mods: true, keepConfigs: true, keepSettings: true},
+		"only configs, with other mods": {mods: true, keepMods: true, keepSettings: true},
+		"only the world of a version without its packages": {
+			mods: true, world: true, gone: true, keepMods: true, keepConfigs: true, keepSettings: true,
+		},
+		"the game alone":             {mods: true, game: true, keepMods: true, keepConfigs: true, keepSettings: true},
+		"the game with kept mods":    {mods: true, game: true, keepMods: true},
+		"the game with kept configs": {mods: true, game: true, keepConfigs: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

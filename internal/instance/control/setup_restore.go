@@ -291,7 +291,10 @@ type setupRestorePlan struct {
 	Instance *store.Instance
 	Snapshot SetupSnapshot
 	// Current is the server's setup before the restore, for the automatic setup.
-	Current      SetupSnapshot
+	Current SetupSnapshot
+	// Managed is every file of the server's own setup that the version covers. The restore replaces CurrentPaths of
+	// them with TargetPaths, and the rest belong to parts that stay.
+	Managed      SetupFiles
 	CurrentPaths SetupFiles
 	TargetPaths  SetupFiles
 	Journal      SetupJournal
@@ -301,30 +304,19 @@ type setupRestorePlan struct {
 	Undone []string
 }
 
-// restoreTarget decodes the setup row restores inst to, checking its launch and backup settings
-// unless the restore keeps the current ones.
-func (s *SetupJobs) restoreTarget(
-	ctx context.Context, inst *store.Instance, row *store.SavedSetup, modsOnly bool,
-) (SetupSnapshot, error) {
-	snap, err := DecodeSetupSnapshot(row)
+// version decodes what sub brings back of its setup, without the parts it keeps.
+func (sub *SetupRestoreSubmission) version() (SetupSnapshot, error) {
+	snap, err := DecodeSetupSnapshot(sub.Setup)
 	if err != nil {
 		return SetupSnapshot{}, err
 	}
-	if modsOnly {
-		return snap, nil
-	}
-	if err := s.ValidateSettings(ctx, inst, &snap.Instance); err != nil {
-		return SetupSnapshot{}, err
-	}
-	return snap, nil
+	return sub.Keep.cut(&snap), nil
 }
 
-// planRestore reads what a restore of row changes on the stopped inst. It refuses a server whose state is not
-// the one etag names, unless that is "", and writes nothing.
-func (s *SetupJobs) planRestore(
-	ctx context.Context, inst *store.Instance, row *store.SavedSetup, etag string, modsOnly bool,
-) (setupRestorePlan, error) {
-	inst, err := s.settledInstance(ctx, inst.ID, instance.StateStopped)
+// planRestore reads what the restore sub changes on its stopped server. It refuses a server whose state is not the
+// one sub's ETag names, unless that is "", and saved settings that no longer hold, and writes nothing.
+func (s *SetupJobs) planRestore(ctx context.Context, sub *SetupRestoreSubmission) (setupRestorePlan, error) {
+	inst, err := s.settledInstance(ctx, sub.Instance.ID, instance.StateStopped)
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
@@ -332,15 +324,25 @@ func (s *SetupJobs) planRestore(
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
-	if etag != "" && now != etag {
+	if sub.ETag != "" && now != sub.ETag {
 		return setupRestorePlan{}, errors.New("server state changed after the restore preview")
 	}
-	snap, err := s.restoreTarget(ctx, inst, row, modsOnly)
+	snap, err := sub.version()
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
+	if !sub.Keep.Settings {
+		if err := s.ValidateSettings(ctx, inst, &snap.Instance); err != nil {
+			return setupRestorePlan{}, err
+		}
+	}
 	scoped := current.ScopedTo(&snap)
-	currentPaths, err := SetupPaths(current.Mods, scoped.ConfigPaths())
+	managed, err := SetupPaths(scoped.Mods, scoped.ConfigPaths())
+	if err != nil {
+		return setupRestorePlan{}, err
+	}
+	replaced := sub.Keep.cut(&scoped)
+	currentPaths, err := SetupPaths(replaced.Mods, replaced.ConfigPaths())
 	if err != nil {
 		return setupRestorePlan{}, err
 	}
@@ -352,21 +354,24 @@ func (s *SetupJobs) planRestore(
 		return setupRestorePlan{}, err
 	}
 	return setupRestorePlan{
-		Instance: inst, Snapshot: snap, Current: current, CurrentPaths: currentPaths,
+		Instance: inst, Snapshot: snap, Current: current, Managed: managed, CurrentPaths: currentPaths,
 		TargetPaths: targetPaths, Journal: unionSetupPaths(currentPaths, targetPaths),
-		ModsChanged: setupModsChanged(current.Mods, snap.Mods),
-		Moves:       RestoreMoves(current.Mods, snap.Mods), Undone: undoneMods(current.Mods, snap.Mods),
+		ModsChanged: setupModsChanged(replaced.Mods, snap.Mods),
+		Moves:       RestoreMoves(replaced.Mods, snap.Mods), Undone: undoneMods(replaced.Mods, snap.Mods),
 	}, nil
 }
 
-// txRestoreRows writes the mods of the restore plan and its launch and backup settings unless they are nil, inside
-// the restore job's finish transaction. The versions the restore lowers are skipped, and an install still queued
-// for a mod it lowers or removes leaves the queue, so that neither brings back what it undid.
+// txRestoreRows writes the mods of the restore plan unless keepMods, and its launch and backup settings unless they
+// are nil, inside the restore job's finish transaction. The versions the restore lowers are skipped, and an install
+// still queued for a mod it lowers or removes leaves the queue, so that neither brings back what it undid.
 func txRestoreRows(
 	ctx context.Context, tx *sql.Tx, plan *setupRestorePlan,
-	mods []store.InstanceMod, settings *store.SetupSettings,
+	mods []store.InstanceMod, settings *store.SetupSettings, keepMods bool,
 ) error {
 	id := plan.Instance.ID
+	if keepMods {
+		return store.TxApplySetupSettings(ctx, tx, id, settings)
+	}
 	write := func() error { return store.TxApplySetupState(ctx, tx, id, mods, settings) }
 	apply := write
 	if !plan.ModsChanged {

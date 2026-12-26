@@ -292,7 +292,7 @@ func TestThePreviewTakesTheRollbacksChoices(t *testing.T) {
 		t.Errorf("without a start it asks about %q", unconfirmed(&p))
 	}
 	p = setupTestPreviewOf(t, w.rt, w.admin, w.saved.ID, "?start=true")
-	if !p.Ready || !strings.Contains(unconfirmed(&p), "reads up to 36") {
+	if !p.Ready || !strings.Contains(unconfirmed(&p), "Valheim 1.0.32 cannot read this world") {
 		t.Errorf("a start on a world the game cannot read: ready %t, %q", p.Ready, unconfirmed(&p))
 	}
 	if rec := rollback(

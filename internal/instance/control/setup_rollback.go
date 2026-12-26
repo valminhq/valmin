@@ -193,7 +193,7 @@ func (r *SetupRollback) run(id string, ran bool, p *RollbackPayload, requestedBy
 			message += "; the server was stopped meanwhile, so it was not started"
 		default:
 			jh.Progress(ctx, 85, "starting the server")
-			if err := r.start(ctx, jh, inst, requestedBy); err != nil {
+			if err := r.start(ctx, jh, inst, p.AllowNewWorld, requestedBy); err != nil {
 				return trialFailure(ctx, err, "The version is restored, but the server did not start")
 			}
 			message += "; the server is running"
@@ -221,7 +221,7 @@ func (r *SetupRollback) prepare(
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := refuse(plan.Notices); err != nil {
+	if err := refuse(plan.Notices, p.AllowNewWorld); err != nil {
 		return nil, nil, err
 	}
 	sub := &plan.Restore
@@ -271,10 +271,13 @@ func (r *SetupRollback) stop(
 	return stopped, err
 }
 
-// start starts the server once no other job works on it.
-func (r *SetupRollback) start(ctx context.Context, jh *jobs.Handle, inst *store.Instance, requestedBy string) error {
+// start starts the server once no other job works on it, on a world its game cannot read only when allowNewWorld.
+func (r *SetupRollback) start(
+	ctx context.Context, jh *jobs.Handle, inst *store.Instance, allowNewWorld bool, requestedBy string,
+) error {
+	step := &ChainStep{Type: StepStart, AllowNewWorld: allowNewWorld}
 	return r.whenFree(ctx, jh, inst.ID, func() error {
-		_, err := r.Chainer.runStep(ctx, jh, trialChain(inst, requestedBy), &ChainStep{Type: StepStart})
+		_, err := r.Chainer.runStep(ctx, jh, trialChain(inst, requestedBy), step)
 		return err
 	})
 }
@@ -390,19 +393,23 @@ func (r *SetupRollback) checkGame(ctx context.Context, inst *store.Instance, row
 	const without = " Roll back without the game, which keeps the installed one."
 	switch build := GameToRestore(inst, row); {
 	case !instance.KnownBuildID(row.GameBuildID):
-		return &GameNotRestorableError{"It is not known which game this version was saved with." + without}
+		return &GameNotRestorableError{Reason: "It is not known which game this version was saved with." + without}
 	case build == "":
 		return nil
 	case instance.RestorePending(inst.DataDir):
-		return &GameNotRestorableError{"This server came from an installation export and its game is not installed " +
-			"yet. Update the game first."}
+		return &GameNotRestorableError{
+			Reason: "This server came from an installation export and its game is not installed " +
+				"yet. Update the game first.",
+		}
 	case !instance.BuildCached(instance.CacheDir(r.Setups.DataRoot), build):
 		game := r.Setups.GameBuilds.builtFrom(ctx, build)
-		return &GameNotRestorableError{"The panel no longer has the files of " + gameName(&game) + "." + without}
+		return &GameNotRestorableError{
+			Reason: "The panel no longer has the files of " + gameName(&game) + "." + without,
+		}
 	}
 	err := instance.CanSwapNext(inst.DataDir)
 	if errors.Is(err, instance.ErrNotSwappable) {
-		return &GameNotRestorableError{"In this server's folder, " + err.Error() + "." + without}
+		return &GameNotRestorableError{Reason: "In this server's folder, " + err.Error() + "." + without}
 	}
 	return err
 }

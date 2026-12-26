@@ -25,6 +25,7 @@ const (
 	// rollbackWorldField is the rollback request's field that restores the linked world too.
 	rollbackWorldField = "world"
 	rollbackGameField  = "game"
+	rollbackModsField  = "mods"
 	// worldBackupIDField names the world backup a setup links or a rollback restores.
 	worldBackupIDField = "world_backup_id"
 )
@@ -488,12 +489,13 @@ func checkRollbackWorld(choice *control.RollbackChoice, setup *setupDetailView) 
 
 // canRollBack reports whether u holds the rights a rollback's steps need on the instance id: to
 // stop it when it runs, to start it when choice starts it, to restore backups when choice restores the world, and
-// to update the game when choice changes it.
+// to update the game when choice changes it or accepts that it may not read the world.
 func (h *Instances) canRollBack(
 	ctx context.Context, u *store.User, id string, running bool, choice *control.RollbackChoice,
 ) bool {
+	needsUpdate := choice.Game || choice.AllowNewWorld
 	return (!running || h.Authz.Can(ctx, u, authz.InstanceStop, id)) &&
 		(!choice.Start || h.Authz.Can(ctx, u, authz.InstanceStart, id)) &&
 		(!choice.World || h.Authz.Can(ctx, u, authz.BackupsRestore, id)) &&
-		(!choice.Game || h.Authz.Can(ctx, u, authz.InstanceUpdate, id))
+		(!needsUpdate || h.Authz.Can(ctx, u, authz.InstanceUpdate, id))
 }

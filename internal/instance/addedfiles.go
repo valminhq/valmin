@@ -103,6 +103,30 @@ func FindAddedFiles(dataDir, cacheRoot string, mods []store.InstanceMod) (AddedF
 	}, nil
 }
 
+// ConfigLinks lists the links in the config tree of the server in dataDir, slash-separated and relative to the config
+// directory. A server without that directory has none.
+func ConfigLinks(dataDir string) ([]string, error) {
+	root, err := OpenConfigDir(dataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	var links []string
+	err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type()&fs.ModeSymlink != 0 {
+			links = append(links, rel)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the links among the configs: %w", err)
+	}
+	return links, nil
+}
+
 // openInstalledBuild opens the cached copy of the build the server runs, nil when that build is
 // unknown or no longer cached. The caller closes it.
 func openInstalledBuild(dataDir, cacheRoot string) *os.Root {

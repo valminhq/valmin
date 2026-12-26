@@ -737,26 +737,32 @@ func TxApplySetupState(
 	if n == 0 {
 		return ErrInstanceNotStopped
 	}
-	return txApplySetupSettings(ctx, tx, instanceID, settings)
+	return TxApplySetupSettings(ctx, tx, instanceID, settings)
 }
 
-// txApplySetupSettings writes a restore's launch and backup settings to the stopped instance,
-// nothing when settings is nil.
-func txApplySetupSettings(ctx context.Context, tx *sql.Tx, instanceID string, settings *SetupSettings) error {
+// TxApplySetupSettings writes a restore's launch and backup settings to the instance, nothing when settings is
+// nil. An instance that is not stopped returns ErrInstanceNotStopped.
+func TxApplySetupSettings(ctx context.Context, tx *sql.Tx, instanceID string, settings *SetupSettings) error {
 	if settings == nil {
 		return nil
 	}
 	launch, backup := &settings.Launch, &settings.Backup
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE instances SET
+	res, err := tx.ExecContext(ctx, `
+		UPDATE instances SET pending_restart = TRUE, updated_at = ?,
 			server_name = ?, public = ?, crossplay = ?, preset = ?, modifiers = ?,
 			mem_limit_mb = ?, cpu_limit = ?, extra_args = ?,
 			backup_keep_cold = ?, backup_keep_hot = ?, backup_on_restart = ?
 		WHERE id = ? AND state = 'stopped'`,
-		launch.ServerName, launch.Public, launch.Crossplay, launch.Preset,
+		Now(), launch.ServerName, launch.Public, launch.Crossplay, launch.Preset,
 		launch.Modifiers, launch.MemLimitMB, launch.CPULimit, launch.ExtraArgs,
-		backup.KeepCold, backup.KeepHot, backup.OnRestart, instanceID); err != nil {
+		backup.KeepCold, backup.KeepHot, backup.OnRestart, instanceID)
+	if err != nil {
 		return fmt.Errorf("apply saved settings to instance %s: %w", instanceID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("count updated instance for saved settings: %w", err)
+	} else if n == 0 {
+		return ErrInstanceNotStopped
 	}
 	return nil
 }
