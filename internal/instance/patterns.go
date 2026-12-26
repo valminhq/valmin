@@ -84,6 +84,11 @@ const (
 	// in group 2. The number is 0 when the character was destroyed, and stays the same across a
 	// player's respawns. The line names no account.
 	EventCharacter EventKind = "character"
+	// EventWorldLoaded is the server having opened the saved world.
+	EventWorldLoaded EventKind = "world_loaded"
+	// EventWorldMissing is the server having found no saved data for its world, at the path in group 1.
+	// It plays a new, empty world then and otherwise looks healthy. A server's first start logs it too.
+	EventWorldMissing EventKind = "world_missing"
 )
 
 // LogEvent is one matched line.
@@ -135,6 +140,9 @@ var DefaultPatterns = PatternSet{
 	{EventPlatformID, regexp.MustCompile(
 		`socket with remote ID (\S+) received local Platform ID (\S+)`)},
 	{EventWrongPassword, regexp.MustCompile(`Peer (\S+) has wrong password`)},
+	// The path ends in the world's name, which may spell a line below. Every measured boot logged
+	// either this line or a world_loaded one, before its first save (testdata/worlds).
+	{EventWorldMissing, regexp.MustCompile(`\s{2}missing (/.*/worlds_local/.+\.db2?)\s*$`)},
 	// The full literal, not a prefix: four save phases share `World save writing` and two
 	// share the stem `finish`, so a loose pattern archives a half-written world (B2).
 	{EventSaveComplete, regexp.MustCompile(`World save writing finished`)},
@@ -143,6 +151,10 @@ var DefaultPatterns = PatternSet{
 	// is the only thing separating completion from that announcement (B2, 03 §3.2.1).
 	{EventSaveComplete, regexp.MustCompile(`World save \(5/5\) done`)},
 	{EventReady, regexp.MustCompile(`Game server connected`)},
+	// Logged once every object is read: the first for a world in the numbered format, the second for one
+	// in the pair format, by old and new games alike (testdata/worlds).
+	{EventWorldLoaded, regexp.MustCompile(`ZDOMan\.LoadChunks done \[`)},
+	{EventWorldLoaded, regexp.MustCompile(`Connecting Portals, Spawners & ZSyncTransforms`)},
 	{EventSaved, regexp.MustCompile(`Saved (\d+) ZDOs`)},
 	{EventQuit, regexp.MustCompile(`Game - OnApplicationQuit`)},
 	// One measured line, three numbers, anchored between its own literals. The server refuses
@@ -207,9 +219,10 @@ func (ps PatternSet) Match(raw string) (LogEvent, bool) {
 	return LogEvent{}, false
 }
 
-// forbidden is the measured lines an override of a kind may not match, keyed by kind. The save
-// phases are there because matching one is not a missed event but a wrong action: they precede
-// the world bytes, so a save_complete firing on one archives a half-written world (B2, 03 §3.2.1).
+// forbidden is the measured lines an override of a kind may not match, keyed by kind. Matching one is
+// not a missed event but a wrong action: a save phase precedes the world bytes, so a save_complete
+// firing on it archives a half-written world, and a line every boot logs would report every world as
+// loaded, or as missing.
 var forbidden = map[EventKind][]string{
 	EventSaveComplete: {
 		"World save writing starting",
@@ -219,6 +232,25 @@ var forbidden = map[EventKind][]string{
 		"World save (2/5) Chunks writing done [77ms]",
 		"World save (3/5) DB2 writing done [23ms]",
 		"World save (4/5) FWL writing done [4ms]",
+	},
+	EventWorldLoaded: {
+		"Get create world World",
+		"Load world: World (World)",
+		"ZNet.LoadWorld: World (World), save number 406",
+		"ZDOMan.LoadChunks - Starting to load 440,718 zdos from 42 Chunks.",
+		"ZDOMan.LoadChunks => Loading ZDOs done [2,373ms]",
+		"ZDOMan.Load :: Loading ZDOs done [5ms]",
+		"  missing /opt/valheim/worlds/worlds_local/World.db",
+	},
+	EventWorldMissing: {
+		"Missing audio clip in music respawn",
+		"The referenced script on this Behaviour (Game Object '<null>') is missing!",
+		"Get create world World",
+		"Load world: World (World)",
+		"ZNet.LoadWorld: World (World), save number 406",
+		"Loading 81 zdos, my sessionID: 3588431671, data version: 37",
+		"ZDOMan.Load is done [30ms]",
+		"ZDOMan.LoadChunks done [2,476ms]",
 	},
 }
 

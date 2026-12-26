@@ -165,6 +165,9 @@ type Reader struct {
 	// onEye is called for every ValminEye event newer than the stream's open. Set once at
 	// Attach; nil for a reader nobody announces.
 	onEye func(EyeEvent)
+	// onWorld is StreamHooks.OnWorld for this instance. Set once at Attach; nil for a reader nobody
+	// records.
+	onWorld func(WorldEvent)
 	// openedAt and restate belong to the run goroutine. Lines older than openedAt are a
 	// re-read of history already recorded; restate makes the first newer count line recorded
 	// even when its value did not change, so the history ends on a known count again.
@@ -198,6 +201,14 @@ type JoinSession struct {
 	// AddressMissing is true when the log names no address for the session. Owners of other
 	// servers report that players cannot join then.
 	AddressMissing bool
+}
+
+// WorldEvent is a line about the world a server plays: EventWorldLoaded or EventWorldMissing when it
+// opens one, or EventSaveComplete for a finished save.
+type WorldEvent struct {
+	Kind EventKind
+	// At is when the server logged the line.
+	At time.Time
 }
 
 // DiskThresholds is what the server said about its own disk floors. The panel reads them
@@ -314,18 +325,30 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 }
 
 // noteBoot records a recognised line in the current boot's record: that its kind was logged, and
-// when, for the periodic status line and a finished save. A line stamped before the boot belongs
-// to an earlier one.
+// when, for the periodic status line and a finished save. The first line of each kind about the
+// world is also handed to onWorld. A line stamped before the boot belongs to an earlier one.
 func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
 	if r.beforeBoot(ts) {
 		return
 	}
-	r.latch().note(ev.Kind)
+	if r.latch().note(ev.Kind) {
+		r.announceWorld(ev, ts)
+	}
 	if ev.Kind == EventConnections {
 		r.latch().heartbeat(receivedOr(ts, time.Now()))
 	}
 	if ev.Kind == EventSaveComplete {
 		r.latch().worldSaved(receivedOr(ts, time.Now()))
+	}
+}
+
+// announceWorld hands ev to onWorld when it is about the world.
+func (r *Reader) announceWorld(ev LogEvent, ts time.Time) {
+	if r.onWorld == nil {
+		return
+	}
+	if ev.Kind == EventWorldLoaded || ev.Kind == EventWorldMissing || ev.Kind == EventSaveComplete {
+		r.onWorld(WorldEvent{Kind: ev.Kind, At: receivedOr(ts, time.Now())})
 	}
 }
 
@@ -694,6 +717,10 @@ type StreamHooks struct {
 	OnJoinCode func(instanceID string, s JoinSession)
 	// OnEye announces a ValminEye event an instance's log carried.
 	OnEye func(instanceID string, ev EyeEvent)
+	// OnWorld records what an instance's log says about the world it plays: the first event of each
+	// kind in a boot, in the order logged. After a panel restart the boot is read again and its events
+	// come again, with the same time. No event at all means the world is not known.
+	OnWorld func(instanceID string, ev WorldEvent)
 }
 
 // NewStreams returns the registry of rt's instance logs, matched with patterns.
@@ -725,6 +752,25 @@ func (l *Streams) Sampler(instanceID string) *Sampler {
 	return l.samplers[instanceID]
 }
 
+// report has r tell h what it reads, as the log of instanceID.
+func (r *Reader) report(instanceID string, h *StreamHooks) {
+	if h.OnPlayers != nil {
+		r.onPlayers = func(obs PlayerObservation) { h.OnPlayers(instanceID, obs) }
+	}
+	if h.OnIdentity != nil {
+		r.onIdentity = func(id PlayerIdentity) { h.OnIdentity(instanceID, id) }
+	}
+	if h.OnJoinCode != nil {
+		r.onJoinCode = func(s JoinSession) { h.OnJoinCode(instanceID, s) }
+	}
+	if h.OnEye != nil {
+		r.onEye = func(ev EyeEvent) { h.OnEye(instanceID, ev) }
+	}
+	if h.OnWorld != nil {
+		r.onWorld = func(ev WorldEvent) { h.OnWorld(instanceID, ev) }
+	}
+}
+
 // Attach returns instanceID's reader and sampler, creating them if needed and starting
 // neither, so a subscriber can arrive before the container does. A console opened on a stopped
 // server holds the same objects a later Open attaches, and so does not miss the boot.
@@ -734,19 +780,7 @@ func (l *Streams) Attach(instanceID string) (*Reader, *Sampler) {
 	r := l.readers[instanceID]
 	if r == nil {
 		r = newReader(l.patterns)
-		h := l.hooks
-		if h.OnPlayers != nil {
-			r.onPlayers = func(obs PlayerObservation) { h.OnPlayers(instanceID, obs) }
-		}
-		if h.OnIdentity != nil {
-			r.onIdentity = func(id PlayerIdentity) { h.OnIdentity(instanceID, id) }
-		}
-		if h.OnJoinCode != nil {
-			r.onJoinCode = func(s JoinSession) { h.OnJoinCode(instanceID, s) }
-		}
-		if h.OnEye != nil {
-			r.onEye = func(ev EyeEvent) { h.OnEye(instanceID, ev) }
-		}
+		r.report(instanceID, &l.hooks)
 		l.readers[instanceID] = r
 	}
 	sampler := l.samplers[instanceID]

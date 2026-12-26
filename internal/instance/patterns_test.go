@@ -347,6 +347,38 @@ func TestUnsafeOverridesAreRefused(t *testing.T) {
 	}
 }
 
+// TestOverridesOfTheWorldLinesTellThemApart asserts an override that would report every world as loaded,
+// or a loaded one as missing, is refused for the line it matches wrongly.
+func TestOverridesOfTheWorldLinesTellThemApart(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ kind, pattern, matches string }{
+		{"world_loaded", `Get create world`, "Get create world World"},
+		{"world_loaded", `Load world: `, "Load world: World (World)"},
+		{"world_loaded", `ZNet\.LoadWorld`, "ZNet.LoadWorld: World"},
+		{"world_loaded", `ZDOMan\.LoadChunks - `, "ZDOMan.LoadChunks - Starting"},
+		{"world_loaded", `ZDOMan\.LoadChunks =.*done`, "ZDOMan.LoadChunks => Loading ZDOs done"},
+		{"world_loaded", `ZDOMan\.Load :.*done`, "ZDOMan.Load :: Loading ZDOs done"},
+		{"world_loaded", `worlds_local`, "  missing "},
+		{"world_missing", `(Missing)`, "Missing audio clip"},
+		{"world_missing", `(is missing)`, "The referenced script"},
+		{"world_missing", `(Get create world)`, "Get create world World"},
+		{"world_missing", `(Load world)`, "Load world: World (World)"},
+		{"world_missing", `(LoadWorld)`, "ZNet.LoadWorld: World"},
+		{"world_missing", `(zdos)`, "Loading 81 zdos"},
+		{"world_missing", `(ZDOMan\.Load is)`, "ZDOMan.Load is done"},
+		{"world_missing", `(ZDOMan\.LoadChunks)`, "ZDOMan.LoadChunks done"},
+	} {
+		_, err := DefaultPatterns.WithOverrides(map[string]string{tt.kind: tt.pattern})
+		if err == nil || !strings.Contains(err.Error(), "also matches \""+tt.matches) {
+			t.Errorf("%s = %q: %v, want it refused for matching %q", tt.kind, tt.pattern, err, tt.matches)
+		}
+	}
+	reworded := map[string]string{"world_loaded": `World opened`, "world_missing": `no save at (/.+\.db2?)`}
+	if _, err := DefaultPatterns.WithOverrides(reworded); err != nil {
+		t.Errorf("reworded lines refused: %v", err)
+	}
+}
+
 // TestNoOverridesIsTheMeasuredSet guards the default path every panel without an override
 // takes.
 func TestNoOverridesIsTheMeasuredSet(t *testing.T) {

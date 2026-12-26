@@ -1,0 +1,15 @@
+12/23/2026 22:23:04: Missing audio clip in music respawn
+12/23/2026 22:23:04: Get create world World
+12/23/2026 22:23:04:  creating
+12/23/2026 22:23:04: Valheim version: l-0.221.12 (network version 36)
+12/23/2026 22:23:09: ZNET START
+12/23/2026 22:23:09: Load world: World (World)
+12/23/2026 22:23:09:   missing /opt/valheim/worlds/worlds_local/World.db
+12/23/2026 22:23:09: Game server connected
+12/23/2026 22:23:31: Game - OnApplicationQuit
+12/23/2026 22:23:31: World save writing starting
+12/23/2026 22:23:31: World save writing started
+12/23/2026 22:23:31: Saved 0 ZDOs
+12/23/2026 22:23:31: World save writing finishing
+12/23/2026 22:23:31: World save writing finished
+12/23/2026 22:23:31: World saved ( 24.888ms )

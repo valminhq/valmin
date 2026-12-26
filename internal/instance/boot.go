@@ -59,15 +59,16 @@ func (b *bootLatch) channelLocked(kind EventKind) chan struct{} {
 	return ch
 }
 
-// note records that kind was logged.
-func (b *bootLatch) note(kind EventKind) {
+// note records that kind was logged, and reports whether that was the first time this boot.
+func (b *bootLatch) note(kind EventKind) (first bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.fired[kind] {
-		return
+		return false
 	}
 	b.fired[kind] = true
 	close(b.channelLocked(kind))
+	return true
 }
 
 // heartbeat records the receive time of a periodic status line. A time no newer than the one held

@@ -356,6 +356,8 @@ The kinds are `ready`, `save_complete`, `saved_zdos`, `quit`, `plugin_count`,
 `plugin_loading`, `plugin_failed`, `plugin_skipped` (a mod left out because one it needs was not
 loaded), `chainloader_done`, `loader_error`, `wrong_password`, `crossplay_registered`, `crossplay_session`, `crossplay_ready`,
 `player_count`, `connections`, `peer_joined`, `peer_left`, `disk_thresholds`,
+`world_loaded` (the server opened its saved world), `world_missing` (it found no saved data at the
+path in the one capture group and plays a new world, as on a server's first start),
 `player_identity`, `platform_id`, `character` (a character spawning: its name in group 1 and
 the connection's number in group 2), `peer_timeout`, and `valmin_eye` (a ValminEye event line,
 its JSON object in the one capture group). Their built-in patterns are in
@@ -367,7 +369,8 @@ that matched every line could, for example, make Valmin think a world save had f
 before it had. For the same reason, a `save_complete` override is refused if it matches
 any of the earlier save steps the server logs, such as `World save writing finishing` or
 `World save (1/5) Cloud & Backup checks done`: `World save` alone would fire before the
-world is written. The daemon logs a warning at startup while overrides are set, and the
+world is written. A `world_loaded` or `world_missing` override is refused in the same way when it
+matches one of the other lines measured while a world opens. The daemon logs a warning at startup while overrides are set, and the
 [support bundle](troubleshooting.md#support-bundle) includes them. Remove each
 override after upgrading to a release that supports the new line.
 
