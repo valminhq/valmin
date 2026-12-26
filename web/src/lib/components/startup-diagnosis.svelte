@@ -3,10 +3,12 @@
 	import {
 		actions,
 		instances,
+		type Diagnosis,
 		type Finding,
 		type Instance,
 		type StartChanges
 	} from '#lib/api/instances.js';
+	import type { Job } from '#lib/api/types.js';
 	import { latestCall } from '#lib/latest.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
@@ -31,6 +33,12 @@
 	const canChangeMods = $derived(session.allowed(id).includes(actions.modsManage));
 	/** Whether a change made here is running, which holds the explanation as it is. */
 	let changing = $state(false);
+	/** The version whose rollback is open. */
+	let undoing = $state<string | null>(null);
+	/** Whether an answer was left out because it had no place for the open rollback. */
+	let outdated = $state(false);
+	/** Whether a change made here has ended since the last answer, which then counts in any case. */
+	let ended = false;
 	const latest = latestCall();
 
 	// Refetched on every state change, since a start that fails or recovers changes the answer.
@@ -38,19 +46,36 @@
 		void phase;
 		void load(id);
 	});
+	$effect(() => {
+		if (outdated && undoing === null) void load(id);
+	});
 
-	/** Reads the diagnosis of server id, keeping only the newest reply and none while changing. */
+	/** Whether read still offers the way back to the version setup. */
+	function offers(read: Diagnosis | null, setup: string): boolean {
+		const next = read?.changes;
+		return next?.undo?.setup_id === setup && !next.changed_after;
+	}
+
+	/** Reads the diagnosis of server id, keeping only the newest reply, none while changing, and none that
+	 * would take away an open rollback, unless a change made here is what it tells of. */
 	async function load(id: string) {
 		const current = latest();
 		const read = await instances.diagnosis(id).catch(() => null);
 		if (!current() || changing) return;
+		const closes = undoing !== null && !offers(read, undoing);
+		outdated = closes && !ended;
+		if (outdated) return;
+		if (closes) undoing = null;
+		ended = false;
 		// The page stays usable without an explanation.
 		findings = read?.findings ?? [];
 		changes = read?.changes ?? null;
 	}
 
 	/** Reads the diagnosis again after a change made here, and tells the page. */
-	function changed() {
+	function changed(job?: Job) {
+		// A cancelled rollback changed nothing, so its form stays open.
+		if (job?.status !== 'cancelled') ended = true;
 		void load(id);
 		onchange?.();
 	}
@@ -131,7 +156,13 @@
 			</details>
 		{/if}
 		{#if changes}
-			<StartChangesList {instance} {changes} bind:rolling={changing} onchange={changed} />
+			<StartChangesList
+				{instance}
+				{changes}
+				bind:rolling={changing}
+				bind:undoing
+				onchange={changed}
+			/>
 		{/if}
 	</section>
 {/if}

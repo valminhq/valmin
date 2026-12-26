@@ -105,6 +105,29 @@ export interface SetupDetail extends SavedSetup {
 	configs: SetupConfig[];
 }
 
+/** The part of a rollback a notice is about; `server` is the server as a whole, and `undo` going back afterwards. */
+export type NoticePart = 'server' | 'mods' | 'configs' | 'settings' | 'game' | 'world' | 'undo';
+
+/** One thing to know before a rollback runs: a `note`, a consequence to `confirm`, or what keeps it from running. */
+export interface RollbackNotice {
+	part: NoticePart;
+	level: 'note' | 'confirm' | 'block';
+	text: string;
+}
+
+/** What a rollback brings back from a setup. Everything else stays as the server has it. */
+export interface RollbackChoice {
+	mods: boolean;
+	configs: boolean;
+	/** Launch and backup settings, which only a caller who may manage setups can bring back. */
+	settings: boolean;
+	game: boolean;
+	/** The world backup restored with it, '' to keep the current world. */
+	worldBackupId: string;
+	/** Start the server when done. */
+	start: boolean;
+}
+
 export interface SetupPreview {
 	etag: string;
 	ready: boolean;
@@ -113,6 +136,8 @@ export interface SetupPreview {
 	problems: string[];
 	/** The mod versions the rollback lowers, which Update all and schedules then skip. */
 	skips: PackageVersion[];
+	/** Everything to know before the rollback runs, the problems included. */
+	notices: RollbackNotice[];
 	current: {
 		build: string;
 		game_version: string | null;
@@ -125,6 +150,16 @@ export interface SetupPreview {
 
 const path = (instanceId: string, setupId?: string) =>
 	`/instances/${encodeURIComponent(instanceId)}/setups${setupId ? `/${encodeURIComponent(setupId)}` : ''}`;
+
+/** A choice as a rollback and its preview take it, without what they do anyway. */
+const choiceFields = (choice: RollbackChoice): Record<string, string | boolean> => ({
+	...(choice.mods ? {} : { mods: false }),
+	...(choice.configs ? {} : { configs: false }),
+	...(choice.settings ? {} : { mods_only: true }),
+	...(choice.game ? { game: true } : {}),
+	...(choice.worldBackupId ? { world_backup_id: choice.worldBackupId } : {}),
+	...(choice.start ? { start: true } : {})
+});
 
 export const setups = {
 	list: (instanceId: string) =>
@@ -144,33 +179,27 @@ export const setups = {
 		api
 			.getText(`${path(instanceId, setupId)}/configs/${encodeURIComponent(file)}`)
 			.then((res) => res.text),
-	/** Compares the setup with the server and checks a restore of it; `modsOnly` checks one that
-	 * keeps the current launch and backup settings. */
-	preview: (instanceId: string, setupId: string, modsOnly = false) =>
-		api.get<SetupPreview>(
-			`${path(instanceId, setupId)}/preview${modsOnly ? '?mods_only=true' : ''}`
-		),
-	/** Puts the server back on the setup in one job: stops it if it runs, restores the setup and
-	 * optionally its linked world, and optionally starts it again. `modsOnly` keeps the current
-	 * launch and backup settings, which a caller who may not manage setups must ask for. The
-	 * fingerprint is sent only for a stopped server. */
+	/** Compares the setup with the server and says what a rollback of `choice` would mean. */
+	preview: (instanceId: string, setupId: string, choice: RollbackChoice) => {
+		const query = new URLSearchParams(
+			Object.entries(choiceFields(choice)).map(([name, value]) => [name, String(value)])
+		);
+		return api.get<SetupPreview>(`${path(instanceId, setupId)}/preview?${query}`);
+	},
+	/** Brings `choice` back from the setup in one job, which stops the server if it runs. `allowNewWorld` accepts
+	 * that its game may start a new, empty world. The fingerprint is sent only for a stopped server. */
 	rollback: (
 		instanceId: string,
 		setupId: string,
-		options: {
-			worldBackupId?: string;
-			start?: boolean;
-			modsOnly?: boolean;
-			etag?: string;
-		} = {}
+		choice: RollbackChoice,
+		options: { allowNewWorld?: boolean; etag?: string } = {}
 	) =>
 		request<Job>(`${path(instanceId, setupId)}/rollback`, {
 			method: 'POST',
 			headers: options.etag ? { 'If-Match': options.etag } : {},
 			body: {
-				...(options.worldBackupId ? { world_backup_id: options.worldBackupId } : {}),
-				...(options.start ? { start: true } : {}),
-				...(options.modsOnly ? { mods_only: true } : {})
+				...choiceFields(choice),
+				...(options.allowNewWorld ? { allow_new_world: true } : {})
 			}
 		}),
 	/** Keeps a setup and its game build, or stops keeping them. */

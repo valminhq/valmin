@@ -4,7 +4,6 @@ import {
 	type InstanceState,
 	type WorldToolRequest
 } from '#lib/api/instances.js';
-import type { SetupPreview } from '#lib/api/setups.js';
 import { catalogueQuery } from '#lib/mod-catalogue.js';
 
 /** Why a world import cannot start, or null when it can. busy is an import running or being
@@ -72,46 +71,6 @@ export function codeApplyBlocked(
 	return blocked !== null && state === 'running'
 		? 'This server is running. Stop it to apply a code.'
 		: blocked;
-}
-
-/** Why a rollback to a saved version cannot start, or null when it can. */
-export function rollbackBlocked(o: {
-	busy: boolean;
-	state: InstanceState;
-	canStop: boolean;
-	preview: SetupPreview | null;
-}): string | null {
-	if (o.busy) return 'Wait for the current task to finish.';
-	if (o.state !== 'stopped' && o.state !== 'running') {
-		return o.state === 'error'
-			? 'This server needs a check first; open its overview.'
-			: 'Wait for this server to finish starting or stopping.';
-	}
-	if (o.state === 'running' && !o.canStop)
-		return "You can't stop this server, so it can't be rolled back while it runs.";
-	if (!o.preview) return 'Load a current preview before rolling back.';
-	if (!o.preview.ready) return 'Resolve the preview problems before rolling back.';
-	return null;
-}
-
-/** What a rollback does, as its confirmation says it. world is the backup restored with it,
- * if any. */
-export function rollbackDescription(o: {
-	modsOnly: boolean;
-	world: { at: string; modsMatch: boolean | undefined } | null;
-	running: boolean;
-}): string {
-	return (
-		"This replaces the server's managed mods and configuration files" +
-		(o.modsOnly ? '' : ', and its launch and backup settings,') +
-		' with this version, after saving the current one as an automatic version, so the rollback can be undone.' +
-		(o.world
-			? ` It also replaces the current world with the backup taken ${o.world.at}, after archiving it. Everything played since then is lost.` +
-				(o.world.modsMatch === false ? ' That world was played with other mods.' : '')
-			: ' World files are unchanged.') +
-		(o.running ? ' The server is stopped first.' : '') +
-		' Valmin rolls the change back if it fails to apply.'
-	);
 }
 
 type WorldTool = WorldToolRequest['tool'];

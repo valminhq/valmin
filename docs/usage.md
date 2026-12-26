@@ -467,16 +467,16 @@ Config files count for 30 days, and other changes for as long as the panel keeps
 **Undo these changes** rolls the server back to the version saved before these changes, as
 [Undo a mod update](#undo-a-mod-update) does. It checks the version before you confirm;
 **Compare first** opens it in **Mod history**. Launch and backup settings stay as they are unless you
-turn on **Also restore launch and backup settings**, which needs the right to manage setups.
+tick **Settings**, which needs the right to manage setups.
 
-- The game build stays: undoing brings back mods and config files, not an earlier Valheim. When only the
+- The game stays unless you tick **Game**, which needs the right to update it. When only the
   game changed, there is nothing to undo, and the overview says so.
 - Enabling or disabling a mod and saving a config file do not save a version. When such a change
   came first, undo goes back to the oldest version saved after it: changes made before that
   version stay, and the overview says so. When no version undoes the changes, the overview links
   to **Mod history** instead.
-- While the server needs a check, choose **Check this server** first. The explanation of a failed
-  start stays. A server that started and stopped working later loses it once checked.
+- While the server needs a check, **Undo these changes** offers **Check this server** first. The
+  explanation of a failed start stays. A server that started and stopped working later loses it once checked.
 
 If the server already started once with the newest changes, the list is called **Last changes** and
 says that none of them came right before this start: the cause may lie elsewhere. After you undo or
@@ -654,7 +654,8 @@ saved, or why none was.
 The old game stays on disk too, as one of the server's [older game
 versions](operations.md#older-game-versions), when Valmin has a copy of it. It has none of the
 game an adopted server came with, and then the confirmation and the job say that you cannot get
-that game back. Valmin cannot put an old game back by itself yet.
+that game back. To go back to a game that is there, open the version saved before the update on
+**Mod history** and tick **Game** (see [Save and restore a setup](#save-and-restore-a-setup)).
 
 If the replaced server files cannot all be deleted, the update still succeeds and the **Game update**
 job in the server's job history names the folder to delete. While `server.old` is beside `server` in
@@ -1166,14 +1167,14 @@ version that holds other mods than the installed ones, with when and by whom it 
 **Undo** and **Compare first** beside it, and under it what changed in the mods since. The mods
 can have changed later than that and by someone else, since disabling or enabling a mod saves no
 version. Choose **Undo** to roll back right there: the same choices as on **Mod history** open
-under it, then **Roll back to this version**. **Compare first** opens that version on **Mod
+under it, then **Roll back**. **Compare first** opens that version on **Mod
 history** instead. When a newer version with the same mods was saved since, such as the one of
 an update that failed, the line also says whether config files changed, and **Undo** leaves the
-launch and backup settings unless you turn them on. The line is shown to those who may manage
+launch and backup settings unless you tick **Settings**. The line is shown to those who may manage
 mods, and only while the mods differ from that version. You can also open **Mod history** and
 choose any version. The mods, their configuration files and settings go back as they were (see
 [Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the world,
-choose one of the backups under **World** to put the world back in the same step.
+tick **World** to put the world back in the same step.
 
 A rollback also [skips](#skip-a-mod-version) every mod version it lowers, so that **Update all mods** and
 schedules do not bring back what you undid; the rollback names them before you confirm. A newer version is
@@ -1181,8 +1182,8 @@ offered as usual. You can still update the mods one at a time, for example to fi
 server, and undoing the rollback ends the skips. An install of a mod that the rollback lowers or removes, still
 waiting for the server to stop, is taken off the queue; other queued changes stay.
 
-Undo never changes the game. After an update of both the game and the mods, it puts the old mods
-back on the new game build, and old mods may not work there.
+Undo leaves the game as it is unless you tick **Game**. After an update of both the game and the mods, old mods
+may not work on the new game.
 
 Each server keeps its newest ten automatic setups, counting those a setup restore saves. The
 newest three that link a world backup keep it. The last ones saved on each [older game
@@ -1577,8 +1578,7 @@ are not included**. With **Keep package files (restore works offline)** on, the 
 Valmin keeps the required package files, so a restore does not need the registry or its
 download cache. Turned off, the setup is marked **Light**: it keeps only mods that cannot be
 downloaded again and fetches the rest on restore, which fails for a version the registry has
-removed. Saving fails if a required package cannot be captured. Game
-build and world name appear in the comparison but do not change on restore. The server
+removed. Saving fails if a required package cannot be captured. The server
 password and world files are excluded.
 
 The list shows each setup's name, when it was saved and by whom; an automatic setup names who
@@ -1592,49 +1592,67 @@ world with its date. Under it stands what is not sure to be there: a game that i
 host but that **Prune cache** can delete, one that is no longer there, a world that is added at
 the next update, or the mods a **Light** version has to download. **Then** says what changed
 after it: the game and the mods up to the next newer setup, and whether config files changed
-too, or for the newest up to the game and mods the server has now. **Worlds** says how many
-catalogued backups were taken with exactly the setup's mods, counting the one saved with it, and
-how old the newest is. The rollback choices come next, then **What changes**, which compares it
-with the current server, or with another version chosen under **Compare with**. Under
-**Configuration files**, the comparison lists the files the restore removes and adds, and each
-changed file opens to a line-by-line comparison. Choose **Roll back to this version**, on a
-running or a stopped server. Valmin stops a running server, saves the current setup as an
-**Automatic** one named **Before rolling back**, linked to the world backup it takes when mods
-change, then applies the saved mod set, configuration, and settings together. Roll back to that
-automatic setup to undo the rollback. Everything is checked and unpacked first, so the server
-stops only when the rollback is ready. A rollback that fails changes nothing and says so first;
-a server it had already stopped stays stopped.
+too. The newest version does not have that line, since its rollback says the same.
+
+**Roll back** lists the parts of the server. A ticked part goes back to the version, any other
+stays as it is, and any mix of them is one job:
+
+| Part | What goes back |
+|---|---|
+| **Mods** | The saved mod set, with versions, locks and tags. Ticked at first. |
+| **Configs** | The saved configuration files. Ticked at first. |
+| **Game** | The game build the version was saved on, from Valmin's own copy. It stays unless you tick it. |
+| **World** | One of the server's world backups, which you choose. The world stays unless you tick it. |
+| **Settings** | Launch and backup settings. The world's name never changes. |
+
+Each row says what changes, for example `Sailing 2.0.0 → 1.0.0` or how many files, and under it
+what that means: which versions updates then skip, that mods may not work with the game they
+meet, or what is in the way. The arrow opens the details. For **Configs** these are the files that
+are removed, added and changed, and a changed file opens to a line-by-line comparison. If only a
+mod update broke something, leave **Game** and **World** as they are and try that first.
+
+When nothing you ticked differs from the server, a line above the button says so. Rolling back then
+writes the same files again, which brings back mod files that are missing or damaged.
+
+- **Game** needs the right to update the game, and a copy of that build on the host. Its row
+  names the files you added that are removed, the Steam branch the server then follows, and where
+  players get that game. Files under `BepInEx`, those of a mod loader and `.cfg` files in the server's
+  folder are kept.
+- **World**: ticking it picks the backup saved with the version. **Choose another backup** lists the
+  others, newest first, each with its date, age, reason and size. **Best-effort** marks one copied
+  while the server ran, and **Played with other mods** one whose mods differ from the version's. A backup that the
+  game cannot read cannot be chosen. Everything played since the chosen backup is lost.
+- **When the game cannot read the world**, or Valmin does not know whether it can, you have to
+  choose: **Keep it**, and the game may start a new, empty world, or **Restore a backup** that
+  fits. Your world is backed up first, and that backup is kept. Only someone who may update the
+  game can choose **Keep it**.
+- **Start the server again when done** is ticked for a running server. For a stopped one,
+  **Start the server when done** is there too, not ticked.
+
+Choose **Roll back**. The confirmation lists what changes and what is lost, and asks for the server's
+name when a backup replaces the world or a new one may start.
+
+Everything is checked and unpacked first, so the server stops only when the rollback is ready.
+Before anything changes, Valmin saves the server as an **Automatic** version named **Before rolling
+back**, linked to the world backup it takes when mods or the game change. Roll back to that version to undo the
+rollback. A line above the button says when that is not possible, because files of a mod are
+missing, or not for all files. All parts change together or not at all: a rollback that fails
+changes nothing and says so first, and a server it had already stopped stays stopped.
 
 While a rollback prepares, **Cancel** stops it, and nothing has changed then. The button goes away right before the
 server is stopped, because from there the rollback has to finish. A running rollback is shown at the top of **Mod
 history** again after you reload the page, also when someone else started it.
 
-A rollback leaves the game alone; when the version was saved on another game than the server
-runs, a line above the button says so. A note there also says when the server already has
-everything the rollback would restore. Rolling back then only writes the same files again, which
-brings back mod files that are missing or damaged.
+A server that needs a check shows **Check this server** in the form, for someone who may start it. The
+parts can go back once it is checked.
 
-A member with `mods.manage` sees **Mod history** and rolls back mods and configuration files
-only; the launch and backup settings stay as they are. Rolling back a running server also needs
-the right to stop it, starting it again the right to start it, and restoring the world
-`backups.restore`. Without `config.raw` the comparison names the changed config files but does
-not show their text. An administrator can turn off **Also restore launch and backup settings**
-for the same mods-only rollback.
+A member with `mods.manage` sees **Mod history** and rolls back mods and configuration files;
+the rows for the other parts say who can change them. Rolling back a running server also needs
+the right to stop it, starting it the right to start it, and restoring the world
+`backups.restore`. Without `config.raw` the details name the changed config files but do
+not show their text.
 
-Two options come with a rollback:
-
-- **World**, shown when the server has world backups and you may restore backups. **Keep the
-  current world** is chosen at first. Below it are the server's backups, newest first and five
-  at a time (**Show more** lists the rest), each with its date, age, reason and size: **Saved
-  with this version** marks the version's own and **Best-effort** one copied while the server
-  ran. Every backup records the mods its world was played with (their names, versions and
-  enabled states), and **Played with other mods** marks one whose mods differ from the setup's,
-  such as a world left from before a mods-only rollback. Choosing one says so again: its world
-  would start with mods it was not played with. Choosing a backup replaces the current world
-  with it after archiving the current one, so everything played since that backup is lost, and
-  asks you to type the server name. The setup and the world are restored together or not at all.
-- **Start the server again when done**, on a running server and for those who may start it.
-  A server that was stopped stays stopped. So does one that stopped by itself meanwhile.
+**Compare with another version** shows what two saved versions differ in.
 
 A setup marked **Top-level .cfg only** was saved before setups held every config file, and
 restoring it changes only the `.cfg` files directly in `BepInEx/config`.
@@ -1659,9 +1677,7 @@ A kept version cannot be deleted; choose **Stop keeping this version** first. An
 then counts again, and the next mod or game change can remove it. Deleting the server removes
 its kept versions too. Keeping needs the right to manage setups.
 
-Rolling back to a kept version puts back its mods, configuration and settings, not its game:
-Valmin does not put an older game back yet (see [Older game
-versions](operations.md#older-game-versions)). An [installation
+Rolling back to a kept version can bring its game back too; tick **Game** for that. An [installation
 export](operations.md#move-to-a-new-host) does not carry the games of kept versions.
 
 ## Share a server as a template

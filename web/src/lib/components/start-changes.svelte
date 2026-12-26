@@ -14,28 +14,27 @@
 		instance,
 		changes,
 		rolling = $bindable(false),
+		undoing = $bindable(null),
 		onchange
 	}: {
 		instance: Instance;
 		changes: StartChanges;
 		/** Whether a rollback is running, for the parent to hold this open. */
 		rolling?: boolean;
+		/** The version whose rollback is open, for the parent to keep this in view meanwhile. */
+		undoing?: string | null;
 		/** Called once a rollback has ended, failed ones included. */
-		onchange?: () => void;
+		onchange?: (job: Job) => void;
 	} = $props();
 
 	/** Most packages one line names before it counts the rest. */
 	const namedChanges = 3;
 
-	let undoing = $state<string | null>(null);
-
 	const allowed = $derived(session.allowed(instance.id));
 	const seesVersions = $derived(
 		allowed.includes(actions.modsManage) || allowed.includes(actions.setupsManage)
 	);
-	const canCheck = $derived(allowed.includes(actions.start));
-	const unchecked = $derived(instance.state === 'error');
-	const settled = $derived(instance.state === 'stopped' || instance.state === 'running');
+	const settled = $derived(['stopped', 'running', 'error'].includes(instance.state));
 	const gameChanged = $derived(changes.jobs.some((job) => job.kind === 'game_update'));
 	/** Whether everything listed is a game update, which no version undoes. */
 	const onlyGame = $derived(
@@ -69,6 +68,12 @@
 			}))
 		].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 	);
+
+	/** Closes the rollback that changed the server, and keeps any other open to be tried again. */
+	function finished(job: Job) {
+		if (job.status === 'succeeded') undoing = null;
+		onchange?.(job);
+	}
 
 	const setupsUrl = $derived(resolve('/instances/[id]/setups', { id: instance.id }));
 </script>
@@ -120,16 +125,10 @@
 				>Compare first</a
 			>
 			<span class="text-muted-foreground">
-				{#if unchecked && canCheck}
-					Choose <span class="font-medium">Check this server</span> first.
-				{:else if unchecked}
-					This server needs a check first.
-				{:else}
-					Goes back to “{undo.name}”{gameChanged
-						? ': mods and config files, not the game build'
-						: ''}.
-					{#if undo.partial}Changes made before that version stay.{/if}
-				{/if}
+				Goes back to “{undo.name}”{gameChanged
+					? ': mods and config files, and the game only if you tick it'
+					: ''}.
+				{#if undo.partial}Changes made before that version stay.{/if}
 			</span>
 		</div>
 		{#if undoing === undo.setup_id}
@@ -139,7 +138,7 @@
 					setupId={undo.setup_id}
 					restoreSettings={false}
 					bind:rolling
-					onfinish={() => onchange?.()}
+					onfinish={finished}
 				/>
 			</section>
 		{/if}

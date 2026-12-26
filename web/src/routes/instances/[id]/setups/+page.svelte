@@ -3,7 +3,6 @@
 	import { NativeSelect } from '#lib/components/ui/native-select/index.js';
 	import PageHeader from '#lib/components/page-header.svelte';
 	import { formatInstant, gameBuildLabel, upperFirst } from '#lib/format.js';
-	import { backupAge } from '#lib/backup-points.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { actions, instances, type Instance, type InstanceState } from '#lib/api/instances.js';
@@ -26,7 +25,6 @@
 		keepNote,
 		versionKeeps
 	} from '#lib/versions.js';
-	import { configs } from '#lib/api/configs.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics, type ServerMessage } from '#lib/socket/messages.js';
 	import { withLive } from '#lib/state/instances.svelte.js';
@@ -107,9 +105,7 @@
 	let foundRunning = $state(false);
 	/** The selected version's preview, as its rollback read it. */
 	let preview = $state<SetupPreview | null>(null);
-	/** Whether the open rollback restores launch and backup settings too. */
-	let restoreSettings = $state(true);
-	/** The other side of the comparison: '' for the current server, or a version's ID. */
+	/** The version the open one is compared with, '' for none. */
 	let compareWith = $state('');
 	let other = $state<SetupDetail | null>(null);
 	/** The server's installed mods, for what changed after the newest version; null when unread. */
@@ -218,7 +214,7 @@
 		selectedId = setup.id === selectedId ? '' : setup.id;
 	}
 
-	/** Loads the version the selected one is compared with, or clears it for the current server. */
+	/** Loads the version the selected one is compared with, or clears it for none. */
 	async function loadOther(setupId: string) {
 		other = null;
 		otherFailure = null;
@@ -247,25 +243,6 @@
 			read: (file) => setups.config(id, setup.id, file)
 		};
 	}
-
-	/** The pair of sides shown: the current server or another version, then the selected one. */
-	const sides = $derived.by((): [ComparisonSide, ComparisonSide] | null => {
-		if (!preview) return null;
-		const chosen = setupSide(preview.setup, 'This version');
-		if (compareWith && other)
-			return [setupSide(other, `${other.name} (${when(other.created_at)})`), chosen];
-		return [
-			{
-				label: 'Current server',
-				build: buildName(preview.current.game_version, preview.current.build),
-				launch: preview.current.launch,
-				mods: preview.current.mods,
-				configs: preview.current.configs,
-				read: (file) => configs.readRaw(id, file).then((res) => res.text)
-			},
-			chosen
-		];
-	});
 
 	/** What changed after each version, the game included: up to the next newer one, or up to the current
 	 * server for the newest, whose config files are not compared. */
@@ -481,14 +458,9 @@
 												{#each kept.notes as note (note)}
 													<span class="text-sm text-muted-foreground">{note}</span>
 												{/each}
-												{#if summaries[setup.id]}
+												{#if summaries[setup.id] && setup !== list[0]}
 													<span class="text-sm break-words" data-testid="setup-then"
 														>Then: {summaries[setup.id]}</span
-													>
-												{/if}
-												{#if setup.world_backups_count && setup.world_backups_newest_at}
-													<span class="text-sm text-muted-foreground" data-testid="setup-worlds"
-														>{`Worlds: ${setup.world_backups_count} ${setup.world_backups_count === 1 ? 'backup' : 'backups'} with these mods · newest ${backupAge(setup.world_backups_newest_at, Date.now())}`}</span
 													>
 												{/if}
 											</div>
@@ -500,7 +472,6 @@
 												busy={jobRunning || sending || foundRunning}
 												bind:rolling
 												bind:preview
-												bind:restoreSettings
 												onfinish={() => {
 													linkedWorld = '';
 													foundJob = '';
@@ -508,32 +479,42 @@
 												}}
 											/>
 
-											{#if preview && sides}
-												<div class="grid gap-3 border-t pt-4">
-													<h3 class="text-base font-semibold">What changes</h3>
-													<div class="grid max-w-lg gap-2">
-														<Label for="setup-compare-with">Compare with</Label>
-														<NativeSelect
-															id="setup-compare-with"
-															bind:value={compareWith}
-															onchange={() => loadOther(compareWith)}
-														>
-															<option value="">Current server</option>
-															{#each list.filter((s) => s.id !== preview?.setup.id) as s (s.id)}
-																<option value={s.id}>{s.name} · {when(s.created_at)}</option>
-															{/each}
-														</NativeSelect>
-														<Problem error={otherFailure} />
+											{#if list.length > 1}
+												<details class="group border-t pt-4">
+													<summary
+														class="flex cursor-pointer list-none items-center gap-1 text-sm font-medium [&::-webkit-details-marker]:hidden"
+													>
+														<ChevronRight
+															class="size-4 transition-transform group-open:rotate-90"
+															aria-hidden="true"
+														/>
+														Compare with another version
+													</summary>
+													<div class="mt-3 grid gap-3">
+														<div class="grid max-w-lg gap-2">
+															<Label for="setup-compare-with">Compare with</Label>
+															<NativeSelect
+																id="setup-compare-with"
+																bind:value={compareWith}
+																onchange={() => loadOther(compareWith)}
+															>
+																<option value="">Choose a version</option>
+																{#each list.filter((s) => s.id !== setup.id) as s (s.id)}
+																	<option value={s.id}>{s.name} · {when(s.created_at)}</option>
+																{/each}
+															</NativeSelect>
+															<Problem error={otherFailure} />
+														</div>
+														{#if other && preview}
+															<SetupComparison
+																a={setupSide(other, `${other.name} (${when(other.created_at)})`)}
+																b={setupSide(preview.setup, 'This version')}
+																configTree={preview.setup.config_tree && other.config_tree}
+																readable={canReadConfigs}
+															/>
+														{/if}
 													</div>
-													<SetupComparison
-														a={sides[0]}
-														b={sides[1]}
-														restore={!(compareWith && other)}
-														configTree={preview.setup.config_tree && (other?.config_tree ?? true)}
-														settingsRestored={canManage && restoreSettings}
-														readable={canReadConfigs}
-													/>
-												</div>
+												</details>
 											{/if}
 
 											{#if canManage}

@@ -183,6 +183,24 @@ describe('summaries of recorded actions', () => {
 			'Alex rolled back to setup Working before update and its world on Viking World'
 		],
 		[
+			'setup rollback with the game',
+			'instances.setups.rollback',
+			{ name: 'Old', world: true, game: true, mods_only: true },
+			'Alex rolled back to setup Old and its game and world on Viking World'
+		],
+		[
+			'setup rollback of the mods',
+			'instances.setups.rollback',
+			{ name: 'Old', configs: false, mods_only: true },
+			'Alex rolled back only the mods to setup Old on Viking World'
+		],
+		[
+			'setup rollback of the game alone',
+			'instances.setups.rollback',
+			{ name: 'Old', mods: false, configs: false, game: true, allow_new_world: true },
+			'Alex rolled back only the settings and game to setup Old, accepting that a new world may start on Viking World'
+		],
+		[
 			'setup delete',
 			'instances.setups.delete',
 			{ name: 'Working before update' },

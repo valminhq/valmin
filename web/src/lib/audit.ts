@@ -222,6 +222,25 @@ function configPhrase(row: ChangeRow): string {
 
 const clip = (raw: string, max = 120) => (raw.length > max ? `${raw.slice(0, max)}…` : raw);
 
+/** What a rollback brought back. Its entry names only what differs from mods, config files and settings. */
+function rolledBack(d: Detail): string {
+	const name = text(d.name) || '(unnamed)';
+	const world = d.world ? ['world'] : [];
+	const more = [...(d.game ? ['game'] : []), ...world];
+	const consent = d.allow_new_world ? ', accepting that a new world may start' : '';
+	if (d.mods !== false && d.configs !== false) {
+		const its = more.length > 0 ? ` and its ${more.join(' and ')}` : '';
+		return `rolled back to setup ${name}${its}${consent}`;
+	}
+	const parts = [
+		...(d.mods === false ? [] : ['mods']),
+		...(d.configs === false ? [] : ['config files']),
+		...(d.mods_only ? [] : ['settings']),
+		...more
+	];
+	return `rolled back only the ${new Intl.ListFormat('en-GB').format(parts)} to setup ${name}${consent}`;
+}
+
 /**
  * Builds the phrase that follows the actor, or "" to fall back to the raw detail. `server` is the name to say for the server the
  * entry is about, empty when there is none; `on` is the same as a trailing " on X". `who` names
@@ -322,8 +341,7 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 	'instances.setups.save': (d, _, on) =>
 		`saved mod history version ${text(d.name) || '(unnamed)'}${on}`,
 	'instances.setups.restore': (d, _, on) => `restored setup ${text(d.name) || '(unnamed)'}${on}`,
-	'instances.setups.rollback': (d, _, on) =>
-		`rolled back to setup ${text(d.name) || '(unnamed)'}${d.world ? ' and its world' : ''}${on}`,
+	'instances.setups.rollback': (d, _, on) => rolledBack(d) + on,
 	'instances.setups.delete': (d, _, on) => `deleted setup ${text(d.name) || '(unnamed)'}${on}`,
 	'instances.setups.keep': (d, _, on) => {
 		const name = text(d.name) || '(unnamed)';

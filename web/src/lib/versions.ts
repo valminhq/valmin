@@ -1,5 +1,4 @@
-import type { SavedSetup, SetupPreview } from '#lib/api/setups.js';
-import { compareMods, compareSettings, compareSetupConfigs, type Change } from '#lib/compare.js';
+import type { SavedSetup } from '#lib/api/setups.js';
 import { formatInstant, upperFirst } from '#lib/format.js';
 
 /** A game build and its version, null for one the panel has not read. */
@@ -101,19 +100,5 @@ export function keepNote(setup: SavedSetup): string {
 	return (
 		'A version you keep stays until you stop keeping it or delete the server.' +
 		(copy ? ` ${upperFirst(name)} stays too, about 2 GB.` : '')
-	);
-}
-
-/** Whether a server already has the mods and config files of a saved version, and with withSettings its launch
- * and backup settings too. The world name does not count: no rollback changes it. The files of the mods are
- * not compared. */
-export function alreadyApplied(preview: SetupPreview, withSettings: boolean): boolean {
-	const { current, setup } = preview;
-	const same = (rows: { change: Change }[]) => rows.every((row) => row.change === 'same');
-	const settings = compareSettings({ launch: current.launch }, { launch: setup.instance });
-	return (
-		same(compareMods(current.mods, setup.mods)) &&
-		same(compareSetupConfigs(current.configs, setup.configs)) &&
-		(!withSettings || same(settings.filter((row) => row.key !== 'world_name')))
 	);
 }

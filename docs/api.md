@@ -1416,8 +1416,10 @@ against the same list. Each notice has a `text` for a person, the `part` it is a
 - `note`: a consequence to know. With `game`, for example, the files you added that are removed,
   the build that updates skip, a new Steam branch, where players get that game, and that Valmin has
   no copy of the game the server leaves. `mods` says when mods and the game come from different
-  versions. `undo` says that the rollback cannot be undone, because
-  files of an installed mod are missing. The job's last message then says so too.
+  versions. `undo` says how far the
+  rollback can be undone: not at all, because files of an installed mod are missing, or apart from
+  files you added that are removed. Only the first is said when both hold. When it cannot be
+  undone, the job's last message says so too.
 
 Until everything is prepared and the server is free, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
 changed nothing. It needs `mods.manage`. After that it returns `409 job_not_cancellable`.

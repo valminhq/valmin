@@ -83,6 +83,10 @@ func TestThePreviewSaysWhatBringingBackTheGameMeans(t *testing.T) {
 			add("BepInEx/plugins/Mine.dll"), add("notes/mine.txt"),
 		},
 		"added files it cannot list": {control.PartGame, "Valmin cannot list them", "", nil, uncache},
+		"added files and undoing it": {
+			control.PartUndo, "You can undo this, except for", "files you added",
+			add("BepInEx/plugins/Mine.dll"), add("notes/mine.txt"),
+		},
 		"an untested world": {
 			control.PartWorld, "It is not tested", "built or stored on Valheim 1.0.32 survive on Valheim 1.0.21",
 			func(t *testing.T, w *gameRollback) {
@@ -258,6 +262,22 @@ func TestARollbackThatCannotBeUndoneSaysSo(t *testing.T) {
 		t.Errorf("rollback = %s %q, want it to say that it cannot be undone", job.Status, msg)
 	}
 	setupTestFile(t, serverPath(dataDir, "BepInEx/plugins/Ns-One.dll"), "one")
+}
+
+// TestOnlyOneNoticeSaysHowFarARollbackCanBeUndone asserts missing mod files, after which nothing can be undone, are
+// said in place of the files that an undo leaves out.
+func TestOnlyOneNoticeSaysHowFarARollbackCanBeUndone(t *testing.T) {
+	t.Parallel()
+	w := newGameRollback(t, "stopped")
+	writeServerFile(t, w.dataDir, "notes/mine.txt", "x")
+	if err := os.Remove(serverPath(w.dataDir, "BepInEx/plugins/Ns-One.dll")); err != nil {
+		t.Fatal(err)
+	}
+	p := w.preview(t)
+	const want = "This cannot be undone: files of Ns-One are missing."
+	if got := notices(&p, control.PartUndo, control.LevelNote); got != want {
+		t.Errorf("notice %q, want only %q", got, want)
+	}
 }
 
 // TestThePreviewTakesTheRollbacksChoices asserts the preview answers for the same choices as the rollback: a world the

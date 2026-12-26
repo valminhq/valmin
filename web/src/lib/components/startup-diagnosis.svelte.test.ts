@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { instance, job, permissions, savedSetup, installedMod } from '#lib/testing/daemon.js';
-import { click, text } from '#lib/testing/interact.js';
+import { click, flush, text } from '#lib/testing/interact.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import {
 	actions,
@@ -21,6 +21,9 @@ function answer(findings: Finding[], changes: StartChanges | null = null) {
 		Response.json({ findings, checked_at: '2026-10-11T00:00:00Z', changes })
 	);
 }
+
+/** The diagnosis that open rendered last. */
+let view: ReturnType<typeof render>;
 
 const failed: Finding = {
 	code: 'plugin_failed',
@@ -64,6 +67,7 @@ function answerPreview() {
 			stop_required: false,
 			problems: [],
 			skips: [],
+			notices: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: {
 				...savedSetup({ id: 'auto-1', mods: [installedMod({ full_name: 'Example-Thing' })] }),
@@ -75,12 +79,12 @@ function answerPreview() {
 	);
 }
 
-/** Shows the diagnosis of a server in state to someone holding held. */
+/** Shows the diagnosis of a server in state to someone holding held, and returns what its page is told. */
 async function open(state: InstanceState, held: string[], changes: StartChanges | null) {
 	answer([failed], changes);
 	session.permissions = permissions('inst-a', held);
 	const onchange = vi.fn();
-	render(StartupDiagnosis, { instance: instance({ state }), onchange });
+	view = render(StartupDiagnosis, { instance: instance({ state }), onchange });
 	await screen.findByText('Example-Thing did not load');
 	return onchange;
 }
@@ -168,7 +172,7 @@ describe('what changed before the start', () => {
 		expect(lines[2]).toMatch(/^Updated Example-Thing 1.0 to 1.1 sam, /);
 		expect(box.getByText('And 2 earlier.')).toBeTruthy();
 		expect(text(screen.getByTestId('start-changes'))).toContain(
-			'Before updating Example-Thing”: mods and config files, not the game build.'
+			'Before updating Example-Thing”: mods and config files, and the game only if you tick it.'
 		);
 		expect(box.getByRole('link', { name: 'Compare first' }).getAttribute('href')).toBe(
 			'/instances/inst-a/setups?setup=auto-1'
@@ -187,17 +191,44 @@ describe('what changed before the start', () => {
 		);
 	});
 
-	it('holds the way back until a parked server has been checked', async () => {
-		const may = [actions.view, actions.modsManage];
-		await open('error', may, changed());
-		expect(text(screen.getByTestId('start-changes'))).toContain('This server needs a check first.');
-		cleanup();
-		await open('error', [...may, actions.start], changed());
-		expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Undo/ }).disabled).toBe(true);
+	it('has a parked server checked in the way back, and holds everything else until then', async () => {
+		await open('error', [actions.view, actions.modsManage, actions.start], changed());
+		answerPreview();
+		await click(screen.getByRole('button', { name: /^Undo/ }));
+		expect(await screen.findByRole('button', { name: 'Check this server' })).toBeTruthy();
+		await screen.findByTestId('rollback-preview');
+		expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Roll back' }).disabled).toBe(
+			true
+		);
 		expect(
 			screen.getByRole<HTMLButtonElement>('button', { name: 'Disable this mod' }).disabled
 		).toBe(true);
-		expect(text(screen.getByTestId('start-changes'))).toContain('Choose Check this server first.');
+	});
+
+	it.each([
+		{ name: 'the check leaves nothing to explain', next: () => answer([]) },
+		{
+			name: 'something changed',
+			next: () => answer([failed], changed({ changed_after: true }))
+		}
+	])('stays while its way back is open, though $name', async ({ next }) => {
+		await open('error', [actions.view, actions.modsManage, actions.start], changed());
+		answerPreview();
+		const undo = screen.getByRole('button', { name: /^Undo/ });
+		await click(undo);
+		await screen.findByTestId('rollback-preview');
+		next();
+		await view.rerender({ instance: instance({ state: 'stopped' }) });
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/diagnosis')).toHaveLength(2)
+		);
+		await flush();
+		await flush();
+		expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Roll back' }).disabled).toBe(
+			false
+		);
+		await click(undo);
+		await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull());
 	});
 
 	it('says when undoing keeps the changes older than the version', async () => {
@@ -246,7 +277,7 @@ describe('what changed before the start', () => {
 		await click(screen.getByRole('button', { name: 'Undo these changes' }));
 		await screen.findByTestId('rollback-preview');
 		answer([failed], changed({ changed_after: true }));
-		await click(screen.getByRole('button', { name: 'Roll back to this version' }));
+		await click(screen.getByRole('button', { name: 'Roll back' }));
 		await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' }));
 
 		await screen.findByText(/Something changed after this start\.\s+Start the server/);
@@ -270,7 +301,7 @@ describe('what changed before the start', () => {
 		daemon.on('GET', '/jobs/job-1', () => end.promise);
 		await click(screen.getByRole('button', { name: 'Undo these changes' }));
 		await screen.findByTestId('rollback-preview');
-		await click(screen.getByRole('button', { name: 'Roll back to this version' }));
+		await click(screen.getByRole('button', { name: 'Roll back' }));
 		await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' }));
 		expect(
 			daemon.requests('POST', '/instances/inst-a/setups/auto-1/rollback')[0].body
@@ -295,6 +326,61 @@ describe('what changed before the start', () => {
 				screen.getByRole<HTMLButtonElement>('button', { name: 'Undo these changes' }).disabled
 			).toBe(false)
 		);
+	});
+
+	it('explains the new start when the rollback worked and its start failed', async () => {
+		await open('stopped', [actions.view, actions.modsManage, actions.start], changed());
+		answerPreview();
+		const failedStart = 'The version is restored, but the server did not start.';
+		daemon.on('POST', '/instances/inst-a/setups/auto-1/rollback', () => Response.json(job()));
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(job({ kind: 'setup_rollback', status: 'failed', error: failedStart }))
+		);
+		await click(screen.getByRole('button', { name: /^Undo/ }));
+		await screen.findByTestId('rollback-preview');
+		await flush();
+		const other = { ...failed, title: 'Another-Mod did not load' };
+		answer([other], changed({ undo: null }));
+		await click(screen.getByRole('button', { name: 'Roll back' }));
+		await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' }));
+
+		expect(await screen.findByText(other.title)).toBeTruthy();
+		expect(screen.queryByTestId('setup-rollback')).toBeNull();
+
+		answer([failed], changed());
+		await view.rerender({ instance: instance({ state: 'error' }) });
+		expect(await screen.findByText(failed.title), 'later answers count again').toBeTruthy();
+		await click(screen.getByRole('button', { name: /^Undo/ }));
+		answer([]);
+		const read = daemon.requests('GET', '/instances/inst-a/diagnosis').length;
+		await view.rerender({ instance: instance({ state: 'stopped' }) });
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/diagnosis')).toHaveLength(read + 1)
+		);
+		await flush();
+		await flush();
+		expect(screen.getByTestId('setup-rollback'), 'the next form is held open again').toBeTruthy();
+	});
+
+	it('keeps the form open after a cancelled rollback', async () => {
+		await open('stopped', [actions.view, actions.modsManage], changed());
+		answerPreview();
+		daemon.on('POST', '/instances/inst-a/setups/auto-1/rollback', () => Response.json(job()));
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(job({ kind: 'setup_rollback', status: 'cancelled' }))
+		);
+		await click(screen.getByRole('button', { name: /^Undo/ }));
+		await screen.findByTestId('rollback-preview');
+		await flush();
+		answer([]);
+		await click(screen.getByRole('button', { name: 'Roll back' }));
+		await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('GET', '/instances/inst-a/diagnosis')).toHaveLength(2)
+		);
+		await flush();
+		await flush();
+		expect(screen.getByTestId('setup-rollback')).toBeTruthy();
 	});
 
 	it('says when the server had already started with the last changes', async () => {

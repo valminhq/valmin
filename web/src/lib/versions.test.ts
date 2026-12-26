@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { SavedSetup, SetupDetail, SetupMod, SetupPreview } from '#lib/api/setups.js';
-import { launch, savedSetup } from '#lib/testing/daemon.js';
-import {
-	gameChange,
-	gamesApart,
-	gameName,
-	keepNote,
-	alreadyApplied,
-	versionKeeps
-} from './versions.js';
+import type { SavedSetup, SetupMod } from '#lib/api/setups.js';
+import { savedSetup } from '#lib/testing/daemon.js';
+import { gameChange, gamesApart, gameName, keepNote, versionKeeps } from './versions.js';
 
 const mod = (version = '1.0.0'): SetupMod => ({
 	full_name: 'Author-Sailing',
@@ -166,52 +159,5 @@ describe('keepNote', () => {
 		}
 	])('promises the game only while there is a copy: $want', ({ setup, want }) => {
 		expect(keepNote(savedSetup({ ...onOldGame, ...setup }))).toBe(want);
-	});
-});
-
-describe('alreadyApplied', () => {
-	const config = { file: 'a.cfg', sha256: 'same', size_bytes: 1 };
-	const saved: SetupDetail = {
-		...savedSetup(onOldGame),
-		mods: [mod()],
-		instance: launch(),
-		configs: [config]
-	};
-	const current: SetupPreview['current'] = {
-		build: '200',
-		game_version: '1.0.32',
-		launch: launch(),
-		mods: [mod()],
-		configs: [config]
-	};
-	const applied = (over: Partial<SetupPreview['current']>, withSettings = true) =>
-		alreadyApplied(
-			{
-				etag: '',
-				ready: true,
-				stop_required: false,
-				problems: [],
-				skips: [],
-				current: { ...current, ...over },
-				setup: saved
-			},
-			withSettings
-		);
-
-	it('holds when mods, config files and settings are the same, whatever the game and world name', () => {
-		expect(applied({})).toBe(true);
-		expect(applied({ build: '100', launch: launch({ world_name: 'Other' }) })).toBe(true);
-	});
-
-	it.each([
-		{ what: 'a mod differs', over: { mods: [mod('2.0.0')] } },
-		{ what: 'a config file differs', over: { configs: [{ ...config, sha256: 'other' }] } },
-		{ what: 'a setting differs', over: { launch: launch({ server_name: 'Other' }) } }
-	])('does not hold when $what', ({ over }) => {
-		expect(applied(over)).toBe(false);
-	});
-
-	it('leaves the settings out for someone who cannot restore them', () => {
-		expect(applied({ launch: launch({ server_name: 'Other' }) }, false)).toBe(true);
 	});
 });

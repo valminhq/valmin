@@ -85,6 +85,7 @@ function mockPreview() {
 			stop_required: false,
 			problems: [],
 			skips: [],
+			notices: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: {
 				id: 'setup-1',
@@ -1202,7 +1203,7 @@ describe('the backups panel', () => {
 
 		await rollBackFromRestore();
 		const panel = await expectRollbackWithWorld('older');
-		await click(within(panel).getByRole('button', { name: 'Roll back to this version' }));
+		await click(within(panel).getByRole('button', { name: 'Roll back' }));
 		await confirmTyping('inst-a', 'Roll back');
 
 		await vi.waitFor(() => expect(daemon.requests('GET', list)).toHaveLength(2));

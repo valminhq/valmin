@@ -41,6 +41,7 @@ function answerPreview() {
 			stop_required: false,
 			problems: [],
 			skips: [],
+			notices: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: { ...setup({}), instance: {}, configs: [], world_backups: [] }
 		})
@@ -104,8 +105,7 @@ describe('LastModChange', () => {
 		session.permissions = permissions('inst-a', [actions.modsManage, actions.setupsManage]);
 		const same = setup({}).mods.map((m) => ({ ...m, version: '2.0.0' }));
 		const game = setup({ id: 'game', mods: same, configs_digest: 'edited' });
-		const settings = () =>
-			screen.findByRole('switch', { name: 'Also restore launch and backup settings' });
+		const settings = () => screen.findByRole<HTMLInputElement>('checkbox', { name: 'Settings' });
 		answerPreview();
 		for (const { items, passed } of [
 			{ items: [game, setup({})], passed: true },
@@ -116,7 +116,7 @@ describe('LastModChange', () => {
 			const line = await screen.findByTestId('last-mod-change');
 			expect(line.textContent.includes('config files changed')).toBe(passed);
 			await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-			expect((await settings()).getAttribute('aria-checked')).toBe(String(!passed));
+			expect((await settings()).checked).toBe(!passed);
 			cleanup();
 		}
 	});
@@ -170,7 +170,7 @@ describe('LastModChange', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
 		const panel = screen.getByTestId('undo-mod-change');
 		await within(panel).findByTestId('rollback-preview');
-		await fireEvent.click(within(panel).getByRole('button', { name: 'Roll back to this version' }));
+		await fireEvent.click(within(panel).getByRole('button', { name: 'Roll back' }));
 		await fireEvent.click(
 			within(screen.getByRole('dialog')).getByRole('button', { name: 'Roll back' })
 		);

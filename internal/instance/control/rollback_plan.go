@@ -219,7 +219,10 @@ func (r *SetupRollback) Plan(
 		}
 		p.Notices = append(p.Notices, found...)
 	}
-	p.Notices = append(p.Notices, undoNotices(inst, &current)...)
+	if broken := undoNotices(inst, &current); len(broken) > 0 {
+		p.Notices = slices.DeleteFunc(p.Notices, func(n Notice) bool { return n.Part == PartUndo })
+		p.Notices = append(p.Notices, broken...)
+	}
 	return p, nil
 }
 
@@ -498,6 +501,9 @@ func (r *SetupRollback) playersNotice(ctx context.Context, change *gameChange, t
 	return []Notice{note(PartGame, "Players may need %s too. %s", to, where)}, nil
 }
 
+// exceptAdded says that a rollback which removes files a person added does not bring them back when it is undone.
+var exceptAdded = note(PartUndo, "You can undo this, except for the files you added that are removed.")
+
 // addedNotices names the files a person added to inst that another game's folder does not get, as far as they can be
 // told. Links are among them, except those to the config files configs, whose content is kept or saved.
 func (r *SetupRollback) addedNotices(ctx context.Context, inst *store.Instance, configs []string) ([]Notice, error) {
@@ -511,7 +517,7 @@ func (r *SetupRollback) addedNotices(ctx context.Context, inst *store.Instance, 
 	if err := errors.Join(err, linksErr); err != nil {
 		slog.WarnContext(ctx, "the files added to a server were not listed for a rollback",
 			slog.String("instance_id", inst.ID), slog.Any("error", err))
-		return []Notice{note(PartGame, "Valmin could not look for files you added. Those "+lost)}, nil
+		return []Notice{note(PartGame, "Valmin could not look for files you added. Those "+lost), exceptAdded}, nil
 	}
 	var files []string
 	for _, group := range added.Removed {
@@ -534,6 +540,9 @@ func (r *SetupRollback) addedNotices(ctx context.Context, inst *store.Instance, 
 	if !added.RemovedKnown {
 		notices = append(notices, note(PartGame, "Files you added "+lost+
 			" Valmin cannot list them without a copy of the installed game."))
+	}
+	if len(notices) > 0 {
+		notices = append(notices, exceptAdded)
 	}
 	return notices, nil
 }

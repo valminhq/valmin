@@ -397,11 +397,13 @@ setup being saved on another server. Mod changes queued for the next stop wait u
 has ended. A rollback on a stopped server checks the preview's fingerprint, which expires when the
 server state changes; reload it before retrying.
 
-A member who may manage mods can roll back too, restoring mods and config files only, and an
-administrator can do the same by turning off **Also restore launch and backup settings**. A
-setup restore does not change the selected world or server password, and it changes the game build
-only through the [API](api.md), with `game`. The world
-changes only if the rollback restores the linked archive, following the
+Any mix of mods, config files, settings, game and world can go back as one rollback; what is not
+ticked stays. A member who may manage mods can roll back mods and config files. The game comes
+from Valmin's own copy of that build and needs the right to update the game. When it cannot read
+the server's world, the rollback runs only once you choose a world backup that fits or agree that a new,
+empty world may start; the world is then backed up first, and that backup is kept. A rollback never changes
+the name of the selected world or the server password. The world
+changes only if the rollback restores a backup, following the
 [world restore procedure](#back-up-or-restore-a-world). The current world is
 backed up once before it, so a rollback adds at most one archive.
 
@@ -888,8 +890,8 @@ history** on the server's **Settings** page (`game_builds_kept`, 0 to 10) to cha
 needs the right to manage setups.
 
 On each of those builds, the last setup stays, and the last one with a world snapshot keeps it,
-even when the counts for automatic setups would remove them. Valmin does not put an older game
-back yet: the files are kept so that they are not lost.
+even when the counts for automatic setups would remove them. To go back to one, [roll
+back](usage.md#save-and-restore-a-setup) to a setup saved on it with **Game** ticked.
 
 A build takes about 2 GB, once for all servers that keep it. Builds beyond that number stay on
 disk until someone prunes the cache, so lower the number and prune to free space; one that a
