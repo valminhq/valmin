@@ -29,6 +29,11 @@ type CloneRun struct {
 	UpdateTest bool
 	// ScheduleID is the schedule whose run makes an update-test copy, "" when a person made it.
 	ScheduleID string
+	// Within is the reservation of the job this copy is a step of, nil for none.
+	Within *instance.SpaceReservation
+	// need is what the copy writes, and space what is reserved of it.
+	need  cloneSpace
+	space *instance.SpaceReservation
 }
 
 // liveSource reports whether the world is copied from a server that is running.
@@ -47,6 +52,8 @@ type Cloner struct {
 	Sandbox                  instance.Sandbox
 	StopTimeout              time.Duration
 	ReadMods                 func(context.Context, *store.Instance) ([]store.InstanceMod, error)
+	// Space is where its jobs reserve the disk space they are going to use.
+	Space *JobSpace
 }
 
 func (c *Cloner) Run(run *CloneRun) jobs.Runner {
@@ -71,6 +78,7 @@ func (c *Cloner) executeClone(ctx context.Context, jh *jobs.Handle, run *CloneRu
 	if out != nil {
 		return *out
 	}
+	run.space.Keep(2 * run.need.worlds)
 	archiveResult, worldPresent, out := c.cloneWorldFiles(ctx, jh, run)
 	if out != nil {
 		return *out
@@ -139,6 +147,7 @@ func (c *Cloner) cloneServerFiles(
 	err = instance.CloneWithProgress(ctx,
 		instance.ServerDir(run.Source.DataDir), instance.ServerDir(run.Destination.DataDir),
 		clonePollInterval, func(pct int) {
+			run.space.Keep(run.need.left(pct))
 			jh.Progress(ctx, 12+pct*38/100, "copying server files")
 		})
 	if err != nil {

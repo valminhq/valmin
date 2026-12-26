@@ -30,7 +30,7 @@ func (s *SetupJobs) spaceFor(
 	// Each file is unpacked, laid out and written to the server.
 	need := 3 * files
 	if world != nil {
-		need += world.SizeBytes
+		need += unpackedWorlds(world)
 	}
 	if err := s.checkDisks(inst, world); err != nil {
 		return 0, err
@@ -55,7 +55,7 @@ func (s *SetupJobs) CheckSpace(
 // world, or that of the backups none for inst's.
 func (s *SetupJobs) checkDisks(inst *store.Instance, world *store.Backup) error {
 	if world != nil {
-		if err := s.Space.Check(instance.WorldsDir(inst.DataDir), world.SizeBytes); err != nil {
+		if err := s.Space.Check(instance.WorldsDir(inst.DataDir), unpackedWorlds(world)); err != nil {
 			return err
 		}
 	}
@@ -69,18 +69,27 @@ func (s *SetupJobs) checkDisks(inst *store.Instance, world *store.Backup) error 
 // copiesSize is what a restore on inst takes at most to keep the current files and world: a copy to undo from,
 // and the version to go back to, which is laid out and packed.
 func copiesSize(inst *store.Instance) (int64, error) {
-	var files int64
+	mods, err := modsSize(inst)
+	if err != nil {
+		return 0, err
+	}
+	worlds, err := worldsSize(inst)
+	return 3*mods + worlds, err
+}
+
+// modsSize is the size of inst's installed mods, disabled ones included, and their configs.
+func modsSize(inst *store.Instance) (int64, error) {
+	var size int64
 	for _, dir := range []string{
 		filepath.Join(instance.ServerDir(inst.DataDir), "BepInEx"), instance.ParkedModsDir(inst.DataDir),
 	} {
-		size, err := instance.DirSize(dir)
+		part, err := instance.DirSize(dir)
 		if err != nil {
 			return 0, fmt.Errorf("measure the installed mods: %w", err)
 		}
-		files += size
+		size += part
 	}
-	worlds, err := worldsSize(inst)
-	return 3*files + worlds, err
+	return size, nil
 }
 
 // worldsSize is the size of inst's worlds, which a backup of them takes at most.

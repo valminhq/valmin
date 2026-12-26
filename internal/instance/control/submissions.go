@@ -24,6 +24,8 @@ type BackupSubmission struct {
 	Trigger string
 	// Keep records the archive as one the operator keeps, which retention never removes.
 	Keep bool
+	// Within is the reservation of the job this backup is a step of, nil for none.
+	Within *instance.SpaceReservation
 }
 
 // Submit queues a backup with its state claim and durable resume intent. A stopped server with
@@ -50,7 +52,12 @@ func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store
 	if input.Trigger != "" {
 		trigger = input.Trigger
 	}
+	space, err := b.Plan(input.Instance)
+	if err != nil {
+		return nil, err
+	}
 	job, err := b.Engine.Submit(ctx, &jobs.Spec{
+		Space: space.Within(input.Within), Admitted: input.Within != nil,
 		Kind: jobs.KindBackup, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: input.Instance.Name,
 		RequestedBy: input.RequestedBy, ScheduleID: input.ScheduleID,
@@ -130,6 +137,8 @@ type GameUpdateSubmission struct {
 	AllowSkipped bool
 	// SetupName names the automatic setup saved before the update, "" to name it after the game.
 	SetupName string
+	// Within is the reservation of the job this update is a step of, nil for none.
+	Within *instance.SpaceReservation
 }
 
 // Submit queues a game update after checking mod confirmation and what Check refuses.
@@ -140,12 +149,18 @@ func (g *GameUpdater) Submit(ctx context.Context, input *GameUpdateSubmission) (
 	if err := g.Check(input.Instance); err != nil {
 		return nil, err
 	}
+	need, err := g.space(ctx, input.Instance, input.BuildID)
+	if err != nil {
+		return nil, err
+	}
+	space := g.plan(input.Instance, need).Within(input.Within)
 	id := input.Instance.ID
 	payload := GameUpdatePayload{
 		ConfirmModded: input.Confirmed,
 		FromBuild:     instance.InstalledBuilds([]store.Instance{*input.Instance})[id],
 	}
 	job, err := g.Engine.Submit(ctx, &jobs.Spec{
+		Space: space, Admitted: input.Within != nil,
 		Kind: jobs.KindGameUpdate, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: input.Instance.Name,
 		RequestedBy: input.RequestedBy, ScheduleID: input.ScheduleID,
@@ -160,7 +175,7 @@ func (g *GameUpdater) Submit(ctx context.Context, input *GameUpdateSubmission) (
 			}
 			return nil
 		},
-	}, g.Run(input))
+	}, g.runIn(input, need, space))
 	if err != nil {
 		return nil, fmt.Errorf("submit game update for instance %s: %w", id, err)
 	}
@@ -277,7 +292,14 @@ func (d *Deleter) Submit(ctx context.Context, input *DeleteSubmission) (*store.J
 // instance and provisioning for a resumed run, which the claim accepts as a hold.
 func (p *Provisioner) Submit(ctx context.Context, run *ProvisionRun, from instance.State) (*store.Job, error) {
 	id := run.InstanceID
+	if run.space == nil {
+		if err := p.plan(ctx, run); err != nil {
+			return nil, err
+		}
+	}
 	job, err := p.Engine.Submit(ctx, &jobs.Spec{
+		// A resumed run was let past the floor before it was interrupted.
+		Space: run.space, Admitted: from == instance.StateProvisioning,
 		Kind: jobs.KindProvision, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: run.Name, RequestedBy: run.RequestedBy,
 		Payload: ProvisionPayload{StartAfterProvision: run.StartAfterProvision},
@@ -337,7 +359,13 @@ func (c *Cloner) Submit(ctx context.Context, run *CloneRun) (*store.Job, error) 
 		"destination_instance_id": destinationID,
 		"destination_name":        run.Destination.Name,
 	})
+	need, err := c.Space.clone(run.Source)
+	if err != nil {
+		return nil, err
+	}
+	run.need, run.space = need, c.plan(need).Within(run.Within)
 	job, err := c.Engine.Submit(ctx, &jobs.Spec{
+		Space: run.space, Admitted: run.Within != nil,
 		Kind: jobs.KindClone, LockKey: jobs.InstanceLockKey(destinationID),
 		LockKeys:   []string{jobs.InstanceLockKey(sourceID)},
 		InstanceID: &destinationID, InstanceName: run.Destination.Name,

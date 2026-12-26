@@ -867,7 +867,7 @@ func TestRestoreWorksWhenTheReplacedWorldsCannotBeDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job, err := w.rt.instances.ctl.Restorer.Submit(t.Context(), inst, b, w.admin.ID, nil)
+	job, err := w.rt.instances.ctl.Restorer.Submit(t.Context(), inst, b, w.admin.ID, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -994,6 +994,66 @@ func TestSubmitRefusesDiskWorkBelowTheFloor(t *testing.T) {
 	}
 }
 
+// fakeSpace is disk space that is refused with full, and counts what happens to it.
+type fakeSpace struct {
+	full                          error
+	reserved, released, cancelled atomic.Int32
+}
+
+func (s *fakeSpace) Reserve() error { s.reserved.Add(1); return s.full }
+func (s *fakeSpace) Release()       { s.released.Add(1) }
+func (s *fakeSpace) Cancel()        { s.cancelled.Add(1) }
+
+// TestAJobHoldsItsSpaceUntilItEnds asserts space is reserved before a job exists, refuses the job when it is not
+// free, and is given back when the job ends or could not be claimed.
+func TestAJobHoldsItsSpaceUntilItEnds(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	errFull := errors.New("full")
+	if _, err := e.Submit(t.Context(), &Spec{
+		Kind: KindBackup, LockKey: "instance:a", Space: &fakeSpace{full: errFull},
+	}, noop); !errors.Is(err, errFull) {
+		t.Fatalf("Submit without space = %v, want %v", err, errFull)
+	}
+	if held, err := db.HeldLockKeys(t.Context()); err != nil || len(held) != 0 {
+		t.Fatalf("locks of a refused job = %v, %v", held, err)
+	}
+
+	space, run := &fakeSpace{}, make(chan struct{})
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindBackup, LockKey: "instance:a", Space: space},
+		func(context.Context, *Handle) Outcome { <-run; return Outcome{Status: StatusSucceeded} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := &fakeSpace{}
+	var conflict *store.JobConflict
+	if _, err := e.Submit(t.Context(), &Spec{
+		Kind: KindBackup, LockKey: "instance:a", Space: second,
+	}, noop); !errors.As(err, &conflict) {
+		t.Fatalf("Submit on a held lock = %v, want a conflict", err)
+	}
+	if second.reserved.Load() != 1 || second.cancelled.Load() != 1 {
+		t.Errorf("a job that lost its claim reserved %d times and cancelled %d, want 1 and 1",
+			second.reserved.Load(), second.cancelled.Load())
+	}
+	if _, err := e.Submit(t.Context(), &Spec{
+		Kind: KindBackup, LockKey: "instance:b", LockKeys: []string{"instance:a"}, Space: &fakeSpace{full: errFull},
+	}, noop); !errors.As(err, &conflict) || conflict.JobID != j.ID {
+		t.Errorf("Submit without space beside the job in its way = %v, want a conflict with that job", err)
+	}
+	if space.reserved.Load() != 1 || space.released.Load() != 0 {
+		t.Errorf("a running job reserved %d times and released %d, want 1 and 0",
+			space.reserved.Load(), space.released.Load())
+	}
+	close(run)
+	waitForTerminal(t, db, j.ID)
+	for deadline := time.Now().Add(5 * time.Second); space.released.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a finished job still holds its space")
+		}
+	}
+}
+
 // TestEveryKindDeclaresItsDiskUse asserts no kind is missing from the disk-room table.
 func TestEveryKindDeclaresItsDiskUse(t *testing.T) {
 	for _, k := range Kinds() {

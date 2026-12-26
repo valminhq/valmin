@@ -20,6 +20,8 @@ type StepOrigin struct {
 	ScheduleID  string
 	RequestedBy string
 	Audit       *store.AuditEntry
+	// Within is what the job this is a step of has reserved, nil for none.
+	Within *instance.SpaceReservation
 }
 
 // errSatisfied is returned by SubmitStep when the instance is already where the step leads, so
@@ -38,7 +40,7 @@ func (c *Chainer) SubmitStep(
 		return c.Backupper.Submit(ctx, &BackupSubmission{
 			Instance: inst, ContainerID: deref(inst.ContainerID), Mode: BackupQuiesced,
 			RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Trigger: step.Trigger,
-			Keep: step.Keep, Audit: origin.Audit,
+			Keep: step.Keep, Audit: origin.Audit, Within: origin.Within,
 		})
 	case StepStop:
 		return c.submitStop(ctx, inst, origin)
@@ -133,6 +135,7 @@ func (c *Chainer) submitGameUpdate(
 		Instance: inst, Confirmed: step.Confirmed, AllowNewWorld: step.AllowNewWorld,
 		AllowSkipped: origin.ScheduleID == "",
 		RequestedBy:  origin.RequestedBy, ScheduleID: origin.ScheduleID, Audit: origin.Audit,
+		Within: origin.Within,
 	})
 }
 
@@ -142,7 +145,7 @@ func (c *Chainer) runStep(
 	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, step *ChainStep,
 ) (*store.Job, error) {
 	id := in.Instance.ID
-	origin := StepOrigin{ScheduleID: in.ScheduleID, RequestedBy: in.RequestedBy}
+	origin := StepOrigin{ScheduleID: in.ScheduleID, RequestedBy: in.RequestedBy, Within: in.Space}
 	switch step.Type {
 	case StepWait:
 		if err := jh.Sleep(ctx, time.Duration(step.Seconds)*time.Second); err != nil {

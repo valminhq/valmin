@@ -26,6 +26,8 @@ type Provisioner struct {
 	AdvanceChain                                      func(context.Context, string)
 	// GameBuilds records what a downloaded build states about itself.
 	GameBuilds *GameBuilds
+	// Space is where its jobs reserve the disk space they are going to use.
+	Space *JobSpace
 }
 
 // ProvisionRun is everything the provision job's runner needs, carried as one value.
@@ -57,6 +59,11 @@ type ProvisionRun struct {
 	// Audit is the trail entry the claim writes. Nil for a resumed run, which repeats a request
 	// already on record.
 	Audit *store.AuditEntry
+	// need is what the installation writes, and space what is reserved of it.
+	need  installSpace
+	space *instance.SpaceReservation
+	// partialCopy is what an interrupted run left of the server's copy, which this one deletes.
+	partialCopy int64
 }
 
 // provisionPasswords are the decrypted secrets a provision run carries.
@@ -151,11 +158,13 @@ func (p *Provisioner) provisionBuildCache(
 			jh.Progress(ctx, 10, fmt.Sprintf("retrying download (attempt %d of %d)", attempt+1, of))
 		},
 		Progress: func(message string) { jh.Progress(ctx, 10, message) },
+		Written:  run.need.written(run.space),
 	})
 	if err != nil {
 		return provisionFailed(run.InstanceID, fmt.Errorf("build cache: %w", err)), true
 	}
 	run.BuildID = id
+	run.space.Shared()
 	p.GameBuilds.Record(ctx, id)
 	return provisionCheckpoint(ctx, jh, run.InstanceID, "build_cached")
 }
@@ -171,7 +180,11 @@ func (p *Provisioner) provisionClone(ctx context.Context, jh *jobs.Handle, run *
 
 	srcDir := instance.CacheDir(p.DataRoot) + "/" + run.BuildID
 	dstDir := run.DataDir + "/server"
+	if err := run.clearPartialCopy(); err != nil {
+		return provisionFailed(run.InstanceID, err), true
+	}
 	err := instance.CloneWithProgress(ctx, srcDir, dstDir, clonePollInterval, func(pct int) {
+		run.space.Keep(run.need.clone * int64(100-pct) / 100)
 		jh.Progress(ctx, cloneStart+(cloneEnd-cloneStart)*pct/100, "cloning game files")
 	})
 	if err != nil {
@@ -180,6 +193,7 @@ func (p *Provisioner) provisionClone(ctx context.Context, jh *jobs.Handle, run *
 	if err := instance.VerifyClonedOwnership(dstDir, instance.WantCloneUID); err != nil {
 		return provisionFailed(run.InstanceID, err), true
 	}
+	run.space.Release()
 	run.BuildID, err = instance.InstalledBuildID(run.DataDir)
 	if err != nil {
 		return provisionFailed(run.InstanceID, err), true

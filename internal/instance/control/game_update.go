@@ -66,6 +66,8 @@ type GameUpdater struct {
 	Installer *manager.Installer
 	// GameBuilds records what a fetched build states about itself.
 	GameBuilds *GameBuilds
+	// Space is where its jobs reserve the disk space they are going to use.
+	Space *JobSpace
 }
 
 // setAsideGame is where an update sets the replaced game aside, as messages name it.
@@ -95,7 +97,9 @@ type updatePhase struct {
 	progress   int
 	message    string
 	checkpoint string
-	do         func() error
+	// left is what the later phases still write, but for the download.
+	left int64
+	do   func() error
 }
 
 // gameUpdateRun is one run's mutable state. The phases are methods on it rather than closures
@@ -125,6 +129,9 @@ type gameUpdateRun struct {
 	// buildID is the build the fetch resolved, carried to the clone and to the Finish
 	// transaction that records what the instance now runs.
 	buildID string
+	// need is what each stage writes, and space what is reserved of it.
+	need  updateSpace
+	space *instance.SpaceReservation
 	// restoring is set for an instance unpacked from an installation export, whose server/
 	// holds only the files the export kept.
 	restoring bool
@@ -229,6 +236,7 @@ func (r *gameUpdateRun) fetchBuild(ctx context.Context, jh *jobs.Handle) error {
 			jh.Progress(ctx, 15, fmt.Sprintf("retrying download (attempt %d of %d)", attempt+1, of))
 		},
 		Progress: func(message string) { jh.Progress(ctx, 15, message) },
+		Written:  r.need.written(r.space),
 	}
 	// A restore installs the build the server ran when the export carried it.
 	if r.restoring && r.pinned == "" && r.inst.GameBuildID != nil &&
@@ -287,7 +295,11 @@ func (r *gameUpdateRun) checkBuild(ctx context.Context, jh *jobs.Handle) error {
 // must already belong to uid 10000, and is never chown'd into place, since a defensive chown
 // masks a clone that ran as the wrong user (Q14).
 func (r *gameUpdateRun) cloneBuild(ctx context.Context) error {
-	if err := instance.StageUpdate(ctx, r.inst.DataDir, r.cacheDir, r.buildID); err != nil {
+	var report func(int)
+	if r.need.clone > 0 {
+		report = func(pct int) { r.space.Keep(r.need.clone*int64(100-pct)/100 + r.need.mods) }
+	}
+	if err := instance.StageUpdate(ctx, r.inst.DataDir, r.cacheDir, r.buildID, report); err != nil {
 		return fmt.Errorf("stage build %s: %w", r.buildID, err)
 	}
 	if err := instance.VerifyClonedOwnership(
@@ -300,25 +312,30 @@ func (r *gameUpdateRun) cloneBuild(ctx context.Context) error {
 // phases is the update in the order 12 §9.4 fixes, so that order and the checkpoints that
 // record it are one list rather than two things to keep in step.
 func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePhase {
+	mods, clone := r.need.mods, r.need.clone
 	return []updatePhase{
-		{5, "backing up the world", updatePreBackupTaken, func() error { return r.takeArchive(ctx, jh) }},
+		{5, "backing up the world", updatePreBackupTaken, clone + mods, func() error {
+			return r.takeArchive(ctx, jh)
+		}},
 		{
 			15,
 			"fetching the current build of branch " + r.inst.GameBranch,
 			updateBuildCached,
+			clone + mods,
 			func() error {
 				// The swap deletes what may be the last copy of the installed build.
 				r.g.GameBuilds.RecordInstalled(ctx, r.inst.DataDir)
 				if err := r.fetchBuild(ctx, jh); err != nil {
 					return err
 				}
+				r.space.Shared()
 				r.g.GameBuilds.Record(ctx, r.buildID)
 				r.compareGames(ctx)
 				return r.checkBuild(ctx, jh)
 			},
 		},
-		{35, "cloning the new build", updateCloned, func() error { return r.cloneBuild(ctx) }},
-		{60, "putting the mods and configs back", updateModsReplayed, func() error {
+		{35, "cloning the new build", updateCloned, mods, func() error { return r.cloneBuild(ctx) }},
+		{60, "putting the mods and configs back", updateModsReplayed, mods, func() error {
 			if err := r.g.replayOntoStagedServer(ctx, r.inst, r.restoring); err != nil {
 				return err
 			}
@@ -327,7 +344,7 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 			}
 			return r.g.carryAddedFiles(ctx, jh, r.inst)
 		}},
-		{75, "saving the current version", updateVersionReady, func() error {
+		{75, "saving the current version", updateVersionReady, 0, func() error {
 			r.captureVersion(ctx, jh)
 			return nil
 		}},
@@ -340,12 +357,17 @@ func (r *gameUpdateRun) phases(ctx context.Context, jh *jobs.Handle) []updatePha
 //
 // worlds/ is never touched. The split in 02 §3 exists so this operation cannot reach it.
 func (g *GameUpdater) Run(sub *GameUpdateSubmission) jobs.Runner {
+	return g.runIn(sub, updateSpace{}, nil)
+}
+
+// runIn is Run for an update that writes need and has reserved it as space.
+func (g *GameUpdater) runIn(sub *GameUpdateSubmission, need updateSpace, space *instance.SpaceReservation) jobs.Runner {
 	inst := sub.Instance
 	stage := instance.UpdateStaging(inst.DataDir)
 	run := &gameUpdateRun{
 		g: g, inst: inst, cacheDir: instance.CacheDir(g.Config.Data.Root), pinned: sub.BuildID,
 		setupName: sub.SetupName, requestedBy: sub.RequestedBy, allowNewWorld: sub.AllowNewWorld,
-		allowSkipped: sub.AllowSkipped,
+		allowSkipped: sub.AllowSkipped, need: need, space: space,
 	}
 
 	return func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
@@ -412,6 +434,7 @@ func (r *gameUpdateRun) stage(ctx context.Context, jh *jobs.Handle) *jobs.Outcom
 			outcome := r.fail(err)
 			return &outcome
 		}
+		r.space.Keep(phase.left)
 		if err := jh.Checkpoint(ctx, phase.checkpoint); err != nil {
 			outcome := r.fail(err)
 			return &outcome

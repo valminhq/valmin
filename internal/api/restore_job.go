@@ -58,18 +58,23 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	var job *store.Job
 	var err error
 	if around {
+		space, planErr := h.ctl.Restorer.Plan(inst, b)
+		if planErr != nil {
+			writeJobSubmitError(w, r, planErr)
+			return
+		}
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
-			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit,
+			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit, Space: space,
 			Payload: stopAndRestorePayload{BackupID: b.ID, Start: req.Start},
 			Work: control.ChainStep{
 				Type: control.StepJob, Label: "restore the backup",
 				Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
-					return h.ctl.Restorer.Submit(ctx, inst, b, u.ID, nil)
+					return h.ctl.Restorer.Submit(ctx, inst, b, u.ID, nil, space)
 				},
 			},
 		})
 	} else {
-		job, err = h.ctl.Restorer.Submit(r.Context(), inst, b, u.ID, audit)
+		job, err = h.ctl.Restorer.Submit(r.Context(), inst, b, u.ID, audit, nil)
 	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)

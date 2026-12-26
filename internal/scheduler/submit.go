@@ -70,8 +70,8 @@ func claimableFrom(kind jobs.Kind, state instance.State) bool {
 	return false
 }
 
-// recordSkip records a skipped run, under the error code its cause names. A lock conflict is stored as
-// the conflict itself, without the submission wrappers above it.
+// recordSkip records a skipped run, under the error code its cause names. A cause with a code and a lock conflict
+// are stored as themselves, without the submission wrappers above them.
 func (s *Submitter) recordSkip(
 	ctx context.Context,
 	sc *store.Schedule,
@@ -80,9 +80,12 @@ func (s *Submitter) recordSkip(
 	cause error,
 ) error {
 	code, reason := errcode.Internal.String(), cause.Error()
-	var coded interface{ Code() errcode.Code }
+	var coded interface {
+		error
+		Code() errcode.Code
+	}
 	if errors.As(cause, &coded) {
-		code = coded.Code().String()
+		code, reason = coded.Code().String(), coded.Error()
 	}
 	var conflict *store.JobConflict
 	if errors.As(cause, &conflict) {

@@ -87,6 +87,8 @@ type InstallSubmission struct {
 	Audit *store.AuditEntry
 	// AfterFinish runs once the install succeeded. It may be nil.
 	AfterFinish func(context.Context)
+	// Admitted is set for a step of a job that checked the free disk space itself.
+	Admitted bool
 }
 
 // Submit stages a directory and submits one mod_install job for the submission's payload,
@@ -118,7 +120,7 @@ func (i *Installer) Submit(ctx context.Context, sub *InstallSubmission) (*store.
 	job, err := i.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindModInstall, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: sub.RequestedBy, Payload: *payload,
-		Audit: sub.Audit,
+		Audit: sub.Audit, Admitted: sub.Admitted,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			// A stopped→stopped compare-and-swap: the kind holds the lock without moving
 			// the state, and the CAS makes "still stopped" atomic with taking the lock.

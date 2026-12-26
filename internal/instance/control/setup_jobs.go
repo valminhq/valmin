@@ -86,7 +86,7 @@ func (s *SetupJobs) SubmitRestore(ctx context.Context, sub *SetupRestoreSubmissi
 	return s.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindSetupRestore, LockKey: jobs.InstanceLockKey(id), LockKeys: locks,
 		InstanceID: &id, InstanceName: sub.Instance.Name, RequestedBy: sub.RequestedBy,
-		Payload: payload, Audit: sub.Audit,
+		Payload: payload, Audit: sub.Audit, Admitted: sub.Rollback != "",
 		OnClaim: SetupClaim(id, instance.StateStopped),
 	}, s.RunRestore(sub, &payload))
 }
@@ -284,7 +284,7 @@ func (s *SetupJobs) setupWorldBackup(
 		jh.Log("warning: the server has no saved world yet, so no world backup was linked")
 		return "", nil, nil
 	}
-	if reason := s.Backups.noRoom(); reason != "" {
+	if reason := s.Backups.noRoom(inst); reason != "" {
 		return "", nil, fmt.Errorf("no world backup was taken: %s", reason)
 	}
 	jh.Progress(ctx, 80, "backing up the world")

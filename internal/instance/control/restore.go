@@ -27,15 +27,24 @@ type Restorer struct {
 	Engine *jobs.Engine
 	// GameBuilds refuses a world the installed game cannot read.
 	GameBuilds *GameBuilds
+	// Space is where its jobs reserve the disk space they are going to use.
+	Space *JobSpace
 }
 
 // Submit queues the restore of backup b over inst's world for requestedBy, claiming inst from
-// stopped into restoring. audit is the request's entry, nil for a restore another job runs.
+// stopped into restoring. audit is the request's entry, nil for a restore another job runs, whose reservation is
+// within.
 func (r *Restorer) Submit(
 	ctx context.Context, inst *store.Instance, b *store.Backup, requestedBy string, audit *store.AuditEntry,
+	within *instance.SpaceReservation,
 ) (*store.Job, error) {
 	id := inst.ID
+	space, err := r.Plan(inst, b)
+	if err != nil {
+		return nil, err
+	}
 	return r.Engine.Submit(ctx, &jobs.Spec{
+		Space: space.Within(within), Admitted: within != nil,
 		Kind: jobs.KindRestore, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: requestedBy,
 		Payload: RestorePayload{BackupID: b.ID}, Audit: audit,

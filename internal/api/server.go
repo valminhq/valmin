@@ -279,7 +279,7 @@ func (s *Server) onJobFinished(ctx context.Context, tx *sql.Tx, fin *jobs.Finish
 	return s.notifier.OnJobFinished(ctx, tx, fin)
 }
 
-// accountRoutes registers the user, session, permission, audit, job, key and export endpoints and
+// accountRoutes registers the user, session, permission, audit, job and key endpoints and
 // returns the grants handler, whose changes the hub announces, and the sign-in handler, which is
 // given the notifier once it exists.
 func (w *wiring) accountRoutes(gate *middleware.BootstrapGate) (*Grants, *Auth) {
@@ -300,12 +300,6 @@ func (w *wiring) accountRoutes(gate *middleware.BootstrapGate) (*Grants, *Auth) 
 	))
 	jobRoutes(w.routes, &Jobs{Engine: w.engine, Authz: w.az, DB: w.db})
 	keyRoutes(w.routes, &Keys{DB: w.db, Authz: w.az, Engine: w.engine, Keeper: w.keeper})
-	exportRoutes(w.routes, &Exports{DB: w.db, Authz: w.az, Engine: w.engine, Exporter: &export.Exporter{
-		DB: w.db, Root: w.cfg.Data.Root, KeyFile: w.cfg.Secrets.MasterKeyFile, Keeper: w.keeper,
-		RcloneConfig:   w.cfg.RemoteBackups.RcloneConfig,
-		FreeSpace:      func() (uint64, error) { return instance.FreeSpace(w.cfg.Data.Root) },
-		FreeSpaceFloor: uint64(max(w.cfg.Data.FreeSpaceFloorBytes, 0)),
-	}})
 	return grants, a
 }
 
@@ -501,6 +495,12 @@ func (w *wiring) diagnostics(instances *Instances, mods *Mods) *Diagnostics {
 		Checker: releaseChecker(w.cfg, &http.Client{Timeout: releaseHTTPTimeout}, version.Version),
 	})
 	cacheRoutes(w.routes, &Caches{Authz: w.az, Pruner: instances.ctl.CachePruner})
+	exportRoutes(w.routes, &Exports{DB: w.db, Authz: w.az, Engine: w.engine, Exporter: &export.Exporter{
+		DB: w.db, Root: w.cfg.Data.Root, KeyFile: w.cfg.Secrets.MasterKeyFile, Keeper: w.keeper,
+		RcloneConfig:   w.cfg.RemoteBackups.RcloneConfig,
+		FreeSpace:      func() (uint64, error) { return instances.ctl.Space.Disk.Unreserved(w.cfg.Data.Root) },
+		FreeSpaceFloor: uint64(max(w.cfg.Data.FreeSpaceFloorBytes, 0)),
+	}})
 	leftoverRoutes(w.routes, instances)
 	return d
 }

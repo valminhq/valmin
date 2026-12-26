@@ -128,6 +128,8 @@ type aroundStopJob struct {
 	RequestedBy string
 	Payload     any
 	Audit       *store.AuditEntry
+	// Space is reserved for Work before the server is stopped, nil for none.
+	Space *instance.SpaceReservation
 }
 
 // submitAroundStop queues a on the running inst. A stop that does not confirm the world was saved
@@ -139,7 +141,7 @@ func (h *Instances) submitAroundStop(ctx context.Context, inst *store.Instance, 
 	}
 	return h.ctl.Chainer.Submit(ctx, &control.ChainSubmission{
 		Instance: inst, Steps: steps, Kind: a.Kind, From: instance.StateRunning,
-		RequestedBy: a.RequestedBy, Payload: a.Payload, Audit: a.Audit,
+		RequestedBy: a.RequestedBy, Payload: a.Payload, Audit: a.Audit, Space: a.Space,
 	})
 }
 

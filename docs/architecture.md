@@ -86,7 +86,11 @@ archive is not a backup of those files; see
 
 Long operations run as jobs. The HTTP handler records the job and returns its ID;
 the browser follows progress through HTTP and WebSocket messages. A per-instance
-lock prevents conflicting operations from changing the same server at once. A
+lock prevents conflicting operations from changing the same server at once. A job that
+writes a lot reserves that disk space in an account all jobs share before it is accepted,
+and gives it back as it writes, so two jobs never count on the same free space. A job made
+of steps reserves for all of them before it stops the server, and each step takes its part
+of that. A
 transaction covers the change of state, never the work itself, so a slow Docker call
 or file copy never holds the database.
 

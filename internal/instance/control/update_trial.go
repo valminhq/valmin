@@ -137,14 +137,20 @@ func (t *UpdateTester) Submit(ctx context.Context, sub *UpdateTestSubmission) (*
 	if err := t.checkMemory(ctx, src); err != nil {
 		return nil, err
 	}
+	space, err := t.plan(ctx, src, sub.Game)
+	if err != nil {
+		return nil, err
+	}
 
 	payload := UpdateTestPayload{Game: sub.Game, Mods: sub.Mods, Apply: sub.Apply, CopyID: store.NewID()}
 	id := src.ID
 	job, err := t.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindUpdateTest, LockKey: jobs.ChainLockKey(id),
 		InstanceID: &id, InstanceName: src.Name, RequestedBy: sub.RequestedBy,
-		ScheduleID: sub.ScheduleID, Payload: payload, Audit: sub.Audit,
-	}, t.runTest(src, &payload, StepOrigin{ScheduleID: sub.ScheduleID, RequestedBy: sub.RequestedBy}))
+		ScheduleID: sub.ScheduleID, Payload: payload, Audit: sub.Audit, Space: space,
+	}, t.runTest(src, &payload, StepOrigin{
+		ScheduleID: sub.ScheduleID, RequestedBy: sub.RequestedBy, Within: space,
+	}))
 	if err != nil {
 		return nil, fmt.Errorf("submit update test for instance %s: %w", id, err)
 	}
@@ -196,7 +202,7 @@ func (t *UpdateTester) test(
 ) jobs.Outcome {
 	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
 		CopyID: p.CopyID, Game: p.Game, Mods: p.Mods,
-		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Unattended: p.Apply,
+		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Unattended: p.Apply, Within: origin.Within,
 		Progress: func(pct int, msg string) { jh.Progress(ctx, pct, msg) },
 	})
 	if err != nil {
@@ -225,6 +231,8 @@ type trialSpec struct {
 	Unattended bool
 	// Progress reports each phase as it begins. It must not be nil.
 	Progress func(pct int, msg string)
+	// Within is what the job running the trial has reserved, nil for none.
+	Within *instance.SpaceReservation
 }
 
 // phaseError is the phase of a trial or an apply that failed, worded as what it was doing.
@@ -283,7 +291,7 @@ func (t *UpdateTester) trial(
 			ctx,
 			jh,
 			copyInst.ID,
-			&GameUpdateSubmission{RequestedBy: spec.RequestedBy},
+			&GameUpdateSubmission{RequestedBy: spec.RequestedBy, Within: spec.Within},
 		); err != nil {
 			return fail("update the game on the copy", err)
 		}
@@ -546,6 +554,7 @@ func (t *UpdateTester) cloneForTest(
 		ArchiveID: archiveID, RequestedBy: spec.RequestedBy, ScheduleID: spec.ScheduleID, UpdateTest: true,
 		ArchivePath: filepath.Join(instance.BackupsDir(t.DataRoot), copyID,
 			backup.Name(name, "clone", archiveID)),
+		Within: spec.Within,
 	}
 	fresh, err := t.Chainer.fresh(ctx, src.ID)
 	if err != nil {
@@ -627,7 +636,7 @@ func (t *UpdateTester) updateMods(
 	}
 	payload.Backup, payload.Unowned = true, installer.UnownedKeep
 	job, err := t.Installer.Submit(ctx, &manager.InstallSubmission{
-		Instance: inst, RequestedBy: requestedBy, Payload: payload,
+		Instance: inst, RequestedBy: requestedBy, Payload: payload, Admitted: true,
 	})
 	if err != nil {
 		return err
@@ -969,7 +978,7 @@ func (t *UpdateTester) runApply(srcID string, p *UpdateApplyPayload, requestedBy
 		if err != nil {
 			return trialFailure(ctx, err, "begin the apply")
 		}
-		applied, err := t.applyCopy(ctx, jh, src, p, requestedBy,
+		applied, err := t.applyCopy(ctx, jh, src, p, trialChain(src, requestedBy),
 			func(pct int, msg string) { jh.Progress(ctx, pct, msg) })
 		if err != nil {
 			return phaseFailure(ctx, err)
@@ -991,19 +1000,29 @@ type appliedUpdate struct {
 // p names. src is stopped first only when it runs and something is to be installed, and started
 // again only then, so a stopped server stays stopped. It runs inside the caller's job; a failed phase is
 // returned as a *phaseError, and a copy that could not be deleted after a successful install is only
-// logged. An update GameUpdater.Check refuses fails before src is stopped.
+// logged. An update that GameUpdater.Check refuses, or that the disk has no room for, fails before src is
+// stopped. in is the caller's own chain, whose reservation, if any, was made for the update too.
 func (t *UpdateTester) applyCopy(
-	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, requestedBy string,
+	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, in *ChainSubmission,
 	progress func(pct int, msg string),
 ) (applied appliedUpdate, err error) {
 	applied.running = instance.State(src.State) == instance.StateRunning
-	stops := applied.running && (p.BuildID != "" || len(p.Mods) > 0)
-	if p.BuildID != "" {
-		if err := t.GameUpdater.Check(src); err != nil {
-			return applied, &phaseError{what: "update the game", err: err}
+	installs := p.BuildID != "" || len(p.Mods) > 0
+	stops := applied.running && installs
+	if installs && in.Space == nil {
+		if err := t.Engine.CheckDiskRoom(jobs.KindUpdateApply); err != nil {
+			return applied, &phaseError{what: "apply the update", err: err}
 		}
 	}
-	for i, step := range t.applySteps(src, p, requestedBy, stops, &applied) {
+	if p.BuildID != "" {
+		space, err := t.reserveUpdate(ctx, src, p.BuildID, in.Space)
+		if err != nil {
+			return applied, &phaseError{what: "update the game", err: err}
+		}
+		defer space.Release()
+		in = &ChainSubmission{Instance: src, RequestedBy: in.RequestedBy, Space: space}
+	}
+	for i, step := range t.applySteps(src, p, in, stops, &applied) {
 		progress(step.progress, step.message)
 		if err := step.run(ctx, jh); err != nil {
 			// The stop is the first step, so a later one failing means it succeeded.
@@ -1015,7 +1034,7 @@ func (t *UpdateTester) applyCopy(
 	}
 
 	progress(90, "deleting the copy")
-	if err := t.deleteCopy(ctx, jh, p.CopyID, requestedBy); err != nil {
+	if err := t.deleteCopy(ctx, jh, p.CopyID, in.RequestedBy); err != nil {
 		if ctx.Err() != nil {
 			return applied, &phaseError{what: "delete the copy", err: err}
 		}
@@ -1049,14 +1068,29 @@ type trialStep struct {
 	run              func(context.Context, *jobs.Handle) error
 }
 
+// reserveUpdate checks that src can be updated to build and sets the space for it aside, out of within first.
+func (t *UpdateTester) reserveUpdate(
+	ctx context.Context, src *store.Instance, build string, within *instance.SpaceReservation,
+) (*instance.SpaceReservation, error) {
+	if err := t.GameUpdater.Check(src); err != nil {
+		return nil, err
+	}
+	space, err := t.GameUpdater.Plan(ctx, src, build)
+	if err != nil {
+		return nil, err
+	}
+	return space, space.Within(within).Reserve()
+}
+
 // applySteps is the work of an apply on src, in order: stop it if it runs, install the tested
 // game build and mod versions where they differ, and start it again if it was running. When both
 // differ, the game update saves the one setup that goes back before the apply. Its result line is
 // recorded in applied.
 func (t *UpdateTester) applySteps(
-	src *store.Instance, p *UpdateApplyPayload, requestedBy string, stops bool, applied *appliedUpdate,
+	src *store.Instance, p *UpdateApplyPayload, in *ChainSubmission, stops bool, applied *appliedUpdate,
 ) []trialStep {
-	chain := trialChain(src, requestedBy)
+	chain := trialChain(src, in.RequestedBy)
+	requestedBy := in.RequestedBy
 	runChainStep := func(typ string) func(context.Context, *jobs.Handle) error {
 		return func(ctx context.Context, jh *jobs.Handle) error {
 			_, err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
@@ -1074,6 +1108,7 @@ func (t *UpdateTester) applySteps(
 			func(ctx context.Context, jh *jobs.Handle) (err error) {
 				applied.gameUpdate, err = t.updateGame(ctx, jh, src.ID, &GameUpdateSubmission{
 					BuildID: p.BuildID, SetupName: setupName, RequestedBy: requestedBy, AllowSkipped: true,
+					Within: in.Space,
 				})
 				return err
 			},

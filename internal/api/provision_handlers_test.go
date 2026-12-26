@@ -753,6 +753,7 @@ func hasJobOfKind(t *testing.T, db *store.DB, instanceID, kind string) bool {
 func TestConcurrentCreatesEachGetAPortRange(t *testing.T) {
 	t.Parallel()
 	rt, db, admin, _ := provisionWorld(t)
+	rt.instances.ctl.Space.Disk.Free = func(string) (uint64, error) { return 1 << 40, nil }
 
 	const creates = 15
 	codes := make([]int, creates)

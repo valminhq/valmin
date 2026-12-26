@@ -525,14 +525,16 @@ func (s *Supervisor) reconcileOne(ctx context.Context, inst *store.Instance, c *
 	}
 
 	if verdict.Rerun != (jobs.Kind{}) {
-		if err := s.rerun(ctx, inst, verdict.Rerun); err == nil {
+		err := s.rerun(ctx, inst, verdict.Rerun)
+		if err == nil {
 			slog.InfoContext(ctx, "re-submitted an interrupted job",
 				slog.String("instance_id", inst.ID), slog.String("kind", verdict.Rerun.String()))
 			return
-		} else if verdict.To == "" {
-			slog.WarnContext(ctx, "interrupted job could not be re-submitted",
-				slog.String("instance_id", inst.ID), slog.String("kind", verdict.Rerun.String()),
-				slog.Any("error", err))
+		}
+		slog.WarnContext(ctx, "interrupted job could not be re-submitted",
+			slog.String("instance_id", inst.ID), slog.String("kind", verdict.Rerun.String()),
+			slog.Any("error", err))
+		if verdict.To == "" {
 			return
 		}
 	}

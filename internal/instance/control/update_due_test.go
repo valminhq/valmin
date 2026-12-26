@@ -334,7 +334,7 @@ func TestAPersonAppliesATestedBuildTheServerSkips(t *testing.T) {
 	skipBuild(t, w, newBuild)
 	inst, payload := fresh(t, w), &UpdateApplyPayload{BuildID: newBuild}
 	err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-		for _, step := range w.c.UpdateTester.applySteps(inst, payload, "", false, &appliedUpdate{}) {
+		for _, step := range w.c.UpdateTester.applySteps(inst, payload, &ChainSubmission{}, false, &appliedUpdate{}) {
 			if err := step.run(ctx, jh); err != nil {
 				return err
 			}

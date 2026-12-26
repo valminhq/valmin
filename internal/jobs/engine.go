@@ -120,9 +120,23 @@ type Spec struct {
 	// requires a side effect like an instance's transient state to land atomically with
 	// the job starting; the engine does not know that enum, so the caller supplies it.
 	OnClaim func(context.Context, *sql.Tx) error
+	// Space, when set, holds the disk space the job is going to use, from before the claim until the job
+	// has ended. A refusal refuses the job.
+	Space Space
+	// Admitted marks a step of a job that was let past the free-space floor itself. It is not held to the floor
+	// again, so what a sequence began by stopping the server is not cut short by what it wrote meanwhile.
+	Admitted bool
 	// Audit, when set, is written in the claim transaction with the job's id attached, so the
 	// trail records the request exactly when the job exists and never otherwise.
 	Audit *store.AuditEntry
+}
+
+// Space is disk space set aside for one job. Release gives it back when the job has ended, and Cancel when it
+// never ran.
+type Space interface {
+	Reserve() error
+	Cancel()
+	Release()
 }
 
 // The terminal job statuses written to job_runs.status (12 §3.1). Untyped so they remain
@@ -198,11 +212,14 @@ type LowDiskError struct {
 }
 
 func (e *LowDiskError) Error() string {
-	return fmt.Sprintf("the data root has %d bytes free, below the floor of %d", e.Free, e.Floor)
+	return fmt.Sprintf("the data root has %d MiB free, below the floor of %d MiB", e.Free>>20, e.Floor>>20)
 }
 
-// checkDiskRoom refuses a kind that needs room while the data root is below the floor.
-func (e *Engine) checkDiskRoom(k Kind) error {
+// Code is the code a job refused with e fails or is skipped under.
+func (e *LowDiskError) Code() errcode.Code { return errcode.InsufficientDisk }
+
+// CheckDiskRoom refuses a kind that needs room with *LowDiskError while the data root is below the floor.
+func (e *Engine) CheckDiskRoom(k Kind) error {
 	if e.cfg.FreeSpace == nil || !NeedsDiskRoom(k) {
 		return nil
 	}
@@ -230,11 +247,47 @@ func (e *ErrNotCancellable) Error() string {
 //
 // A collision comes back as *store.JobConflict, unwrapped with errors.As, carrying the active
 // job's id and kind for the caller's 409. A kind that needs disk room is refused with
-// *LowDiskError while the data root is below its floor.
+// *LowDiskError while the data root is below its floor, unless it is Admitted, and one whose Space is not free
+// with its error.
 func (e *Engine) Submit(ctx context.Context, spec *Spec, run Runner) (*store.Job, error) {
-	if err := e.checkDiskRoom(spec.Kind); err != nil {
-		return nil, err
+	if !spec.Admitted {
+		if err := e.CheckDiskRoom(spec.Kind); err != nil {
+			return nil, err
+		}
 	}
+	if spec.Space == nil {
+		return e.submit(ctx, spec, run)
+	}
+	if err := spec.Space.Reserve(); err != nil {
+		// The job that is in the way may be the one that holds the space.
+		if conflict := e.conflict(ctx, spec); conflict != nil {
+			return nil, conflict
+		}
+		return nil, fmt.Errorf("reserve disk space: %w", err)
+	}
+	job, err := e.submit(ctx, spec, run)
+	if err != nil {
+		spec.Space.Cancel()
+	}
+	return job, err
+}
+
+// conflict returns the job that holds a lock spec needs, nil when none does or it cannot be read.
+func (e *Engine) conflict(ctx context.Context, spec *Spec) *store.JobConflict {
+	for _, key := range append([]string{spec.LockKey}, spec.LockKeys...) {
+		id, held, err := e.db.LockHolder(ctx, key)
+		if err != nil || !held {
+			continue
+		}
+		if job, err := e.db.JobByID(ctx, id); err == nil && job != nil {
+			return &store.JobConflict{JobID: id, Kind: job.Kind}
+		}
+	}
+	return nil
+}
+
+// submit claims and dispatches spec's job. A job that was dispatched releases its space when it ends.
+func (e *Engine) submit(ctx context.Context, spec *Spec, run Runner) (*store.Job, error) {
 	payload, err := json.Marshal(spec.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode job payload: %w", err)
@@ -282,6 +335,9 @@ func (e *Engine) Submit(ctx context.Context, spec *Spec, run Runner) (*store.Job
 	// The work outlives its HTTP request and is cancelled only by lease loss or daemon shutdown.
 	go func() {
 		defer e.workers.Done()
+		if spec.Space != nil {
+			defer spec.Space.Release()
+		}
 		e.run(context.WithoutCancel(ctx), j.ID, spec.InstanceID, e.hooked(j.ID, spec, run))
 	}()
 	return j, nil

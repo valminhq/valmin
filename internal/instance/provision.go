@@ -102,6 +102,8 @@ type BuildCacheInput struct {
 	// Progress, when set, is called every downloadReportInterval while SteamCMD runs with how
 	// much the download has put on disk, so a long download shows it is still moving.
 	Progress func(message string)
+	// Written, when set, is called as often with the bytes the download has put on disk so far.
+	Written func(bytes int64)
 }
 
 func (in *BuildCacheInput) branch() string {
@@ -216,7 +218,7 @@ func (b *BuildCache) Ensure(ctx context.Context, in *BuildCacheInput) (string, e
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("stat build cache: %w", err)
 	}
-	return b.download(ctx, in, in.BuildID+".part")
+	return b.download(ctx, in, partialBuild(in.BuildID))
 }
 
 // download runs SteamCMD into partName under the cache and publishes the result under
@@ -347,7 +349,7 @@ func (b *BuildCache) Entries(cacheDir string) ([]BuildEntry, error) {
 			continue
 		}
 		e.Usage = fsutil.StatUsage(info)
-		if e.SizeBytes, err = diskUsage(filepath.Join(cacheDir, name)); err != nil {
+		if e.SizeBytes, err = AllocatedSize(filepath.Join(cacheDir, name)); err != nil {
 			return nil, err
 		}
 		entries = append(entries, e)
@@ -456,7 +458,7 @@ func (b *BuildCache) Branch(ctx context.Context, in *BuildCacheInput) (string, e
 		if err := ctx.Err(); err != nil {
 			return "", fmt.Errorf("wait for build cache: %w", err)
 		}
-		return b.download(ctx, in, "branch-"+branch+".part")
+		return b.download(ctx, in, partialBranch(branch))
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -555,9 +557,12 @@ func (in *BuildCacheInput) watchDownload(partLocal string, interval time.Duratio
 			case <-done:
 				return
 			case <-ticker.C:
-				used, err := diskUsage(partLocal)
+				used, err := AllocatedSize(partLocal)
 				if err != nil {
 					continue
+				}
+				if in.Written != nil {
+					in.Written(used)
 				}
 				in.Progress(fmt.Sprintf("downloading %s: %d MB on disk after %s",
 					in.label(), used>>20, time.Since(started).Round(time.Second)))
@@ -570,9 +575,9 @@ func (in *BuildCacheInput) watchDownload(partLocal string, interval time.Duratio
 	}
 }
 
-// diskUsage is the space the regular files under root occupy, counted in allocated blocks
+// AllocatedSize is the space the regular files under root occupy, counted in allocated blocks
 // rather than apparent size, so a preallocated file counts only what has been written.
-func diskUsage(root string) (int64, error) {
+func AllocatedSize(root string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -645,7 +650,7 @@ func CloneWithProgress(
 		}
 	}
 
-	tmp := dstDir + ".tmp"
+	tmp := CloneStaging(dstDir)
 	if err := resetCloneStaging(tmp); err != nil {
 		return err
 	}
@@ -672,6 +677,9 @@ func CloneWithProgress(
 		}
 	}
 }
+
+// CloneStaging is the folder CloneWithProgress fills before it becomes dstDir.
+func CloneStaging(dstDir string) string { return dstDir + ".tmp" }
 
 func resetCloneStaging(tmp string) error {
 	if err := os.RemoveAll(tmp); err != nil {
@@ -736,6 +744,10 @@ func DirSize(root string) (int64, error) {
 		}
 		if d.Type().IsRegular() {
 			info, err := d.Info()
+			if errors.Is(err, os.ErrNotExist) {
+				// A running game replaces its files while they are counted.
+				return nil
+			}
 			if err != nil {
 				return fmt.Errorf("stat %s: %w", d.Name(), err)
 			}
@@ -813,6 +825,9 @@ func ProbeFSType(path string) string {
 // reflinkCapable is ProbeFSType's answers that make the clone phase fast enough to budget
 // a small slice of the overall progress bar.
 var reflinkCapable = map[string]bool{"btrfs": true, "xfs": true}
+
+// SharesBlocks reports whether a copy of a file on path's filesystem shares its blocks and so takes no space.
+func SharesBlocks(path string) bool { return reflinkCapable[ProbeFSType(path)] }
 
 // CloneProgressBudget is the [start, end) percentage the clone phase occupies, sized from the
 // probed filesystem type: a near-instant reflink clone gets a small slice, a presumed full copy

@@ -397,6 +397,9 @@ type ChainSubmission struct {
 	// UnknownPlayers is how the empty condition treats a player count that is not known yet,
 	// store.UnknownPlayersWait when empty. Set only by code that builds a chain itself.
 	UnknownPlayers string
+	// Space is what the chain reserves for all its steps, nil for none. A scheduled one is planned when it is
+	// about to stop the server.
+	Space *instance.SpaceReservation
 }
 
 // chainRun is what one run of a chain has learned, for the steps and conditions after it.
@@ -435,11 +438,15 @@ func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, 
 		}
 	}
 	id := in.Instance.ID
-	job, err := c.Engine.Submit(ctx, &jobs.Spec{
+	spec := &jobs.Spec{
 		Kind: in.Kind, LockKey: jobs.ChainLockKey(id),
 		InstanceID: &id, InstanceName: in.Instance.Name, ScheduleID: in.ScheduleID,
 		RequestedBy: in.RequestedBy, Payload: in.Payload, Audit: in.Audit,
-	}, c.Run(in))
+	}
+	if in.Space != nil {
+		spec.Space = in.Space
+	}
+	job, err := c.Engine.Submit(ctx, spec, c.Run(in))
 	if err != nil {
 		return nil, fmt.Errorf("submit chain for instance %s: %w", id, err)
 	}
@@ -519,6 +526,7 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 		}
 		run := &chainRun{stoppedBefore: instance.State(inst.State) == instance.StateStopped}
 		defer c.announceTest(ctx, run)
+		defer func() { in.Space.Release() }()
 		skipped := 0
 		for i := range steps {
 			step := &steps[i]

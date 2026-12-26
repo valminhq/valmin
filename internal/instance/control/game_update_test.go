@@ -534,7 +534,8 @@ func TestAFolderInTheWayStopsOnlyWhatItBlocks(t *testing.T) {
 			}
 			run := &chainRun{after: stop[1:], test: tt.test}
 			var inTheWay *InTheWayError
-			if err := w.c.Chainer.stopLeadsSomewhere(t.Context(), inst, run); errors.As(err, &inTheWay) != tt.blocked {
+			err = w.c.Chainer.stopLeadsSomewhere(t.Context(), &ChainSubmission{}, inst, run)
+			if errors.As(err, &inTheWay) != tt.blocked {
 				t.Errorf("the stop = %v, want blocked %t", err, tt.blocked)
 			}
 			jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
@@ -569,7 +570,7 @@ func TestAFolderInTheWayRefusesAnUpdateBeforeTheStop(t *testing.T) {
 			}, &chainRun{after: steps[1:]}, &steps[0])
 		}},
 		{"an apply", func(ctx context.Context, w *world, jh *jobs.Handle, inst *store.Instance) error {
-			_, err := w.c.UpdateTester.applyCopy(ctx, jh, inst, &UpdateApplyPayload{BuildID: newBuild}, "",
+			_, err := w.c.UpdateTester.applyCopy(ctx, jh, inst, &UpdateApplyPayload{BuildID: newBuild}, &ChainSubmission{},
 				func(int, string) {})
 			return err
 		}},

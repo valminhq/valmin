@@ -27,10 +27,12 @@ type Backupper struct {
 	Stopper  *Stopper
 	Starter  *Starter
 	DataRoot string
-	// FreeSpace reads the data root's free bytes. With FreeSpaceFloor, it makes a stop skip its
+	// FreeSpace reads the data root's free bytes that no job has reserved. With FreeSpaceFloor, it makes a stop skip its
 	// archive while the disk is below the floor. Nil checks nothing.
 	FreeSpace      func() (uint64, error)
 	FreeSpaceFloor uint64
+	// Space is where its jobs reserve the disk space they are going to use.
+	Space *JobSpace
 }
 
 // BackupRun is one backup job: the server, the archive it writes and how it was asked for.
@@ -412,10 +414,10 @@ func logPruned(jh *jobs.Handle, pruned []backup.Entry) {
 	}
 }
 
-// noRoom says why a stop must not write an archive, or returns "" when it may. A stop is never
-// refused for want of disk, so unlike a backup job it gives up the archive instead. Free space
+// noRoom says why a stop must not write an archive of inst's worlds, or returns "" when it may. A stop is
+// never refused for want of disk, so unlike a backup job it gives up the archive instead. Free space
 // that cannot be read counts as no room.
-func (b *Backupper) noRoom() string {
+func (b *Backupper) noRoom(inst *store.Instance) string {
 	if b.FreeSpace == nil {
 		return ""
 	}
@@ -424,8 +426,16 @@ func (b *Backupper) noRoom() string {
 		return fmt.Sprintf("the data root's free space could not be read (%v)", err)
 	}
 	if free < b.FreeSpaceFloor {
-		return fmt.Sprintf("the data root has %d MiB free, below the floor of %d MiB",
+		return fmt.Sprintf("the data root has %d MiB free beside what running jobs need, below the floor of %d MiB",
 			free>>20, b.FreeSpaceFloor>>20)
+	}
+	worlds, err := worldsSize(inst)
+	if err != nil {
+		return fmt.Sprintf("the size of the worlds could not be read (%v)", err)
+	}
+	if free < uint64(max(worlds, 0)) {
+		return fmt.Sprintf("the data root has %d MiB free beside what running jobs need, and the worlds take %d MiB",
+			free>>20, worlds>>20+1)
 	}
 	return ""
 }
@@ -464,7 +474,7 @@ func (b *Backupper) archiveAfterStop(
 			"it had written the world")
 		return nil, nil
 	}
-	if reason := b.noRoom(); reason != "" {
+	if reason := b.noRoom(inst); reason != "" {
 		jh.Log("no archive was taken on this " + what + ": " + reason)
 		return nil, nil
 	}

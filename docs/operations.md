@@ -111,8 +111,8 @@ including the stop step of a schedule's chain. A restart waits for the backup be
 and the start, so large worlds add a few minutes of downtime; an automatic stop finishes once the
 backup is written, so its notification arrives after the backup. A stop you make by hand, a
 planned power cut and the stops of an update test never back up. If the stop did not confirm the
-world save, or the data root is below the [free-space floor](configuration.md#daemon-settings), no archive is
-taken and the operation says so; the stop itself always goes ahead, and so does one whose finished
+world save, the data root is below the [free-space floor](configuration.md#daemon-settings), or the world does not fit
+beside what other tasks still write, no archive is taken and the operation says so; the stop itself always goes ahead, and so does one whose finished
 backup cannot be added to the backup list, which removes the file. If Valmin is killed while one
 of these backups is being written, the unfinished file, or a finished one that never reached the
 backup list, is removed when Valmin next starts. A schedule that stops the server and
@@ -537,7 +537,9 @@ says which and why. After a game update that line also says what changed and whi
 saved first. Backing up a running server stops it for the backup and starts it again before the
 next step. On a scheduled run, a start that follows a stop step, whether the stop ran or was
 skipped, is skipped when the server was stopped as the sequence began and still is, so a server
-stopped on purpose or by a power cut stays stopped.
+stopped on purpose or by a power cut stays stopped. On a scheduled run a stop step that comes
+before a backup, an update test or a game update fails, and the server keeps running, when the disk has no room for
+all of them, the copy that tests the update included. The backup the stop itself takes does not count.
 
 #### Test an update before it is applied
 
@@ -558,7 +560,7 @@ warning and a wait before it.
 
 The test is skipped, with nothing copied, when the server's branch has no newer build the
 panel knows of, when the server has a copy a person made, which a schedule never touches, or
-when the host has too little memory for the copy. A copy an earlier scheduled run made is
+when the host has too little memory or free disk space for the copy. A copy an earlier scheduled run made is
 replaced, unless the copy did not boot, or its mods did not load or newly crashed while loading, and
 since then no newer game build or mod release has come out and you have not [skipped](usage.md#skip-a-mod-version)
 an update; then the run waits and the copy stays for you to look at. A test that
@@ -635,8 +637,8 @@ loaded, which ones failed or why the test needs a look, and whether the updates 
 that updates the server also sends **Server updated**.
 
 **Skipped and failed runs** lists the scheduled runs, among the last 50, that did not
-complete. A run is **Skipped** when the server is busy with another task or is in a state
-the task cannot run from. A scheduled game update is skipped when the game is current, when the server skips the new build, when
+complete. A run is **Skipped** when the server is busy with another task, is in a state
+the task cannot run from, or the disk has no room for it. The next run is the next one on the schedule. A scheduled game update is skipped when the game is current, when the server skips the new build, when
 the update check has not seen its branch yet, or while it waits for a mod release. A
 scheduled backup of a stopped server whose
 save folder holds nothing but its player lists, as before its first start, is skipped with **the
@@ -936,9 +938,10 @@ new installation, and the panel downloads the rest when it starts.
    **Export**. While the export is written, the panel refuses every job on a stopped server,
    scheduled ones and a power cut's stops included; cancel the export from its job if one is
    due. A running server keeps being watched, and its jobs still run. A new export replaces the
-   previous one in `exports/` under the data root once it is complete. If the data root falls
-   below its [free-space floor](configuration.md#deployment-variables) while the export is written, the export
-   stops and is removed.
+   previous one in `exports/` under the data root once it is complete. An export does not start while
+   the data root is below its [free-space floor](configuration.md#deployment-variables). If it falls below
+   while the export is written, the export stops and is removed. Space that other running tasks
+   have reserved does not count as free.
 3. Select **Download**, and copy the archive to the new host.
 4. On the new host, install with `--restore` and the usual install options:
 

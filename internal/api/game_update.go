@@ -91,8 +91,13 @@ func (h *Instances) updateGame(w http.ResponseWriter, r *http.Request) {
 	var job *store.Job
 	var err error
 	if around {
+		space, planErr := h.ctl.GameUpdater.Plan(r.Context(), inst, "")
+		if planErr != nil {
+			writeJobSubmitError(w, r, planErr)
+			return
+		}
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
-			Kind: jobs.KindStopAndUpdate, Start: body.Start, RequestedBy: u.ID,
+			Kind: jobs.KindStopAndUpdate, Start: body.Start, RequestedBy: u.ID, Space: space,
 			Payload: stopAndUpdatePayload{ConfirmModded: body.ConfirmModded, Start: body.Start},
 			Audit:   audit,
 			Work: control.ChainStep{

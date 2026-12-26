@@ -304,7 +304,7 @@ func (h *Instances) reserveUpload(
 		apierr.Write(w, r, apierr.New(errcode.JobInProgress))
 		return 0, nil, false
 	}
-	free, err := instance.FreeSpace(h.Cfg.Data.Root)
+	free, err := h.ctl.Space.Disk.Unreserved(h.Cfg.Data.Root)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return 0, nil, false

@@ -70,7 +70,7 @@ func read(t *testing.T, path string) string {
 // stageEverything runs the phases the job runs, minus the mod replay the api layer owns.
 func (w updateWorld) stageEverything(t *testing.T) {
 	t.Helper()
-	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID); err != nil {
+	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID, nil); err != nil {
 		t.Fatalf("StageUpdate: %v", err)
 	}
 	if err := SaveUpdateConfigs(w.dataDir); err != nil {
@@ -231,7 +231,7 @@ func TestStagedBuildIDNamesWhatWasBeingInstalled(t *testing.T) {
 	if got := StagedBuildID(w.dataDir); got != "" {
 		t.Errorf("StagedBuildID with no update in flight = %q, want empty", got)
 	}
-	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID); err != nil {
+	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := StagedBuildID(w.dataDir); got != buildManifestID {
@@ -245,7 +245,7 @@ func TestStageUpdateRefusesABuildTheCacheCannotVouchFor(t *testing.T) {
 	w := newUpdateWorld(t)
 
 	for _, buildID := range []string{"", "latest", "../escape", "99999999"} {
-		if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildID); err == nil {
+		if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildID, nil); err == nil {
 			t.Errorf("StageUpdate(%q) succeeded, want a refusal", buildID)
 		}
 	}
@@ -444,7 +444,7 @@ func TestARestoredServerKeepsItsFilesOverTheNewBuild(t *testing.T) {
 		t.Fatal("want a pending restore and a cached build")
 	}
 
-	if err := StageUpdate(t.Context(), dataDir, cacheRoot, buildManifestID); err != nil {
+	if err := StageUpdate(t.Context(), dataDir, cacheRoot, buildManifestID, nil); err != nil {
 		t.Fatalf("StageUpdate: %v", err)
 	}
 	if err := SaveRestoredFiles(dataDir); err != nil {

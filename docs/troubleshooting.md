@@ -433,6 +433,12 @@ nothing uses are often the largest thing on the disk. A game version a server st
 deleted there too, under [Older game versions](operations.md#older-game-versions). The refusal lifts as soon as enough
 space is free, without a restart.
 
+**There is not enough free disk space: this needs about …** means that one job would not fit, even
+above that floor. A game update, for example, needs room for the download, a second copy of the
+game, the mods and a world backup until it is done. The message also says how much other running
+tasks still need: when they finish, try again. A request refused this way stopped and changed
+nothing.
+
 ## A rollback could not be finished
 
 A server that shows **This server needs a check** after a rollback has files that could not be

@@ -401,7 +401,7 @@ func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, step := range w.c.UpdateTester.applySteps(inst, &tt.payload, "", false, &appliedUpdate{}) {
+			for _, step := range w.c.UpdateTester.applySteps(inst, &tt.payload, &ChainSubmission{}, false, &appliedUpdate{}) {
 				jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
 					// The mod update cannot succeed here; what it was asked to do is what counts.
 					_ = step.run(ctx, jh)

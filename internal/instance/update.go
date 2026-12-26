@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -90,8 +91,9 @@ func HasDoorstop(dataDir string) (bool, error) {
 // filesystem so publishing it is a rename. It leaves server/ untouched.
 //
 // StagedServerDir is what the caller then verifies the ownership of, the same seam
-// provisioning uses: the clone happens here, A4's uid assertion belongs to the job.
-func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string) error {
+// provisioning uses: the clone happens here, A4's uid assertion belongs to the job. report receives the
+// percentage copied, as CloneWithProgress has it.
+func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string, report func(pct int)) error {
 	if _, err := validSteamBuild(buildID); err != nil {
 		return err
 	}
@@ -106,7 +108,7 @@ func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string) error 
 	if err := backup.DiscardStaged(ServerDir(dataDir)); err != nil {
 		return fmt.Errorf("clear the staged server: %w", err)
 	}
-	if err := CloneWithProgress(ctx, cache, staged, time.Second, nil); err != nil {
+	if err := CloneWithProgress(ctx, cache, staged, time.Second, report); err != nil {
 		return err
 	}
 
@@ -185,6 +187,27 @@ func ClearRestorePending(dataDir string) error {
 		return fmt.Errorf("clear restore pending: %w", err)
 	}
 	return nil
+}
+
+// PartialDownloads are the folders in cacheDir where an interrupted download of build, or of a branch whose build
+// is not known, is resumed from.
+func PartialDownloads(cacheDir, build, branch string) []string {
+	parts := []string{partialBranch(branch)}
+	if build != "" {
+		parts = append(parts, partialBuild(build))
+	}
+	for i := range parts {
+		parts[i] = filepath.Join(cacheDir, parts[i])
+	}
+	return parts
+}
+
+// partialBuild names the folder the download of build works in until it is complete.
+func partialBuild(build string) string { return build + ".part" }
+
+// partialBranch is partialBuild for the build of a branch that Steam does not list.
+func partialBranch(branch string) string {
+	return "branch-" + cmp.Or(branch, PublicBranch) + ".part"
 }
 
 // BuildCached reports whether cacheDir holds a complete copy of build id.

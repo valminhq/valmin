@@ -61,7 +61,7 @@ func (c *Chainer) runChainStep(
 	case step.Type == StepStart && scheduled && run.stopSeen && run.stoppedBefore && stopped:
 		return fmt.Errorf("%w: the server was stopped before this run began, so it stays stopped", errStepSkipped)
 	case step.Type == StepStop && scheduled:
-		if err := c.stopLeadsSomewhere(ctx, inst, run); err != nil {
+		if err := c.stopLeadsSomewhere(ctx, in, inst, run); err != nil {
 			return err
 		}
 	}
@@ -71,9 +71,12 @@ func (c *Chainer) runChainStep(
 }
 
 // stopLeadsSomewhere refuses to stop the running inst for steps that cannot run: with a WorldTooNewError
-// when a step after the stop is to start it again and cannot, which would take it down for good, and with
-// an InTheWayError when one is to update the game and updateBlocked refuses it.
-func (c *Chainer) stopLeadsSomewhere(ctx context.Context, inst *store.Instance, run *chainRun) error {
+// when a step after the stop is to start it again and cannot, which would take it down for good, with an
+// InTheWayError when one is to update the game and updateBlocked refuses it, and when the disk has no room for
+// all that the steps after it write. What they write is then reserved for in.
+func (c *Chainer) stopLeadsSomewhere(
+	ctx context.Context, in *ChainSubmission, inst *store.Instance, run *chainRun,
+) error {
 	if instance.State(inst.State) != instance.StateRunning {
 		return nil
 	}
@@ -86,26 +89,42 @@ func (c *Chainer) stopLeadsSomewhere(ctx context.Context, inst *store.Instance, 
 		}
 	}
 	if has(StepStart) {
-		return c.Starter.GameBuilds.CheckStart(ctx, inst)
+		if err := c.Starter.GameBuilds.CheckStart(ctx, inst); err != nil {
+			return err
+		}
 	}
+	if !has(StepBackup) && !has(StepGameUpdate) && !has(StepTestUpdate) {
+		return nil
+	}
+	space, err := c.planAfterStop(ctx, inst, run)
+	if err != nil {
+		return err
+	}
+	if err := space.Within(in.Space).Reserve(); err != nil {
+		return err
+	}
+	in.Space.Release()
+	in.Space = space
 	return nil
 }
 
-// updateBlocked returns an InTheWayError when run's scheduled game update has something to install on inst
-// and GameUpdater.Check refuses it. It has once its test passed or, before any test, while a newer build is
-// out.
+// updateBlocked returns an InTheWayError when run's scheduled game update is due and GameUpdater.Check refuses it.
 func (c *Chainer) updateBlocked(ctx context.Context, inst *store.Instance, run *chainRun) error {
-	if run.test != nil {
-		if !run.test.passed {
-			return nil
-		}
-		return c.GameUpdater.Check(inst)
-	}
-	status, err := ObserveGame(ctx, c.DB, inst)
-	if err != nil || NoGameUpdate(&status) != "" {
+	due, err := c.updateDue(ctx, inst, run)
+	if err != nil || !due {
 		return err
 	}
 	return c.GameUpdater.Check(inst)
+}
+
+// updateDue reports whether run's scheduled game update has something to install on inst. It has once its test
+// passed or, before any test, while a newer build is out.
+func (c *Chainer) updateDue(ctx context.Context, inst *store.Instance, run *chainRun) (bool, error) {
+	if run.test != nil {
+		return run.test.passed, nil
+	}
+	status, err := ObserveGame(ctx, c.DB, inst)
+	return err == nil && NoGameUpdate(&status) == "", err
 }
 
 // requireOnlyIf skips step, with the first failing condition's reason, unless every condition of
@@ -197,7 +216,7 @@ func (c *Chainer) testedUpdateStep(
 // testUpdate tests the game update pending for the chain's server on a copy, inside the chain's
 // job. It returns a test that did not pass, with its reason and no copy, when there is nothing to
 // try: the game is current or its newest build unknown, a copy is in the way, or the host has no
-// memory for one. A copy that runs nothing newer than the server is deleted and not announced.
+// memory or disk space for one. A copy that runs nothing newer than the server is deleted and not announced.
 func (c *Chainer) testUpdate(
 	ctx context.Context,
 	jh *jobs.Handle,
@@ -212,6 +231,11 @@ func (c *Chainer) testUpdate(
 	if reason, err := c.nothingToTest(ctx, jh, in, src); err != nil || reason != "" {
 		return &runTest{reason: reason}, err
 	}
+	space, reason, err := c.reserveTest(ctx, in, src)
+	if err != nil || reason != "" {
+		return &runTest{reason: reason}, err
+	}
+	defer space.Release()
 	mods := false
 	if withMods {
 		targets, err := t.PendingMods(ctx, src.ID)
@@ -228,7 +252,7 @@ func (c *Chainer) testUpdate(
 	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
 		CopyID: copyID, Game: true, Mods: mods,
 		RequestedBy: in.RequestedBy, ScheduleID: in.ScheduleID, Unattended: true,
-		Progress: func(_ int, msg string) { jh.Log(msg) },
+		Progress: func(_ int, msg string) { jh.Log(msg) }, Within: space,
 	})
 	if err != nil {
 		return c.failedTrial(ctx, jh, in, src, copyID, err)
@@ -321,33 +345,50 @@ func (c *Chainer) nothingToTest(
 	return "", nil
 }
 
-// clearLeftoverCopy makes room for a new test copy of src. A copy a person made is left alone and
-// its reason returned; a copy an earlier scheduled run made is deleted, unless its test failed and
-// nothing newer has come out and no update was skipped since it was made, which is returned as the reason to wait.
+// clearLeftoverCopy makes room for a new test copy of src by deleting the one leftoverCopy names, whose space the
+// chain in keeps for the new one. It returns the reason when the copy has to stay.
 func (c *Chainer) clearLeftoverCopy(
 	ctx context.Context, jh *jobs.Handle, in *ChainSubmission, src *store.Instance,
 ) (string, error) {
-	testCopy, err := c.DB.InstanceTestCopy(ctx, src.ID)
+	testCopy, reason, err := c.leftoverCopy(ctx, src)
 	if err != nil || testCopy == nil {
+		return reason, err
+	}
+	freed, err := c.Tester.Cloner.Space.freedBy(testCopy)
+	if err != nil {
 		return "", err
 	}
-	if !testCopy.TestScheduled {
-		return "a person's update test copy exists; apply or discard it", nil
-	}
-	if testCopy.TestFailed {
-		newer, err := c.Tester.changedSince(ctx, src, testCopy.CreatedAt)
-		if err != nil {
-			return "", err
-		}
-		if !newer {
-			return "waiting for a newer game build or mod release than the last failed test", nil
-		}
-	}
+	in.Space.Grow(freed)
 	jh.Log(fmt.Sprintf("replacing the update test copy %q an earlier scheduled run made", testCopy.Name))
 	if err := c.Tester.deleteCopy(ctx, jh, testCopy.ID, in.RequestedBy); err != nil {
 		return "", fmt.Errorf("replace the earlier update test copy: %w", err)
 	}
 	return "", nil
+}
+
+// leftoverCopy returns the test copy of src that a new one replaces, nil when there is none, or the reason why
+// there can be no new one. A copy a person made is left alone; a copy an earlier scheduled run made is replaced,
+// unless its test failed and nothing newer has come out and no update was skipped since it was made.
+func (c *Chainer) leftoverCopy(
+	ctx context.Context, src *store.Instance,
+) (testCopy *store.Instance, reason string, err error) {
+	testCopy, err = c.DB.InstanceTestCopy(ctx, src.ID)
+	if err != nil || testCopy == nil {
+		return nil, "", err
+	}
+	if !testCopy.TestScheduled {
+		return nil, "a person's update test copy exists; apply or discard it", nil
+	}
+	if testCopy.TestFailed {
+		newer, err := c.Tester.changedSince(ctx, src, testCopy.CreatedAt)
+		if err != nil {
+			return nil, "", err
+		}
+		if !newer {
+			return nil, "waiting for a newer game build or mod release than the last failed test", nil
+		}
+	}
+	return testCopy, "", nil
 }
 
 // applyTested installs what the copy of run's test runs onto the chain's server under applyCopy's rule: a
@@ -402,9 +443,10 @@ func (c *Chainer) applyTested(ctx context.Context, jh *jobs.Handle, in *ChainSub
 		return skip(reason)
 	}
 	payload := newApplyPayload(testCopy.ID, changes)
-	applied, err := c.Tester.applyCopy(ctx, jh, src, &payload, in.RequestedBy,
+	applied, err := c.Tester.applyCopy(ctx, jh, src, &payload, in,
 		func(_ int, msg string) { jh.Log(msg) })
 	if err != nil {
+		test.notApplied = err.Error()
 		return err
 	}
 	run.gameUpdate = applied.gameUpdate

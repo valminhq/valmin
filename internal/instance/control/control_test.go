@@ -28,7 +28,7 @@ type world struct {
 
 // newWorld builds every component against a fresh database and a fake runtime, with readiness
 // timings short enough that a start never waits out the real settle.
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, configure ...func(*jobs.Config)) *world {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Defaults()
@@ -43,12 +43,16 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	db := storetest.Open(t)
-	engine := jobs.New(db, "test:"+store.NewID(), jobs.Config{
+	jobsCfg := jobs.Config{
 		LeaseTTL:         cfg.Jobs.LeaseTTL.Std(),
 		ProgressInterval: cfg.Jobs.ProgressInterval.Std(),
 		LogCap:           cfg.Jobs.LogCap,
 		RetentionDays:    cfg.Jobs.RetentionDays,
-	})
+	}
+	for _, change := range configure {
+		change(&jobsCfg)
+	}
+	engine := jobs.New(db, "test:"+store.NewID(), jobsCfg)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()

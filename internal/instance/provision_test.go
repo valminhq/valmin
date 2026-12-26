@@ -676,10 +676,15 @@ func TestWatchDownloadReportsWhatIsOnDisk(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var messages []string
+	var written int64
 	in := &BuildCacheInput{BuildID: "123", Progress: func(m string) {
 		mu.Lock()
 		defer mu.Unlock()
 		messages = append(messages, m)
+	}, Written: func(bytes int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		written = bytes
 	}}
 	stop := in.watchDownload(part, time.Millisecond)
 	time.Sleep(50 * time.Millisecond)
@@ -696,6 +701,9 @@ func TestWatchDownloadReportsWhatIsOnDisk(t *testing.T) {
 	}
 	if len(messages) != seen {
 		t.Errorf("%d reports arrived after stop", len(messages)-seen)
+	}
+	if written != int64(len(chunk)) {
+		t.Errorf("reported %d bytes written, want %d", written, len(chunk))
 	}
 }
 

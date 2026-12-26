@@ -417,7 +417,14 @@ While the data root has less free space than `data.free_space_floor_bytes`, jobs
 write a lot to it (provision, clone, world import, mod install, game update, backup,
 restore, world tool, setup save, restore and rollback, update test and its apply) return
 `409 insufficient_disk` with
-`free_bytes` and `floor_bytes`. Other jobs still run.
+`free_bytes` and `floor_bytes`. Other jobs still run. A job that stops a server for its work is checked before
+the stop and not again after it, so it goes on when the space falls below the floor meanwhile.
+
+A provision, clone, backup, backup restore, game update, update test and setup rollback also need room
+for what they are going to write, beside what other running jobs still write. Without it the request
+returns `409 insufficient_disk` with `need_bytes` and `free_bytes`, before a server is created or
+stopped. A job that stops the server first holds the space during the stop. The need is an estimate: a game that has never been downloaded counts as 2 GiB, one download
+that several jobs wait for counts once, and copies of game files count nothing on btrfs and XFS.
 
 Jobs that archive or replace world data (import, world restore and delete, backup
 restore, clone, and game or mod updates) also ask Docker whether the game container
