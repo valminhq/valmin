@@ -39,7 +39,7 @@ func seedWritten(t *testing.T, w *world, state instance.State) (inst *store.Inst
 	putBuild(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), newBuild)
 	putFile(t, filepath.Join(instance.CacheDir(w.cfg.Data.Root), newBuild), "game.bin", strings.Repeat("g", 100_000))
 	observeBuild(t, w, newBuild, time.Now())
-	w.c.Space.SharesBlocks = func(string) bool { return false }
+	w.c.Space.SharesBlocks = func(_, _ string) bool { return false }
 	archive := filepath.Join(t.TempDir(), "backup.tar.gz")
 	f, err := os.Create(archive)
 	if err != nil {
@@ -218,13 +218,22 @@ func TestAnUpdateHoldsOnlyItsLaterPhases(t *testing.T) {
 func TestAGameNobodyHasIsCountedAsLargeAsAnyOther(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	space := w.c.Space
-	space.SharesBlocks = func(string) bool { return false }
+	space, server := w.c.Space, filepath.Join(w.cfg.Data.Root, "a-server")
+	var from, to string
+	space.SharesBlocks = func(src, dst string) bool { from, to = src, dst; return false }
 	const usual = int64(assumedGameSize)
-	if got, err := space.install(newBuild, ""); err != nil || got != (installSpace{usual, usual, usual}) {
+	if got, err := space.install(newBuild, "", server); err != nil || got != (installSpace{usual, usual, usual}) {
 		t.Errorf("without any game = %+v, %v, want %d throughout", got, err, usual)
 	}
 	cache := instance.CacheDir(w.cfg.Data.Root)
+	if from != cache || to != server {
+		t.Errorf("asked for a copy from %s to %s, want from the game cache to the server", from, to)
+	}
+	servers := instance.InstancesDir(w.cfg.Data.Root)
+	if _, err := space.clone(&store.Instance{DataDir: server}); err != nil ||
+		from != instance.ServerDir(server) || to != servers {
+		t.Errorf("clone asked for a copy from %s to %s, %v, want from the server to the servers' folder", from, to, err)
+	}
 	const part = 1 << 20
 	putFile(t, filepath.Join(cache, newBuild+".part"), "a", strings.Repeat("g", part))
 	putFile(t, filepath.Join(cache, "branch-public.part"), "a", strings.Repeat("g", 3*part))
@@ -232,21 +241,26 @@ func TestAGameNobodyHasIsCountedAsLargeAsAnyOther(t *testing.T) {
 	if err := os.Truncate(filepath.Join(cache, "branch-public.part", "a"), usual); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := space.install(newBuild, ""); err != nil || got != (installSpace{usual, usual - 3*part, usual}) {
+	if got, err := space.install(
+		newBuild,
+		"",
+		server,
+	); err != nil ||
+		got != (installSpace{usual, usual - 3*part, usual}) {
 		t.Errorf("with a part of it = %+v, %v, want the rest downloaded", got, err)
 	}
-	if got, err := space.install(newBuild, "beta"); err != nil || got.download != usual-part {
+	if got, err := space.install(newBuild, "beta", server); err != nil || got.download != usual-part {
 		t.Errorf("with a part of the build = %+v, %v, want that less", got, err)
 	}
 	putBuild(t, filepath.Join(cache, oldBuild), oldBuild)
 	putFile(t, filepath.Join(cache, oldBuild), "game.bin", strings.Repeat("g", 5*part))
 	putFile(t, filepath.Join(cache, "half", "steamapps"), "part", strings.Repeat("g", 90_000))
-	got, err := space.install(newBuild, "beta")
+	got, err := space.install(newBuild, "beta", server)
 	if err != nil || got.game < 5*part || got.game > 6*part || got.clone != got.game || got.download != got.game-part {
 		t.Errorf("beside a game of 5 MiB = %+v, %v, want its size", got, err)
 	}
-	space.SharesBlocks = func(string) bool { return true }
-	if got, err := space.install(oldBuild, ""); err != nil || got.download != 0 || got.clone != 0 {
+	space.SharesBlocks = func(_, _ string) bool { return true }
+	if got, err := space.install(oldBuild, "", server); err != nil || got.download != 0 || got.clone != 0 {
 		t.Errorf("a game the panel holds, with shared blocks = %+v, %v, want nothing written", got, err)
 	}
 }
@@ -485,7 +499,7 @@ func TestAnInstallationGivesBackWhatItHasWritten(t *testing.T) {
 		t.Skip("copying a server requires uid 10000; run make test-integration-as-panel")
 	}
 	w := newWorld(t)
-	w.c.Space.SharesBlocks = func(string) bool { return false }
+	w.c.Space.SharesBlocks = func(_, _ string) bool { return false }
 	const free = 1 << 40
 	fillDisk(w, free)
 	downloads(t, w)
@@ -586,6 +600,50 @@ func TestAnUpdateTestCountsTheCopyAndItsUpdate(t *testing.T) {
 		var full *instance.NotEnoughSpaceError
 		if err := space.Check(); !errors.As(err, &full) {
 			t.Errorf("with the game %v and a byte less = %v, want a refusal", game, err)
+		}
+	}
+}
+
+// TestAnUpdateTestCopiesTheGameToItsCopy asserts a test, asked for or scheduled, counts the game of its copy although
+// a copy into the tested server's own folder would take no space.
+func TestAnUpdateTestCopiesTheGameToItsCopy(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	inst, _ := seedWritten(t, w, instance.StateStopped)
+	cache := instance.CacheDir(w.cfg.Data.Root)
+	nothing := func(_, _ string) bool { return false }
+	toItself := func(_, to string) bool { return to == inst.DataDir }
+	theGame := func(from, _ string) bool { return from == cache }
+	const plenty = 1 << 40
+	fillDisk(w, plenty)
+	held := func(plan func() (*instance.SpaceReservation, error), free func(from, to string) bool) uint64 {
+		t.Helper()
+		w.c.Space.SharesBlocks = free
+		space, err := plan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := space.Reserve(); err != nil {
+			t.Fatal(err)
+		}
+		defer space.Release()
+		left, err := w.c.Space.Disk.Unreserved(inst.DataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plenty - left
+	}
+	for name, plan := range map[string]func() (*instance.SpaceReservation, error){
+		"asked for": func() (*instance.SpaceReservation, error) {
+			return w.c.UpdateTester.plan(t.Context(), inst, true)
+		},
+		"scheduled": func() (*instance.SpaceReservation, error) {
+			return w.c.Chainer.planAfterStop(t.Context(), inst, &chainRun{after: []ChainStep{{Type: StepTestUpdate}}})
+		},
+	} {
+		want, without := held(plan, nothing), held(plan, theGame)
+		if got := held(plan, toItself); got != want || got <= without {
+			t.Errorf("%s: held %d, want %d with the game of the copy, which is %d without", name, got, want, without)
 		}
 	}
 }

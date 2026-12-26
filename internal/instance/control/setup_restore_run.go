@@ -132,7 +132,7 @@ func (s *SetupJobs) stageGame(
 	if err != nil {
 		return err
 	}
-	size = s.Space.copied(size)
+	size = s.Space.copied(size, instance.CacheDir(s.DataRoot), inst.DataDir)
 	if err := space.Resize(later + size); err != nil {
 		return err
 	}

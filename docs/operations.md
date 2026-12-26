@@ -871,7 +871,7 @@ the next prune.
 
 A saved setup that keeps package files shares the disk space of the cached mod archive, so
 removing one of the two frees nothing while the other remains; **Cache** counts such
-bytes once. On btrfs or XFS, a server's game files share blocks with the build they were
+bytes once. On btrfs or most XFS disks, a server's game files share blocks with the build they were
 copied from, so freeing a build can free less than its listed size.
 
 A pruned mod is downloaded again when it is needed. An old game build usually cannot be: Steam

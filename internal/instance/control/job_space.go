@@ -22,8 +22,8 @@ const assumedGameSize = 2 << 30
 type JobSpace struct {
 	Disk     *instance.DiskSpace
 	DataRoot string
-	// SharesBlocks reports whether a copied file under DataRoot takes no space.
-	SharesBlocks func(dir string) bool
+	// SharesBlocks reports whether a file copied from one folder to another takes no space.
+	SharesBlocks func(from, to string) bool
 }
 
 // newJobSpace opens the account for dataRoot, with nothing reserved.
@@ -31,9 +31,10 @@ func newJobSpace(dataRoot string) *JobSpace {
 	return &JobSpace{Disk: &instance.DiskSpace{}, DataRoot: dataRoot, SharesBlocks: instance.SharesBlocks}
 }
 
-// copied is what a copy of size bytes of files takes: nothing where the filesystem shares their blocks.
-func (s *JobSpace) copied(size int64) int64 {
-	if s.SharesBlocks(s.DataRoot) {
+// copied is what a copy of size bytes of files from one folder to another takes: nothing where the disk shares
+// their blocks.
+func (s *JobSpace) copied(size int64, from, to string) int64 {
+	if s.SharesBlocks(from, to) {
 		return 0
 	}
 	return size
@@ -80,13 +81,13 @@ func (i installSpace) written(space *instance.SpaceReservation) func(bytes int64
 	return func(bytes int64) { space.KeepShared(i.game - bytes) }
 }
 
-// install estimates putting build, "" for one that is not known, on a server of branch.
-func (s *JobSpace) install(build, branch string) (installSpace, error) {
+// install estimates putting build, "" for one that is not known, on the server of branch in dataDir.
+func (s *JobSpace) install(build, branch, dataDir string) (installSpace, error) {
 	size, cached, err := s.game(build)
 	if err != nil {
 		return installSpace{}, err
 	}
-	in := installSpace{game: size, clone: s.copied(size)}
+	in := installSpace{game: size, clone: s.copied(size, instance.CacheDir(s.DataRoot), dataDir)}
 	if cached {
 		return in, nil
 	}
@@ -99,6 +100,12 @@ func (s *JobSpace) install(build, branch string) (installSpace, error) {
 		in.download = min(in.download, max(size-done, 0))
 	}
 	return in, nil
+}
+
+// onCopy is u for the update of a test copy, whose game goes where new servers are made.
+func (s *JobSpace) onCopy(u updateSpace) updateSpace {
+	u.clone = s.copied(u.game, instance.CacheDir(s.DataRoot), instance.InstancesDir(s.DataRoot))
+	return u
 }
 
 // updateSpace is what a game update still writes in each of its stages.
@@ -126,7 +133,7 @@ func (s *JobSpace) update(inst *store.Instance, build string) (updateSpace, erro
 	if u.backup, err = worldsSize(inst); err != nil {
 		return u, err
 	}
-	if u.installSpace, err = s.install(build, inst.GameBranch); err != nil {
+	if u.installSpace, err = s.install(build, inst.GameBranch, inst.DataDir); err != nil {
 		return u, err
 	}
 	mods, err := modsSize(inst)
@@ -155,7 +162,8 @@ func (s *JobSpace) clone(inst *store.Instance) (cloneSpace, error) {
 		return cloneSpace{}, fmt.Errorf("measure the disabled mods: %w", err)
 	}
 	worlds, err := worldsSize(inst)
-	return cloneSpace{files: s.copied(server), parked: parked, worlds: worlds}, err
+	files := s.copied(server, instance.ServerDir(inst.DataDir), instance.InstancesDir(s.DataRoot))
+	return cloneSpace{files: files, parked: parked, worlds: worlds}, err
 }
 
 // backups is where the archives go, which can be on a disk of their own.
@@ -277,7 +285,7 @@ func (p *Provisioner) plan(ctx context.Context, run *ProvisionRun) error {
 	if err != nil {
 		return err
 	}
-	need, err := p.Space.install(status.Head, run.GameBranch)
+	need, err := p.Space.install(status.Head, run.GameBranch, run.DataDir)
 	if err != nil {
 		return err
 	}
@@ -307,6 +315,7 @@ func (t *UpdateTester) plan(
 		if update, err = t.GameUpdater.space(ctx, src, ""); err != nil {
 			return nil, err
 		}
+		update = t.GameUpdater.Space.onCopy(update)
 	}
 	return t.sumPlan(src, clone, update), nil
 }
@@ -349,7 +358,7 @@ func (c *Chainer) planAfterStop(
 			if clone, freed, err = c.testCopySpace(ctx, inst); err != nil {
 				return nil, err
 			}
-			all = all.with(need)
+			all = all.with(c.GameUpdater.Space.onCopy(need))
 			all.mods -= freed
 		}
 		tested = true

@@ -232,6 +232,7 @@ func TestOnlyTheAuditedHelperWritesFiles(t *testing.T) {
 		"internal/backup/remote/rclone.go":     "checks the operator-owned configuration and temporary token-refresh write access outside worlds/",
 		"internal/backup/remote/rcloneconf.go": "appends a remote to the private rclone configuration outside worlds/, atomically via temp+fsync+rename",
 		"internal/instance/worlds.go":          "the audited helper itself",
+		"internal/instance/reflink.go":         "copies one small file without a name from the game cache or a server's game to a server's folder, outside worlds/",
 		"internal/config/verify.go":            "10 §1.2's host-root token and the data.root writability probe, both outside any instance",
 		"internal/crypto/masterkey.go":         "10 §3.1's master key at ${data.root}/secret.key, which predates every instance",
 		"internal/store/migrate.go":            "the pre-migration database copy in ${data.root}/backups/, outside every instance",

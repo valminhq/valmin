@@ -43,7 +43,7 @@ func (s *SetupJobs) spaceFor(sub *SetupRestoreSubmission, snap *SetupSnapshot) (
 			return 0, err
 		}
 		// The files the server keeps are copied to the new game.
-		need += s.Space.copied(size) + own
+		need += s.Space.copied(size, instance.CacheDir(s.DataRoot), inst.DataDir) + own
 	}
 	copies, err := copiesSize(inst)
 	return need + copies, err

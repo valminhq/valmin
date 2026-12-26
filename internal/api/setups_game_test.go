@@ -543,6 +543,11 @@ func TestAWorldSetAsideRefusesTheGameToo(t *testing.T) {
 	}
 }
 
+// sharesAllButTheGame is a disk on which every copy is free but the one from the game cache to the server.
+func (w *gameRollback) sharesAllButTheGame(from, to string) bool {
+	return from != instance.CacheDir(w.rt.instances.Cfg.Data.Root) || to != w.dataDir
+}
+
 // TestTheCopyOfAGameNeedsRoom asserts the preview and the request count the copy of the game, on a disk with room
 // for the rest.
 func TestTheCopyOfAGameNeedsRoom(t *testing.T) {
@@ -553,7 +558,7 @@ func TestTheCopyOfAGameNeedsRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	space := w.rt.instances.ctl.Space
-	space.SharesBlocks = func(string) bool { return false }
+	space.SharesBlocks = w.sharesAllButTheGame
 	space.Disk.Free = func(string) (uint64, error) { return 1 << 20, nil }
 	if p := setupTestPreview(t, w.rt, w.admin, w.saved.ID); !p.Ready {
 		t.Fatalf("preview without the game = %v, want ready", p.Problems)
@@ -619,7 +624,7 @@ func TestCancellingCutsTheCopyShort(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	space := w.rt.instances.ctl.Space
-	space.SharesBlocks = func(string) bool { return false }
+	space.SharesBlocks = w.sharesAllButTheGame
 	const free = 1 << 30
 	space.Disk.Free = func(string) (uint64, error) { return free, nil }
 	rec := rollback(t, w.rt, w.admin, w.saved.ID, "", map[string]any{"game": true})

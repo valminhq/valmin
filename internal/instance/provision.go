@@ -826,9 +826,6 @@ func ProbeFSType(path string) string {
 // a small slice of the overall progress bar.
 var reflinkCapable = map[string]bool{"btrfs": true, "xfs": true}
 
-// SharesBlocks reports whether a copy of a file on path's filesystem shares its blocks and so takes no space.
-func SharesBlocks(path string) bool { return reflinkCapable[ProbeFSType(path)] }
-
 // CloneProgressBudget is the [start, end) percentage the clone phase occupies, sized from the
 // probed filesystem type: a near-instant reflink clone gets a small slice, a presumed full copy
 // most of the bar so its incremental reports have room to move.

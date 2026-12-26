@@ -188,7 +188,7 @@ func TestCreatesBesideEachOtherLeaveNoServerBehind(t *testing.T) {
 	t.Parallel()
 	rt, db, admin, _ := provisionWorld(t)
 	space := rt.instances.ctl.Space
-	space.SharesBlocks = func(string) bool { return false }
+	space.SharesBlocks = func(_, _ string) bool { return false }
 	// One download, and a copy each for two servers.
 	space.Disk.Free = func(string) (uint64, error) { return 6 << 30, nil }
 	var accepted atomic.Int32
