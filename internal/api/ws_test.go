@@ -143,12 +143,13 @@ func TestStatsAreForwardedWithTheirNulls(t *testing.T) {
 
 	streams := instance.NewStreams(fake, instance.DefaultPatterns, instance.StreamHooks{})
 	defer streams.Shutdown()
-	streams.Open("inst-a", id)
 
 	socks := &sockets{streams: streams}
 	send, live := collect()
 	_, cancel := socks.stats("inst-a", send)
 	defer cancel()
+	// The first sample is taken as soon as the streams open.
+	streams.Open("inst-a", id)
 
 	select {
 	case m := <-live:
