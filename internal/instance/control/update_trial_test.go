@@ -329,31 +329,128 @@ func inJob(t *testing.T, w *world, fn func(ctx context.Context, jh *jobs.Handle)
 	return <-got
 }
 
+// TestAwaitCopyEndsWithACancel asserts a cancel ends the wait for a ready copy's log to say which world it opened.
+func TestAwaitCopyEndsWithACancel(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateRunning)
+	w.c.UpdateTester.WorldWait = 5 * time.Second
+	var cancelled bool
+	var took time.Duration
+	log := jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+		time.AfterFunc(300*time.Millisecond, func() {
+			if err := w.c.Chainer.Engine.Cancel(ctx, jh.ID()); err != nil {
+				t.Error(err)
+			}
+		})
+		start := time.Now()
+		_, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, copied{world: true})
+		took = time.Since(start)
+		cancelled = failed != nil && errors.Is(failed, jobs.ErrCancelRequested)
+		return nil
+	})
+	if !cancelled || took >= w.c.UpdateTester.WorldWait || !strings.Contains(log, "the copy is ready") {
+		t.Errorf("cancelled: %v after %v, want it to end the wait of a ready copy\n%s", cancelled, took, log)
+	}
+}
+
+// TestAwaitCopyBlamesOnlyACrashOnTheCopy asserts a copy that crashes while its log is read for its world failed to
+// boot, so it is kept, and that a container that cannot be read is no failure of the copy.
+func TestAwaitCopyBlamesOnlyACrashOnTheCopy(t *testing.T) {
+	for name, tt := range map[string]struct {
+		happens func(w *world, id string) error
+		boot    bool
+	}{
+		"a crash": {func(w *world, id string) error {
+			return w.fake.Stop(context.Background(), id, "", 0)
+		}, true},
+		"a failed read": {func(w *world, id string) error {
+			return w.fake.ForceRemove(context.Background(), id)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := chainWorld(t, instance.StateRunning)
+			w.c.UpdateTester.WorldWait = 5 * time.Second
+			inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.AfterFunc(300*time.Millisecond, func() {
+				if err := tt.happens(w, *inst.ContainerID); err != nil {
+					t.Error(err)
+				}
+			})
+			var failed *phaseError
+			log := jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+				_, failed = w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, copied{world: true})
+				return nil
+			})
+			if failed == nil || failed.boot != tt.boot || !strings.Contains(log, "the copy is ready") {
+				t.Errorf("awaitCopy = %+v, want a failure of a ready copy with boot %v\n%s", failed, tt.boot, log)
+			}
+		})
+	}
+}
+
+// TestAwaitCopyWhileThePanelShutsDown asserts a new world is noticed when the readers of the logs have stopped,
+// which a job that is still running outlives.
+func TestAwaitCopyWhileThePanelShutsDown(t *testing.T) {
+	w := newWorld(t)
+	w.fake.OnStart = func(c *runtime.FakeContainer) { c.Stdout(missingWorldLine + "Game server connected\n") }
+	seedInstance(t, w, string(instance.StateRunning))
+	w.c.UpdateTester.Streams.Shutdown()
+	var doubt TestDoubt
+	if err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+		got, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, copied{world: true})
+		if doubt = got; failed != nil {
+			return failed
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if doubt != DoubtNewWorld {
+		t.Errorf("awaitCopy = %q, want %q", doubt, DoubtNewWorld)
+	}
+}
+
 // TestAwaitCopy asserts a copy that runs but is late is doubted rather than failed, with or without
-// mods, and one that stopped or lost its mod framework fails.
+// mods, as is one that started a new world instead of the one it got, and that one that stopped or
+// lost its mod framework fails.
 func TestAwaitCopy(t *testing.T) {
 	const ready = "Game server connected\n"
+	logs := func(lines string) func(*runtime.FakeContainer) {
+		return func(c *runtime.FakeContainer) { c.Stdout(lines) }
+	}
 	for _, tc := range []struct {
 		name          string
 		start         func(*runtime.FakeContainer)
-		serverModded  bool
+		got           copied
 		copyKeepsMods bool
 		doubt         TestDoubt
 		ok            bool
 	}{
-		{"no mods, ready", func(c *runtime.FakeContainer) { c.Stdout(ready) }, false, false, "", true},
-		{"no mods, never ready", nil, false, false, DoubtNotReady, true},
-		{"modded, ready", func(c *runtime.FakeContainer) { c.Stdout(ready) }, true, true, "", true},
-		{"modded, never ready", nil, true, true, DoubtNotReady, true},
-		{"modded, framework removed", func(c *runtime.FakeContainer) { c.Stdout(ready) }, true, false, "", false},
-		{"exited", func(c *runtime.FakeContainer) { c.Exit(1) }, false, false, "", false},
+		{"no mods, ready", logs(ready), copied{}, false, "", true},
+		{"no mods, never ready", nil, copied{}, false, DoubtNotReady, true},
+		{"modded, ready", logs(ready), copied{framework: true}, true, "", true},
+		{"modded, never ready", nil, copied{framework: true}, true, DoubtNotReady, true},
+		{"modded, framework removed", logs(ready), copied{framework: true}, false, "", false},
+		{"exited", func(c *runtime.FakeContainer) { c.Exit(1) }, copied{}, false, "", false},
 		{"ready after more than a server's timeout", func(c *runtime.FakeContainer) {
 			time.AfterFunc(450*time.Millisecond, func() { c.Stdout(ready) })
-		}, false, false, "", true},
+		}, copied{}, false, "", true},
+		{"its world loaded", logs("ZDOMan.LoadChunks done [22ms]\n" + ready), copied{world: true}, false, "", true},
+		{"nothing about its world", logs(ready), copied{world: true}, false, "", true},
+		{"a new world", logs(missingWorldLine + ready), copied{world: true}, false, DoubtNewWorld, true},
+		{"a new world, late", logs(missingWorldLine), copied{world: true}, false, DoubtNewWorld, true},
+		{"a new world, said after it was ready", func(c *runtime.FakeContainer) {
+			c.Stdout(ready)
+			time.AfterFunc(100*time.Millisecond, func() { c.Stdout(missingWorldLine) })
+		}, copied{world: true}, false, DoubtNewWorld, true},
+		{"a new world, as on the server", logs(missingWorldLine + ready), copied{}, false, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.c.UpdateTester.ReadyTimeout = 300 * time.Millisecond
+			w.c.UpdateTester.WorldWait = time.Second
 			w.fake.OnStart = tc.start
 			seedInstance(t, w, string(instance.StateRunning))
 			if tc.copyKeepsMods {
@@ -361,7 +458,7 @@ func TestAwaitCopy(t *testing.T) {
 			}
 			var doubt TestDoubt
 			err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-				got, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.serverModded)
+				got, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.got)
 				if doubt = got; failed != nil {
 					return failed
 				}

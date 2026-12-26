@@ -257,6 +257,17 @@
 			{/if}
 
 			<div class="grid gap-2 text-sm" data-testid="boot-result">
+				{#if test.new_world}
+					<Alert.Root variant="destructive">
+						<TriangleAlert />
+						<Alert.Title>
+							The copy started a new world instead of loading the one of {instance.name}
+						</Alert.Title>
+						<Alert.Description>
+							The update may do the same on {instance.name}, so do not apply it.
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
 				{#if test.result === 'needs_look'}
 					<Alert.Root>
 						<TriangleAlert />

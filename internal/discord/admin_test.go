@@ -242,6 +242,10 @@ func TestApplyingAnUnprovenTestSaysSo(t *testing.T) {
 			start + " The test did not pass. It needs a look: the copy did not confirm that it saved its world " +
 				"when it stopped.",
 		},
+		{
+			"a new world", &control.TestVerdict{NoMods: true, Doubt: control.DoubtNewWorld},
+			start + " The test did not pass. It failed: the copy started a new world instead of loading the server's.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

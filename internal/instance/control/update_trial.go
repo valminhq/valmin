@@ -71,9 +71,14 @@ type UpdateTester struct {
 	// ReadyTimeout is how long a server may take to report ready. A test gives its copy, which
 	// runs on half the CPU, twice as long.
 	ReadyTimeout time.Duration
+	// WorldWait is how long a copy that is ready may still take to log what became of its world.
+	WorldWait time.Duration
 	// Notify announces how a test ended. Nil announces nothing.
 	Notify func(context.Context, *UpdateTestResult)
 }
+
+// worldWait is the WorldWait of the panel.
+const worldWait = 15 * time.Second
 
 // UpdateTestPayload is what an update-test job records.
 type UpdateTestPayload struct {
@@ -280,9 +285,12 @@ func (t *UpdateTester) trial(
 		return fail("copy the server", err)
 	}
 	jh.Log(fmt.Sprintf("the copy is %q, limited to %s", copyInst.Name, limitsText(copyInst)))
-	given, err := worldBytes(copyInst)
-	if err != nil {
+	got := copied{framework: modded}
+	if got.worldBytes, err = worldBytes(copyInst); err != nil {
 		return fail("measure the world of the copy", err)
+	}
+	if got.world, err = instance.HasWorldData(copyInst.DataDir, copyInst.WorldName); err != nil {
+		return fail("look for the world of the copy", err)
 	}
 
 	if spec.Game {
@@ -309,7 +317,7 @@ func (t *UpdateTester) trial(
 		return fail("start the copy", err)
 	}
 	spec.Progress(85, "waiting for the copy to be ready")
-	doubt, failed := t.awaitCopy(ctx, jh, copyInst.ID, modded)
+	doubt, failed := t.awaitCopy(ctx, jh, copyInst.ID, got)
 	if failed != nil {
 		return nil, failed
 	}
@@ -322,18 +330,26 @@ func (t *UpdateTester) trial(
 		return copyInst, nil //nolint:nilerr // a verdict that cannot be read is reported, not a failed trial
 	}
 	spec.Progress(95, "stopping the copy to check that it saves its world")
-	if doubt, err = t.confirmSave(ctx, jh, copyInst, given); err != nil {
+	if doubt, err = t.confirmSave(ctx, jh, copyInst, got); err != nil {
 		return nil, &phaseError{what: "check the world the copy saved", err: err}
 	}
 	copyInst.TestDoubt = string(doubt)
 	return copyInst, nil
 }
 
+// copied is what a copy got from its server and has to keep through the update.
+type copied struct {
+	// framework is the mod framework, and world a world with saved data.
+	framework, world bool
+	// worldBytes is the size of all files of the world.
+	worldBytes int64
+}
+
 // awaitCopy waits for the started copy copyID to report ready, and fails it unless it is still
-// running, and still carries the mod framework when the server is modded. A copy that is running
-// but late is not failed, since it may only be slow: the doubt says so.
+// running and still carries the mod framework it got. A copy that is only late, or that started a
+// new world, is doubted instead.
 func (t *UpdateTester) awaitCopy(
-	ctx context.Context, jh *jobs.Handle, copyID string, modded bool,
+	ctx context.Context, jh *jobs.Handle, copyID string, got copied,
 ) (TestDoubt, *phaseError) {
 	copyInst, err := t.Chainer.fresh(ctx, copyID)
 	if err != nil {
@@ -346,7 +362,7 @@ func (t *UpdateTester) awaitCopy(
 	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
 		return "", &phaseError{what: "check the copy is still running", err: err, boot: true}
 	}
-	if modded {
+	if got.framework {
 		kept, err := instance.HasDoorstop(copyInst.DataDir)
 		switch {
 		case err != nil:
@@ -359,10 +375,47 @@ func (t *UpdateTester) awaitCopy(
 			}
 		}
 	}
+	wait := t.WorldWait
 	if !ready {
+		wait = 0
+	}
+	switch isNew, err := t.startedNewWorld(ctx, jh, copyInst, got, wait); {
+	case err != nil:
+		return "", &phaseError{
+			what: "check which world the copy opened", err: err, boot: errors.Is(err, instance.ErrStoppedWaiting),
+		}
+	case isNew:
+		return DoubtNewWorld, nil
+	case !ready:
 		return DoubtNotReady, nil
 	}
 	return "", nil
+}
+
+// startedNewWorld reports whether copyInst logged that it found no data for the world it got,
+// waiting up to wait for its log to say. A log that never does proves nothing and is noted. A cancel
+// request ends the wait.
+func (t *UpdateTester) startedNewWorld(
+	ctx context.Context, jh *jobs.Handle, copyInst *store.Instance, got copied, wait time.Duration,
+) (bool, error) {
+	if !got.world || copyInst.ContainerID == nil {
+		return false, nil
+	}
+	waitCtx, release := cancelOnRequest(ctx, jh)
+	defer release()
+	loaded, err := t.Streams.AwaitWorld(waitCtx, *copyInst.ContainerID, wait)
+	switch {
+	case ctx.Err() == nil && waitCtx.Err() != nil:
+		return false, jobs.ErrCancelRequested
+	case err != nil:
+		return false, err
+	case loaded == nil:
+		jh.Log("the copy's log does not say whether its world loaded")
+		return false, nil
+	case !*loaded:
+		jh.Log("warning: " + DoubtNewWorld.Reason())
+	}
+	return !*loaded, nil
 }
 
 // awaitReady waits up to twice ReadyTimeout for copyInst to log that it is ready, and reports
@@ -654,13 +707,18 @@ func waitSeconds(d time.Duration) int {
 // than as a success.
 func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) string {
 	verdict, err := t.Verify(ctx, copyInst)
+	started := "the copy started; "
+	if verdict != nil && verdict.Doubt == DoubtNewWorld {
+		// The first problem says how it started.
+		started = ""
+	}
 	switch {
 	case err != nil:
-		return "the copy started; its mods could not be checked: " + err.Error()
+		return started + "its mods could not be checked: " + err.Error()
 	case verdict.Result() == TestPassed && verdict.NoMods:
 		return "the copy started and reported ready; it has no mods to check"
 	case verdict.Load == nil:
-		return "the copy started; " + strings.Join(verdict.Problems(), "; ")
+		return started + strings.Join(verdict.Problems(), "; ")
 	}
 	for _, f := range verdict.Load.Failed {
 		jh.Log(fmt.Sprintf("%s %s did not load: %s", f.Name, f.Version, f.Reason))
@@ -668,7 +726,7 @@ func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyInst
 	for _, c := range verdict.Crashed {
 		jh.Log(fmt.Sprintf("%s %s crashed while loading: %s", c.Name, c.Version, c.Reason))
 	}
-	loaded := fmt.Sprintf("the copy started; %d mods loaded", verdict.Load.LoadedCount())
+	loaded := fmt.Sprintf("%s%d mods loaded", started, verdict.Load.LoadedCount())
 	if problems := verdict.Problems(); len(problems) > 0 {
 		return loaded + "; " + strings.Join(problems, "; ")
 	}
@@ -743,7 +801,7 @@ func (v *TestVerdict) loadProblems(list func(names []string) string) []string {
 		return nil
 	}
 	if v.Load == nil {
-		return []string{"the mod loader wrote no log, so no mod was checked"}
+		return []string{"the mod loader left no log that could be read, so no mod was checked"}
 	}
 	var problems []string
 	if !v.Load.Complete {
@@ -777,8 +835,20 @@ func (v *TestVerdict) loadProblems(list func(names []string) string) []string {
 }
 
 // Verify reads what testCopy's mod loader said about each of its enabled mods, with the doubt its
-// test left. A copy without the mod framework has no log to read and gets a NoMods verdict.
+// test left. A copy without the mod framework has no log to read and gets a NoMods verdict. A copy
+// that started a new world has failed whether or not that can be read.
 func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*TestVerdict, error) {
+	verdict, err := t.readVerdict(ctx, testCopy)
+	if err != nil && TestDoubt(testCopy.TestDoubt) == DoubtNewWorld {
+		slog.WarnContext(ctx, "the mods of a copy that started a new world could not be checked",
+			slog.String("instance_id", testCopy.ID), slog.Any("error", err))
+		return &TestVerdict{Doubt: DoubtNewWorld}, nil
+	}
+	return verdict, err
+}
+
+// readVerdict is Verify without its exception for a new world.
+func (t *UpdateTester) readVerdict(ctx context.Context, testCopy *store.Instance) (*TestVerdict, error) {
 	doubt := TestDoubt(testCopy.TestDoubt)
 	modded, err := instance.HasDoorstop(testCopy.DataDir)
 	if err != nil {

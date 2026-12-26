@@ -281,11 +281,13 @@ func TestTheReportSaysHowTheTestCameOut(t *testing.T) {
 		name, columns string
 		result        string
 		problems      int
+		newWorld      bool
 	}{
-		{"not finished", "test_doubt = NULL", "", 0},
-		{"stopped short by a schedule", "test_failed = TRUE", "failed", 0},
-		{"passed", "test_passed_at = '2026-01-01T00:00:00Z'", "passed", 0},
-		{"doubted", "test_passed_at = '2026-01-01T00:00:00Z', test_doubt = 'not_saved'", "needs_look", 1},
+		{"not finished", "test_doubt = NULL", "", 0, false},
+		{"stopped short by a schedule", "test_failed = TRUE", "failed", 0, false},
+		{"passed", "test_passed_at = '2026-01-01T00:00:00Z'", "passed", 0, false},
+		{"doubted", "test_passed_at = '2026-01-01T00:00:00Z', test_doubt = 'not_saved'", "needs_look", 1, false},
+		{"a new world", "test_passed_at = '2026-01-01T00:00:00Z', test_doubt = 'new_world'", "failed", 1, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -312,10 +314,14 @@ func TestTheReportSaysHowTheTestCameOut(t *testing.T) {
 					CopyBuildID string   `json:"copy_build_id"`
 					Result      *string  `json:"result"`
 					Problems    []string `json:"problems"`
+					NewWorld    bool     `json:"new_world"`
 				} `json:"test"`
 			}
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatalf("report = %d %s: %v", rec.Code, rec.Body, err)
+			}
+			if got.Test.NewWorld != tt.newWorld {
+				t.Errorf("new_world = %v, want %v", got.Test.NewWorld, tt.newWorld)
 			}
 			result := ""
 			if got.Test.Result != nil {

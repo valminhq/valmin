@@ -761,12 +761,17 @@ A test then **passes**, **fails** or **needs a look**:
 | Result | When |
 |---|---|
 | Passed | The copy reported ready and every mod loaded |
-| Failed | The copy stopped, lost its mod framework, did not load every mod, or a mod [crashed while loading](#when-a-mod-does-not-load) in a way it did not on the server |
+| Failed | The copy stopped, lost its mod framework, started a new world instead of loading the server's, did not load every mod, or a mod [crashed while loading](#when-a-mod-does-not-load) in a way it did not on the server |
 | Needs a look | Nothing failed, but the copy was still loading after the wait, so the update may be fine and the host slow. Or a mod crashed while loading, and the server's last start does not say whether it did there too |
 
 To tell a new crash from an old one, Valmin compares the copy with the mod loader log of the server's
 last start, by the mod and the kind of error. A mod that crashes the same way on the server does not
 count against the update; the section names it as such.
+
+A copy that starts a new world shows what the update may do to the server, so do not apply it. The game can do
+that to [a world from before Valheim 1.0](troubleshooting.md#a-world-from-before-valheim-10); that section says
+how to prevent it. Then discard the copy and test again. When the copy's log does not say whether its world
+loaded, for example because a mod filters it, the test does not fail for that; the job's log says so.
 
 A test that may apply its updates with nobody looking, as a scheduled game update does, checks
 one more thing. When nothing speaks against the test so far, Valmin stops the copy, which must
@@ -793,7 +798,7 @@ that moved to another version, with a **Changelog** under it (see
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is
 reported as not checked rather than as a success, and one whose loader had not finished
 when it was read is reported with the count so far. A copy of a server without mods has no
-loader to read: its test passes when the copy reports ready and is still running. A test that
+loader to read: its test passes when the copy reports ready, is still running and started no new world. A test that
 needs a look lists why in the section. After a test that did not pass, **Apply to the server**
 stays available, and its confirmation first says what the test found. The test
 job's last line says the same, and also names enabled mods the loader said nothing about.

@@ -72,6 +72,7 @@ func newWorld(t *testing.T, configure ...func(*jobs.Config)) *world {
 	}
 	// A trial is refused on a host short of memory, whatever the one running the tests has.
 	c.UpdateTester.AvailableMemoryMB = func() (int, error) { return 1 << 20, nil }
+	c.UpdateTester.WorldWait = 20 * time.Millisecond
 	return &world{c: c, db: db, fake: fake, cfg: &cfg, keeper: keeper}
 }
 

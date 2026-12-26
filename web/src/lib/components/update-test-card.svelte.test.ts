@@ -30,6 +30,7 @@ function report(overrides: Partial<UpdateTest> = {}): UpdateTest {
 		apply_blocker: null,
 		result: 'passed',
 		problems: [],
+		new_world: false,
 		mod_changes: [{ full_name: 'Author-Mod', from: '1.0.0', to: '1.1.0', source: 'thunderstore' }],
 		failed: [],
 		not_seen: [],
@@ -289,6 +290,15 @@ describe('the update test card', () => {
 			'the copy had not reported that it was ready when it was checked'
 		]);
 		expect(text(result)).toContain(advice);
+	});
+
+	it.each([
+		['a copy that started a new world', true],
+		['any other failed test', false]
+	])('warns of a new world only on %s', async (_name, new_world) => {
+		await open(admin, report({ result: 'failed', problems: ['x'], new_world }));
+		const result = text(await screen.findByTestId('boot-result'));
+		expect(result.includes('The copy started a new world')).toBe(new_world);
 	});
 
 	it('claims nothing about a copy without mods that is not proven', async () => {

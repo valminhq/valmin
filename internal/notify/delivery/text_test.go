@@ -300,6 +300,13 @@ func TestUpdateTestStatusSaysWhatWasChecked(t *testing.T) {
 			"failed", &control.TestVerdict{Load: clean.Load, NotSeen: []string{"A-Mod"}},
 			"Not every mod loaded: the loader said nothing about A-Mod.",
 		},
+		{
+			"a new world", &control.TestVerdict{
+				Load: clean.Load, NotSeen: []string{"A-Mod"}, Doubt: control.DoubtNewWorld,
+			},
+			"The test failed: the copy started a new world instead of loading the server's; " +
+				"the loader said nothing about A-Mod.",
+		},
 	} {
 		if got := updateTestStatus(&control.UpdateTestResult{Verdict: tc.verdict}); got != tc.want {
 			t.Errorf("%s: updateTestStatus = %q, want %q", tc.name, got, tc.want)

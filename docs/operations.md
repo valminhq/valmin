@@ -569,7 +569,7 @@ warning and a wait before it.
 The test is skipped, with nothing copied, when the server's branch has no newer build the
 panel knows of, when the server has a copy a person made, which a schedule never touches, or
 when the host has too little memory or free disk space for the copy. A copy an earlier scheduled run made is
-replaced, unless the copy did not boot, or its mods did not load or newly crashed while loading, and
+replaced, unless the copy did not boot, started a new world, or its mods did not load or newly crashed while loading, and
 since then no newer game build or mod release has come out and you have not [skipped](usage.md#skip-a-mod-version)
 an update; then the run waits and the copy stays for you to look at. A test that
 only [needs a look](usage.md#test-an-update-on-a-copy), because the copy was slow to load, did
@@ -634,7 +634,7 @@ for a game update schedule.
 
 Turn on **Apply when every mod loads and nobody is on** to finish the job unattended. When the
 test ends, the updates are applied as **Apply to the server** applies them, but only if the
-copy reported ready, its mod loader finished, named every enabled mod and reported no failure,
+copy reported ready, started no new world, its mod loader finished, named every enabled mod and reported no failure,
 the copy confirmed that it saved its world when it was stopped, and the server is stopped or running with nobody on it. A server whose player count is unknown counts as
 occupied. Otherwise the copy is kept for you to look at, apply or discard. A copy that runs
 nothing newer than the server is only removed: the server is not stopped. The apply shows in
@@ -778,7 +778,8 @@ is back without a restore, for example once the right game version is installed 
 
 - A server's first start, a chosen seed, a world deleted in Valmin and
   [**Start anyway**](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read) raise nothing: a new
-  world is expected there. Neither does a [copy made to test updates](usage.md#test-an-update-on-a-copy).
+  world is expected there. Neither does a [copy made to test updates](usage.md#test-an-update-on-a-copy): its
+  test fails instead. **Start anyway** does not end an alert that is already open.
 - If the log shows neither that the world loaded nor that it is missing, Valmin says nothing. A mod that
   filters the log can cause that, and so can a game update that rewords the lines: set the new ones under
   [log patterns](configuration.md#override-log-patterns).

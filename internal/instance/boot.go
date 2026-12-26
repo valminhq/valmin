@@ -172,6 +172,44 @@ func (l *Streams) AwaitReady(ctx context.Context, containerID string, settle tim
 	return l.await(ctx, &c, readyEvent(&c), settle)
 }
 
+// ErrStoppedWaiting is a server that stopped, whether or not Docker started it again, before its log
+// said what was waited for.
+var ErrStoppedWaiting = errors.New("the server stopped before its log said which world it opened")
+
+// AwaitWorld waits up to settle for the container's current boot to log what became of its saved
+// world: true when it loaded, false when the server found no data for it and started a new one, nil
+// when the log has not said by then. It reads the log itself, so it also answers for a stopped
+// container, when settle is 0, and after Shutdown.
+func (l *Streams) AwaitWorld(ctx context.Context, containerID string, settle time.Duration) (*bool, error) {
+	logs := NewContainerLogs(l.rt, l.patterns)
+	var boot time.Time
+	for deadline := time.Now().Add(settle); ; {
+		c, err := l.rt.Inspect(ctx, containerID)
+		if err != nil {
+			return nil, fmt.Errorf("inspect container %s: %w", containerID, err)
+		}
+		if boot.IsZero() {
+			boot = c.StartedAt
+		}
+		if !c.StartedAt.Equal(boot) {
+			return nil, fmt.Errorf("container %s was started again: %w", containerID, ErrStoppedWaiting)
+		}
+		loaded, err := logs.worldLoaded(ctx, &c)
+		left := time.Until(deadline)
+		if err != nil || loaded != nil || left <= 0 {
+			return loaded, err
+		}
+		if !c.Running {
+			return nil, fmt.Errorf("container exited with code %d: %w", c.ExitCode, ErrStoppedWaiting)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("await the world of container %s: %w", containerID, ctx.Err())
+		case <-time.After(min(readinessPollInterval, left)):
+		}
+	}
+}
+
 // AwaitPluginLoad reports whether a modded server's chainloader logged its plugin count within
 // window. A misconfigured chainloader boots cleanly and loads nothing, so an absent line is the
 // only evidence there is; false is a warning, never a failure.

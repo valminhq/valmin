@@ -158,6 +158,8 @@ func updateTestStatus(res *control.UpdateTestResult) string {
 		verdict, passed = "The copy started, but its mods could not be checked.", false
 	case result == control.TestNeedsLook:
 		verdict, passed = "The test needs a look: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+	case res.Verdict.Doubt == control.DoubtNewWorld:
+		verdict, passed = "The test failed: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
 	case result == control.TestFailed:
 		verdict, passed = "Not every mod loaded: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
 	case res.Verdict.NoMods:

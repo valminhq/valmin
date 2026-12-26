@@ -558,6 +558,8 @@ export interface UpdateTest {
 	result: UpdateTestResult | null;
 	/** What speaks against the test, as phrases; empty for one that passed. */
 	problems: string[];
+	/** The test failed because the copy started a new world instead of loading the server's. */
+	new_world: boolean;
 	mod_changes: UpdateTestModChange[];
 	failed: UpdateTestFailure[];
 	not_seen: string[];

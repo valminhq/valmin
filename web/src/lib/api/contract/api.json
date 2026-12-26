@@ -1208,6 +1208,7 @@
         "problems": [
           "x"
         ],
+        "new_world": true,
         "mod_changes": [
           {
             "full_name": "x",
@@ -1259,6 +1260,7 @@
         "apply_blocker": null,
         "result": null,
         "problems": [],
+        "new_world": false,
         "mod_changes": [],
         "modded": false,
         "made_by_schedule": false,

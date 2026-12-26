@@ -36,6 +36,8 @@ func TestVerdictResult(t *testing.T) {
 		{"no mods, late", &TestVerdict{NoMods: true, Doubt: DoubtNotReady}, TestNeedsLook},
 		{"every mod loaded, unsaved", &TestVerdict{Load: loaded, Doubt: DoubtNotSaved}, TestNeedsLook},
 		{"world shrunk", &TestVerdict{Load: loaded, Doubt: DoubtWorldShrunk}, TestNeedsLook},
+		{"a new world", &TestVerdict{Load: loaded, Doubt: DoubtNewWorld}, TestFailed},
+		{"no mods, a new world", &TestVerdict{NoMods: true, Doubt: DoubtNewWorld}, TestFailed},
 		{"late, loader still running", &TestVerdict{Load: partial, Doubt: DoubtNotReady}, TestNeedsLook},
 		{"late, no loader log yet", &TestVerdict{Doubt: DoubtNotReady}, TestNeedsLook},
 		{"late, a mod failed", &TestVerdict{Load: broken, Doubt: DoubtNotReady}, TestFailed},
@@ -76,6 +78,9 @@ func TestVerdictResult(t *testing.T) {
 	}
 }
 
+// missingWorldLine is what the game logs when it finds no data for its world and starts a new one.
+const missingWorldLine = "12/23/2026 22:21:21:   missing /opt/valheim/worlds/worlds_local/World.db\n"
+
 // saveOnStop makes a stopped container log a finished world save.
 func saveOnStop(c *runtime.FakeContainer) {
 	c.Stdout("World save writing starting\n")
@@ -88,7 +93,8 @@ func worldFile(dataDir string) string {
 }
 
 // TestConfirmSave asserts a stopped copy is doubted when it confirms no save, when something else
-// stopped it or holds it, or when it saved a world of under half the size it was given.
+// stopped it or holds it, when it saved a world of under half the size it was given, or when its log
+// says by then that it started a new one.
 func TestConfirmSave(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -128,6 +134,15 @@ func TestConfirmSave(t *testing.T) {
 			}, DoubtNotSaved,
 		},
 		{
+			"a new world, said late", instance.StateRunning,
+			func(*testing.T, *world) func(*runtime.FakeContainer) {
+				return func(c *runtime.FakeContainer) {
+					c.Stdout(missingWorldLine)
+					saveOnStop(c)
+				}
+			}, DoubtNewWorld,
+		},
+		{
 			"a new, smaller world", instance.StateRunning,
 			func(t *testing.T, w *world) func(*runtime.FakeContainer) {
 				return func(c *runtime.FakeContainer) {
@@ -154,9 +169,10 @@ func TestConfirmSave(t *testing.T) {
 			if err != nil || given == 0 {
 				t.Fatalf("worldBytes = %d, %v; want the seeded world", given, err)
 			}
+			got := copied{world: true, worldBytes: given}
 			var doubt TestDoubt
 			if err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) (err error) {
-				doubt, err = w.c.UpdateTester.confirmSave(ctx, jh, inst, given)
+				doubt, err = w.c.UpdateTester.confirmSave(ctx, jh, inst, got)
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -183,7 +199,7 @@ func TestConfirmSaveInterruptedIsAnError(t *testing.T) {
 			saveOnStop(c)
 			cancel()
 		}
-		_, err := w.c.UpdateTester.confirmSave(ctx, jh, inst, 0)
+		_, err := w.c.UpdateTester.confirmSave(ctx, jh, inst, copied{})
 		return err
 	})
 	if !errors.Is(err, context.Canceled) {
@@ -290,6 +306,71 @@ func TestVerifyComparesCrashesWithTheServer(t *testing.T) {
 	}
 }
 
+// TestANewWorldFailsTheTestWhateverTheLoaderSays asserts a copy that started a new world fails its test when the
+// mod loader's log cannot be read, which leaves any other test without a verdict.
+func TestANewWorldFailsTheTestWhateverTheLoaderSays(t *testing.T) {
+	w := newWorld(t)
+	seedInstance(t, w, string(instance.StateRunning))
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := instance.ServerDir(inst.DataDir)
+	putFile(t, server, "doorstop_libs/libdoorstop_x64.so", "")
+	if err := os.MkdirAll(filepath.Join(server, "BepInEx", "LogOutput.log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		doubt TestDoubt
+		want  TestResult
+	}{{DoubtNewWorld, TestFailed}, {DoubtNotSaved, TestNeedsLook}} {
+		inst.TestDoubt = string(tt.doubt)
+		verdict, err := w.c.UpdateTester.Verify(t.Context(), inst)
+		if got := verdict.Result(); got != tt.want || (err == nil) != (tt.want == TestFailed) {
+			t.Errorf("with the doubt %q: %s, %v, want %s", tt.doubt, got, err, tt.want)
+		}
+	}
+}
+
+// TestTheReportSaysOnceHowTheCopyStarted asserts the last line of a test's job names a new world without saying
+// before it that the copy started, as it does of any other copy.
+func TestTheReportSaysOnceHowTheCopyStarted(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		doubt  TestDoubt
+		modded bool
+		want   string
+	}{
+		{"a new world", DoubtNewWorld, false, DoubtNewWorld.Reason()},
+		{"a new world, modded", DoubtNewWorld, true, "1 mods loaded; " + DoubtNewWorld.Reason()},
+		{"late", DoubtNotReady, false, "the copy started; " + DoubtNotReady.Reason()},
+		{"late, modded", DoubtNotReady, true, "the copy started; 1 mods loaded; " + DoubtNotReady.Reason()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			seedInstance(t, w, string(instance.StateRunning))
+			inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.modded {
+				server := instance.ServerDir(inst.DataDir)
+				putFile(t, server, "doorstop_libs/libdoorstop_x64.so", "")
+				putFile(t, server, "BepInEx/LogOutput.log", crashingLog("1.0", "", ""))
+			}
+			inst.TestDoubt = string(tt.doubt)
+			var got string
+			jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+				got = w.c.UpdateTester.bootReport(ctx, jh, inst)
+				return nil
+			})
+			if got != tt.want {
+				t.Errorf("bootReport = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestATrialKeepsTheServersLoaderLog asserts an update test's copy is judged against the loader log
 // the server had when it was copied: an unattended test of a new crash fails and leaves the copy
 // running, and one of a crash the server has too passes.
@@ -350,24 +431,29 @@ func TestATrialKeepsTheServersLoaderLog(t *testing.T) {
 
 // TestATrialStopsItsCopyOnlyWhenNobodyLooks asserts an unattended trial that came out clean stops
 // its copy to confirm the save, and that a person's copy, or one with a doubt already, keeps
-// running.
+// running. A copy that starts a new world is doubted only when the server has a saved one.
 func TestATrialStopsItsCopyOnlyWhenNobodyLooks(t *testing.T) {
 	if os.Geteuid() != instance.WantCloneUID {
 		t.Skip("copying a server requires uid 10000; run make test-integration-as-panel")
 	}
 	ready := func(c *runtime.FakeContainer) { c.Stdout("Game server connected\n") }
+	noData := func(c *runtime.FakeContainer) { c.Stdout(missingWorldLine + "Game server connected\n") }
 	tests := []struct {
 		name       string
 		unattended bool
+		noWorld    bool
 		start      func(*runtime.FakeContainer)
 		stop       func(*runtime.FakeContainer)
 		doubt      TestDoubt
 		state      instance.State
 	}{
-		{"a person's test", false, ready, saveOnStop, "", instance.StateRunning},
-		{"unattended", true, ready, saveOnStop, "", instance.StateStopped},
-		{"unattended, not saved", true, ready, nil, DoubtNotSaved, instance.StateStopped},
-		{"unattended, late", true, nil, saveOnStop, DoubtNotReady, instance.StateRunning},
+		{"a person's test", false, false, ready, saveOnStop, "", instance.StateRunning},
+		{"unattended", true, false, ready, saveOnStop, "", instance.StateStopped},
+		{"unattended, not saved", true, false, ready, nil, DoubtNotSaved, instance.StateStopped},
+		{"unattended, late", true, false, nil, saveOnStop, DoubtNotReady, instance.StateRunning},
+		{"a person's test, a new world", false, false, noData, saveOnStop, DoubtNewWorld, instance.StateRunning},
+		{"unattended, a new world", true, false, noData, saveOnStop, DoubtNewWorld, instance.StateRunning},
+		{"unattended, a server without a world", true, true, noData, saveOnStop, "", instance.StateStopped},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -376,6 +462,13 @@ func TestATrialStopsItsCopyOnlyWhenNobodyLooks(t *testing.T) {
 			w.fake.OnStart, w.fake.OnStop = tt.start, tt.stop
 			seedInstance(t, w, string(instance.StateStopped))
 			seedWorldFiles(t, w)
+			if data := worldFile(instance.DataDir(w.cfg.Data.Root, seededInstanceID)); tt.noWorld {
+				for _, file := range []string{data, strings.TrimSuffix(data, ".db") + ".fwl"} {
+					if err := os.Remove(file); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			putBuild(t, instance.ServerDir(instance.DataDir(w.cfg.Data.Root, seededInstanceID)), oldBuild)
 			src, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
 			if err != nil {

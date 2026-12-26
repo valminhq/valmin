@@ -1,6 +1,9 @@
 package instance
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -323,4 +326,110 @@ func TestAwaitReadyAfterShutdownReadsTheLogDirectly(t *testing.T) {
 	if r := streams.Reader("inst-a"); r != nil && r.loop.running() != "" {
 		t.Error("a reader was started after Shutdown")
 	}
+}
+
+// TestAwaitWorldReadsTheCurrentBoot asserts what a server logged of its saved world is read from its current boot,
+// late or not, when it has stopped and when the streams were shut down.
+func TestAwaitWorldReadsTheCurrentBoot(t *testing.T) {
+	t.Parallel()
+	const (
+		loaded  = "ZDOMan.LoadChunks done [22ms]\n"
+		missing = "  missing /opt/valheim/worlds/worlds_local/World.db\n"
+	)
+	logs := func(lines string) func(*runtime.FakeContainer) {
+		return func(c *runtime.FakeContainer) { c.Stdout(lines) }
+	}
+	for name, tt := range map[string]struct {
+		boot func(*runtime.FakeContainer)
+		wait time.Duration
+		want string
+	}{
+		"loaded":  {logs(loaded), 0, "true"},
+		"missing": {logs(missing), 0, "false"},
+		"both":    {logs(loaded + missing), 0, "false"},
+		"neither": {logs("World save writing finished\n"), 50 * time.Millisecond, "null"},
+		"late": {func(c *runtime.FakeContainer) {
+			time.AfterFunc(100*time.Millisecond, func() { c.Stdout(missing) })
+		}, time.Second, "false"},
+		"stopped since": {func(c *runtime.FakeContainer) {
+			c.Stdout(missing)
+			c.Exit(0)
+		}, 0, "false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt := runtime.NewFake()
+			rt.OnStart = tt.boot
+			id := labelledContainer(t, rt)
+			startContainer(t, rt, id)
+			streams := NewStreams(rt, DefaultPatterns, StreamHooks{})
+			streams.Shutdown()
+			got, err := streams.AwaitWorld(t.Context(), id, tt.wait)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw, err := json.Marshal(got); err != nil || string(raw) != tt.want {
+				t.Errorf("AwaitWorld = %s, %v, want %s", raw, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestAwaitWorldFailsWithTheContainer asserts a wait for a server that stops before it says anything of its world
+// is an error, also when Docker starts it again and the next boot loads one, and that asking once about a server
+// that has stopped is not.
+func TestAwaitWorldFailsWithTheContainer(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		again bool
+		want  string
+	}{
+		"stays down":    {false, "exited with code"},
+		"started again": {true, "started again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt := runtime.NewFake()
+			id := labelledContainer(t, rt)
+			startContainer(t, rt, id)
+			streams := NewStreams(rt, DefaultPatterns, StreamHooks{})
+			time.AfterFunc(50*time.Millisecond, func() {
+				if err := rt.Stop(t.Context(), id, "", 0); err != nil {
+					t.Error(err)
+				}
+				if !tt.again {
+					return
+				}
+				if err := rt.Start(t.Context(), id); err != nil {
+					t.Error(err)
+				}
+				rt.Get(id).Stdout("ZDOMan.LoadChunks done [22ms]\n")
+			})
+			_, err := streams.AwaitWorld(t.Context(), id, time.Minute)
+			if !errors.Is(err, ErrStoppedWaiting) || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("AwaitWorld = %v, want that it %s", err, tt.want)
+			}
+			if _, err := streams.AwaitWorld(t.Context(), id, 0); err != nil {
+				t.Errorf("AwaitWorld asked once = %v, want no error", err)
+			}
+		})
+	}
+}
+
+// TestAwaitWorldEndsWithItsContext asserts a wait for a line that never comes ends the moment it is cancelled.
+func TestAwaitWorldEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rt := runtime.NewFake()
+		id := labelledContainer(t, rt)
+		startContainer(t, rt, id)
+		const limit = 50 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), limit)
+		defer cancel()
+		start := time.Now()
+		_, err := NewStreams(rt, DefaultPatterns, StreamHooks{}).AwaitWorld(ctx, id, time.Minute)
+		if took := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || took != limit {
+			t.Errorf("AwaitWorld = %v after %v, want the ended context after %v", err, took, limit)
+		}
+	})
 }

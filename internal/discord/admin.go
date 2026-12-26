@@ -264,6 +264,8 @@ func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bo
 		return "Its mods could not be checked.", false
 	case v.Result() == control.TestNeedsLook:
 		return "It needs a look: " + strings.Join(v.ProblemsNaming(codeList), "; ") + ".", false
+	case v.Doubt == control.DoubtNewWorld:
+		return "It failed: " + strings.Join(v.ProblemsNaming(codeList), "; ") + ".", false
 	case v.Result() == control.TestPassed && v.NoMods:
 		return "The copy started and reported ready; the server has no mods to check.", true
 	case v.Result() == control.TestPassed:

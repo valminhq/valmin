@@ -95,6 +95,24 @@ func (l *ContainerLogs) SawStatusLineAfter(ctx context.Context, containerID stri
 	return found, nil
 }
 
+// worldLoaded reports what c's most recent boot has logged of its saved world: true when it loaded, false when the
+// server found no data for it and started a new one, nil when the log shows neither.
+func (l *ContainerLogs) worldLoaded(ctx context.Context, c *runtime.Container) (*bool, error) {
+	for _, line := range []struct {
+		kind   EventKind
+		loaded bool
+	}{{EventWorldMissing, false}, {EventWorldLoaded, true}} {
+		seen, err := l.matches(ctx, c.ID, line.kind, bootOf(c))
+		if err != nil {
+			return nil, err
+		}
+		if seen {
+			return &line.loaded, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // nil is the answer that the log has not said
+}
+
 // bootStartMargin is subtracted from a container's StartedAt when scoping a log read to the
 // current boot: the clock stamping each line and the one behind StartedAt need not agree to the
 // nanosecond, and being late by a millisecond drops the boot's first lines. It is far shorter

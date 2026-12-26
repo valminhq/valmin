@@ -187,6 +187,9 @@ type updateTestView struct {
 	Result *control.TestResult `json:"result"`
 	// Problems say, as phrases, what speaks against the test, empty for one that passed.
 	Problems []string `json:"problems"`
+	// NewWorld is whether the test failed because the copy started a new world instead of loading
+	// the server's.
+	NewWorld bool `json:"new_world"`
 	// ModChanges are the packages the copy runs at a newer version than the server.
 	ModChanges []testModChange `json:"mod_changes"`
 	// Modded is whether the server runs the mod framework. A copy of a server without it has no
@@ -281,6 +284,7 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	if testCopy.TestPassed {
 		result := verdict.Result()
 		view.Result, view.Problems = &result, append(view.Problems, verdict.Problems()...)
+		view.NewWorld = control.TestDoubt(testCopy.TestDoubt) == control.DoubtNewWorld
 	}
 	if err != nil {
 		slog.WarnContext(r.Context(), "could not read the update test copy's mod load",

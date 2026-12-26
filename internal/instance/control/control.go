@@ -158,7 +158,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		Ports:   c.Ports,
 		Streams: d.Streams, ReadMods: d.ReadMods, DataRoot: dataRoot,
 		CPUs: goruntime.NumCPU(), AvailableMemoryMB: instance.AvailableMemoryMB,
-		ReadyTimeout: readyTimeout,
+		ReadyTimeout: readyTimeout, WorldWait: worldWait,
 	}
 	if d.Notifier != nil {
 		c.UpdateTester.Notify = d.Notifier.NotifyUpdateTest
