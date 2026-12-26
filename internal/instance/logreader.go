@@ -326,9 +326,11 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 
 // noteBoot records a recognised line in the current boot's record: that its kind was logged, and
 // when, for the periodic status line and a finished save. The first line of each kind about the
-// world is also handed to onWorld. A line stamped before the boot belongs to an earlier one.
+// world is also handed to onWorld. A line stamped before the boot belongs to an earlier one, and so
+// does a status line or a save from before the container started: no server begins with one.
 func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
-	if r.beforeBoot(ts) {
+	neverFirst := ev.Kind == EventConnections || ev.Kind == EventSaveComplete
+	if r.beforeBoot(ts) || neverFirst && r.beforeStart(ts) {
 		return
 	}
 	if r.latch().note(ev.Kind) {
@@ -354,6 +356,11 @@ func (r *Reader) announceWorld(ev LogEvent, ts time.Time) {
 
 // beforeBoot reports whether a line stamped ts belongs to an earlier boot than the one being read.
 func (r *Reader) beforeBoot(ts time.Time) bool { return !ts.IsZero() && ts.Before(r.bootAt) }
+
+// beforeStart is beforeBoot without the margin it leaves for clocks that disagree.
+func (r *Reader) beforeStart(ts time.Time) bool {
+	return !ts.IsZero() && ts.Before(r.bootAt.Add(bootStartMargin))
+}
 
 // Pulse is what a reader knows about whether a server's main thread is alive and still saves the
 // world. The game writes a periodic status line every ten minutes from that thread, so a long

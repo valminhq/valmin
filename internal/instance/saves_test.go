@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -154,5 +155,30 @@ func TestAReaderTakesTheSaveIntervalAndCountFromTheRunningContainer(t *testing.T
 	}
 	if p.BeatsSinceSave != 2 || p.SaveInterval != time.Hour || p.Saved.IsZero() {
 		t.Errorf("Pulse = %+v, want a save, two status lines after it and an hour's interval", p)
+	}
+}
+
+// TestLinesBeforeTheStartAreTheLastBoots asserts the save and the status line a server logged just before it was
+// started again count for nothing in the new boot, though the reader allows for a little disagreement between clocks.
+func TestLinesBeforeTheStartAreTheLastBoots(t *testing.T) {
+	t.Parallel()
+	started := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	var got []WorldEvent
+	r := readingBoot(bootOf(&runtime.Container{StartedAt: started}))
+	r.onWorld = func(ev WorldEvent) { got = append(got, ev) }
+
+	logAt(r, started.Add(-400*time.Millisecond), connectionsLine)
+	logAt(r, started.Add(-300*time.Millisecond), saveLine)
+	if p := r.Pulse(); !p.Beat.IsZero() || !p.Saved.IsZero() || p.BeatsSinceSave != 0 || len(got) != 0 {
+		t.Errorf("the lines before the start left %+v and %v, want nothing", p, got)
+	}
+	beat, save := started.Add(time.Minute), started.Add(2*time.Minute)
+	logAt(r, beat, connectionsLine)
+	logAt(r, save, saveLine)
+	if p := r.Pulse(); !p.Beat.Equal(beat) || !p.Saved.Equal(save) {
+		t.Errorf("status line at %v and save at %v, want %v and %v", p.Beat, p.Saved, beat, save)
+	}
+	if want := []WorldEvent{{Kind: EventSaveComplete, At: save}}; !slices.Equal(got, want) {
+		t.Errorf("events = %v, want %v", got, want)
 	}
 }

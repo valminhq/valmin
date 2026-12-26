@@ -115,8 +115,8 @@ func (l *ContainerLogs) worldLoaded(ctx context.Context, c *runtime.Container) (
 
 // bootStartMargin is subtracted from a container's StartedAt when scoping a log read to the
 // current boot: the clock stamping each line and the one behind StartedAt need not agree to the
-// nanosecond, and being late by a millisecond drops the boot's first lines. It is far shorter
-// than any restart, a stop alone taking seconds.
+// nanosecond, and being late by a millisecond drops the boot's first lines. The last lines of the
+// boot before can fall within it.
 const bootStartMargin = time.Second
 
 func bootOf(c *runtime.Container) time.Time {
