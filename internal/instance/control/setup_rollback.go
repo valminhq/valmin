@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,17 +30,7 @@ type RollbackPayload struct {
 	// ETag is the fingerprint of the stopped server's state the caller previewed the restore
 	// against; empty, the restore takes the server as it finds it.
 	ETag string `json:"etag,omitempty"`
-	// World restores a world backup with the setup: WorldBackupID, or the one the setup links
-	// when that is empty.
-	World bool `json:"world,omitempty"`
-	// WorldBackupID is the backup World restores, any of the server's.
-	WorldBackupID string `json:"world_backup_id,omitempty"`
-	// Game brings back the game build the setup was saved with.
-	Game bool `json:"game,omitempty"`
-	// Start starts the server once everything is restored.
-	Start bool `json:"start,omitempty"`
-	// ModsOnly keeps the current launch and backup settings.
-	ModsOnly bool `json:"mods_only,omitempty"`
+	RollbackChoice
 	// OneChange says the setup and the world are restored as one change. A job of an earlier panel version,
 	// which restored one after the other, lacks it.
 	OneChange bool `json:"one_change,omitempty"`
@@ -212,21 +203,29 @@ func (r *SetupRollback) run(id string, ran bool, p *RollbackPayload, requestedBy
 	}
 }
 
-// prepare checks that the rollback p can be done and unpacks its version, cheapest checks first, while the
-// server may run. It returns the restore to submit and the disk space reserved for it. On an error nothing is
-// left of it.
+// prepare checks that the rollback p can be done and unpacks its version, while the server may run or another job may
+// work on it. It returns the restore to submit, which checks the server itself, and the disk space reserved for it.
+// On an error nothing is left of it.
 func (r *SetupRollback) prepare(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, p *RollbackPayload, requestedBy string,
 ) (*SetupRestoreSubmission, *instance.SpaceReservation, error) {
 	jh.Progress(ctx, 2, "checking the version")
-	if err := r.Check(ctx, inst, p); err != nil {
-		return nil, nil, err
+	row, refs, err := r.Setups.DB.SetupByID(ctx, inst.ID, p.SetupID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the version: %w", err)
 	}
-	sub, err := r.submission(ctx, inst, p, requestedBy)
+	if row == nil {
+		return nil, nil, errors.New("the version no longer exists")
+	}
+	plan, err := r.planVersion(ctx, inst, row, refs, &p.RollbackChoice)
 	if err != nil {
 		return nil, nil, err
 	}
-	sub.Rollback = jh.ID()
+	if err := refuse(plan.Notices); err != nil {
+		return nil, nil, err
+	}
+	sub := &plan.Restore
+	sub.ETag, sub.RequestedBy, sub.Rollback = p.ETag, requestedBy, jh.ID()
 	space, err := r.Setups.StageRestore(ctx, jh, sub)
 	if err != nil {
 		if !errors.Is(err, errUnsettled) {
@@ -235,31 +234,6 @@ func (r *SetupRollback) prepare(
 		return nil, nil, err
 	}
 	return sub, space, nil
-}
-
-// submission reads what the rollback p restores on inst.
-func (r *SetupRollback) submission(
-	ctx context.Context, inst *store.Instance, p *RollbackPayload, requestedBy string,
-) (*SetupRestoreSubmission, error) {
-	row, refs, err := r.Setups.DB.SetupByID(ctx, inst.ID, p.SetupID)
-	if err != nil {
-		return nil, fmt.Errorf("read the version: %w", err)
-	}
-	if row == nil {
-		return nil, errors.New("the version no longer exists")
-	}
-	sub := &SetupRestoreSubmission{
-		Instance: inst, Setup: row, Refs: refs, ETag: p.ETag, ModsOnly: p.ModsOnly, RequestedBy: requestedBy,
-	}
-	if p.World {
-		if sub.World, err = r.world(ctx, inst.ID, p); err != nil {
-			return nil, err
-		}
-	}
-	if p.Game {
-		sub.Game = GameToRestore(inst, row)
-	}
-	return sub, nil
 }
 
 // GameToRestore is the game build a rollback of inst to the setup row puts in place, "" when inst runs it already.
@@ -335,7 +309,9 @@ func (r *SetupRollback) restore(
 	var job *store.Job
 	if err == nil {
 		sub.Instance = inst
-		sub.Check = func(ctx context.Context, inst *store.Instance) error { return r.checkAgain(ctx, inst, sub, p) }
+		sub.Check = func(ctx context.Context, inst *store.Instance) error {
+			return r.recheck(ctx, inst, sub, &p.RollbackChoice)
+		}
 		job, err = submitStep(ctx, jh, func() (*store.Job, error) { return r.Setups.SubmitRestore(ctx, sub) })
 	}
 	if err != nil {
@@ -346,17 +322,6 @@ func (r *SetupRollback) restore(
 		return "", err
 	}
 	return deref(row.Message), nil
-}
-
-// checkAgain is Check for the stopped inst that the restore sub has to itself. It also refuses to go on when p brings
-// back a game that sub, prepared for a server which had it, does not.
-func (r *SetupRollback) checkAgain(
-	ctx context.Context, inst *store.Instance, sub *SetupRestoreSubmission, p *RollbackPayload,
-) error {
-	if p.Game && sub.Game == "" && GameToRestore(inst, sub.Setup) != "" {
-		return errors.New("the server's game was changed while the version was unpacked")
-	}
-	return r.Check(ctx, inst, p)
 }
 
 // awaitRestoreRetry is how long a rollback waits before it looks for its restore again after it could not read it.
@@ -420,40 +385,8 @@ func (r *SetupRollback) unchanged(ctx context.Context, id string, err error) job
 	return jobs.Outcome{Status: jobs.StatusFailed, ErrorCode: code, Error: what + reason(err)}
 }
 
-// Check returns a WorldTooNewError when the rollback p would restore, or start inst on, a world its game
-// cannot read, a GameNotRestorableError when it cannot bring back its game, and an InTheWayError when a folder
-// rules out the restore of its world.
-func (r *SetupRollback) Check(ctx context.Context, inst *store.Instance, p *RollbackPayload) error {
-	if p.Game {
-		row, _, err := r.Setups.DB.SetupByID(ctx, inst.ID, p.SetupID)
-		if err != nil {
-			return fmt.Errorf("read the version: %w", err)
-		}
-		if row == nil {
-			return errors.New("the version no longer exists")
-		}
-		if err := r.CheckGame(ctx, inst, row); err != nil {
-			return err
-		}
-		if build := GameToRestore(inst, row); build != "" {
-			return r.checkGameWorld(ctx, inst, p, build)
-		}
-	}
-	switch {
-	case p.World:
-		b, err := r.world(ctx, inst.ID, p)
-		if err != nil {
-			return err
-		}
-		return r.Restorer.Check(ctx, inst, b)
-	case p.Start:
-		return r.Restorer.GameBuilds.CheckStart(ctx, inst)
-	}
-	return nil
-}
-
-// CheckGame returns a GameNotRestorableError when the panel cannot put the game of the setup row on inst.
-func (r *SetupRollback) CheckGame(ctx context.Context, inst *store.Instance, row *store.SavedSetup) error {
+// checkGame returns a GameNotRestorableError when the panel cannot put the game of the setup row on inst.
+func (r *SetupRollback) checkGame(ctx context.Context, inst *store.Instance, row *store.SavedSetup) error {
 	const without = " Roll back without the game, which keeps the installed one."
 	switch build := GameToRestore(inst, row); {
 	case !instance.KnownBuildID(row.GameBuildID):
@@ -474,50 +407,15 @@ func (r *SetupRollback) CheckGame(ctx context.Context, inst *store.Instance, row
 	return err
 }
 
-// checkGameWorld checks the world the rollback p leaves on inst against the game build it installs.
-func (r *SetupRollback) checkGameWorld(
-	ctx context.Context, inst *store.Instance, p *RollbackPayload, build string,
-) error {
-	if !p.World {
-		return r.Setups.GameBuilds.CheckRollback(ctx, inst, build, nil)
+// world returns the backup choice restores with the setup row: the one it names, or the one the setup links.
+func (r *SetupRollback) world(
+	ctx context.Context, row *store.SavedSetup, choice *RollbackChoice,
+) (*store.Backup, error) {
+	id := cmp.Or(choice.WorldBackupID, row.BackupID)
+	if id == "" {
+		return nil, errors.New("the setup links no world backup")
 	}
-	b, err := r.world(ctx, inst.ID, p)
-	if err != nil {
-		return err
-	}
-	if err := r.Setups.GameBuilds.CheckRollback(ctx, inst, build, b); err != nil {
-		return err
-	}
-	return checkNotSetAside(inst, worldsLocalDir(inst))
-}
-
-// CheckSpace returns a NotEnoughSpaceError when the disk has no room for the rollback p.
-func (r *SetupRollback) CheckSpace(ctx context.Context, inst *store.Instance, p *RollbackPayload) error {
-	sub, err := r.submission(ctx, inst, p, "")
-	if err != nil {
-		return err
-	}
-	snap, err := DecodeSetupSnapshot(sub.Setup)
-	if err != nil {
-		return err
-	}
-	return r.Setups.CheckSpace(inst, &snap, sub.Refs, sub.World, sub.Game)
-}
-
-// world returns the backup p restores on instance id: the one it names, or the one its setup links.
-func (r *SetupRollback) world(ctx context.Context, id string, p *RollbackPayload) (*store.Backup, error) {
-	backupID := p.WorldBackupID
-	if backupID == "" {
-		row, _, err := r.Setups.DB.SetupByID(ctx, id, p.SetupID)
-		if err != nil {
-			return nil, fmt.Errorf("read the setup: %w", err)
-		}
-		if row == nil || row.BackupID == "" {
-			return nil, errors.New("the setup links no world backup")
-		}
-		backupID = row.BackupID
-	}
-	b, err := r.Setups.DB.BackupByID(ctx, id, backupID)
+	b, err := r.Setups.DB.BackupByID(ctx, row.InstanceID, id)
 	if err != nil {
 		return nil, fmt.Errorf("read the world backup: %w", err)
 	}

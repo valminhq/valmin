@@ -418,6 +418,68 @@ func TestAModInstalledWhileTheRestoreWaitsIsRemoved(t *testing.T) {
 	}
 }
 
+// TestARollbackStartsWhileAnotherJobIsAtWork asserts a rollback whose job starts while another one is replacing a
+// mod's files or starting the server is not refused for what that job leaves in order.
+func TestARollbackStartsWhileAnotherJobIsAtWork(t *testing.T) {
+	t.Parallel()
+	const dll = "BepInEx/plugins/Ns-One.dll"
+	container := func(t *testing.T, w *waitingRollback) string {
+		t.Helper()
+		inst, err := w.db.InstanceByID(t.Context(), "inst-a")
+		if err != nil || inst.ContainerID == nil {
+			t.Fatalf("container of the server: %v", err)
+		}
+		return *inst.ContainerID
+	}
+	for name, tt := range map[string]struct {
+		during, after func(*testing.T, *waitingRollback) error
+	}{
+		"a mod whose files still go": {
+			during: func(t *testing.T, w *waitingRollback) error {
+				t.Helper()
+				writeServerFile(t, w.dataDir, dll, "old")
+				return nil
+			},
+			after: func(_ *testing.T, w *waitingRollback) error { return os.Remove(serverPath(w.dataDir, dll)) },
+		},
+		"a container that is not yet recorded as running": {
+			during: func(t *testing.T, w *waitingRollback) error {
+				t.Helper()
+				return w.rt.instances.Runtime.Start(t.Context(), container(t, w))
+			},
+			after: func(t *testing.T, w *waitingRollback) error {
+				t.Helper()
+				return w.rt.instances.Runtime.Stop(t.Context(), container(t, w), "SIGINT", 0)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWaitingRollback(t, "stopped")
+			inst, err := w.db.InstanceByID(t.Context(), "inst-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.during(t, w); err != nil {
+				t.Fatal(err)
+			}
+			w.onUnpacked(func() {
+				if err := tt.after(t, w); err != nil {
+					t.Error(err)
+				}
+			})
+			row, err := w.rt.instances.ctl.SetupRollback.Submit(t.Context(), &control.RollbackSubmission{
+				Instance: inst, RequestedBy: w.admin.ID, Payload: control.RollbackPayload{SetupID: w.saved.ID},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := waitJob(t, w.rt, w.admin, row.ID)
+			w.wantRolledBack(t, &job, "stopped")
+		})
+	}
+}
+
 // TestAJobThatGetsInBeforeAStepIsWaitedFor asserts a job that takes the server just before the rollback stops or
 // starts it is waited for, also one that has moved the server on to another state, and the step is then done.
 func TestAJobThatGetsInBeforeAStepIsWaitedFor(t *testing.T) {

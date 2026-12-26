@@ -68,8 +68,13 @@ func TestAFailedRollbackSaysHowItLeftTheServer(t *testing.T) {
 
 			// Submitted directly, since the request makes the same checks first.
 			job, err := rt.instances.ctl.SetupRollback.Submit(t.Context(), &control.RollbackSubmission{
-				Instance: inst, Runs: inst.State == "running", RequestedBy: admin.ID,
-				Payload: control.RollbackPayload{SetupID: saved.ID, Start: true},
+				Instance:    inst,
+				Runs:        inst.State == "running",
+				RequestedBy: admin.ID,
+				Payload: control.RollbackPayload{
+					SetupID:        saved.ID,
+					RollbackChoice: control.RollbackChoice{Start: true},
+				},
 			})
 			if err != nil {
 				t.Fatal(err)

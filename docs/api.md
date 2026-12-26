@@ -1346,7 +1346,7 @@ current server and checks whether its packages, config files and settings can be
 For a setup whose `config_tree` is `false`, `current.configs` lists only the files that
 restore would change. `game_version` in `setup` and `current` is the version of each one's
 build, `null` when unknown. The response contains `etag`, `ready`, `problems`, `current`,
-`setup`, `skips`, the `{full_name, version}` of each mod version the restore lowers, and
+`setup`, `skips`, the `{full_name, version}` of each mod version the restore lowers, `notices`, and
 `stop_required`, which is `true` while the server is not stopped: a restore
 refuses it, and a rollback stops a running one first. Send that `etag` as `If-Match` to
 `POST /instances/{id}/setups/{sid}/restore` while the server is stopped. Missing or stale
@@ -1378,7 +1378,7 @@ backup is `422` naming `world`, and a `world_backup_id` that is not one of the s
 takes the server as it is once it is stopped. Without room on the disk for the rollback, beside what
 other running jobs still write, it returns `409 insufficient_disk` with `need_bytes` and `free_bytes`,
 also when only the disk of the worlds or of the backups is too small;
-the preview lists the same in `problems`, without the room for a chosen world backup.
+the preview lists the same in `problems`.
 
 `{"game":true}` also brings back the game build the setup was saved on, from the panel's own copy.
 The server then follows the Steam branch that build came from, unless its own branch serves that
@@ -1386,11 +1386,24 @@ build now, and a saved branch password is deleted when the branch changes. Updat
 build the server leaves. Files you added under `BepInEx`, those of a mod loader beside it and the
 `.cfg` files in the server's folder are kept; other files you added there are not. Without a copy
 of that build, or when the server's folder is a link or on another disk, it returns
-`409 invalid_state`. `GET …/preview?game=true` checks all this.
-Its `problems` then say why the game cannot come back, and `keep_world_problem` why the game cannot
-be trusted with the server's current world: it cannot read it, may not read the items in it, or
-that is not known. It is `null` when nothing speaks against it. Such a rollback is refused with
-`409 world_too_new` or `409 invalid_state` unless it restores a world backup that fits.
+`409 invalid_state`.
+
+The preview takes the choices of the rollback as query parameters of the same names (`game`,
+`world`, `world_backup_id`, `start`, `mods_only`) and says in `notices` what they mean. With
+`game` it needs the right to update the game, since it names files added to the server, and is
+refused with `403` without it. A world backup that the setup does not have or that is gone is
+refused with `422`, as the rollback is. The rollback is checked against the same list. Each
+notice has a `text` for a person, the `part` it is about (`server`, `mods`, `configs`,
+`settings`, `game`, `world` or `undo`) and a `level`:
+
+- `block`: the rollback cannot run. `problems` lists the same texts, and `ready` is `false`.
+- `confirm`: the game the server then has cannot be trusted with its world: it cannot read it, may
+  not read the items in it, or that is not known. `ready` stays `true`, but the rollback is refused
+  with `409 world_too_new` or `409 invalid_state` until it restores a world backup that fits.
+- `note`: a consequence to know. With `game`, for example, the files you added that are removed,
+  the build that updates skip, a new Steam branch, where players get that game, and that Valmin has
+  no copy of the game the server leaves. `undo` says that the rollback cannot be undone, because
+  files of an installed mod are missing. The job's last message then says so too.
 
 Until everything is prepared and the server is free, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
 changed nothing. It needs `mods.manage`. After that it returns `409 job_not_cancellable`.

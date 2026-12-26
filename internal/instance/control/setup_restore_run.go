@@ -33,7 +33,7 @@ func (s *SetupJobs) StageRestore(
 	if err != nil {
 		return nil, err
 	}
-	need, err := s.spaceFor(sub.Instance, &snap, sub.Refs, sub.World, sub.Game)
+	need, err := s.spaceFor(sub, &snap)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +162,8 @@ type setupRestore struct {
 	// written are the config revisions, and saved the version of the server as it was, that the commit records.
 	written []store.ConfigRevision
 	saved   func(context.Context, *sql.Tx) error
+	// final is set when that version could not be saved, so nothing undoes the restore.
+	final bool
 }
 
 // RunRestore restores sub's version onto its stopped server, and the world in sub.World with it. Everything is
@@ -247,6 +249,7 @@ func (r *setupRestore) saveCurrent(ctx context.Context) error {
 	saved, err := s.saveAutomatic(ctx, r.jh, plan.Instance, &plan.Current, &before)
 	if err != nil {
 		before.warn(ctx, r.jh, plan.Instance, err)
+		r.final = true
 	}
 	r.saved = saved.finish
 	s.reached("current version saved")
@@ -417,11 +420,8 @@ func (r *setupRestore) recordGame(ctx context.Context) (func(context.Context, *s
 	if build == "" {
 		return nil, nil
 	}
-	left := deref(inst.GameBuildID)
-	if installed, err := instance.InstalledBuildID(inst.DataDir); err == nil {
-		left = installed
-	}
-	branch, err := r.branchOf(ctx, build)
+	left := installedBuild(inst)
+	branch, err := r.s.GameBuilds.branchFor(ctx, inst, build)
 	if err != nil {
 		return nil, err
 	}
@@ -449,24 +449,6 @@ func (r *setupRestore) recordGame(ctx context.Context) (func(context.Context, *s
 		}
 		return store.TxSkipGameBuild(ctx, tx, inst.ID, left)
 	}, nil
-}
-
-// branchOf is the Steam branch the server follows once it runs build: the one it follows now when that serves
-// build, and otherwise the one the panel downloaded build from.
-func (r *setupRestore) branchOf(ctx context.Context, build string) (string, error) {
-	inst := r.plan.Instance
-	status, err := ObserveGame(ctx, r.s.DB, inst)
-	if err != nil {
-		return "", err
-	}
-	if status.Head == build {
-		return inst.GameBranch, nil
-	}
-	branch, err := instance.ServerBranch(filepath.Join(instance.CacheDir(r.s.DataRoot), build))
-	if err != nil {
-		return "", fmt.Errorf("read the branch of the restored game: %w", err)
-	}
-	return branch, nil
 }
 
 // recordWorld returns the commit's step that records what the restored world was played with, nil without one.
@@ -498,6 +480,9 @@ func (r *setupRestore) complete(ctx context.Context) jobs.Outcome {
 	}
 	r.s.reached("files in place")
 	message := restoredMessage(r.sub.Game != "", r.sub.World != nil)
+	if r.final {
+		message += "; it cannot be undone, because the version before it could not be saved"
+	}
 	if left != "" {
 		message += "; the worlds it replaced could not be deleted, so delete " + left + " before the next restore"
 	}

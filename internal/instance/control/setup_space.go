@@ -9,16 +9,14 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// spaceFor estimates what a restore of snap on inst, of the world in the backup world unless it is nil, and of the
-// game build game unless it is "", writes at its peak, from sizes that are known without unpacking anything. It
-// returns a NotEnoughSpaceError when the disk of the worlds or that of the backups, either of which can be another
-// than the server's, has no room for its part.
-func (s *SetupJobs) spaceFor(
-	inst *store.Instance, snap *SetupSnapshot, refs []store.SetupArtifactRef, world *store.Backup, game string,
-) (int64, error) {
+// spaceFor estimates what the restore sub of the version snap writes at its peak, from sizes that are known without
+// unpacking anything. It returns a NotEnoughSpaceError when the disk of the worlds or that of the backups, either of
+// which can be another than the server's, has no room for its part.
+func (s *SetupJobs) spaceFor(sub *SetupRestoreSubmission, snap *SetupSnapshot) (int64, error) {
+	inst, world := sub.Instance, sub.World
 	blobs := setupblob.New(s.DataRoot)
 	var files int64
-	for _, ref := range refs {
+	for _, ref := range sub.Refs {
 		// A missing archive is another check's to report.
 		if size, err := blobs.UnpackedSize(ref.SHA256); err == nil {
 			files += size
@@ -35,8 +33,8 @@ func (s *SetupJobs) spaceFor(
 	if err := s.checkDisks(inst, world); err != nil {
 		return 0, err
 	}
-	if game != "" {
-		size, _, err := s.Space.game(game)
+	if sub.Game != "" {
+		size, _, err := s.Space.game(sub.Game)
 		if err != nil {
 			return 0, err
 		}
@@ -51,16 +49,13 @@ func (s *SetupJobs) spaceFor(
 	return need + copies, err
 }
 
-// CheckSpace returns a NotEnoughSpaceError when the disk has no room to restore snap on inst, the world in the
-// backup world unless it is nil, and the game build game unless it is "".
-func (s *SetupJobs) CheckSpace(
-	inst *store.Instance, snap *SetupSnapshot, refs []store.SetupArtifactRef, world *store.Backup, game string,
-) error {
-	need, err := s.spaceFor(inst, snap, refs, world, game)
+// CheckSpace returns a NotEnoughSpaceError when the disk has no room for the restore sub of the version snap.
+func (s *SetupJobs) CheckSpace(sub *SetupRestoreSubmission, snap *SetupSnapshot) error {
+	need, err := s.spaceFor(sub, snap)
 	if err != nil {
 		return err
 	}
-	return s.Space.Disk.Check(inst.DataDir, need)
+	return s.Space.Disk.Check(sub.Instance.DataDir, need)
 }
 
 // checkDisks returns a NotEnoughSpaceError when the disk of the worlds has no room for the one in the backup

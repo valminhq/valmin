@@ -187,6 +187,23 @@ func (g *GameBuilds) CheckRollback(ctx context.Context, inst *store.Instance, id
 	return g.checkPlayed(ctx, &build, &world, false)
 }
 
+// branchFor is the Steam branch inst follows once it runs build: the one it follows now when that serves
+// build, and otherwise the one the panel downloaded build from.
+func (g *GameBuilds) branchFor(ctx context.Context, inst *store.Instance, build string) (string, error) {
+	status, err := ObserveGame(ctx, g.DB, inst)
+	if err != nil {
+		return "", err
+	}
+	if status.Head == build {
+		return inst.GameBranch, nil
+	}
+	branch, err := instance.ServerBranch(filepath.Join(g.CacheDir, build))
+	if err != nil {
+		return "", fmt.Errorf("read the branch of the restored game: %w", err)
+	}
+	return branch, nil
+}
+
 // FitsRollback says whether the build id reads the world in b, going by what is recorded, nil when that is not
 // known.
 func (g *GameBuilds) FitsRollback(ctx context.Context, id string, b *store.Backup) *bool {

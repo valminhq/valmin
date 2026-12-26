@@ -14,6 +14,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -56,6 +57,22 @@ func (w *gameRollback) text(t *testing.T, query string) string {
 func (w *gameRollback) preview(t *testing.T) setupPreviewView {
 	t.Helper()
 	return setupTestPreviewOf(t, w.rt, w.admin, w.saved.ID, "?game=true")
+}
+
+// notices is the text of each notice of p about part at level, one to a line.
+func notices(p *setupPreviewView, part control.NoticePart, level control.NoticeLevel) string {
+	var texts []string
+	for _, n := range p.Notices {
+		if n.Part == part && n.Level == level {
+			texts = append(texts, n.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// unconfirmed is what p asks a person to agree to about the world.
+func unconfirmed(p *setupPreviewView) string {
+	return notices(p, control.PartWorld, control.LevelConfirm)
 }
 
 const (
@@ -205,8 +222,8 @@ func TestAGameThatCannotComeBackIsRefusedBeforeTheClick(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := newGameRollback(t, "running")
-			if p := w.preview(t); !p.Ready || p.KeepWorldProblem != nil {
-				t.Fatalf("preview before = %v, %q, want ready", p.Problems, deref(p.KeepWorldProblem))
+			if p := w.preview(t); !p.Ready || unconfirmed(&p) != "" {
+				t.Fatalf("preview before = %v, %q, want ready", p.Problems, unconfirmed(&p))
 			}
 			tt.change(t, w)
 			p := w.preview(t)
@@ -214,8 +231,8 @@ func TestAGameThatCannotComeBackIsRefusedBeforeTheClick(t *testing.T) {
 				p.Ready != (tt.problem == "") {
 				t.Errorf("problems = %q, ready %t, want %q", problems, p.Ready, tt.problem)
 			}
-			if got := deref(p.KeepWorldProblem); !strings.Contains(got, tt.world) || (got == "") != (tt.world == "") {
-				t.Errorf("keep_world_problem = %q, want %q", got, tt.world)
+			if got := unconfirmed(&p); !strings.Contains(got, tt.world) || (got == "") != (tt.world == "") {
+				t.Errorf("unconfirmed = %q, want %q", got, tt.world)
 			}
 			if without := setupTestPreview(
 				t,
@@ -223,11 +240,11 @@ func TestAGameThatCannotComeBackIsRefusedBeforeTheClick(t *testing.T) {
 				w.admin,
 				w.saved.ID,
 			); !without.Ready ||
-				without.KeepWorldProblem != nil {
+				unconfirmed(&without) != "" {
 				t.Errorf(
 					"preview without the game = %v, %q, want ready",
 					without.Problems,
-					deref(without.KeepWorldProblem),
+					unconfirmed(&without),
 				)
 			}
 			before := countJobs(t, w.db)
@@ -328,12 +345,12 @@ func TestAWorldTheGamePlayedItselfNeedsNoVersions(t *testing.T) {
 			t.Parallel()
 			w := newGameRollback(t, "stopped")
 			seed(t, w.db, `UPDATE game_builds SET world_version = 0, item_version = 0 WHERE build_id = ?`, savedBuild)
-			if p := w.preview(t); p.KeepWorldProblem == nil {
+			if p := w.preview(t); unconfirmed(&p) == "" {
 				t.Fatal("the preview sees no problem with a world of another game")
 			}
 			change(t, w)
-			if p := w.preview(t); p.KeepWorldProblem != nil {
-				t.Errorf("keep_world_problem = %q, want none", *p.KeepWorldProblem)
+			if p := w.preview(t); unconfirmed(&p) != "" {
+				t.Errorf("unconfirmed = %q, want none", unconfirmed(&p))
 			}
 			if job := rollbackJob(
 				t,
@@ -434,6 +451,59 @@ func TestAWorldThatChangesWhileTheRestoreWaitsIsCheckedAgain(t *testing.T) {
 		t.Errorf("%d restores ran, want the one that waited", len(restores))
 	}
 	setupTestFile(t, serverPath(w.dataDir, "valheim_server.x86_64"), "game "+laterBuild)
+}
+
+// TestTheWorldIsCheckedForTheServerTheRestoreGets asserts a world last played on the older game passes although a
+// backup had the server when the restore was handed over, since the restore then finds it stopped.
+func TestTheWorldIsCheckedForTheServerTheRestoreGets(t *testing.T) {
+	t.Parallel()
+	w := newGameRollback(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = ? WHERE id = 'inst-a'`, savedBuild)
+	seed(t, w.db, `UPDATE game_builds SET item_version = 106 WHERE build_id = ?`, savedBuild)
+	engine, id := w.rt.instances.Engine, "inst-a"
+	waits := make(chan struct{})
+	move := func(from, to instance.State) {
+		if ok, err := instance.SetState(context.Background(), w.db, id, from, to); err != nil || !ok {
+			t.Errorf("move from %s to %s = %t, %v", from, to, ok, err)
+		}
+	}
+	backUp := func() {
+		if _, err := engine.Submit(t.Context(), &jobs.Spec{
+			Kind: jobs.KindBackup, LockKey: jobs.InstanceLockKey(id), InstanceID: &id,
+		}, func(context.Context, *jobs.Handle) jobs.Outcome {
+			select {
+			case <-waits:
+			case <-time.After(10 * time.Second):
+				t.Error("the restore never met the backup")
+			}
+			move(instance.StateBackingUp, instance.StateStopped)
+			return jobs.Outcome{Status: jobs.StatusSucceeded}
+		}); err != nil {
+			t.Error(err)
+		}
+		move(instance.StateStopped, instance.StateBackingUp)
+	}
+	w.rt.instances.ctl.SetupJobs.Reached = func(step string) {
+		if step != "game copied" {
+			return
+		}
+		var handed, waited sync.Once
+		t.Cleanup(engine.Subscribe(jobsOfKind(t, w.db, "setup_rollback")[0], func(e jobs.Event) {
+			if e.Message == "restoring the version" {
+				handed.Do(backUp)
+			}
+			if e.LogLine == "waiting for a backup job to finish" {
+				waited.Do(func() { close(waits) })
+			}
+		}))
+	}
+	job := rollbackJob(t, w.rt, w.admin, w.saved.ID, map[string]any{"game": true})
+	if job.Status != "succeeded" {
+		t.Errorf("rollback = %s %q, want succeeded", job.Status, deref(job.Error))
+	}
+	if n := countRows(t, w.db, `SELECT COUNT(*) FROM job_runs WHERE kind = 'backup'`); n != 1 {
+		t.Errorf("%d backups got in, want 1", n)
+	}
 }
 
 // TestAGameThatChangesDuringThePreparationStopsTheRollback asserts a rollback that found the version's game

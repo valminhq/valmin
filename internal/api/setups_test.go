@@ -90,10 +90,16 @@ func setupTestPreview(t *testing.T, rt *Server, admin *store.User, id string) se
 	return setupTestPreviewOf(t, rt, admin, id, "")
 }
 
+// previewRecorder is the answer to a preview of setup id with query.
+func previewRecorder(t *testing.T, rt *Server, u *store.User, id, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	return as(rt, u, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id+"/preview"+query, http.NoBody))
+}
+
 // setupTestPreviewOf is setupTestPreview with the query of what the restore covers.
 func setupTestPreviewOf(t *testing.T, rt *Server, admin *store.User, id, query string) setupPreviewView {
 	t.Helper()
-	rec := as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id+"/preview"+query, http.NoBody))
+	rec := previewRecorder(t, rt, admin, id, query)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("preview = %d %s, want 200", rec.Code, rec.Body.String())
 	}
