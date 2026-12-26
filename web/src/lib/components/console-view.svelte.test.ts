@@ -236,9 +236,9 @@ describe('copying the selected text', () => {
 		document.dispatchEvent(new Event('selectionchange'));
 	}
 
-	/** Selects the last line's text and waits for the button to notice. */
+	/** Selects the last line's text once the log has scrolled to it, and waits for the button to notice. */
 	async function selectLastLine() {
-		select(screen.getByText('line 59'));
+		select(await screen.findByText('line 59'));
 		await vi.waitFor(() => expect(disabled(COPY)).toBe(false));
 	}
 
