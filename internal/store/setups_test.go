@@ -223,8 +223,9 @@ func TestSavedSetupConfigsAndAutomaticRetention(t *testing.T) {
 	if err != nil || !referenced[digest] {
 		t.Fatalf("ReferencedSetupArtifacts = %v, %v, want the config digest", referenced, err)
 	}
+	exec(t, db.Writer, `UPDATE instances SET setup_versions_kept = 1, setup_worlds_kept = 1`)
 	if err := db.inTx(t.Context(), "prune", func(tx *sql.Tx) error {
-		return TxPruneAutomaticSetups(t.Context(), tx, "server-a", SetupRetention{Versions: 1, Worlds: 1}, "auto-1")
+		return TxPruneAutomaticSetups(t.Context(), tx, "server-a", "auto-1")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -274,9 +275,9 @@ func TestPruneReleasesWorldBackupsPastTheWorldsKept(t *testing.T) {
 				t.Fatalf("SaveSetup(%s): %v", id, err)
 			}
 		}
+		exec(t, db.Writer, `UPDATE instances SET setup_worlds_kept = ?`, tc.worlds)
 		if err := db.inTx(t.Context(), "prune", func(tx *sql.Tx) error {
-			return TxPruneAutomaticSetups(t.Context(), tx, "server-a",
-				SetupRetention{Versions: 10, Worlds: tc.worlds}, "auto-1")
+			return TxPruneAutomaticSetups(t.Context(), tx, "server-a", "auto-1")
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -336,6 +337,38 @@ func TestAModChangeEndsTheWaitForAWorldBackup(t *testing.T) {
 				t.Errorf("after a %s change, waiting = %v, want %v", tc.name, row.WorldPending, !tc.ends)
 			}
 		})
+	}
+}
+
+// TestAnotherGameBuildEndsTheWaitForAWorldBackup asserts a setup waits while its server stays on
+// the game build it was saved on, and that another server's setups are left alone.
+func TestAnotherGameBuildEndsTheWaitForAWorldBackup(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	for i, id := range []string{"server-a", "server-b"} {
+		seedInstance(t, db, id, 28000+10*i)
+		if err := db.SaveSetup(t.Context(), &SavedSetup{
+			ID: id + "-setup", InstanceID: id, Name: "waiting", SnapshotJSON: "{}",
+			GameBuildID: "100", WorldPending: true,
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, step := range []struct {
+		build   string
+		waiting int
+	}{{"100", 1}, {"200", 0}} {
+		if err := db.inTx(t.Context(), "set build", func(tx *sql.Tx) error {
+			return TxSetInstanceBuildID(t.Context(), tx, "server-a", step.build)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if rows, err := db.PendingSetups(t.Context(), "server-a"); err != nil || len(rows) != step.waiting {
+			t.Errorf("on build %s, waiting = %+v, %v; want %d", step.build, rows, err, step.waiting)
+		}
+	}
+	if rows, err := db.PendingSetups(t.Context(), "server-b"); err != nil || len(rows) != 1 {
+		t.Errorf("the other server's waiting setups = %+v, %v; want 1", rows, err)
 	}
 }
 

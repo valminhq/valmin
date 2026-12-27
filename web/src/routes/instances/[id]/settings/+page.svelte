@@ -14,6 +14,7 @@
 		AUTO_STOP_MIN,
 		GAME_BACKUPS_MAX,
 		GAME_BACKUPS_MIN,
+		GAME_BUILDS_KEPT_MAX,
 		instances,
 		SETUP_KEPT_MAX,
 		SETUP_KEPT_MIN,
@@ -91,6 +92,8 @@
 		cpu_limit: [actions.limits],
 		backup_keep_cold: [actions.backupsRestore],
 		backup_keep_hot: [actions.backupsRestore],
+		backup_keep_daily: [actions.backupsRestore],
+		backup_keep_weekly: [actions.backupsRestore],
 		remote_backup_enabled: [actions.backupsRestore],
 		remote_keep_cold: [actions.backupsRestore],
 		remote_keep_hot: [actions.backupsRestore],
@@ -99,6 +102,7 @@
 		setup_packages: [actions.setupsManage],
 		setup_versions_kept: [actions.setupsManage],
 		setup_worlds_kept: [actions.setupsManage],
+		game_builds_kept: [actions.setupsManage],
 		auto_stop_minutes: [actions.settings, actions.stop],
 		game_branch: [actions.gameUpdate]
 	};
@@ -507,6 +511,40 @@
 							'Older backups are deleted after the next backup or scheduled cleanup; 0 keeps all of that type.',
 							'Snapshots taken before a restore, import or update are kept apart, up to the same number as consistent backups. A backup kept with a mod history version stays until that version is deleted.'
 						)}
+						<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+							<Field id="keep-daily" label="Days to keep" error={problem('backup_keep_daily')}>
+								{#snippet children(field)}
+									<Input
+										id="keep-daily"
+										class="w-24"
+										type="number"
+										min="0"
+										step="1"
+										disabled={!may('backup_keep_daily')}
+										bind:value={form.keepDaily}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+							<Field id="keep-weekly" label="Weeks to keep" error={problem('backup_keep_weekly')}>
+								{#snippet children(field)}
+									<Input
+										id="keep-weekly"
+										class="w-24"
+										type="number"
+										min="0"
+										step="1"
+										disabled={!may('backup_keep_weekly')}
+										bind:value={form.keepWeekly}
+										{...field}
+									/>
+								{/snippet}
+							</Field>
+						</div>
+						{@render more(
+							'Besides those counts, the newest consistent backup of each of this many earlier days and weeks is kept; 0 turns either off.',
+							'Only days and weeks that have a backup count, by UTC. A backup that needs a look never stands for one.'
+						)}
 						{@render toggle(
 							'backup_on_restart',
 							'Back up on restarts and automatic stops',
@@ -646,7 +684,7 @@
 							"Each mod install, removal and update first saves this server's mods and configuration files as an automatic version.",
 							form.setupEnabled,
 							(on) => (form.setupEnabled = on),
-							'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing.'
+							'An update links it to the world backup it takes. Disabling or enabling a mod saves nothing. A game update always saves a version, also with this off.'
 						)}
 						{#if form.setupEnabled}
 							{@render toggle(
@@ -699,7 +737,29 @@
 						</div>
 						{@render more(
 							'The oldest automatic versions go first; lowering a number removes them when you save.',
-							'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself are never removed.'
+							'A world backup an automatic version keeps stays outside backup retention, so each one adds to disk use. Versions you save yourself and versions marked Kept are never removed.'
+						)}
+						<Field
+							id="game-builds-kept"
+							label="Older game versions to keep"
+							error={problem('game_builds_kept')}
+						>
+							{#snippet children(field)}
+								<Input
+									id="game-builds-kept"
+									class="w-24"
+									type="number"
+									min="0"
+									max={GAME_BUILDS_KEPT_MAX}
+									step="1"
+									bind:value={form.gameBuilds}
+									{...field}
+								/>
+							{/snippet}
+						</Field>
+						{@render more(
+							'The game versions this server ran before the one it runs now, about 2 GB each. With 0, an old game can be lost for good.',
+							'Servers share a game version, so it takes its space once. The last version saved on each one stays, and the last one with a world backup keeps it, on top of the two numbers above. More than this many stay on disk until someone prunes the cache, and those of versions marked Kept stay anyway.'
 						)}
 					</SettingsSection>
 				{/if}
@@ -783,8 +843,8 @@
 							{/if}
 						{/if}
 						<p class="text-sm text-muted-foreground">
-							An older build may not load a world a newer one saved. The update archives the world
-							first, so it can be restored.
+							An older build may not load a world a newer one saved, and may start a new, empty one.
+							The update archives the world first, so it can be restored.
 						</p>
 						{#if savedBranch !== null && savedBranch === form.branch.trim() && form.branchPassword === ''}
 							<a class="text-sm underline" href={resolve('/instances/[id]#update', { id })}

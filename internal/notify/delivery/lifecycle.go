@@ -127,6 +127,9 @@ func (n *Notifier) NotifyUpdateTest(ctx context.Context, res *control.UpdateTest
 		for _, f := range v.Failed {
 			failed = append(failed, f.FullName)
 		}
+		for _, name := range v.CrashedNames(instance.CrashBeforeLoaded) {
+			failed = append(failed, name+" (crashed)")
+		}
 	}
 	at := time.Now().UTC()
 	n.emitByRules(ctx, alerts.KindUpdateTestFinished, inst.ID, func(p *alerts.ParamsWire) *notify.Event {
@@ -144,26 +147,30 @@ func (n *Notifier) NotifyUpdateTest(ctx context.Context, res *control.UpdateTest
 }
 
 // updateTestStatus is an update test's result as one sentence. Why an apply did not happen is
-// given only when the mods loaded, since otherwise the verdict already says it.
+// given only when the test passed, since otherwise the verdict already says it.
 func updateTestStatus(res *control.UpdateTestResult) string {
 	if res.Error != "" {
 		return "The test failed: " + res.Error
 	}
-	verdict, loaded := "Every mod loaded.", true
-	switch {
-	case res.Verdict != nil && res.Verdict.NoMods:
-		verdict = "The copy started and its world loaded; the server has no mods to check."
+	verdict, passed := "Every mod loaded.", true
+	switch result := res.Verdict.Result(); {
 	case res.Verdict == nil:
-		verdict, loaded = "The copy started, but its mods could not be checked.", false
-	case len(res.Verdict.Problems()) > 0:
-		verdict, loaded = "Not every mod loaded: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+		verdict, passed = "The copy started, but its mods could not be checked.", false
+	case result == control.TestNeedsLook:
+		verdict, passed = "The test needs a look: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+	case res.Verdict.Doubt == control.DoubtNewWorld:
+		verdict, passed = "The test failed: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+	case result == control.TestFailed:
+		verdict, passed = "Not every mod loaded: "+strings.Join(res.Verdict.Problems(), "; ")+".", false
+	case res.Verdict.NoMods:
+		verdict = "The copy started and reported ready; the server has no mods to check."
 	}
 	switch {
 	case res.Applying && res.Unchanged():
 		return verdict + " The copy runs nothing newer than the server, so it is being removed."
 	case res.Applying:
 		return verdict + " The updates are being applied."
-	case res.NotApplied != "" && loaded:
+	case res.NotApplied != "" && passed:
 		return verdict + " Not applied: " + res.NotApplied + "."
 	case res.NotApplied != "":
 		return verdict + " Not applied."
@@ -188,8 +195,9 @@ func (n *Notifier) NotifyServerStarted(ctx context.Context, instanceID string, w
 		if !inst.Crossplay {
 			return true
 		}
-		code = n.joinCode(instanceID)
-		return code != ""
+		join := n.joinSession(instanceID)
+		code = joinCodeText(join)
+		return join.Code != ""
 	})
 	if inst == nil {
 		return
@@ -296,9 +304,18 @@ func (n *Notifier) awaitState(
 	}
 }
 
-func (n *Notifier) joinCode(instanceID string) string {
-	if n.JoinCode == nil {
-		return ""
+func (n *Notifier) joinSession(instanceID string) instance.JoinSession {
+	if n.JoinSession == nil {
+		return instance.JoinSession{}
 	}
-	return n.JoinCode(instanceID)
+	return n.JoinSession(instanceID)
+}
+
+// joinCodeText is a session's join code as a message shows it, with a note when the server
+// registered without an address.
+func joinCodeText(s instance.JoinSession) string {
+	if s.Code == "" || !s.AddressMissing {
+		return s.Code
+	}
+	return s.Code + " (may not work: if friends cannot join, restart the server)"
 }

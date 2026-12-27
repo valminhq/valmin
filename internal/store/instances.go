@@ -49,6 +49,10 @@ type Instance struct {
 	// (02 §4.4 step 7, B12). 0 keeps everything in that class.
 	BackupKeepCold int `json:"backup_keep_cold"`
 	BackupKeepHot  int `json:"backup_keep_hot"`
+	// BackupKeepDaily and BackupKeepWeekly are for how many earlier days and weeks retention also
+	// keeps one consistent archive. 0 turns either off.
+	BackupKeepDaily  int `json:"backup_keep_daily"`
+	BackupKeepWeekly int `json:"backup_keep_weekly"`
 	// BackupOnRestart takes a cold archive after the stop of a restart, of an auto-stop and of a
 	// scheduled stop. The name is the column's; a stop a person makes by hand never archives.
 	BackupOnRestart     bool `json:"backup_on_restart"`
@@ -84,6 +88,9 @@ type Instance struct {
 	SetupVersionsKept int `json:"setup_versions_kept"`
 	// SetupWorldsKept is how many of those, newest first, keep their link to a world backup.
 	SetupWorldsKept int `json:"setup_worlds_kept"`
+	// GameBuildsKept is how many of the game builds the server ran before this one the panel keeps,
+	// each with the setups saved on it last.
+	GameBuildsKept int `json:"game_builds_kept"`
 	// TestOf is the server this instance is an update-test copy of, nil for an ordinary server.
 	TestOf *string `json:"test_of,omitempty"`
 	// TestPassed is whether the test that made this update-test copy ran to the end.
@@ -94,11 +101,20 @@ type Instance struct {
 	// TestFailed is whether the scheduled test that made this update-test copy failed: the copy
 	// did not boot, or its mods did not load.
 	TestFailed bool `json:"-"`
+	// TestDoubt is why the test that made this update-test copy, though it ran to the end, does
+	// not prove the update works, "" when nothing speaks against it.
+	TestDoubt string `json:"-"`
 	// ContainerStartedAt is when the observer last saw this instance's container start, nil
 	// before its first look.
 	ContainerStartedAt *time.Time `json:"-"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
+	// UnfinishedRollback is the job that recorded a restored version whose files may still have to be put
+	// in place, empty when there is none.
+	UnfinishedRollback string `json:"-"`
+	// WorldNotLoadedAt is when the server opened a new world although it had a saved one, nil when it did not or
+	// that is dealt with.
+	WorldNotLoadedAt *time.Time `json:"world_not_loaded_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 const instanceColumns = `id, name, state, container_id, data_dir, base_port, server_name, world_name,
@@ -106,15 +122,17 @@ const instanceColumns = `id, name, state, container_id, data_dir, base_port, ser
 	restart_required,
 	(pending_restart OR EXISTS (SELECT 1 FROM queued_mod_installs q WHERE q.instance_id = instances.id)),
 	mem_limit_mb, cpu_limit, game_build_id, game_branch, game_backups,
-	backup_keep_cold, backup_keep_hot, backup_on_restart, remote_backup_enabled,
+	backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly, backup_on_restart, remote_backup_enabled,
  remote_keep_cold, remote_keep_hot, remote_keep_snapshots, status_published,
 	status_notice, status_connect_info, status_show_join, status_show_modpack, join_host, auto_stop_minutes, watchdog, setup_before_update,
-	setup_versions_kept, setup_worlds_kept, test_of,
-	(test_passed_at IS NOT NULL), test_scheduled, test_failed, container_started_at, created_at, updated_at`
+	setup_versions_kept, setup_worlds_kept, game_builds_kept, test_of,
+	(test_passed_at IS NOT NULL), test_scheduled, test_failed, COALESCE(test_doubt, ''),
+	container_started_at, COALESCE(unfinished_rollback, ''), world_not_loaded_at, created_at, updated_at`
 
 func scanInstance(s scanner) (Instance, error) {
 	var inst Instance
 	var containerID, preset, modifiers, extraArgs, gameBuildID, bepinexVersion, containerStartedAt, testOf sql.NullString
+	var worldNotLoadedAt sql.NullString
 	var cpuLimit sql.NullFloat64
 	var createdAt, updatedAt string
 
@@ -144,6 +162,8 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.GameBackups,
 		&inst.BackupKeepCold,
 		&inst.BackupKeepHot,
+		&inst.BackupKeepDaily,
+		&inst.BackupKeepWeekly,
 		&inst.BackupOnRestart,
 		&inst.RemoteBackupEnabled, &inst.RemoteKeepCold, &inst.RemoteKeepHot, &inst.RemoteKeepSnapshots,
 		&inst.StatusPublished,
@@ -157,11 +177,15 @@ func scanInstance(s scanner) (Instance, error) {
 		&inst.SetupBeforeUpdate,
 		&inst.SetupVersionsKept,
 		&inst.SetupWorldsKept,
+		&inst.GameBuildsKept,
 		&testOf,
 		&inst.TestPassed,
 		&inst.TestScheduled,
 		&inst.TestFailed,
+		&inst.TestDoubt,
 		&containerStartedAt,
+		&inst.UnfinishedRollback,
+		&worldNotLoadedAt,
 		&createdAt,
 		&updatedAt,
 	); err != nil {
@@ -178,12 +202,11 @@ func scanInstance(s scanner) (Instance, error) {
 	if containerID.Valid {
 		inst.ContainerID = &containerID.String
 	}
-	if containerStartedAt.Valid {
-		at, err := ParseTime(containerStartedAt.String)
-		if err != nil {
-			return Instance{}, fmt.Errorf("container_started_at: %w", err)
-		}
-		inst.ContainerStartedAt = &at
+	if inst.ContainerStartedAt, err = parseNullTime(containerStartedAt); err != nil {
+		return Instance{}, fmt.Errorf("container_started_at: %w", err)
+	}
+	if inst.WorldNotLoadedAt, err = parseNullTime(worldNotLoadedAt); err != nil {
+		return Instance{}, fmt.Errorf("world_not_loaded_at: %w", err)
 	}
 	if preset.Valid {
 		inst.Preset = &preset.String
@@ -548,6 +571,21 @@ func updateInstanceBackupPolicy(ctx context.Context, ex execer, id string, polic
 	return nil
 }
 
+// BackupTiers is for how many earlier days and weeks retention also keeps one consistent archive.
+// It is apart from BackupPolicy, which saved setups and share codes carry.
+type BackupTiers struct {
+	Daily, Weekly int
+}
+
+func updateInstanceBackupTiers(ctx context.Context, ex execer, id string, tiers BackupTiers) error {
+	if _, err := ex.ExecContext(ctx, `
+		UPDATE instances SET backup_keep_daily = ?, backup_keep_weekly = ?, updated_at = ? WHERE id = ?`,
+		tiers.Daily, tiers.Weekly, Now(), id); err != nil {
+		return fmt.Errorf("update backup tiers for instance %s: %w", id, err)
+	}
+	return nil
+}
+
 // UpdateInstanceAutoStop sets how many idle minutes stop the server; 0 turns auto-stop off.
 // It shapes no container, so it leaves restart_required alone.
 func (db *DB) UpdateInstanceAutoStop(ctx context.Context, id string, minutes int) error {
@@ -576,18 +614,21 @@ func updateInstanceSetupBeforeUpdate(ctx context.Context, ex execer, id, mode st
 	return nil
 }
 
-// SetupRetention is how many automatic setups a server keeps, and how many of those, newest
-// first, keep their link to a world backup.
+// SetupRetention is how many automatic setups a server keeps, how many of those, newest first,
+// keep their link to a world backup, and how many older game builds are kept with their setups on
+// top of both.
 type SetupRetention struct {
 	Versions int
 	Worlds   int
+	Builds   int
 }
 
 // updateInstanceSetupRetention stores r and applies it to the setups the server already has.
 func updateInstanceSetupRetention(ctx context.Context, ex execer, id string, r SetupRetention) error {
 	res, err := ex.ExecContext(ctx,
-		`UPDATE instances SET setup_versions_kept = ?, setup_worlds_kept = ?, updated_at = ? WHERE id = ?`,
-		r.Versions, r.Worlds, Now(), id)
+		`UPDATE instances SET setup_versions_kept = ?, setup_worlds_kept = ?, game_builds_kept = ?, updated_at = ?
+		WHERE id = ?`,
+		r.Versions, r.Worlds, r.Builds, Now(), id)
 	if err != nil {
 		return fmt.Errorf("update setup retention for instance %s: %w", id, err)
 	}
@@ -598,7 +639,7 @@ func updateInstanceSetupRetention(ctx context.Context, ex execer, id string, r S
 	if n == 0 {
 		return ErrInstanceNotFound
 	}
-	return TxPruneAutomaticSetups(ctx, ex, id, r, "")
+	return TxPruneAutomaticSetups(ctx, ex, id, "")
 }
 
 func updateInstanceWatchdog(ctx context.Context, ex execer, id, mode string) error {
@@ -655,6 +696,11 @@ func (db *DB) UpdateInstanceBranch(ctx context.Context, id, branch, password str
 	return updateInstanceBranch(ctx, db.Writer, id, branch, password)
 }
 
+// TxUpdateInstanceBranch is UpdateInstanceBranch inside a caller's transaction.
+func TxUpdateInstanceBranch(ctx context.Context, tx *sql.Tx, id, branch, password string) error {
+	return updateInstanceBranch(ctx, tx, id, branch, password)
+}
+
 func updateInstanceBranch(ctx context.Context, ex execer, id, branch, password string) error {
 	res, err := ex.ExecContext(ctx,
 		`UPDATE instances SET game_branch = ?, game_branch_password = ?, updated_at = ? WHERE id = ?`,
@@ -699,6 +745,9 @@ type NewInstance struct {
 	BackupKeepCold  *int
 	BackupKeepHot   *int
 	BackupOnRestart *bool
+	// Watchdog is what the panel does when the server stops responding, "" keeping the column's
+	// default. A clone copies its source's instead.
+	Watchdog string
 	// UpdateTest makes a clone an update-test copy of its source: not public, not crossplay,
 	// running on CPULimit, stopping itself after ten idle minutes, and allowed to be made from
 	// a running source.
@@ -956,8 +1005,8 @@ func (db *DB) PublishedInstanceStatus(ctx context.Context, id, lockKey string) (
 }
 
 // CreateInstance inserts a new instance row already `created`, reserving base_port and
-// crossplay_instance_id in the same statement, and applies any backup policy field n sets in
-// the same transaction. An empty Preset, Modifiers or ExtraArgs is stored as NULL.
+// crossplay_instance_id in the same statement, and applies any backup policy field and watchdog
+// n sets in the same transaction. An empty Preset, Modifiers or ExtraArgs is stored as NULL.
 func (db *DB) CreateInstance(ctx context.Context, n *NewInstance) error {
 	var preset, modifiers, extraArgs any
 	if n.Preset != "" {
@@ -983,18 +1032,16 @@ func (db *DB) CreateInstance(ctx context.Context, n *NewInstance) error {
 			now, now); err != nil {
 			return fmt.Errorf("insert: %w", err)
 		}
-		if n.BackupKeepCold == nil && n.BackupKeepHot == nil && n.BackupOnRestart == nil {
-			return nil
-		}
 		// Each unset field keeps the column default the INSERT just wrote.
 		_, err := tx.ExecContext(ctx, `
 			UPDATE instances SET backup_keep_cold = COALESCE(?, backup_keep_cold),
 				backup_keep_hot = COALESCE(?, backup_keep_hot),
-				backup_on_restart = COALESCE(?, backup_on_restart)
+				backup_on_restart = COALESCE(?, backup_on_restart),
+				watchdog = COALESCE(?, watchdog)
 			WHERE id = ?`,
-			n.BackupKeepCold, n.BackupKeepHot, n.BackupOnRestart, n.ID)
+			n.BackupKeepCold, n.BackupKeepHot, n.BackupOnRestart, nullIfEmpty(n.Watchdog), n.ID)
 		if err != nil {
-			return fmt.Errorf("set backup policy: %w", err)
+			return fmt.Errorf("set backup policy and watchdog: %w", err)
 		}
 		return nil
 	})
@@ -1033,8 +1080,9 @@ func TxCreateCloneInstance(
 			public, crossplay, crossplay_instance_id, preset, modifiers, extra_args,
 			modded, bepinex_version, restart_required, mem_limit_mb, cpu_limit, game_build_id,
 			game_branch, game_branch_password, game_backups, auto_stop_minutes, watchdog, join_host,
-			backup_keep_cold, backup_keep_hot, backup_on_restart, setup_before_update,
-			setup_versions_kept, setup_worlds_kept, test_of, test_scheduled,
+			backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly,
+			backup_on_restart, setup_before_update,
+			setup_versions_kept, setup_worlds_kept, game_builds_kept, test_of, test_scheduled,
 			created_at, updated_at
 		)
 		SELECT ?, ?, 'provisioning', ?, ?, server_name, world_name, ?,
@@ -1043,15 +1091,17 @@ func TxCreateCloneInstance(
 			game_branch, ?, game_backups,
 			CASE WHEN ? THEN ? ELSE auto_stop_minutes END,
 			CASE WHEN ? THEN 'off' ELSE watchdog END, join_host,
-			backup_keep_cold, backup_keep_hot, CASE WHEN ? THEN FALSE ELSE backup_on_restart END,
+			backup_keep_cold, backup_keep_hot, backup_keep_daily, backup_keep_weekly,
+			CASE WHEN ? THEN FALSE ELSE backup_on_restart END,
 			CASE WHEN ? THEN 'off' ELSE setup_before_update END,
-			setup_versions_kept, setup_worlds_kept,
+			setup_versions_kept, setup_worlds_kept, CASE WHEN ? THEN 0 ELSE game_builds_kept END,
 			CASE WHEN ? THEN id END, ?, ?, ?
 		FROM instances WHERE id = ? AND (state = 'stopped' OR (? AND state = 'running'))`,
 		n.ID, n.Name, n.DataDir, n.BasePort, n.Password,
 		n.UpdateTest, n.UpdateTest, n.CrossplayInstanceID,
 		n.CPULimit, nullIfEmpty(n.GameBranchPassword),
 		n.UpdateTest, updateTestAutoStopMinutes,
+		n.UpdateTest,
 		n.UpdateTest,
 		n.UpdateTest,
 		n.UpdateTest,
@@ -1117,6 +1167,84 @@ func (db *DB) UpdateInstanceStateAudited(
 	return moved, nil
 }
 
+// TxSetUnfinishedRollback records jobID as the job whose restored version may still have files to put in
+// place on instance id. An empty jobID clears it.
+func TxSetUnfinishedRollback(ctx context.Context, tx *sql.Tx, id, jobID string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE instances SET unfinished_rollback = ? WHERE id = ?`, nullIfEmpty(jobID), id); err != nil {
+		return fmt.Errorf("record the unfinished rollback of instance %s: %w", id, err)
+	}
+	return nil
+}
+
+// LastRollback is what the newest restore of a saved version changed on a server, and what brings it back.
+type LastRollback struct {
+	// JobID is the restore's own job.
+	JobID string `json:"job_id"`
+	// SetupID is the version the server went back to, and SetupName its name then.
+	SetupID   string `json:"setup_id"`
+	SetupName string `json:"setup_name"`
+	// Changed is the parts the restore changed.
+	Changed RollbackParts `json:"changed"`
+	// UndoSetupID is the version that holds the server as it was before, empty when none could be saved.
+	UndoSetupID string `json:"undo_setup_id,omitempty"`
+	// WorldName is the world the server had loaded, and WorldBackupID the backup taken of it, empty without one.
+	WorldName     string `json:"world_name"`
+	WorldBackupID string `json:"world_backup_id,omitempty"`
+}
+
+// RollbackParts is a set of the parts of a server that a rollback can change.
+type RollbackParts struct {
+	Mods     bool `json:"mods"`
+	Configs  bool `json:"configs"`
+	Settings bool `json:"settings"`
+	Game     bool `json:"game"`
+	World    bool `json:"world"`
+}
+
+// TxSetLastRollback records r as the newest restore of a saved version on the instance id.
+func TxSetLastRollback(ctx context.Context, tx *sql.Tx, id string, r *LastRollback) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return fmt.Errorf("encode the last rollback of instance %s: %w", id, err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE instances SET last_rollback = ? WHERE id = ?`,
+		string(raw),
+		id,
+	); err != nil {
+		return fmt.Errorf("record the last rollback of instance %s: %w", id, err)
+	}
+	return nil
+}
+
+// ForgetLastRollback drops the record of the newest restore on the instance id, whose undo would overwrite a change
+// made since.
+func (db *DB) ForgetLastRollback(ctx context.Context, id string) error {
+	if _, err := db.Writer.ExecContext(ctx, `UPDATE instances SET last_rollback = NULL WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("forget the last rollback of instance %s: %w", id, err)
+	}
+	return nil
+}
+
+// LastRollback reads the newest restore of a saved version on the instance id, nil when there was none.
+func (db *DB) LastRollback(ctx context.Context, id string) (*LastRollback, error) {
+	var raw sql.NullString
+	err := db.Reader.QueryRowContext(ctx, `SELECT last_rollback FROM instances WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !raw.Valid {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the last rollback of instance %s: %w", id, err)
+	}
+	var r LastRollback
+	if err := json.Unmarshal([]byte(raw.String), &r); err != nil {
+		return nil, fmt.Errorf("decode the last rollback of instance %s: %w", id, err)
+	}
+	return &r, nil
+}
+
 // SetContainerStartedAt records when the observer saw the instance's container start.
 func (db *DB) SetContainerStartedAt(ctx context.Context, id string, at time.Time) error {
 	if _, err := db.Writer.ExecContext(ctx,
@@ -1127,17 +1255,25 @@ func (db *DB) SetContainerStartedAt(ctx context.Context, id string, at time.Time
 	return nil
 }
 
-// TxSetInstanceBuildID records the build an instance now runs, inside a caller's transaction
-// so it commits with the job's own state flip (12 §6). Provisioning writes it through
-// TxFinishProvisioning; a game update is the only other thing that changes it.
+// TxSetInstanceBuildID records the build an instance now runs, and the one it leaves, inside a caller's
+// transaction so it commits with the job's own state flip. Setups saved on another build stop waiting for a
+// world backup, since the next one holds a world the new build has played, and a skip of the build ends.
+// Provisioning writes the build through TxFinishProvisioning instead.
 func TxSetInstanceBuildID(ctx context.Context, tx *sql.Tx, id, gameBuildID string) error {
+	if err := noteBuildLeft(ctx, tx, id, gameBuildID); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE instances SET game_build_id = ?, updated_at = ? WHERE id = ?`,
 		gameBuildID, Now(), id,
 	); err != nil {
 		return fmt.Errorf("record build %s for instance %s: %w", gameBuildID, id, err)
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `UPDATE saved_setups SET world_pending = FALSE
+		WHERE instance_id = ? AND world_pending AND game_build_id <> ?`, id, gameBuildID); err != nil {
+		return fmt.Errorf("end the wait of setups on another build of instance %s: %w", id, err)
+	}
+	return txEndGameSkip(ctx, tx, id, gameBuildID)
 }
 
 // TxFinishProvisioning is the provision job's OnFinish (12 §6): the terminal state flip and
@@ -1266,6 +1402,7 @@ type StatusText struct {
 type InstanceUpdate struct {
 	Launch          *InstanceLaunch
 	Backup          *BackupPolicy
+	BackupTiers     *BackupTiers
 	AutoStopMinutes *int
 	Watchdog        *string
 	// SetupBeforeUpdate is "full", "light" or "off".
@@ -1308,6 +1445,9 @@ func (u *InstanceUpdate) writes(ctx context.Context, ex execer, id string) []fun
 	if u.Backup != nil {
 		out = append(out, func() error { return updateInstanceBackupPolicy(ctx, ex, id, *u.Backup) })
 	}
+	if u.BackupTiers != nil {
+		out = append(out, func() error { return updateInstanceBackupTiers(ctx, ex, id, *u.BackupTiers) })
+	}
 	if u.AutoStopMinutes != nil {
 		out = append(out, func() error { return updateInstanceAutoStop(ctx, ex, id, *u.AutoStopMinutes) })
 	}
@@ -1348,14 +1488,12 @@ func (u *InstanceUpdate) writes(ctx context.Context, ex execer, id string) []fun
 	return out
 }
 
-// MarkTestPassed records that the test which made the update-test copy id ran to the end, for a
-// test run inside a job of another kind.
-func (db *DB) MarkTestPassed(ctx context.Context, id string) error {
-	if _, err := db.Writer.ExecContext(ctx,
-		`UPDATE instances SET test_passed_at = ? WHERE id = ?`, Now(), id); err != nil {
-		return fmt.Errorf("record the passed test of instance %s: %w", id, err)
-	}
-	return nil
+// MarkTestPassed is TxMarkTestPassed in a transaction of its own, for a test run inside a job of
+// another kind.
+func (db *DB) MarkTestPassed(ctx context.Context, id, doubt string) error {
+	return db.inTx(ctx, "record a passed test", func(tx *sql.Tx) error {
+		return TxMarkTestPassed(ctx, tx, id, doubt)
+	})
 }
 
 // MarkTestFailed records that the scheduled test which made the update-test copy id failed.
@@ -1368,10 +1506,11 @@ func (db *DB) MarkTestFailed(ctx context.Context, id string) error {
 }
 
 // TxMarkTestPassed records, inside a caller's transaction, that the test which made the
-// update-test copy id ran to the end.
-func TxMarkTestPassed(ctx context.Context, tx *sql.Tx, id string) error {
+// update-test copy id ran to the end, with what gives cause to doubt it, "" for nothing.
+func TxMarkTestPassed(ctx context.Context, tx *sql.Tx, id, doubt string) error {
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE instances SET test_passed_at = ? WHERE id = ?`, Now(), id); err != nil {
+		`UPDATE instances SET test_passed_at = ?, test_doubt = ? WHERE id = ?`,
+		Now(), nullIfEmpty(doubt), id); err != nil {
 		return fmt.Errorf("record the passed test of instance %s: %w", id, err)
 	}
 	return nil

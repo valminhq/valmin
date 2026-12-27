@@ -9,10 +9,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupRollback from '#lib/components/setup-rollback.svelte';
 
-	// What changed in a server's mods since the version saved before its last mod change, with an
-	// Undo that rolls back to that version right here. That version is the newest one that is
-	// automatic or holds other mods than installed, which stands in when an automatic one was not
-	// saved because it matched it. Shows nothing when there is none or nothing changed since.
+	// What changed in a server's mods since a version saved before, by its name, time and author, with an
+	// Undo that rolls back to that version right here. That version is the newest one that holds
+	// other mods than installed, whoever saved it; newer ones may hold other config files. Shows
+	// nothing when there is none.
 	let {
 		instance,
 		installed,
@@ -29,8 +29,9 @@
 
 	// The server's versions, newest first; null until read or when the read failed.
 	let items = $state<SavedSetup[] | null>(null);
-	/** The version an undo opened for; it stays open while the mods change under it. */
-	let undoing = $state<SavedSetup | null>(null);
+	/** The version an undo opened for, and whether it was the newest then; it stays open while the
+	 * mods change under it. */
+	let undoing = $state<{ setup: SavedSetup; isNewest: boolean } | null>(null);
 	/** Whether the undo's rollback is running, which holds the panel open. */
 	let rolling = $state(false);
 	const latest = latestCall();
@@ -53,35 +54,44 @@
 		}
 	}
 
-	const newest = $derived(
-		items?.find((setup) => setup.automatic || changeSummary(setup.mods, installed) !== '') ?? null
+	const versions = $derived(items ?? []);
+	const before = $derived(
+		versions.find((setup) => changeSummary(setup.mods, installed) !== '') ?? null
 	);
-	const since = $derived(newest ? changeSummary(newest.mods, installed) : '');
+	/** The versions saved after it, which all hold the installed mods. */
+	const newer = $derived(before ? versions.slice(0, versions.indexOf(before)) : []);
+	const configsChanged = $derived(
+		newer.some((setup) => setup.configs_digest !== before?.configs_digest)
+	);
+	const since = $derived(before ? changeSummary(before.mods, installed, configsChanged) : '');
+
+	/** Opens the undo to setup, or closes it when it is open. */
+	function toggle(setup: SavedSetup) {
+		undoing = undoing?.setup.id === setup.id ? null : { setup, isNewest: newer.length === 0 };
+	}
 </script>
 
-{#if newest && since}
+{#if before}
 	<div class="grid gap-0.5 text-sm" data-testid="last-mod-change">
 		<p class="flex flex-wrap items-baseline gap-x-2">
-			<span class="font-medium"
-				>{newest.automatic ? 'Last mod change' : `Since ${newest.name}`}</span
-			>
+			<span class="font-medium">Mods changed since “{before.name}”</span>
 			<span class="text-muted-foreground"
-				>{formatInstant(newest.created_at)}{newest.created_by
-					? ` by ${newest.created_by}`
+				>{formatInstant(before.created_at)}{before.created_by
+					? ` by ${before.created_by}`
 					: ''}</span
 			>
 			<Button
 				variant="link"
 				size="sm"
 				class="h-auto p-0 font-medium underline"
-				aria-expanded={undoing?.id === newest.id}
+				aria-expanded={undoing?.setup.id === before.id}
 				disabled={rolling}
-				onclick={() => (undoing = undoing?.id === newest.id ? null : newest)}>Undo</Button
+				onclick={() => toggle(before)}>Undo</Button
 			>
 			<a
 				class="text-muted-foreground underline"
 				href="{resolve('/instances/[id]/setups', { id: instanceId })}?setup={encodeURIComponent(
-					newest.id
+					before.id
 				)}">Compare first</a
 			>
 		</p>
@@ -91,18 +101,19 @@
 {#if undoing}
 	<section
 		class="grid gap-3 rounded-lg border p-4"
-		aria-label="Undo the last mod change"
+		aria-label="Undo the mod changes"
 		data-testid="undo-mod-change"
 	>
 		<p class="text-sm">
-			Roll back to <span class="font-medium">{undoing.name}</span>, saved {formatInstant(
-				undoing.created_at
+			Roll back to <span class="font-medium">{undoing.setup.name}</span>, saved {formatInstant(
+				undoing.setup.created_at
 			)}.
 		</p>
-		{#key undoing.id}
+		{#key undoing.setup.id}
 			<SetupRollback
 				{instance}
-				setupId={undoing.id}
+				setupId={undoing.setup.id}
+				opensWith={{ settings: undoing.isNewest }}
 				{busy}
 				bind:rolling
 				onfinish={() => onchange?.()}

@@ -151,6 +151,8 @@ type fakeTester struct {
 	verdict *control.TestVerdict
 	job     *store.Job
 	fail    error
+	// narrow stands in for what the tester leaves out of a submission.
+	narrow func(*control.UpdateTestSubmission)
 }
 
 func (u *fakeTester) Changes(context.Context, *store.Instance, *store.Instance) (control.TestChanges, error) {
@@ -161,6 +163,9 @@ func (u *fakeTester) Submit(_ context.Context, in *control.UpdateTestSubmission)
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.tests = append(u.tests, in)
+	if u.narrow != nil {
+		u.narrow(in)
+	}
 	return u.job, u.fail
 }
 

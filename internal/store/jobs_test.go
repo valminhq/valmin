@@ -215,7 +215,8 @@ func TestUpdateJobCheckpointWrites(t *testing.T) {
 	}
 }
 
-// TestRequestJobCancelIsIdempotent covers 12 §8's cancel_requested_at write.
+// TestRequestJobCancelIsIdempotent asserts a cancel is recorded once, for a running job that is still at the
+// checkpoint the caller read.
 func TestRequestJobCancelIsIdempotent(t *testing.T) {
 	t.Parallel()
 	db := open(t)
@@ -225,8 +226,11 @@ func TestRequestJobCancelIsIdempotent(t *testing.T) {
 	}
 
 	now := time.Now()
-	if err := db.RequestJobCancel(t.Context(), j.ID, now); err != nil {
-		t.Fatal(err)
+	if ok, err := db.RequestJobCancel(t.Context(), j.ID, "past", now); err != nil || ok {
+		t.Fatalf("cancel at another checkpoint = %t, %v, want false", ok, err)
+	}
+	if ok, err := db.RequestJobCancel(t.Context(), j.ID, "", now); err != nil || !ok {
+		t.Fatalf("cancel = %t, %v, want true", ok, err)
 	}
 	got, err := db.JobByID(t.Context(), j.ID)
 	if err != nil {
@@ -238,8 +242,8 @@ func TestRequestJobCancelIsIdempotent(t *testing.T) {
 	first := *got.CancelRequestedAt
 
 	// A second request must not move the timestamp.
-	if err := db.RequestJobCancel(t.Context(), j.ID, now.Add(time.Hour)); err != nil {
-		t.Fatal(err)
+	if ok, err := db.RequestJobCancel(t.Context(), j.ID, "", now.Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("second cancel = %t, %v, want true", ok, err)
 	}
 	got, err = db.JobByID(t.Context(), j.ID)
 	if err != nil {
@@ -421,6 +425,97 @@ func TestSweepTerminalJobsRespectsAgeCutoff(t *testing.T) {
 	}
 }
 
+// TestListJobsForInstanceKeepsTheKindsAsked asserts a filter by kind lists those kinds alone, and
+// none lists every kind.
+func TestListJobsForInstanceKeepsTheKindsAsked(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	mine := seedInstance(t, db, NewID(), 2471)
+	for i, kind := range []string{"start", "backup", "mod_install"} {
+		id := NewID()
+		exec(t, db.Writer, `
+			INSERT INTO job_runs (id, kind, status, lock_key, instance_id, instance_name, payload, created_at)
+			VALUES (?, ?, 'succeeded', ?, ?, 'test', '{}', ?)`,
+			id, kind, "instance:"+id, mine, FormatTime(time.Now().Add(time.Duration(i)*time.Second)))
+	}
+	for _, tt := range []struct{ kinds, want []string }{
+		{nil, []string{"mod_install", "backup", "start"}},
+		{[]string{"start"}, []string{"start"}},
+		{[]string{"start", "mod_install"}, []string{"mod_install", "start"}},
+	} {
+		rows, err := db.ListJobsForInstance(t.Context(), mine, "", "", 10, &JobFilter{Kinds: tt.kinds})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, len(rows))
+		for i := range rows {
+			got[i] = rows[i].Kind
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("kinds %q = %q, want %q", tt.kinds, got, tt.want)
+		}
+	}
+}
+
+// TestNestedJobsLeaveOutTheStepsOfAListedJob asserts a nested list leaves out a step only while the job it belongs to
+// is in the same list, so that nothing a server did is missing.
+func TestNestedJobsLeaveOutTheStepsOfAListedJob(t *testing.T) {
+	t.Parallel()
+	db := open(t)
+	mine, other := seedInstance(t, db, NewID(), 2471), seedInstance(t, db, NewID(), 2481)
+	base := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for i, j := range []struct {
+		id, instance string
+		parent       any
+	}{
+		{"outer", mine, nil},
+		{"step-1", mine, "outer"},
+		{"step-2", mine, "outer"},
+		{"on-the-copy", mine, "elsewhere"},
+		{"elsewhere", other, nil},
+		{"swept-parent", mine, "gone"},
+	} {
+		exec(t, db.Writer, `
+			INSERT INTO job_runs (id, kind, status, lock_key, instance_id, instance_name, payload, parent_job_id, created_at,
+				finished_at)
+			VALUES (?, 'start', 'succeeded', ?, ?, 'test', '{}', ?, ?, ?)`,
+			j.id, "instance:"+j.id, j.instance, j.parent, FormatTime(base.Add(time.Duration(i)*time.Minute)),
+			FormatTime(base.Add(time.Duration(i)*time.Minute)))
+	}
+	ids := func(rows []Job, err error) []string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, len(rows))
+		for i := range rows {
+			out[i] = rows[i].ID
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		filter JobFilter
+		want   []string
+	}{
+		"all":    {JobFilter{}, []string{"swept-parent", "on-the-copy", "step-2", "step-1", "outer"}},
+		"nested": {JobFilter{Nested: true}, []string{"swept-parent", "on-the-copy", "outer"}},
+		"nested, with the job before the window": {
+			JobFilter{Nested: true, Since: base.Add(2 * time.Minute)}, []string{"swept-parent", "on-the-copy", "step-2"},
+		},
+	} {
+		if got := ids(db.ListJobsForInstance(t.Context(), mine, "", "", 10, &tt.filter)); !slices.Equal(got, tt.want) {
+			t.Errorf("%s = %q, want %q", name, got, tt.want)
+		}
+	}
+	if got, want := ids(db.StepsOfJobs(t.Context(), mine, []string{"outer", "elsewhere"})),
+		[]string{"step-1", "step-2", "on-the-copy"}; !slices.Equal(got, want) {
+		t.Errorf("steps = %q, want %q", got, want)
+	}
+	if got := ids(db.StepsOfJobs(t.Context(), mine, nil)); len(got) != 0 {
+		t.Errorf("the steps of no job = %q", got)
+	}
+}
+
 // TestListJobsForInstancePagesNewestFirst is the keyset walk behind GET
 // /instances/{id}/jobs (ADR-099). The page boundary has to be stable while jobs are still
 // being written, which is why the cursor carries the id as well as the timestamp — two rows
@@ -446,7 +541,7 @@ func TestListJobsForInstancePagesNewestFirst(t *testing.T) {
 		VALUES (?, 'start', 'succeeded', ?, ?, 'test', '{}', ?)`,
 		other, "instance:"+other, theirs, FormatTime(now))
 
-	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 3, JobFilter{})
+	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 3, &JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +553,7 @@ func TestListJobsForInstancePagesNewestFirst(t *testing.T) {
 	}
 
 	last := first[len(first)-1]
-	second, err := db.ListJobsForInstance(t.Context(), mine, FormatTime(last.CreatedAt), last.ID, 3, JobFilter{})
+	second, err := db.ListJobsForInstance(t.Context(), mine, FormatTime(last.CreatedAt), last.ID, 3, &JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +577,7 @@ func TestListJobsForInstancePagesNewestFirst(t *testing.T) {
 		t.Errorf("saw %d distinct jobs across both pages, want 5", len(seen))
 	}
 
-	if rows, err := db.ListJobsForInstance(t.Context(), NewID(), "", "", 10, JobFilter{}); err != nil {
+	if rows, err := db.ListJobsForInstance(t.Context(), NewID(), "", "", 10, &JobFilter{}); err != nil {
 		t.Fatal(err)
 	} else if len(rows) != 0 {
 		t.Errorf("an instance with no jobs = %d rows, want 0", len(rows))
@@ -512,7 +607,7 @@ func TestListJobsForInstanceScheduledOnly(t *testing.T) {
 			id, "instance:"+id, mine, sched, sched != nil, FormatTime(now.Add(time.Duration(i)*time.Second)))
 	}
 
-	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 2, JobFilter{ScheduledOnly: true})
+	first, err := db.ListJobsForInstance(t.Context(), mine, "", "", 2, &JobFilter{ScheduledOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +621,7 @@ func TestListJobsForInstanceScheduledOnly(t *testing.T) {
 		FormatTime(last.CreatedAt),
 		last.ID,
 		2,
-		JobFilter{ScheduledOnly: true},
+		&JobFilter{ScheduledOnly: true},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -559,7 +654,7 @@ func TestScheduledRunOutlivesItsSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := db.ListJobsForInstance(t.Context(), mine, "", "", 10, JobFilter{ScheduledOnly: true})
+	rows, err := db.ListJobsForInstance(t.Context(), mine, "", "", 10, &JobFilter{ScheduledOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +706,7 @@ func TestJobListsLeaveTheLogOut(t *testing.T) {
 		VALUES (?, 'start', 'running', ?, ?, 'test', '{}', 'gone:boot', 'line one', ?, ?)`,
 		id, "instance:"+id, instanceID, Now(), Now())
 
-	listed, err := db.ListJobsForInstance(ctx, instanceID, "", "", 10, JobFilter{})
+	listed, err := db.ListJobsForInstance(ctx, instanceID, "", "", 10, &JobFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

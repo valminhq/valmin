@@ -110,8 +110,9 @@ func collectConditions(rows *sql.Rows) ([]AlertCondition, error) {
 }
 
 // ReconcileConditions makes the stored set match what a scan observed, in one transaction, and
-// reports the edges. An open condition whose detail is unchanged is not written. The scan does
-// its filesystem reads before calling this, so the transaction holds no slow work.
+// reports the edges. An open condition whose detail is unchanged is not written, and a world that
+// was replaced since the scan looked is not reported. The scan does its filesystem reads before
+// calling this, so the transaction holds no slow work.
 func (db *DB) ReconcileConditions(
 	ctx context.Context, observed []ObservedCondition, now time.Time,
 ) (ConditionDiff, error) {
@@ -131,6 +132,11 @@ func (db *DB) ReconcileConditions(
 			key := conditionKey(o.Kind, o.InstanceID)
 			// A doubled observation must open one row; a second would violate the unique index.
 			if seen[key] {
+				continue
+			}
+			if over, err := worldFoundSince(ctx, tx, &o); err != nil {
+				return err
+			} else if over {
 				continue
 			}
 			seen[key] = true

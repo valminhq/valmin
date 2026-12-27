@@ -232,6 +232,7 @@ func TestOnlyTheAuditedHelperWritesFiles(t *testing.T) {
 		"internal/backup/remote/rclone.go":     "checks the operator-owned configuration and temporary token-refresh write access outside worlds/",
 		"internal/backup/remote/rcloneconf.go": "appends a remote to the private rclone configuration outside worlds/, atomically via temp+fsync+rename",
 		"internal/instance/worlds.go":          "the audited helper itself",
+		"internal/instance/reflink.go":         "copies one small file without a name from the game cache or a server's game to a server's folder, outside worlds/",
 		"internal/config/verify.go":            "10 §1.2's host-root token and the data.root writability probe, both outside any instance",
 		"internal/crypto/masterkey.go":         "10 §3.1's master key at ${data.root}/secret.key, which predates every instance",
 		"internal/store/migrate.go":            "the pre-migration database copy in ${data.root}/backups/, outside every instance",
@@ -348,5 +349,139 @@ func TestHasWorldFiles(t *testing.T) {
 				t.Errorf("HasWorldFiles(%v) = %v, want %v", tc.files, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRemoveWorldStaysInsideTheWorldsDirectory asserts a name that is not a world's own never deletes
+// the folder that holds the worlds, and that a planted link is not followed.
+func TestRemoveWorldStaysInsideTheWorldsDirectory(t *testing.T) {
+	t.Parallel()
+	dataDir, outside := t.TempDir(), t.TempDir()
+	local := filepath.Join(WorldsDir(dataDir), WorldsLocalDir)
+	for _, path := range []string{filepath.Join(local, "Kept", "_main.1.db2"), filepath.Join(outside, "World", "file")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(WorldsDir(dataDir), "linked")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"", ".", "..", "../Kept", "Kept/_main.1.db2"} {
+		if err := RemoveWorld(dataDir, &World{Name: name, Dir: WorldsLocalDir}); !errors.Is(err, ErrOutsideWorlds) {
+			t.Errorf("RemoveWorld(%q) = %v, want ErrOutsideWorlds", name, err)
+		}
+	}
+	if err := RemoveWorld(dataDir, &World{Name: "World", Dir: "linked"}); err == nil {
+		t.Error("RemoveWorld followed a link out of worlds/")
+	}
+	for _, path := range []string{filepath.Join(local, "Kept", "_main.1.db2"), filepath.Join(outside, "World", "file")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was deleted: %v", path, err)
+		}
+	}
+	if err := RemoveWorld(filepath.Join(dataDir, "never-started"), &World{Name: "World"}); err != nil {
+		t.Errorf("removing a world from a server that never started = %v, want nil", err)
+	}
+}
+
+// TestRemoveWorldPassesALinkThatLeadsOut asserts a link the server could not follow either does not
+// keep the world beside it from being deleted, and that what it points to stays.
+func TestRemoveWorldPassesALinkThatLeadsOut(t *testing.T) {
+	t.Parallel()
+	dataDir, outside := t.TempDir(), t.TempDir()
+	local := filepath.Join(WorldsDir(dataDir), WorldsLocalDir)
+	if err := os.MkdirAll(local, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	kept, pair := filepath.Join(outside, "_main.1.db2"), filepath.Join(local, "World.db")
+	for _, path := range []string{kept, pair} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(local, "World")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveWorld(dataDir, &World{Name: "World", Dir: WorldsLocalDir}); err != nil {
+		t.Errorf("RemoveWorld = %v, want nil", err)
+	}
+	if _, err := os.Stat(pair); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the deleted pair is still there: %v", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("a file outside worlds/ was deleted: %v", err)
+	}
+}
+
+// TestRemoveWorldKeepsAFolderThatIsNoWorld asserts a pair that shares its name with the folder the
+// server's worlds are in is deleted without them.
+func TestRemoveWorldKeepsAFolderThatIsNoWorld(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	kept := filepath.Join(WorldsDir(dataDir), WorldsLocalDir, "World", "_main.1.db2")
+	stray := filepath.Join(WorldsDir(dataDir), WorldsLocalDir+".db")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{kept, stray} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveWorld(dataDir, &World{Name: WorldsLocalDir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Errorf("the server's world was deleted: %v", err)
+	}
+	if _, err := os.Stat(stray); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the deleted pair is still there: %v", err)
+	}
+}
+
+// TestHasWorldData asserts only a data file the game would open for the world counts, in either format, and
+// not a header alone, another world or a copy kept in a folder.
+func TestHasWorldData(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files []string
+		want  bool
+	}{
+		{name: "no directory", want: false},
+		{name: "a chosen seed", files: []string{"worlds_local/World.fwl"}, want: false},
+		{name: "a pair", files: []string{"worlds_local/World.db", "worlds_local/World.fwl"}, want: true},
+		{name: "a folder", files: []string{"worlds_local/World/_main.406.db2", "worlds_local/World/_main.406.ok"}, want: true},
+		{name: "a folder without its data", files: []string{"worlds_local/World/_main.406.fwl2"}, want: false},
+		{name: "another world", files: []string{"worlds_local/World2.db", "worlds_local/World2/_main.1.db2"}, want: false},
+		{name: "a copy the game made", files: []string{"worlds_local/World_backup_20261226-200108.db"}, want: false},
+		{name: "a copy moved away", files: []string{"worlds_local/kept/World.db", "kept/World/_main.1.db2"}, want: false},
+		{name: "the save before", files: []string{"worlds_local/World.db.old"}, want: false},
+		{name: "a file of that name", files: []string{"worlds_local/World"}, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dataDir := t.TempDir()
+			for _, rel := range tc.files {
+				path := filepath.Join(WorldsDir(dataDir), filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := HasWorldData(dataDir, "World")
+			if err != nil || got != tc.want {
+				t.Errorf("HasWorldData(%v) = %v, %v, want %v", tc.files, got, err, tc.want)
+			}
+		})
+	}
+	if _, err := HasWorldData(t.TempDir(), "../World"); err == nil {
+		t.Error("a name that leads out of the folder was accepted")
 	}
 }

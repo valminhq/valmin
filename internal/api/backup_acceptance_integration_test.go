@@ -23,7 +23,12 @@ func TestScheduledBackupsRetainColdArchivesAcrossHotCopies(t *testing.T) {
 	id := "sched-backups-" + nameSuffix()
 	seedRealInstance(t, rt, db, docker, id)
 	seedWorldOnDiskFor(t, db, id)
-	seed(t, db, `UPDATE instances SET backup_keep_cold = 2, backup_keep_hot = 5 WHERE id = ?`, id)
+	seed(
+		t,
+		db,
+		`UPDATE instances SET backup_keep_daily = 0, backup_keep_weekly = 0, backup_keep_cold = 2, backup_keep_hot = 5 WHERE id = ?`,
+		id,
+	)
 
 	now := time.Date(2030, time.January, 1, 3, 0, 0, 0, time.UTC)
 	scheduleID := seedScheduleRow(t, db, "backup", &id, now)

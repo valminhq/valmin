@@ -35,7 +35,8 @@ the server for a quick action.
 
 Conditions appear as chips beside the state: amber for a problem, red for a critical one,
 and neutral for a routine notice such as an available game update. Select the
-chips to read what they mean inside the card. Host-wide problems such as low disk space
+chips to read what they mean inside the card. A backup problem links to **Backups** and failed
+mods link to **Mods**, for users who have that tab. Host-wide problems such as low disk space
 appear above the list. The line above the list says when these
 conditions were last checked; **Refresh** checks again.
 
@@ -131,14 +132,14 @@ at once, such as pausing a schedule, have no save button.
 1. Select **New server** from the server list.
 2. Enter a panel name, the server name players see, the world name, and the server
    password. The password must have at least five characters and must not appear
-   inside the server or world name.
+   inside the server or world name. The world name cannot contain `/` or `\`.
 3. Choose public listing and crossplay.
 4. Optionally change the gameplay settings and the memory limit, add mods, or
    import an existing world. Each of these is described below.
 5. Check **Backups**. It is on by default; see [back up the new server](#back-up-the-new-server).
 6. Submit the form and follow the progress. The first server downloads the dedicated
    server through SteamCMD; later servers reuse that download and copy it, which on
-   most filesystems is still a copy of about 1 GB.
+   most filesystems is still a copy of about 2 GB.
    When setup finishes, the panel opens the new server.
 7. Start the server if you did not turn on **Start server after setup**. Wait for
    the panel to report it ready before connecting.
@@ -204,7 +205,8 @@ and starts after it when **Start server after setup** is on. See
 automatically** on, which it is by default, the panel adds a
 [backup schedule](operations.md#schedule-maintenance) as soon as the server exists: every day
 at **Time**, in your time zone, waiting until no players are connected. **Consistent backups
-to keep** sets retention, 7 by default; 0 keeps every backup. **Back up on restarts and
+to keep** sets retention, 7 by default; 0 keeps every backup. One backup a day for a week and one a
+week for four weeks are kept [besides it](operations.md#backup-settings). **Back up on restarts and
 automatic stops** is on by default too and is described under
 [backup settings](operations.md#backup-settings). Change any of these later: the schedule under
 **Maintenance**, the rest under **Settings**, **Backups**. Turn **Back up automatically** off to create the server with
@@ -322,7 +324,9 @@ join, in order:
    [tell players which mods they need](#tell-players-which-mods-they-need)). Players install
    Gale or r2modman, create a Valheim profile, and import a profile code. The card shows the
    last code created for the server, with its date, for as long as the server's player mods
-   still match it. Otherwise **Create profile code** uploads the list and shows the new code
+   still match it. **Open in Gale** beside the code opens the import in Gale on the player's
+   computer. It needs Gale installed with Valheim selected in it; without Gale nothing happens, and
+   the code can be copied instead. Without a code, **Create profile code** uploads the list and shows the new code
    with a copy button; nothing is uploaded until someone selects it. **Create a new code**
    replaces a code a player cannot import. If the modpack has a conflict, the step links to
    the **Player modpack** tab instead. Each person can create five codes a minute.
@@ -330,7 +334,9 @@ join, in order:
    starts the game through Steam and connects it to that address; players still type the
    password. It works only while the game is closed; with the game already running, it does
    nothing. There is no Steam link for an IPv6 address. A crossplay server shows its join code instead. Without a join address, the card
-   shows the port pair and says that no address is set.
+   shows the port pair and says that no address is set. If the server logged its code without an
+   address, members who can restart the server read here, and on the server list, that the code
+   may not work.
 3. **Enter the password**, behind **Show password**.
 
 Under the steps are the world name and, for a listed server, the name it has in the
@@ -368,7 +374,9 @@ of these:
   the address shown.
 - **Crossplay.** With a join code, players join with the code, and the check does not test the
   direct address. Without one, the server has not logged its code yet; check again in a few
-  seconds.
+  seconds. A warning that the server registered **without a public address** means its log shows
+  a code but no address for it. Owners of other servers report that friends cannot join then.
+  Try the code first, and restart the server if it does not work.
 - **A restart is pending.** A setting changed since the server started, and the running server
   may not match it, so the check measures nothing. Restart the server, then check again.
 - **Unknown.** The public IP lookup is turned off or failed; see
@@ -385,6 +393,10 @@ count while the server runs. **Network** shows the traffic the server received a
 per second, summed over its network interfaces; it reads **unknown** on the first sample
 and after a restart. Steady upload while nobody plays can mean a mod is sending data
 somewhere; [see where a game server sends traffic](advanced-network-setup.md#see-where-a-game-server-sends-traffic).
+**Last saved** is how long ago the server finished saving its world, read from its log; an alert
+can [tell you when saves stop](operations.md#notice-a-world-that-is-not-saved). Before the first save it
+reads **World loaded, not saved yet** once the log shows that the saved world loaded, about a minute
+after the start.
 Disk use is always shown, split into world, server files
 and backups, with the free space left on the host. When free space drops below the
 alarm level, the card says so in red: the game stops saving the world when the disk
@@ -400,7 +412,10 @@ loading ten more each time. Each row
 names the operation, how it ended when it did not succeed, and how long ago it ran. Expand a row for when it
 ran, who started it (a person, **Schedule** for a scheduled run, or **Panel** for system
 work or a user since deleted), how long it took, its outcome and message, and, for mod
-operations, the packages it was asked to change with their versions where known. A failed
+operations, the packages it was asked to change with their versions where known. An operation that
+runs others, such as a rollback, which stops, restores and starts the server, or a sequence, is one row and
+lists those as **Steps**, each with how long it took, which open in the same way. **A step failed** marks one that went on after a step
+of it failed. A failed
 operation also shows its error and error code. **No error details recorded.** appears
 only for a failed operation that has neither an error nor a message.
 
@@ -430,8 +445,51 @@ the world save finish. The world is probably intact, but the stop cannot be conf
 as clean. This alert looks only at the newest operation that reported whether the save
 finished, so an older unconfirmed stop further down the list does not raise it.
 
-The overview shows one red alert at a time: while a server needs a check, or its setup
+Of these two, the overview shows one at a time: while a server needs a check, or its setup
 did not finish, the unconfirmed-stop alert waits.
+
+When a start fails, or a running server's mods did not load or crashed while loading, the
+explanation stands at the top of the overview, for users who can read the console. The first cause
+is open; the others fold under a line such as **2 more start problems**. See
+[A game server does not start or mods do not load](troubleshooting.md#a-game-server-does-not-start-or-mods-do-not-load).
+
+When the explanation names a mod you may change, **Disable this mod** turns it off. A stopped
+server changes at once; a running one when it next stops or restarts.
+
+### Find out what changed before a failed start
+
+Under the explanation, **Changed before this start** lists what changed since the server last
+started successfully, newest first, with who did it and when:
+
+- Mods installed, updated, removed, enabled or disabled.
+- Game updates and setup restores.
+- Config files saved in the panel's editor, for users who can read them.
+
+It does not list server settings, worlds restored or imported, files changed on the host, or
+settings a mod wrote itself.
+Config files count for 30 days, and other changes for as long as the panel keeps its job history.
+
+**Undo these changes** rolls the server back to the version saved before these changes, as
+[Undo a mod update](#undo-a-mod-update) does. It checks the version before you confirm;
+**Compare first** opens it in **Mod history**. Launch and backup settings stay as they are unless you
+tick **Settings**, which needs the right to manage setups.
+
+- The game stays unless you tick **Game**, which needs the right to update it. When only the
+  game changed, the button is called **Go back to game** with its version, and only that is ticked. The overview says
+  so when Valmin has no copy of that game, when only an administrator can bring it back, or when the update put the same
+  game back.
+- When the last change was a rollback, the overview shows the same box as **Mod history**, with **Undo this** and
+  **Also go back to game**, instead of this undo. It adds **The world loaded** once the server's log shows that.
+- Enabling or disabling a mod and saving a config file do not save a version. When such a change
+  came first, undo goes back to the oldest version saved after it: changes made before that
+  version stay, and the overview says so. When no version undoes the changes, the overview links
+  to **Mod history** instead.
+- While the server needs a check, **Undo these changes** offers **Check this server** first. The
+  explanation of a failed start stays. A server that started and stopped working later loses it once checked.
+
+If the server already started once with the newest changes, the list is called **Last changes** and
+says that none of them came right before this start: the cause may lie elsewhere. After you undo or
+change something, the overview asks you to start the server to see whether it helped.
 
 ### Search and copy the console log
 
@@ -541,7 +599,8 @@ Two switches add details that stay correct by themselves, each off until you tur
 - **Show how to join** adds the [join address](#connections) with its **Join with Steam**
   link, or the join code of a crossplay server once the server has logged it.
 - **Show the profile code** adds the last profile code created for the server, from the
-  overview or the **Player modpack** tab, while the server's player mods still match it.
+  overview or the **Player modpack** tab, while the server's player mods still match it, with
+  **Open in Gale** beside it.
   After a mod change the page shows no code until someone creates a new one; the page itself
   never uploads anything.
 
@@ -583,12 +642,37 @@ administrators can bring a world back from those backups through
 ## Update the game
 
 When Steam publishes a newer dedicated server build, the **Operations** card on the
-overview shows **A newer game build is available** with the installed and the public build numbers. Otherwise it
-shows the installed build and says it is current.
+overview shows **A newer game build is available** with the installed and the public build. Otherwise it
+shows the installed build and says it is current. A build is named by the game version players see
+and Steam's build number, such as **Valheim 1.0.32 (build 27032955)**. Valmin reads the version from
+the game's own files, so a build it has not downloaded yet shows only the number.
 
-Administrators choose **Update the game** and confirm. Valmin backs up the world,
-downloads the new build, replaces the server files, and leaves the server stopped so
-you can check it before starting. The world itself is not touched by the update.
+Administrators choose **Update the game** and confirm. Valmin backs up the world, downloads the
+new build, saves the server's mods, configuration and settings as an automatic version in **Mod
+history**, replaces the server files, and leaves the server stopped so you can check it before
+starting. The world itself is not touched by the update, and its backup is in the list as soon
+as it is taken, so it stays there if the update fails or the panel stops.
+
+The version is named after the new game, such as **Before updating to game 1.0.32**, and linked
+to the world backup. It is saved whatever **Save a version before mod changes** says, light only
+when **Keep package files** is off, and only once everything else is ready, so an update that
+fails or is cancelled before it replaces the files adds none. If the version cannot be saved,
+the server is updated all the same. The job's last line says what changed and which version was
+saved, or why none was.
+
+The old game stays on disk too, as one of the server's [older game
+versions](operations.md#older-game-versions), when Valmin has a copy of it. It has none of the
+game an adopted server came with, and then the confirmation and the job say that you cannot get
+that game back. To go back to a game that is there, choose **Go back to game** under the game on the
+overview. It opens the version saved before the update on **Mod history** with only **Game** ticked. The link stays
+until another version is saved or the update leaves the job history; after that, open that version yourself and tick **Game** (see [Save and restore a setup](#save-and-restore-a-setup)).
+
+If the replaced server files cannot all be deleted, the update still succeeds and the **Game update**
+job in the server's job history names the folder to delete. While `server.old` is beside `server` in
+the server's data folder, an update is refused before the server is stopped, because it would delete
+that folder: rename a copy you keep there. A schedule is refused only when there is an update to
+install. If the panel is stopped while it replaces the files, it finishes or undoes that when it starts
+again and leaves the server in the error state for you to check.
 
 On a running server the button reads **Stop and update**: the server disconnects its players,
 saves and stops, is updated and, with **Start the server again when done** on (off by default
@@ -598,9 +682,23 @@ a failed update. On a modded server,
 path.
 
 On a modded server, the update puts every installed mod and your configs back onto the new
-build. Files a mod wrote under `BepInEx` while it ran, outside its own package files and
-configs, are not carried over; the update's log lists them. A new game build can still break
-a mod, and this update does not check that in advance. A
+build. It also keeps the other files under `BepInEx`, such as a mod you copied in by hand or
+data a mod wrote while it ran, and a mod loader you copied in by hand. The
+confirmation sums up what is kept and what is removed, grouped into mods by the names of the
+files and folders, and **Show files** lists the paths. The grouping is a guess for reading only:
+it never decides whether a file is kept. The update's log names the files too. Four things are
+not kept:
+
+- The mod loader's own log and cache, which the next start writes again.
+- Files you added anywhere else in the server's folder. The panel finds them by comparing with
+  the cached copy of the game build the server runs; when that build is no longer in the cache,
+  the confirmation says it cannot list them.
+- Links. Only a relative link in `BepInEx/config` to another file there is kept, as a copy of
+  that file.
+- Your edits to a file that belongs to an installed mod, apart from its configs. The mod's own
+  version is put back, and the log names the file.
+
+A new game build can still break a mod, and this update does not check that in advance. A
 [scheduled game update](operations.md#update-the-game-on-a-schedule) does: it tests the update
 on a copy first and applies it only when every mod loads.
 
@@ -614,13 +712,38 @@ patches, not only the ones this update adds. If Steam's news cannot be reached, 
 links to the game's news page instead. The panel asks for the notes only when you open the
 list, and keeps the answer for an hour.
 
+### Skip a game version
+
+Choose **Skip this version** beside **Update the game** when a new build is not for this server yet,
+for example because a mod breaks on it. Only administrators can, and the server may be running. The
+server then leaves that one build alone:
+
+- The overview says that the build is skipped, and the update alert ends.
+- [Scheduled updates and tests](operations.md#update-the-game-on-a-schedule) pass over it and say so.
+  A scheduled run that has already tested the build does not install it either.
+- **Test on a copy** and the bot's `/update test` leave the game out. Pending mod updates are still
+  tested.
+
+When the branch gets another build, that one is offered as usual. The skipped build stays skipped in case
+the branch goes back to it. **Allow again** ends the skip. **Update anyway** installs the build and ends its
+skip too, and so does a sequence you run by hand, unless it tests the update first: a test leaves a skipped
+build out. A copy of the server skips the same builds.
+
+Steam updates the players' games on its own. While the server stays on an older build, players whose
+game has already updated may not be able to join.
+
+Valmin does not know the newest build of a password branch. While a server on one skips a build newer
+than the one it runs, schedules leave its game alone until you choose **Allow again** or update by hand
+past that build.
+
 ### Test an update on a copy
 
 **Test on a copy** in the **Operations** card, under the game build, shows what an update
 would do before anything on the server changes. On a server without mods only the new game
 build can be tried. It needs permission to clone, update and manage
-mods, which administrators have. Choose whether to try the new game build, the pending mod
-updates, or both, and choose **Test on a copy**. When the chosen parts have nothing to try,
+mods, which administrators have. Choose **Test on a copy**, tick the new game build, the pending mod
+updates, or both, and choose **Start the test**. A game build that cannot read the server's world
+cannot be chosen, nor can one the server [skips](#skip-a-game-version). When the chosen parts have nothing to try,
 the test is refused instead of copying the server for nothing.
 
 Valmin then:
@@ -630,8 +753,32 @@ Valmin then:
    the game's last save, so it can lag behind by up to the save interval, 30 minutes by
    default.
 2. Installs the new game build and the pending mod updates on the copy.
-3. Starts the copy, waits up to 3 minutes for its world to load, and reads what the mod
-   loader said.
+3. Starts the copy, waits up to 6 minutes for it to report that it is ready (twice
+   `jobs.ready_timeout`, since the copy runs on half the CPU), and reads what the mod loader said.
+
+A test then **passes**, **fails** or **needs a look**:
+
+| Result | When |
+|---|---|
+| Passed | The copy reported ready and every mod loaded |
+| Failed | The copy stopped, lost its mod framework, started a new world instead of loading the server's, did not load every mod, or a mod [crashed while loading](#when-a-mod-does-not-load) in a way it did not on the server |
+| Needs a look | Nothing failed, but the copy was still loading after the wait, so the update may be fine and the host slow. Or a mod crashed while loading, and the server's last start does not say whether it did there too |
+
+To tell a new crash from an old one, Valmin compares the copy with the mod loader log of the server's
+last start, by the mod and the kind of error. A mod that crashes the same way on the server does not
+count against the update; the section names it as such.
+
+A copy that starts a new world shows what the update may do to the server, so do not apply it. The game can do
+that to [a world from before Valheim 1.0](troubleshooting.md#a-world-from-before-valheim-10); that section says
+how to prevent it. Then discard the copy and test again. When the copy's log does not say whether its world
+loaded, for example because a mod filters it, the test does not fail for that; the job's log says so.
+
+A test that may apply its updates with nobody looking, as a scheduled game update does, checks
+one more thing. When nothing speaks against the test so far, Valmin stops the copy, which must
+confirm that it saved its world, and compares the size of that world with the one the copy was
+given. No confirmed save, or a world of less than half the size, also needs a look. Such an
+update is never applied on its own. A copy you test by hand keeps running and is not checked this
+way, so join it and look at the world.
 
 The copy is an ordinary server in the server list, named after the original with
 **update test** added, and a number after that when another server already has the name.
@@ -645,19 +792,20 @@ it; its **Settings** can change that. A server has one copy at a time.
 A copy a schedule made (see
 [Update the game on a schedule](operations.md#update-the-game-on-a-schedule)) says so: the
 schedule's next run replaces it, or, when its test failed, waits for a newer game build or mod
-release first. The section then shows the copy's state, the game build before and after, and each mod
+release, or for you to [skip an update](#skip-a-mod-version), first. The section then shows the copy's state, the game build before and after, and each mod
 that moved to another version, with a **Changelog** under it (see
 [Read what changed in a mod](#read-what-changed-in-a-mod)). Mods the loader said it could
 not load are listed in red with the loader's own line. A copy whose loader wrote no log is
 reported as not checked rather than as a success, and one whose loader had not finished
 when it was read is reported with the count so far. A copy of a server without mods has no
-loader to read: its test passes only when the copy logs that its world loaded within the
-ready timeout, 3 minutes by default, and is still running. A copy of a modded server that
-lost its mod framework in the update fails its test. The test job's last line says the same,
-and also names enabled mods the loader said nothing about.
+loader to read: its test passes when the copy reports ready, is still running and started no new world. A test that
+needs a look lists why in the section. After a test that did not pass, **Apply to the server**
+stays available, and its confirmation first says what the test found. The test
+job's last line says the same, and also names enabled mods the loader said nothing about.
 
 - **Apply to the server** stops the original with its world saved if it is running,
-  backs up the world, installs the game build and mod versions the copy runs, starts the
+  backs up the world, saves the current setup (see
+  [Undo a mod update](#undo-a-mod-update)), installs the game build and mod versions the copy runs, starts the
   server again if it was running, and deletes the copy. It is available once the copy has
   started and its test ran to the end; a test that failed or was cancelled can leave the
   copy with only part of the update. While the button is unavailable, the card says why.
@@ -685,14 +833,28 @@ Administrators choose the server's Steam branch under **Game version** on the
 **Settings** page, in the same way as when creating a server. Saving changes no files;
 the overview then shows the branch's build, and **Update the game** installs it, backing
 up the world first. Switching works in both directions, to an older build or back to
-`public`, and installed mods and their configuration are put back as in any update.
+`public`, and installed mods and their configuration are put back as in any update. When the
+branch's build is older than the installed one, the overview and the update's confirmation say
+so, and **Update available** is not raised for it.
 
-An older build may not load a world that a newer build has saved. If it does not, restore
-the backup the update took, or switch back.
+An older game does not refuse a world that a newer one saved: it starts a new, empty world, and the
+server looks healthy. Valmin reads from the game's own files which worlds a build opens, and refuses
+such an update before it changes the server, unless an administrator confirms it: the dialog names the
+build that cannot read the world, and the server stays stopped afterwards, because
+[its start asks again](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read). A build it has not downloaded yet is checked once it has
+been: the job then fails, the server keeps the build it has, and one that was stopped for the update
+stays stopped. The same check runs
+[before every start, restart, restore and import](troubleshooting.md#the-world-was-saved-by-a-newer-game).
+
+A game that does not state which worlds it opens is not checked. The confirmation then warns that an
+older build may not load the world. After such a switch, join and look at the world before you let
+others play. If it is not yours, stop the server, switch back to the newer build and
+[restore the backup](operations.md#back-up-or-restore-a-world) the update took.
 
 Steam does not publish the builds of a password branch, so the overview cannot say whether
-a newer one exists. **Update the game** downloads the branch's latest build every time, and
-no update alert fires for it.
+a newer one exists, or whether its build is older than the installed one; the confirmation says
+so. **Update the game** downloads the branch's latest build every time, and no update alert fires
+for it.
 
 ## Manage worlds
 
@@ -714,6 +876,11 @@ Keep the complete folder for saves that include
 chunk files. The files are checked before anything is written and renamed to the
 server's world name. On an existing server, the current world is backed up first, so
 the import's result offers **Undo** to those who may restore backups, which restores that backup.
+The import then replaces the current world, also when one is a folder and the other a `.db` and
+`.fwl` pair. If the replaced folder cannot be deleted, the import still succeeds and its result
+names the folder to delete. An import of a world folder is refused while `worlds_local` holds a folder
+named like the server's world with `.old` or `.new` added: rename a copy you keep there. A world [saved by a newer game](troubleshooting.md#the-world-was-saved-by-a-newer-game)
+than the server runs is refused, and the current world stays.
 
 The game keeps its own older saves, such as `.old` files. The importer refuses those
 unless you turn on **Import an older game backup**, which restores the world to that
@@ -766,11 +933,11 @@ same one.
 
 **Installed** is a table: each mod's name, with its author, files and install date under it,
 its version (with **Update** when a newer one exists), its status and its client requirement.
-The status names only what needs a look (disabled, failed to load, deprecated and so on); a mod
-that loaded shows none. When mods come from more than one registry, a **Source** column marks
-those not from the registry most of them use. **All**, **Updates**, **Disabled** and **Problems**
-above it show only those mods, with their counts (a count of problems in red), and **Filter by
-name** narrows it further. Icon buttons at the end of each row open the mod's config files and
+The status names only what needs a look (disabled, failed to load, crashed while loading,
+deprecated and so on); a mod that loaded shows none. When mods come from more than one registry, a **Source** column marks
+those not from the registry most of them use. **All**, **Updates**, **Skipped**, **Disabled**,
+**Problems** and **Log errors** above it show only those mods, with their counts (problems in red, log errors
+in amber), and **Filter by name** narrows it further. Icon buttons at the end of each row open the mod's config files and
 **Lock version**, **Change version**, **Disable** or **Enable**, and **Remove** it; a line above
 the table says what each icon on the rows does, and a screen reader reads each one's name. The dependencies other mods brought in
 are listed under their own row, opened when one of them is not loading.
@@ -792,8 +959,8 @@ dropped from the queue.
 
 If a mod would overwrite files on the server that no installed mod owns, such as a plugin
 you copied in by hand, nothing is installed and Valmin lists those files. Choose **Keep
-existing files** to install the mod without them; they stay as they are and are never
-removed with the mod. Choose **Replace them** to let the mod overwrite them; they then
+existing files** to install the mod without them; they stay as they are, also through a game
+update, and are never removed with the mod. Choose **Replace them** to let the mod overwrite them; they then
 belong to the mod and are deleted when you remove it. A queued install that meets such
 files stops; install that mod by hand to choose.
 
@@ -860,7 +1027,9 @@ downgrade below what that mod needs, Valmin names the mod and will not apply the
 A downgrade puts back the older version's files, including the config files it ships (see
 [Config files a mod ships](#config-files-a-mod-ships)). It does not restore the world or the
 settings a mod writes itself, and a world or setting that a newer version changed may not
-work with the older one. Valmin backs up the world and saves the current setup first, so
+work with the older one. The version you leave is [skipped](#skip-a-mod-version), so **Update all mods** and
+schedules do not install it again, but they do install a newer one; [lock](#lock-a-mod-version) the mod to keep
+the older version. Valmin backs up the world and saves the current setup first, so
 you can go back completely (see [Undo a mod update](#undo-a-mod-update)).
 
 ### Lock a mod version
@@ -870,7 +1039,31 @@ all mods** skips a locked mod, and an install never moves it: if another mod nee
 it, Valmin explains the conflict and does not apply the change. Choose **Unlock** to
 allow changes again. Locking works while the server is running, and every lock and unlock
 is recorded in the audit log. Installing a mod raises BepInEx to its newest version, so lock
-BepInEx if you need to keep an older one.
+BepInEx if you need to keep an older one, or [skip its update](#skip-a-mod-version) to pass over one release.
+
+### Skip a mod version
+
+Choose **Skip this update** (the forward arrow) beside a mod's new version to pass over that release,
+for example because it breaks your server. The server may be running. A skip covers that version and
+any older one; when the registry has a newer one, it is offered as usual. A lock instead keeps the mod
+where it is until you unlock it.
+
+While a version is skipped:
+
+- **Update all mods**, [scheduled updates and tests](operations.md#update-the-game-on-a-schedule), and
+  **Test on a copy** leave it out. An update of another mod that needs the skipped version is left out
+  too, and the mod's row says which version it waits for.
+- Installing another mod does not raise BepInEx to a skipped version, unless that mod needs it.
+- An install of that version waiting for the server to stop is taken off the queue. An install of another
+  mod queued before the skip is dropped when the server stops if it needs the skipped version.
+- [Update from code](#update-mods-from-a-code) lists the version unticked.
+
+You can still install it: **Update** stays on the row. An install that raises a dependency to a skipped
+version goes ahead as well, and its preview marks it **skipped version**. Installing the skipped version or a
+newer one ends the skip, and so does **Allow again**. **Allow all again**, shown when more than one update is
+skipped, ends them all. A copy of the server skips the same versions. Every skip you make is recorded in the audit log. [Undoing an update](#undo-a-mod-update) and
+[moving a mod to an older version](#choose-a-mod-version) skip the version they leave by themselves. A skip stays while its mod is not installed and counts again when
+the mod is back.
 
 ### Modpacks
 
@@ -894,7 +1087,7 @@ any install. **Update all mods** leaves modpacks and the mods they manage alone.
 When any installed mod has a newer version, the **Installed** tab shows
 **Update all mods**. It lists every package that will change in one view: each
 mod's current and new version, plus any new dependencies the updates need. Locked mods,
-modpacks, and the mods a modpack manages are left out. After
+[skipped versions](#skip-a-mod-version), modpacks, and the mods a modpack manages are left out. After
 you confirm, one job backs up the world and saves the current setup, then updates the
 whole set. If any package fails, the job rolls back every package and keeps the backup. The
 backup appears on the **Backups** page as a pre-update backup, and the setup on **Saved
@@ -975,40 +1168,60 @@ after the change and after who made it:
   first backs up the world, linking the setup to that backup. This covers updating or
   downgrading a mod, **Update all mods**, updates queued with **Update when stopped**,
   **Update from code**, a modpack update and **Apply to the server**.
+- **Apply to the server** with both a new game build and mod updates saves one setup, **Before
+  updating the game and 3 mods**, with the mods as they were on the old build.
 
 An update keeps both even if it fails. Disabling or enabling a mod saves nothing, and neither do
-the installs that create a server from a template or code. A game update on its own changes no
-mods, so it saves no setup either. Nothing is saved either when the newest setup, such as one
-you saved just before the change, already holds the server's setup: an install or a removal
-then needs nothing more, and an update links its world backup to that setup when it was saved
-to wait for one. The dialog before the change says what is saved.
+the installs that create a server from a template or code. A game update saves one too, also
+when saving before mod changes is off; see [Update the game](#update-the-game). Nothing is saved
+either when the newest setup, such as one you saved just before the change, already holds the
+server's setup: an install or a removal then needs nothing more, and an update links its world
+backup to that setup when it was saved to wait for one. The dialog before the change says what
+is saved.
 
-To undo a change, use **Last mod change** above the installed mods. It says when and by whom
-the newest automatic version was saved, with **Undo** and **Compare first** beside it, and under
-it what changed in the mods since. A version you saved yourself after it, or without any
-automatic version, takes its place when it holds other mods than the installed ones; the title
-then reads **Since** and its name. Choose **Undo** to roll back right there: the same choices as
-on **Mod history** open under it, then **Roll back to this version**. **Compare first** opens that version on **Mod history**
-instead. The line is shown to those who may manage mods, and only while the mods differ from
-that version. You can also open **Mod history** and choose any version. The mods, their configuration files and settings go back as they were (see
-[Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the
-world, choose one of the backups under **World** to put the world back in the same step.
+To undo a change, use **Mods changed since** above the installed mods. It names the newest
+version that holds other mods than the installed ones, with when and by whom it was saved, with
+**Undo** and **Compare first** beside it, and under it what changed in the mods since. The mods
+can have changed later than that and by someone else, since disabling or enabling a mod saves no
+version. Choose **Undo** to roll back right there: the same choices as on **Mod history** open
+under it, then **Roll back**. **Compare first** opens that version on **Mod
+history** instead. When a newer version with the same mods was saved since, such as the one of
+an update that failed, the line also says whether config files changed, and **Undo** leaves the
+launch and backup settings unless you tick **Settings**. The line is shown to those who may manage
+mods, and only while the mods differ from that version. You can also open **Mod history** and
+choose any version. The mods, their configuration files and settings go back as they were (see
+[Save and restore a setup](#save-and-restore-a-setup)). If the update also changed the world,
+tick **World** to put the world back in the same step.
+
+A rollback also [skips](#skip-a-mod-version) every mod version it lowers, so that **Update all mods** and
+schedules do not bring back what you undid; the rollback names them before you confirm. A newer version is
+offered as usual. You can still update the mods one at a time, for example to find the one that broke the
+server, and undoing the rollback ends the skips. An install of a mod that the rollback lowers or removes, still
+waiting for the server to stop, is taken off the queue; other queued changes stay.
+
+Undo leaves the game as it is unless you tick **Game**. After an update of both the game and the mods, old mods
+may not work on the new game.
 
 Each server keeps its newest ten automatic setups, counting those a setup restore saves. The
-newest three that link a world backup keep it. A kept backup stays outside the backup retention
-counts until its setup is removed or lets it go, and **Backups** marks it **Kept with a version**,
-which opens the setup in Mod history. Saving the setup adds the time it takes to read every installed mod file
-to each change. Mods unchanged since the newest setup reuse the copy that setup kept.
+newest three that link a world backup keep it. The last ones saved on each [older game
+version](operations.md#older-game-versions) the server keeps stay on top of both. A kept backup
+stays outside the backup retention counts until its setup is removed or lets it go, and
+**Backups** marks it **Kept with a version**, which opens the setup in Mod history. Saving the
+setup adds the time it takes to read every installed mod file to each change. Mods unchanged
+since the newest setup reuse the copy that setup kept.
 
 Under **Mod history** on the **Settings** page, an administrator can:
 
-- turn off **Save the setup before mod changes**, so that updates only back up the world;
+- turn off **Save a version before mod changes**, so that mod updates only back up the world;
 - turn off **Keep package files** to save light setups instead, which keep only mods that
   cannot be downloaded again (package files the download cache holds take no extra space
   either way);
-- set **Automatic setups to keep** (1 to 100) and **Of those, with their world backup** (0 to
+- set **Automatic versions to keep** (1 to 100) and **Of those, with their world backup** (0 to
   100). Lowering a number removes the oldest automatic setups, or lets their backups go, when
-  you save. Setups saved by hand are never removed.
+  you save, except those of the older game versions below. Setups saved by hand and
+  [kept versions](#keep-a-version) are never removed;
+- set **Older game versions to keep** (0 to 10): how many of the game versions the server ran before
+  stay on disk (see [Older game versions](operations.md#older-game-versions)).
 
 A copy made by **Test an update on a copy** never saves one.
 
@@ -1044,12 +1257,23 @@ If the loader says it could not load a mod, that mod's row turns red and shows t
 loader's message, such as a missing dependency or an error from the mod's own
 code. The alert at the top of the page names every mod that failed. **Not loading**
 means the loader did not mention the mod at all. Search the loader log for that
-mod's name: **Loader log**, on the alert's last line or on the **Everything loaded**
-card, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link shows to
+mod's name: **Loader log**, on the alert's last line or on the card that says
+**Everything loaded**, downloads it (`BepInEx/LogOutput.log`, as the game wrote it). The link shows to
 users who can read the console. A mod installed after the server's last start is not judged by that start's
 report; its row says **loads on next start** until the server starts again.
 
-A mod can load and still fail later. When errors in the loader log name a mod, its row
+A mod can also crash while it loads: an error stops it partway through its own startup. The
+loader does not notice and counts it as loaded, but Valmin finds the error in the loader log. The
+mod's row says **crashed while loading** and shows the error, the card at the top names the mod, and
+it counts as one of the **Problems**. Such a mod may work only in part or not at all. This often
+happens after a game update, until the mod's author releases a new version. Valmin
+recognises a crash by its stack trace in the loader log, so an unusual one can be missed, and it sees
+none while `WriteUnityLog` in `BepInEx.cfg` is `false`. The BepInEx pack for Valheim sets it to `true`.
+
+A mod can load and still fail later. When errors in the loader log name some of the mods, the
+card at the top says how many, such as **2 mods reported errors**, instead of **Everything
+loaded**, and the **Log errors** filter lists them. Such a mod often still works, so it does not
+count as one of the **Problems**. When errors in the loader log name a mod, its row
 shows an amber count of distinct errors, and below the row a fold-out lists the first five
 with their stack traces. An error the server logged many times is listed once, with how
 often it repeated (×40). An error is matched to a mod by name: the plugin that logged it,
@@ -1063,6 +1287,17 @@ in the loader log only.
 Mods that also run on players' computers have to match the server's versions. On the
 **Installed** tab, label each mod **Server only**, **Client required** or **Client
 optional** with the drop-down on its row.
+
+Many authors tag their mod in the registry as one for the client, the server or both. For an
+unlabelled mod with such tags Valmin suggests a label: **Client required** for a mod tagged for both,
+**Client optional** for the client alone, **Server only** for the server alone. The **Installed** tab
+says how many mods have a suggested label, and so does the notice about unlabelled mods on **Player
+modpack**. Choose **Review**, untick any that look wrong, and choose **Accept**. Nothing is
+labelled before that. Modpacks get no suggestion, only the mods in them.
+
+A label also reaches every mod the labelled one needs, unless that mod has a stronger label:
+**Client required** is stronger than **Client optional**, which is stronger than **Server only**.
+After **Accept**, the dialog lists each other mod whose label changed this way.
 
 The **Player modpack** tab then lists every mod labelled for clients, with the
 dependencies they need, pinned to the versions the server runs. Unlabelled mods are
@@ -1322,29 +1557,34 @@ The page address names the other server, so you can share a comparison as a link
 
 ## Save and restore a setup
 
-A saved setup is a named snapshot of a server's mods, configuration and settings,
-kept on the same panel so you can go back after a change goes wrong.
-Mod installs, removals and updates save one on their own unless turned off; see
-[Undo a mod update](#undo-a-mod-update).
+A saved setup is a named snapshot of a server's mods, configuration and settings, kept on the
+same panel so you can go back after a change goes wrong. Mod installs, removals and updates save
+one on their own unless turned off, and game updates always do; see [Undo a mod
+update](#undo-a-mod-update).
 
-Open **Mod history**, on a running or stopped server, and open **Save a version now** below
-the list. The name field starts as **Working before update**; change it if needed, then choose
-**Save version**. Under **World backup to keep with this version**, choose one of:
+Open **Mod history**, on a running or stopped server, and open **Save a version now** below the
+list. The name field starts as **Working before update**; change it if needed, then choose
+**Save version**. Under **World backup to save with this version**, choose one of:
 
-- **The backup the next mod update takes**, the default. The world backup the next mod update
-  or setup restore takes is linked to the setup, as long as the mods are still the ones the
-  setup holds: it is the world just before that change, with those mods installed. Installing
+- **The backup the next mod or game update takes**, the default. The world backup the next mod
+  update, game update or setup restore takes is linked to the setup, as long as the mods are still
+  the ones the setup holds: it is the world just before that change, with those mods installed. Installing
   a new mod, removing one, or disabling and enabling one before then leaves the setup without
   a backup, since none of them backs up the world. The setup says it is waiting until then.
 - **Back up the world now**, on a stopped server, to take a backup during the save and link it.
 - **None**, or one consistent world backup from this server taken with the mods installed now.
 
 A rollback can restore any world backup of the server, not only the one kept with it.
-The kept backup is the one that is sure to be there: it stays outside retention and cannot be deleted while a setup links to it;
-**Backups** marks it **Kept with a version**. Saving a running server reads its config files as they
-are at that moment. If a mod rewrites one while the setup is saved, the save fails and asks
-you to save again. The server is busy while the setup is saved, so a scheduled restart or
-backup that falls in that time is skipped.
+
+Turn on **Keep the game too (about 2 GB)**, off by default, to keep the version together with
+Valmin's copy of the game the server runs. The setup is then marked **Kept**, as described under
+[Keep a version](#keep-a-version). It cannot be turned on while Valmin has no copy of that game.
+
+The kept backup is the one that is sure to be there: it stays outside retention and cannot be
+deleted while a setup links to it; **Backups** marks it **Kept with a version**. Saving a
+running server reads its config files as they are at that moment. If a mod rewrites one while
+the setup is saved, the save fails and asks you to save again. The server is busy while the
+setup is saved, so a scheduled restart or backup that falls in that time is skipped.
 
 A setup keeps launch and backup settings, Valmin-managed mods with their exact
 registries, versions, locks, enabled states, and client labels, plus every configuration
@@ -1355,58 +1595,116 @@ are not included**. With **Keep package files (restore works offline)** on, the 
 Valmin keeps the required package files, so a restore does not need the registry or its
 download cache. Turned off, the setup is marked **Light**: it keeps only mods that cannot be
 downloaded again and fetches the rest on restore, which fails for a version the registry has
-removed. Saving fails if a required package cannot be captured. Game
-build and world name appear in the comparison but do not change on restore. The server
+removed. Saving fails if a required package cannot be captured. The server
 password and world files are excluded.
 
 The list shows each setup's name, when it was saved and by whom; an automatic setup names who
 made the change it comes before. When every listed version is **Automatic**, that mark is left
 off the rows, and when every one left config files out, one note above the list says so instead
-of **Some configs left out** on each. Select a version to open it under its row. **Then** says
-what changed in the mods after it: up to the next newer setup, and whether config files changed
-too, or for the newest up to the installed mods. **Worlds** says how many catalogued backups
-were taken with exactly the setup's mods, counting the kept one, and how old the newest is;
-**World kept** marks a setup with a kept backup. The rollback choices come next,
-then **What changes**, which compares it with the current server,
-or with another version chosen under **Compare with**. Under **Configuration files**, the
-comparison lists the files the restore removes and adds, and each changed file opens to a
-line-by-line comparison. Choose **Roll back to this version**, on a running or a stopped
-server. Valmin stops a running server, saves the current setup as an
-**Automatic** one named **Before rolling back**, linked to the world backup it
-takes when mods change, then applies the saved mod set, configuration, and settings together.
-Roll back to that automatic setup to undo the rollback. If installation fails, Valmin rolls
-back the changes and does nothing after it. The job is not cancellable.
+of **Some configs left out** on each. A row also shows **Game 1.0.21** when Valmin has a copy of
+the game the version was saved on and the server runs another, and **World** when a world backup
+was saved with it. Select a version to open it under its row. **Keeps** names what is saved with
+it: the game while Valmin holds a copy that **Prune cache** leaves alone, the mods, and the
+world with its date. Under it stands what is not sure to be there: a game that is still on the
+host but that **Prune cache** can delete, one that is no longer there, a world that is added at
+the next update, or the mods a **Light** version has to download. **Then** says what changed
+after it: the game and the mods up to the next newer setup, and whether config files changed
+too. The newest version does not have that line, since its rollback says the same.
 
-A member with `mods.manage` sees **Mod history** and rolls back mods and configuration files
-only; the launch and backup settings stay as they are. Rolling back a running server also needs
-the right to stop it, starting it again the right to start it, and restoring the world
-`backups.restore`. Without `config.raw` the comparison names the changed config files but does
-not show their text. An administrator can turn off **Also restore launch and backup settings**
-for the same mods-only rollback.
+**Roll back** lists the parts of the server. A ticked part goes back to the version, any other
+stays as it is, and any mix of them is one job:
 
-Two options come with a rollback:
+| Part | What goes back |
+|---|---|
+| **Mods** | The saved mod set, with versions, locks and tags. Ticked at first. |
+| **Configs** | The saved configuration files. Ticked at first. |
+| **Game** | The game build the version was saved on, from Valmin's own copy. It stays unless you tick it. |
+| **World** | One of the server's world backups, which you choose. The world stays unless you tick it. |
+| **Settings** | Launch and backup settings. The world's name never changes. |
 
-- **World**, shown when the server has world backups and you may restore backups. **Keep the
-  current world** is chosen at first. Below it are the server's backups, newest first and five
-  at a time (**Show more** lists the rest), each with its date, age, reason and size: **Kept
-  with this version** marks the kept one and **Best-effort** one copied while the server ran.
-  Every backup records the mods its world was played with (their names, versions and enabled
-  states), and **Played with other mods** marks one whose mods differ from the setup's, such as
-  a world left from before a mods-only rollback. Choosing one says so again: its world would
-  start with mods it was not played with. Choosing a backup replaces the current world with it
-  after archiving the current one, so everything played since that backup is lost, and asks you
-  to type the server name. The setup is restored first, so a setup that cannot be applied leaves the world alone.
-  If the world restore fails, the setup stays restored and the server shows **This server needs
-  a check**.
-- **Start the server again when done**, on a running server and for those who may start it.
-  A server that was stopped stays stopped.
+Each row says what changes, for example `Sailing 2.0.0 → 1.0.0` or how many files, and under it
+what that means: which versions updates then skip, that mods may not work with the game they
+meet, or what is in the way. The arrow opens the details. For **Configs** these are the files that
+are removed, added and changed, and a changed file opens to a line-by-line comparison. If only a
+mod update broke something, leave **Game** and **World** as they are and try that first.
+
+**Game** and **Settings** have no tick box while they are the same as now. **Mods** and **Configs** always have one:
+rolling them back writes the same files again, which brings back files that are missing or damaged. When nothing
+you ticked differs from the server, a line above the button says so.
+
+- **Game** needs the right to update the game, and a copy of that build on the host. Its row
+  names the files you added that are removed, the Steam branch the server then follows, and where
+  players get that game. Files under `BepInEx`, those of a mod loader and `.cfg` files in the server's
+  folder are kept.
+- **World**: ticking it picks the backup saved with the version. The menu beside it holds all others, grouped by
+  how well they suit the version: played with the same mods, with other mods, or with mods that are not known. Each
+  has its date, age, reason and size, and says **best-effort** when it was copied while the server ran. Backups
+  that are gone or that the game cannot read are listed last and cannot be chosen. Everything played since the
+  chosen backup is lost.
+- **When the game cannot read the world**, or Valmin does not know whether it can, you have to
+  choose: **Keep it**, and the game may start a new, empty world, or **Restore a backup** that
+  fits. Your world is backed up first, and that backup is kept. Only someone who may update the
+  game can choose **Keep it**.
+- **Start the server again when done** is ticked for a running server. For a stopped one,
+  **Start the server when done** is there too, not ticked.
+
+Choose **Roll back**. The confirmation lists what changes and what is lost, and asks for the server's
+name when a backup replaces the world or a new one may start.
+
+Everything is checked and unpacked first, so the server stops only when the rollback is ready.
+Before anything changes, Valmin saves the server as an **Automatic** version named **Before rolling
+back**, linked to the world backup it takes when mods or the game change. Roll back to that version to undo the
+rollback. A line above the button says when that is not possible, because files of a mod are
+missing, or not for all files. All parts change together or not at all: a rollback that fails
+changes nothing and says so first, and a server it had already stopped stays stopped.
+
+Afterwards **Mod history** says what the server was rolled back to, and whether it started. **Undo
+this** opens the form with just the parts that rollback changed, and with the world backed up before it when the
+world changed too. If the version ran on another game that is still on the host, **Also go back to
+game** opens it with only **Game** ticked. Both stay, also after you reload the page, until the mods, the game, a
+config file or the world change in some other way, or the rollback is no longer in the server's job history. When
+the game or the world from before cannot come back, the box says that undoing leaves it as it is.
+
+While a rollback prepares, **Cancel** stops it, and nothing has changed then. The button goes away right before the
+server is stopped, because from there the rollback has to finish. A running rollback is shown at the top of **Mod
+history** again after you reload the page, also when someone else started it.
+
+A server that needs a check shows **Check this server** in the form, for someone who may start it. The
+parts can go back once it is checked.
+
+A member with `mods.manage` sees **Mod history** and rolls back mods and configuration files;
+the rows for the other parts say who can change them. Rolling back a running server also needs
+the right to stop it, starting it the right to start it, and restoring the world
+`backups.restore`. Without `config.raw` the details name the changed config files but do
+not show their text.
+
+**Compare**, beside the name of an opened version, shows what it and another saved version differ in.
 
 A setup marked **Top-level .cfg only** was saved before setups held every config file, and
 restoring it changes only the `.cfg` files directly in `BepInEx/config`.
 
-Restoring a world from **Backups** stays available on its own. **Delete this version**, at the
-end of an opened version, releases its package references and its link to the backup. More detail is in
+Restoring a world from **Backups** stays available on its own. **Delete**, beside the
+name of an opened version, releases its package references and its link to the backup. More detail is in
 [recover a saved setup](operations.md#recover-a-saved-setup).
+
+### Keep a version
+
+Choose **Keep** beside the name of an opened version to hold on to it. A kept version is
+marked **Kept**: the counts for automatic setups neither count nor remove it, and it keeps its
+world backup. **Prune cache** also leaves the downloaded copy of the game version it was saved
+on alone, about 2 GB for each game version no server needs otherwise. That copy has to be on the
+host: a game version already pruned does not come back, and Valmin has no copy of the game an
+adopted server came with. The version names the game that stays with it only when there is a copy.
+
+An administrator can still delete that copy on the **Cache** page (see [Older game
+versions](operations.md#older-game-versions)); the version stays without its game.
+
+A kept version cannot be deleted; choose **Stop keeping** first. An automatic one
+then counts again, and the next mod or game change can remove it. Deleting the server removes
+its kept versions too. Keeping needs the right to manage setups.
+
+Rolling back to a kept version can bring its game back too; tick **Game** for that. An [installation
+export](operations.md#move-to-a-new-host) does not carry the games of kept versions.
 
 ## Share a server as a template
 
@@ -1517,8 +1815,8 @@ On each server, a member's grant has a base access and optional extra capabiliti
 | `mods.manage`          | Install, update and remove mods (third-party code), and roll mods and configs back to a setup.    |
 | `config.edit`          | Change mod settings, see the credentials they hold, and share or compare the server's setup.      |
 | `config.raw`           | Write mod configuration files as raw text, and everything `config.edit` allows.                   |
-| `backups.restore`      | Replace the live world from a backup, delete backups, and set how many are kept.                  |
-| `world.import`         | Upload a world and replace the live one.                                                          |
+| `backups.restore`      | Replace the live world from a backup, delete or keep backups, and set how many are kept.          |
+| `world.import`         | Upload a world, replace the live one, and keep a new world the server started by itself.          |
 | `instance.settings`    | Change the server name, password, discovery, crossplay and world rules.                           |
 | `notifications.manage` | Add this server's own channels and choose what the panel posts about it, also to shared channels. |
 
@@ -1678,9 +1976,10 @@ protection, such as Firefox with resist fingerprinting, LibreWolf or Tor Browser
 **Follow my browser** clears the choice.
 
 Schedules follow daylight saving: one set to 04:00 in `Europe/Berlin` runs at 04:00 Berlin
-time all year. A run inside the hour a clock change skips is missed that day, and one inside
-the hour it repeats runs twice. The schedule editor warns when the chosen time falls in such
-an hour, which is 02:00 to 03:00 in most of Europe.
+time all year. On the days the clocks change it still runs once: a time in the skipped hour runs
+when the clocks jump, and a time in the repeated hour runs the first time the clock reaches it.
+The schedule editor says so when the chosen time falls in such an hour, which is 02:00 to 03:00
+in most of Europe.
 
 ### Choose light or dark
 
@@ -1737,9 +2036,10 @@ the page has a channel to post to. A Discord webhook URL is a password: the
 panel stores it encrypted and never shows it again. It must be an `https://` address on the
 public internet. Names are unique among the shared channels and among each server's own.
 
-**Post the usual alerts here**, on while the page has no channel of its own yet, adds a
-**Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the
-Administration page, posting to the new channel. Turn it off to add a channel with no rules.
+**Post the usual alerts here**, on while the page has no channel of its own yet, adds a rule for
+each of **Stopped unexpectedly**, **World not loaded**, **Backup failed**, **Mods failed to load**, **Backup needs a
+look** and **Save overdue**, plus **Low disk** and **New game build** on the Administration page, posting to the new
+channel. Turn it off to add a channel with no rules.
 
 To post through the Discord bot instead of a webhook, choose **Discord bot** as the receiver
 and paste the channel's ID: in Discord, turn on **Developer Mode**, then right-click the
@@ -1758,11 +2058,11 @@ is known from its first message, so send a test after adding one. Keep one of th
 pause the other.
 
 A channel posts only what rules send it; a channel no enabled rule names says **No rule posts
-here yet**. While a page has no rules, **Add starter rules** under **Rules** adds a
-**Stopped unexpectedly** and a **Backup failed** rule, plus **New game build** on the
-Administration page, each posting to all of the page's own channels: the shared channels on
+here yet**. While a page has no rules, **Add starter rules** under **Rules** adds the same
+rules, each posting to all of the page's own channels: the shared channels on
 the Administration page, the server's own channels on its tab. A channel that had **Also post
-built-in alerts** on in an older release was given these rules when the panel was upgraded.
+built-in alerts** on in an older release was given a **Stopped unexpectedly** and a
+**Backup failed** rule, and a shared one also **New game build**, when the panel was upgraded.
 Each rule sends its own message, so a channel that a **Job failed**, **Update available**,
 **Crash loop** or **Server error** rule also posts to can get two messages about one
 incident: pause whichever you don't want.
@@ -1788,9 +2088,11 @@ Select **Add rule** and choose the event:
 | Problems               | **Crash loop**                        | A server is crashing repeatedly.                                                                                                                                                                       |
 | Problems               | **Server error**                      | A server is in an error state and needs a check.                                                                                                                                                       |
 | Problems               | **Unclean stop**                      | A server stopped before its world finished saving.                                                                                                                                                     |
+| Problems               | **World not loaded**                  | The server started a new, empty world [instead of its saved one](operations.md#notice-a-world-that-was-not-loaded).                                                                                    |
+| Problems               | **Save overdue**                      | A running server has [stopped saving its world](operations.md#notice-a-world-that-is-not-saved).                                                                                                       |
 | Problems               | **Job failed**                        | A job failed and nothing has retried it.                                                                                                                                                               |
 | Problems               | **Job stuck**                         | A job has been running unusually long.                                                                                                                                                                 |
-| Problems               | **Backup needs a look**               | The [world check](operations.md#world-check) flagged the newest backup.                                                                                                                                |
+| Problems               | **Backup needs a look**               | The [world check](operations.md#world-check) flagged a backup, and no later one has cleared it.                                                                                                        |
 | Problems               | **Mods failed to load**               | The server's last start could not load some of its mods.                                                                                                                                               |
 | Maintenance            | **Update available**                  | A new game build is available.                                                                                                                                                                         |
 | Maintenance            | **Restart required**                  | A change is waiting for a restart.                                                                                                                                                                     |
@@ -1841,7 +2143,8 @@ message instead. Server status events are sent each time they happen.
 
 **Server started** waits until the server has loaded its world and, on crossplay, reports
 its join code, so players can join as soon as it arrives (after 15 minutes without a code,
-it is sent anyway). A server that stops before then is not reported as started. **Server
+it is sent anyway). A code the server logged without an address is sent with a note that it may
+not work. A server that stops before then is not reported as started. **Server
 stopped** says why: who stopped it, **No players for N minutes**, or **Planned power cut**.
 A server that stops on its own, or that Docker restarted without Valmin, is reported as
 stopped unexpectedly instead.
@@ -1982,10 +2285,10 @@ allows `/start`. With several linked servers, pick one from the suggestions.
   [Test an update on a copy](#test-an-update-on-a-copy) does. `what` chooses the game, the
   mods or both (the default). With `apply:True`, the updates are applied when every mod
   loaded and nobody is on the server. Once the test ends, the reply says what the copy runs
-  that is newer (the game build and how many mods), whether every mod loaded or which did
-  not, and when nothing is newer, that the copy can be discarded.
+  that is newer (the game build and how many mods), whether every mod loaded, which did not or why the test
+  needs a look, and when nothing is newer, that the copy can be discarded.
 - `/update apply` installs what the copy runs on the server, the same as **Apply to the
-  server**.
+  server**. When the test did not pass, the reply says what it found.
 - `/update discard` deletes the copy with its world and backups, stopping it first if it
   runs.
 

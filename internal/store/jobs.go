@@ -44,9 +44,11 @@ type Job struct {
 	// SnapshotBackupID is the backup the job took of the world before changing it, nil when it
 	// took none.
 	SnapshotBackupID *string
-	CreatedAt        time.Time
-	StartedAt        *time.Time
-	FinishedAt       *time.Time
+	// ParentID is the job this one is a step of, nil for one of its own. The history may no longer hold it.
+	ParentID   *string
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
 }
 
 // JobConflict reports that lock_key is already held. ADR-030: reject, don't queue — the
@@ -134,10 +136,11 @@ func (db *DB) ClaimJobWithLocks(
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO job_runs (
 			id, kind, status, lock_key, instance_id, instance_name, schedule_id, scheduled, payload,
-			resume_after, progress, lease_owner, lease_until, requested_by, attempt, created_at, started_at
-		) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?, ?)`,
+			resume_after, progress, lease_owner, lease_until, requested_by, attempt, parent_job_id,
+			created_at, started_at
+		) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?, ?, ?)`,
 		j.ID, j.Kind, j.LockKey, j.InstanceID, j.InstanceName, j.ScheduleID, j.Scheduled, j.Payload,
-		j.ResumeAfter, owner, FormatTime(leaseUntil), j.RequestedBy, now, now,
+		j.ResumeAfter, owner, FormatTime(leaseUntil), j.RequestedBy, j.ParentID, now, now,
 	); err != nil {
 		return fmt.Errorf("insert job run %s: %w", j.ID, err)
 	}
@@ -181,6 +184,24 @@ func (db *DB) UpdateJobProgress(ctx context.Context, jobID string, progress int,
 // crosses a handful of checkpoints, where progress is continuous.
 func (db *DB) UpdateJobCheckpoint(ctx context.Context, jobID, checkpoint string) error {
 	if _, err := db.Writer.ExecContext(ctx,
+		`UPDATE job_runs SET checkpoint = ? WHERE id = ?`, checkpoint, jobID,
+	); err != nil {
+		return fmt.Errorf("update checkpoint for job %s: %w", jobID, err)
+	}
+	return nil
+}
+
+// UpdateJobCheckpointDurably is UpdateJobCheckpoint that a power cut cannot undo, nor any write
+// committed before it.
+func (db *DB) UpdateJobCheckpointDurably(ctx context.Context, jobID, checkpoint string) error {
+	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return TxUpdateJobCheckpoint(ctx, tx, jobID, checkpoint)
+	})
+}
+
+// TxUpdateJobCheckpoint is UpdateJobCheckpoint inside tx.
+func TxUpdateJobCheckpoint(ctx context.Context, tx *sql.Tx, jobID, checkpoint string) error {
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE job_runs SET checkpoint = ? WHERE id = ?`, checkpoint, jobID,
 	); err != nil {
 		return fmt.Errorf("update checkpoint for job %s: %w", jobID, err)
@@ -255,43 +276,48 @@ func (db *DB) CancelQueuedJob(ctx context.Context, jobID string, now time.Time) 
 	return true, nil
 }
 
-// RequestJobCancel sets cancel_requested_at (12 §8) — a request, not an effect. The
-// worker notices it at its next boundary; the row's checkpoint decides whether that
-// boundary exists at all.
-func (db *DB) RequestJobCancel(ctx context.Context, jobID string, now time.Time) error {
-	if _, err := db.Writer.ExecContext(ctx, `
-		UPDATE job_runs SET cancel_requested_at = ? WHERE id = ? AND cancel_requested_at IS NULL`,
-		FormatTime(now), jobID,
-	); err != nil {
-		return fmt.Errorf("request cancel for job %s: %w", jobID, err)
+// RequestJobCancel records that the running job is asked to cancel, which it notices at its next boundary. It
+// reports false, and records nothing, when the job has ended or is no longer at checkpoint, "" for none.
+func (db *DB) RequestJobCancel(ctx context.Context, jobID, checkpoint string, now time.Time) (bool, error) {
+	res, err := db.Writer.ExecContext(ctx, `
+		UPDATE job_runs SET cancel_requested_at = COALESCE(cancel_requested_at, ?)
+		WHERE id = ? AND status = 'running' AND COALESCE(checkpoint, '') = ?`,
+		FormatTime(now), jobID, checkpoint,
+	)
+	if err != nil {
+		return false, fmt.Errorf("request cancel for job %s: %w", jobID, err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("request cancel for job %s: %w", jobID, err)
+	}
+	return n == 1, nil
 }
 
 const jobColumns = `id, kind, status, lock_key, instance_id, instance_name, schedule_id, scheduled, payload,
 	checkpoint, resume_after, progress, message, lease_owner, lease_until, cancel_requested_at,
-	clean, requested_by, attempt, error_code, error, log, snapshot_backup_id, created_at, started_at,
-	finished_at`
+	clean, requested_by, attempt, error_code, error, log, snapshot_backup_id, parent_job_id, created_at,
+	started_at, finished_at`
 
 // jobListColumns is jobColumns with NULL in place of the log, for lists that never show it: the
 // log is the widest column and only one job's detail reads it.
 const jobListColumns = `id, kind, status, lock_key, instance_id, instance_name, schedule_id, scheduled, payload,
 	checkpoint, resume_after, progress, message, lease_owner, lease_until, cancel_requested_at,
-	clean, requested_by, attempt, error_code, error, NULL, snapshot_backup_id, created_at, started_at,
-	finished_at`
+	clean, requested_by, attempt, error_code, error, NULL, snapshot_backup_id, parent_job_id, created_at,
+	started_at, finished_at`
 
 func scanJob(s scanner) (Job, error) {
 	var j Job
 	var instanceID, scheduleID, checkpoint, message, leaseOwner, leaseUntil, cancelAt sql.NullString
-	var requestedBy, errorCode, errMsg, logVal, snapshot, startedAt, finishedAt sql.NullString
+	var requestedBy, errorCode, errMsg, logVal, snapshot, parent, startedAt, finishedAt sql.NullString
 	var clean sql.NullBool
 	var createdAt string
 
 	if err := s.Scan(
 		&j.ID, &j.Kind, &j.Status, &j.LockKey, &instanceID, &j.InstanceName, &scheduleID, &j.Scheduled, &j.Payload,
 		&checkpoint, &j.ResumeAfter, &j.Progress, &message, &leaseOwner, &leaseUntil, &cancelAt,
-		&clean, &requestedBy, &j.Attempt, &errorCode, &errMsg, &logVal, &snapshot, &createdAt, &startedAt,
-		&finishedAt,
+		&clean, &requestedBy, &j.Attempt, &errorCode, &errMsg, &logVal, &snapshot, &parent, &createdAt,
+		&startedAt, &finishedAt,
 	); err != nil {
 		return Job{}, fmt.Errorf("scan job row: %w", err)
 	}
@@ -317,6 +343,7 @@ func scanJob(s scanner) (Job, error) {
 		{errMsg, &j.Error},
 		{logVal, &j.Log},
 		{snapshot, &j.SnapshotBackupID},
+		{parent, &j.ParentID},
 	} {
 		if f.ns.Valid {
 			v := f.ns.String
@@ -561,31 +588,51 @@ func collectJobs(rows *sql.Rows, what string) ([]Job, error) {
 // JobFilter narrows an instance's job history. ScheduledOnly keeps the rows a schedule started,
 // including those of a schedule since deleted. Since is inclusive and Until exclusive, both on
 // when the job finished, or when it was created while it has not; a zero time leaves that side
-// open.
+// open. Kinds keeps the rows of those kinds; none keeps every kind.
 type JobFilter struct {
 	ScheduledOnly bool
+	Kinds         []string
 	Since         time.Time
 	Until         time.Time
+	// Nested leaves out the steps of a job that is listed itself; StepsOfJobs reads them.
+	Nested bool
+}
+
+// where is the condition f puts on the jobs of an instance in table, a name or alias of job_runs, and its arguments.
+func (f *JobFilter) where(table, instanceID string) (cond string, args []any) {
+	cond, args = table+".instance_id = ?", []any{instanceID}
+	if f.ScheduledOnly {
+		cond += " AND " + table + ".scheduled = TRUE"
+	}
+	if len(f.Kinds) > 0 {
+		cond += " AND " + table + ".kind IN (?" + strings.Repeat(", ?", len(f.Kinds)-1) + ")"
+		for _, kind := range f.Kinds {
+			args = append(args, kind)
+		}
+	}
+	ended := "COALESCE(" + table + ".finished_at, " + table + ".created_at)"
+	if !f.Since.IsZero() {
+		cond += " AND " + ended + " >= ?"
+		args = append(args, FormatTime(f.Since))
+	}
+	if !f.Until.IsZero() {
+		cond += " AND " + ended + " < ?"
+		args = append(args, FormatTime(f.Until))
+	}
+	return cond, args
 }
 
 // ListJobsForInstance reads an instance's job history without logs, newest first, one keyset page
 // at a time.
 // beforeCreatedAt and beforeID are the previous page's last row; empty values start at the newest.
 func (db *DB) ListJobsForInstance(
-	ctx context.Context, instanceID string, beforeCreatedAt, beforeID string, limit int, filter JobFilter,
+	ctx context.Context, instanceID string, beforeCreatedAt, beforeID string, limit int, filter *JobFilter,
 ) ([]Job, error) {
-	where := "instance_id = ?"
-	args := []any{instanceID}
-	if filter.ScheduledOnly {
-		where += " AND scheduled = TRUE"
-	}
-	if !filter.Since.IsZero() {
-		where += " AND COALESCE(finished_at, created_at) >= ?"
-		args = append(args, FormatTime(filter.Since))
-	}
-	if !filter.Until.IsZero() {
-		where += " AND COALESCE(finished_at, created_at) < ?"
-		args = append(args, FormatTime(filter.Until))
+	where, args := filter.where("job_runs", instanceID)
+	if filter.Nested {
+		parent, more := filter.where("parent", instanceID)
+		where += " AND NOT EXISTS (SELECT 1 FROM job_runs parent WHERE parent.id = job_runs.parent_job_id AND " + parent + ")"
+		args = append(args, more...)
 	}
 	if beforeCreatedAt != "" {
 		where += " AND (created_at < ? OR (created_at = ? AND id < ?))"
@@ -593,9 +640,26 @@ func (db *DB) ListJobsForInstance(
 	}
 	args = append(args, limit)
 
-	rows, err := db.Reader.QueryContext(ctx, fmt.Sprintf(
-		`SELECT %s FROM job_runs WHERE %s ORDER BY created_at DESC, id DESC LIMIT ?`,
-		jobListColumns, where), args...)
+	return db.listJobs(ctx, instanceID, where+" ORDER BY created_at DESC, id DESC LIMIT ?", args)
+}
+
+// StepsOfJobs reads the steps the jobs ids ran on an instance, without logs, oldest first.
+func (db *DB) StepsOfJobs(ctx context.Context, instanceID string, ids []string) ([]Job, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := []any{instanceID}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	return db.listJobs(ctx, instanceID, "instance_id = ? AND parent_job_id IN (?"+strings.Repeat(", ?", len(ids)-1)+
+		") ORDER BY created_at, id", args)
+}
+
+// listJobs reads the jobs of an instance that match where, a condition with its order and limit, without logs.
+func (db *DB) listJobs(ctx context.Context, instanceID, where string, args []any) ([]Job, error) {
+	rows, err := db.Reader.QueryContext(ctx,
+		fmt.Sprintf(`SELECT %s FROM job_runs WHERE %s`, jobListColumns, where), args...)
 	if err != nil {
 		return nil, fmt.Errorf("list jobs for instance %s: %w", instanceID, err)
 	}

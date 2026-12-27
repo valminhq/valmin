@@ -141,7 +141,7 @@ describe("a server's notifications", () => {
 		expect(body, 'the route names the server').not.toHaveProperty('instance_id');
 	});
 
-	it('adds the starter rules for its own channels, without new game builds', async () => {
+	it('adds the starter rules for its own channels, without the host-wide ones', async () => {
 		open();
 		daemon.on('POST', `${base}/alert-rules`, ({ body }) => Response.json(rule(body as AlertRule)));
 
@@ -149,7 +149,11 @@ describe("a server's notifications", () => {
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', `${base}/alert-rules`).map((r) => r.body)).toEqual([
 				{ condition_kind: 'instance_down', webhook_ids: ['wh-own'] },
-				{ condition_kind: 'backup_failed', webhook_ids: ['wh-own'] }
+				{ condition_kind: 'world_not_loaded', webhook_ids: ['wh-own'] },
+				{ condition_kind: 'backup_failed', webhook_ids: ['wh-own'] },
+				{ condition_kind: 'mods_failed', webhook_ids: ['wh-own'] },
+				{ condition_kind: 'backup_attention', webhook_ids: ['wh-own'] },
+				{ condition_kind: 'save_overdue', webhook_ids: ['wh-own'] }
 			])
 		);
 	});

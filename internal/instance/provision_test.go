@@ -1,11 +1,13 @@
 package instance
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -205,6 +207,33 @@ func TestCloneWithoutAReportStillClones(t *testing.T) {
 	}
 }
 
+// TestAGameFolderThatCannotBeFlushedIsNotPublished asserts a copied or downloaded game gets its final name,
+// which says that it is complete, only once its files are on the disk.
+func TestAGameFolderThatCannotBeFlushedIsNotPublished(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions, so the flush cannot be made to fail")
+	}
+	for name, publish := range map[string]func(dir, final string) error{
+		"copy":     func(dir, final string) error { return finishClone(nil, dir, final, func(int) {}) },
+		"download": func(dir, final string) error { return publishBuild(filepath.Dir(final), dir, filepath.Base(final)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dir, final := filepath.Join(root, "100.part"), filepath.Join(root, "100")
+			// Without the right to read it, the folder can be renamed but not opened.
+			if err := os.Mkdir(dir, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			if err := publish(dir, final); err == nil {
+				t.Error("published a game that could not be flushed")
+			}
+			if _, err := os.Stat(final); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the game is there under its final name: %v", err)
+			}
+		})
+	}
+}
+
 func TestCloneWithProgressSkipsAnAlreadyCompleteClone(t *testing.T) {
 	dst := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dst, binaryMarker), []byte("already here"), 0o755); err != nil {
@@ -245,6 +274,54 @@ func TestVerifyClonedOwnershipRejectsAnyOtherUID(t *testing.T) {
 	if err := VerifyClonedOwnership(dst, os.Getuid()+1); err == nil {
 		t.Error("want an error when the owning uid does not match — A4 forbids a silent chown instead")
 	}
+}
+
+// TestSharesBlocksSaysWhatACopyDoes asserts the answer is that of a real copy which has to share its blocks, on the
+// disk of the temporary files and on that of the repository, and for folders that do not exist yet. Where a disk
+// shares no blocks the case is skipped at its end, for only a yes proves that a copy is tried.
+func TestSharesBlocksSaysWhatACopyDoes(t *testing.T) {
+	t.Parallel()
+	for disk, root := range map[string]string{"temporary files": t.TempDir(), "repository": besideTheCode(t)} {
+		t.Run(disk, func(t *testing.T) {
+			from, to := filepath.Join(root, "from"), filepath.Join(root, "to")
+			for _, dir := range []string{from, to} {
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src := filepath.Join(root, "file")
+			if err := os.WriteFile(src, bytes.Repeat([]byte("valmin"), 4096), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			copied := exec.CommandContext(t.Context(), "cp", "--reflink=always", src, filepath.Join(root, "copy"))
+			want := copied.Run() == nil
+			for name, dirs := range map[string][2]string{
+				"two folders":                 {from, to},
+				"folders that are made later": {filepath.Join(from, "a", "b"), filepath.Join(to, "c")},
+			} {
+				if got := SharesBlocks(dirs[0], dirs[1]); got != want {
+					t.Errorf("%s share blocks: %t, want %t as cp says", name, got, want)
+				}
+			}
+			if SharesBlocks(from, "/proc/self") || SharesBlocks("/proc/self", to) {
+				t.Error("a folder that takes no files shares blocks")
+			}
+			if !want {
+				t.Skip("this disk shares no blocks, so a yes was not checked")
+			}
+		})
+	}
+}
+
+// besideTheCode makes a folder in the repository's root, which can be on another disk than the temporary files.
+func besideTheCode(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(repoRoot(t), ".reflink-")
+	if err != nil {
+		t.Skipf("the repository cannot be written to: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 func TestProbeFSTypeUnknownPathIsUnknown(t *testing.T) {
@@ -649,10 +726,15 @@ func TestWatchDownloadReportsWhatIsOnDisk(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var messages []string
+	var written int64
 	in := &BuildCacheInput{BuildID: "123", Progress: func(m string) {
 		mu.Lock()
 		defer mu.Unlock()
 		messages = append(messages, m)
+	}, Written: func(bytes int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		written = bytes
 	}}
 	stop := in.watchDownload(part, time.Millisecond)
 	time.Sleep(50 * time.Millisecond)
@@ -669,6 +751,9 @@ func TestWatchDownloadReportsWhatIsOnDisk(t *testing.T) {
 	}
 	if len(messages) != seen {
 		t.Errorf("%d reports arrived after stop", len(messages)-seen)
+	}
+	if written != int64(len(chunk)) {
+		t.Errorf("reported %d bytes written, want %d", written, len(chunk))
 	}
 }
 

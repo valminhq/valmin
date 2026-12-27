@@ -5,7 +5,7 @@
 	import { actions, instances } from '#lib/api/instances.js';
 	import { auditLog, type AuditEntry } from '#lib/api/admin.js';
 	import { playerHistory, type PlayerObservation } from '#lib/api/players.js';
-	import type { Job } from '#lib/api/types.js';
+	import type { JobEntry } from '#lib/api/types.js';
 	import { describe } from '#lib/audit.js';
 	import { localDay, playersRetained, worldChange } from '#lib/backup-compare.js';
 	import { formatDuration } from '#lib/job-history.js';
@@ -46,7 +46,7 @@
 
 	/** Bumped for every window loaded, so a response for an earlier window is dropped. */
 	let generation = 0;
-	let jobs = $state<Job[]>([]);
+	let jobs = $state<JobEntry[]>([]);
 	let jobCursor = $state<string | null>(null);
 	let jobsLoading = $state(true);
 	let jobsFailure = $state<unknown>(null);
@@ -74,7 +74,7 @@
 		auditFailure = null;
 
 		instances
-			.jobPage(instanceId, PAGE, null, window)
+			.jobPage(instanceId, PAGE, null, { ...window, nested: true })
 			.then((page) => {
 				if (!current()) return;
 				jobs = page.items;
@@ -134,7 +134,11 @@
 		const mine = generation;
 		loadingMore = true;
 		try {
-			const page = await instances.jobPage(instanceId, PAGE, jobCursor, { since, until });
+			const page = await instances.jobPage(instanceId, PAGE, jobCursor, {
+				since,
+				until,
+				nested: true
+			});
 			if (mine !== generation) return;
 			jobs = [...jobs, ...page.items];
 			jobCursor = page.next_cursor;

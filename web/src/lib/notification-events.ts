@@ -167,6 +167,20 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 		'Recent progress may be lost. Check the world before players rejoin, and restore a backup if it is damaged.'
 	),
 	condition(
+		'world_not_loaded',
+		'Problems',
+		'World not loaded',
+		[['since', '26 Dec 2026, 14:02 UTC']],
+		'Stop the server so nobody plays in the new world, then restore the newest backup from before that. Another start can delete what was played since.'
+	),
+	condition(
+		'save_overdue',
+		'Problems',
+		'Save overdue',
+		[['last_save', '17 Oct 2026, 14:02 UTC']],
+		'Stopping the server now may lose everything since then. Check free disk space and the console first.'
+	),
+	condition(
 		'job_failed',
 		'Problems',
 		'Job failed',
@@ -184,7 +198,7 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 				'the world is 4.0 MiB, under half of the 17.2 MiB in the archive of 2026-10-21 19:24 UTC'
 			]
 		],
-		'Check the server log around the time of that backup. If the world is damaged, restore the newest backup without a warning; if the change was intended, acknowledge the warning on the Backups page.'
+		'Check the server log around the time of that backup. If the world is damaged, restore the newest backup without a warning from before the warnings began; if the change was intended, acknowledge the warning on the Backups page.'
 	),
 	condition(
 		'mods_failed',
@@ -248,7 +262,7 @@ const DESCRIBED: DescribedEvent<PanelEvent['kind'], PanelEvent['group']>[] = [
 			['free', '4.5 GB'],
 			['alarm', '10 GB']
 		],
-		'Delete old backups, worlds or saved setups, or free space on the host. Backups and updates fail once the disk is full.'
+		'Delete old backups, worlds, saved setups or, on the Cache page, older game versions, or free space on the host. Backups and updates fail once the disk is full.'
 	)
 ];
 
@@ -290,12 +304,17 @@ export const GROUPS: { name: string; note: string; game?: boolean }[] = [
 	}
 ];
 
-/** The rules Add starter rules creates: unexpected stops and failed backups, and new game builds
- * where rules may be host-wide. */
-export const starterKinds = (hostWide: boolean): RuleKind[] =>
-	hostWide
-		? ['instance_down', 'backup_failed', 'new_game_build']
-		: ['instance_down', 'backup_failed'];
+/** The rules Add starter rules creates: what an administrator has to know about a server, and low
+ * disk and new game builds where rules may be host-wide. */
+export const starterKinds = (hostWide: boolean): RuleKind[] => [
+	'instance_down',
+	'world_not_loaded',
+	'backup_failed',
+	'mods_failed',
+	'backup_attention',
+	'save_overdue',
+	...(hostWide ? (['low_disk', 'new_game_build'] as const) : [])
+];
 /** Kinds whose messages show a time, so a rule can choose the zone. */
 export const TIMED: RuleKind[] = [
 	'power_cut',
@@ -303,6 +322,8 @@ export const TIMED: RuleKind[] = [
 	'server_stopped',
 	'stale_backup',
 	'backup_attention',
+	'save_overdue',
+	'world_not_loaded',
 	'instance_down',
 	'game_updated',
 	'update_test_finished'

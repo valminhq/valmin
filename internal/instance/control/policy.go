@@ -28,6 +28,14 @@ func GameUpdateCancelPolicy(checkpoint string) (cancellable bool, phase string) 
 	return true, ""
 }
 
+// RollbackCancelPolicy lets a setup rollback be cancelled while it prepares, when it has changed nothing yet.
+func RollbackCancelPolicy(checkpoint string) (cancellable bool, phase string) {
+	if checkpoint == "" {
+		return true, ""
+	}
+	return false, "the preparation"
+}
+
 // UpdateApplyCancelPolicy stops cancellation once an apply starts changing the server: a cancel
 // then would leave it stopped, or on a new game build with its old mods.
 func UpdateApplyCancelPolicy(checkpoint string) (cancellable bool, phase string) {

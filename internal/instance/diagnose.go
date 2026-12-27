@@ -34,6 +34,8 @@ type Finding struct {
 	Related []string `json:"related,omitempty"`
 	// Target is where the fix happens: TargetMods or TargetSettings.
 	Target string `json:"target,omitempty"`
+	// Mod is the full name of the installed, enabled package at fault, when one is known.
+	Mod string `json:"mod,omitempty"`
 }
 
 // ModRef is an installed, enabled package as Diagnose needs it.
@@ -46,9 +48,11 @@ type ModRef struct {
 // Evidence is everything Diagnose reads. Each part is recovered from Docker or the data
 // directory, so a diagnosis survives a panel restart.
 type Evidence struct {
-	State      State
-	Modded     bool
-	MemLimitMB int
+	State State
+	// StartFailed is whether the server's last start failed and nothing started or stopped it since.
+	StartFailed bool
+	Modded      bool
+	MemLimitMB  int
 	// Container is nil when the instance has no container.
 	Container *runtime.Container
 	// Boot is nil when the boot's log was not read.
@@ -108,6 +112,7 @@ func Diagnose(e *Evidence) []Finding {
 		out = append(out, oomKilled(e.MemLimitMB))
 	}
 	out = append(out, pluginFailures(plugins, e.Mods)...)
+	out = append(out, pluginCrashes(plugins, e.Mods)...)
 	if f, ok := unfinishedStart(e, plugins); ok {
 		out = append(out, f)
 	}
@@ -117,11 +122,12 @@ func Diagnose(e *Evidence) []Finding {
 	return out
 }
 
-// unfinishedStart explains a boot parked in the error state before its readiness line: still
-// running past the deadline, or exited for a reason other than memory.
+// unfinishedStart explains a boot that failed before its readiness line: still running past the
+// deadline, or exited for a reason other than memory. It stays explained once the server has been
+// checked and is stopped, until something starts it again.
 func unfinishedStart(e *Evidence, plugins *PluginLoad) (Finding, bool) {
 	c := e.Container
-	if c == nil || e.Boot == nil || e.State != StateError || e.Boot.Ready {
+	if c == nil || e.Boot == nil || e.Boot.Ready || !e.failedStart() {
 		return Finding{}, false
 	}
 	if c.Running {
@@ -135,6 +141,11 @@ func unfinishedStart(e *Evidence, plugins *PluginLoad) (Finding, bool) {
 		firstError = plugins.FirstError
 	}
 	return exitedEarly(e, firstError), true
+}
+
+// failedStart reports whether the server is parked in error, or was and has only been checked since.
+func (e *Evidence) failedStart() bool {
+	return e.State == StateError || e.State == StateStopped && e.StartFailed
 }
 
 // booted reports whether the server is running past its readiness line.
@@ -196,23 +207,53 @@ func pluginFailures(load *PluginLoad, mods []ModRef) []Finding {
 	return out
 }
 
-func pluginFailed(f FailedPlugin, mods []ModRef) Finding {
-	name := pluginLabel(f.LoadedPlugin)
-	fixes := []string{
+// pluginCrashes is one finding per plugin that threw while loading, with its first exception.
+func pluginCrashes(load *PluginLoad, mods []ModRef) []Finding {
+	if load == nil {
+		return nil
+	}
+	var out []Finding
+	seen := map[LoadedPlugin]bool{}
+	for _, c := range load.Crashed {
+		if seen[c.LoadedPlugin] {
+			continue
+		}
+		seen[c.LoadedPlugin] = true
+		name, mod, fixes := brokenMod(c.LoadedPlugin, mods)
+		out = append(out, Finding{
+			Code: "plugin_crashed", Severity: SeverityWarning, Title: name + " crashed while loading",
+			Detail:   "An error stopped this mod while it was starting, so it may work only in part or not at all.",
+			Fixes:    fixes,
+			Evidence: c.Reason, Target: TargetMods, Mod: mod,
+		})
+	}
+	return out
+}
+
+// brokenMod names the mod behind plugin for a person, by its package fullName when one is
+// installed, and lists what to do about it.
+func brokenMod(plugin LoadedPlugin, mods []ModRef) (name, fullName string, fixes []string) {
+	name = pluginLabel(plugin)
+	fixes = []string{
 		"Check the Mods screen for an update. Mods built for an older game version stop loading after a game update.",
 		"If there is no update, disable this mod until its author releases one.",
 	}
-	if mod, ok := modFor(f.Name, mods); ok {
-		name = mod.FullName
+	if mod, ok := modFor(plugin.Name, mods); ok {
+		name, fullName = mod.FullName, mod.FullName
 		if mod.Deprecated {
 			fixes = append(fixes, "Its author has marked it deprecated, so a fix is unlikely. Look for a replacement.")
 		}
 	}
+	return name, fullName, fixes
+}
+
+func pluginFailed(f FailedPlugin, mods []ModRef) Finding {
+	name, mod, fixes := brokenMod(f.LoadedPlugin, mods)
 	return Finding{
 		Code: "plugin_failed", Severity: SeverityError, Title: name + " did not load",
 		Detail:   "The mod loader could not load this mod, so it is not active on this server.",
 		Fixes:    fixes,
-		Evidence: f.Reason, Target: TargetMods,
+		Evidence: f.Reason, Target: TargetMods, Mod: mod,
 	}
 }
 

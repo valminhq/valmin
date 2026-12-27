@@ -61,7 +61,7 @@ func (s *sockets) stats(instanceID string, send func(ws.Message)) (replay []ws.M
 		send(ws.Message{Payload: ws.StatsMsg{
 			Type: "stats", Instance: instanceID, TS: sm.TS,
 			CPUPct: sm.CPUPct, MemBytes: sm.MemBytes, MemLimit: sm.MemLimit,
-			MemPct: sm.MemPct, Players: sm.Players,
+			MemPct: sm.MemPct, Players: sm.Players, LastSavedAt: sm.LastSavedAt, WorldLoaded: sm.WorldLoaded,
 			RxBytesPerSecond: sm.RxBytesPerSecond, TxBytesPerSecond: sm.TxBytesPerSecond,
 		}})
 	})
@@ -77,8 +77,8 @@ func (s *sockets) job(jobID string, send func(ws.Message)) (replay []ws.Message,
 	}
 	cancel = s.engine.Subscribe(jobID, func(ev jobs.Event) {
 		send(ws.Message{Payload: ws.JobMsg{
-			Type: "job", ID: ev.JobID, Kind: kind, Status: ev.Status,
-			Progress: ev.Progress, Message: ev.Message, Log: ev.LogLine,
+			Type: "job", ID: jobID, Kind: kind, Status: ev.Status,
+			Progress: ev.Progress, Message: ev.Message, Log: ev.LogLine, Cancellable: ev.Cancellable,
 		}})
 	})
 	return nil, cancel

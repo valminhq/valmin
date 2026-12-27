@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/valminhq/valmin/internal/export"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/mods/fsutil"
 	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/setupblob"
@@ -86,6 +88,7 @@ func (s *Supervisor) Recover(ctx context.Context) error {
 	} else if _, err := setupblob.New(s.DataRoot).GC(referenced, time.Now()); err != nil {
 		slog.WarnContext(ctx, "clean up unused setup artifacts", slog.Any("error", err))
 	}
+	s.recordInstalledBuilds(ctx)
 	if err := s.Reconcile(ctx); err != nil {
 		return err
 	}
@@ -93,6 +96,31 @@ func (s *Supervisor) Recover(ctx context.Context) error {
 	s.interruptOperations(ctx)
 	s.rebuildRestored(ctx)
 	return nil
+}
+
+// recordInstalledBuilds corrects the build recorded for each server that has one to the build that is in
+// place, which an interrupted or failed game update can leave behind. A server with an unfinished rollback is left
+// alone, since its recorded build is the one still to be put in place.
+func (s *Supervisor) recordInstalledBuilds(ctx context.Context) {
+	instances, err := s.DB.ListInstances(ctx, nil)
+	if err != nil {
+		slog.ErrorContext(ctx, "list servers to check their game builds", slog.Any("error", err))
+		return
+	}
+	for i := range instances {
+		inst := &instances[i]
+		record := recordInstalledBuild(inst)
+		if inst.GameBuildID == nil || record == nil || inst.UnfinishedRollback != "" {
+			continue
+		}
+		if err := s.DB.InTx(ctx, record); err != nil {
+			slog.ErrorContext(ctx, "the installed game build could not be recorded",
+				slog.String("instance_id", inst.ID), slog.Any("error", err))
+			continue
+		}
+		slog.InfoContext(ctx, "corrected the recorded game build",
+			slog.String("instance_id", inst.ID), slog.String("was", *inst.GameBuildID))
+	}
 }
 
 // rebuildRestored submits a game update for every stopped server restored from an
@@ -191,27 +219,31 @@ func (s *Supervisor) Run(ctx context.Context) {
 // those belonging to a dead process. It returns the instance ids whose swept job carried a
 // resume intent this build is allowed to honour.
 //
-// No kind is continued in place: every swept row is closed out as `interrupted` with its lock
-// released. Read-only update checks are resubmitted; instance jobs defer to reconciliation.
+// No kind is continued in place: every swept row is closed with its lock released, once the files
+// the job left are repaired, so a sweep that is cut short repairs them again at the next start. It
+// is closed as `interrupted`, except for a rollback whose version was recorded, which succeeded.
+// Read-only update checks are resubmitted; instance jobs defer to reconciliation.
 func (s *Supervisor) Sweep(ctx context.Context) (resume []string, err error) {
 	stale, err := s.DB.StaleJobs(ctx, s.Engine.Owner())
 	if err != nil {
 		return nil, fmt.Errorf("sweep dead jobs: %w", err)
 	}
-	code := errcode.Interrupted.String()
-	message := "The panel stopped while this job was running."
+	if err := fsutil.RemoveDiscarded(filepath.Join(s.DataRoot, "staging")); err != nil {
+		slog.WarnContext(ctx, "leftover staging folders not removed", slog.Any("error", err))
+	}
+	unsettled, err := s.settleRollbacks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sweep dead jobs: %w", err)
+	}
 	for i := range stale {
 		j := &stale[i]
-		if err := s.DB.FinishJob(
-			ctx, j.ID, jobs.StatusFailed, j.Progress, &code, &message, j.Log, j.Clean, time.Now(), nil,
-		); err != nil {
-			return nil, fmt.Errorf("sweep dead job %s: %w", j.ID, err)
+		message := s.repair(ctx, j)
+		if err := s.closeInterrupted(ctx, j, message, unsettled[deref(j.InstanceID)]); err != nil {
+			return nil, err
 		}
 		slog.InfoContext(ctx, "swept dead job",
 			slog.String("job_id", j.ID), slog.String("kind", j.Kind),
 			slog.String("instance_id", deref(j.InstanceID)), slog.Any("checkpoint", j.Checkpoint))
-
-		s.sweepStaging(ctx, j)
 
 		kind, known := jobs.ByName(j.Kind)
 		if kind == jobs.KindUpdateCheck && j.InstanceID == nil {
@@ -226,14 +258,88 @@ func (s *Supervisor) Sweep(ctx context.Context) (resume []string, err error) {
 	return resume, nil
 }
 
-// sweepStaging cleans up after a job the panel was killed in the middle of, per kind. It
-// is the only thing left that knows where an interrupted job's staging area was — the path
-// is on the job's payload for exactly this.
-func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
+// settleRollbacks settles the files of every rollback that was cut short, and parks each server where that
+// failed, unless its state cannot be started from anyway. It returns those failures by server, and an error when
+// it could not read or park every server.
+func (s *Supervisor) settleRollbacks(ctx context.Context) (map[string]error, error) {
+	instances, err := s.DB.ListInstances(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("list servers to settle their rollbacks: %w", err)
+	}
+	unsettled := map[string]error{}
+	for i := range instances {
+		inst := &instances[i]
+		err := s.recovery.SettleRollback(ctx, inst)
+		if err == nil {
+			continue
+		}
+		unsettled[inst.ID] = err
+		slog.ErrorContext(ctx, "a rollback could not be settled",
+			slog.String("instance_id", inst.ID), slog.Any("error", err))
+		if state := instance.State(inst.State); instance.Valid(state, instance.StateError) {
+			if _, err := instance.SetState(ctx, s.DB, inst.ID, state, instance.StateError); err != nil {
+				return nil, fmt.Errorf("park server %s with an unsettled rollback: %w", inst.ID, err)
+			}
+		}
+	}
+	return unsettled, nil
+}
+
+// closeInterrupted closes the row of the interrupted job j as failed with message, or as a rollback's when it is
+// one: a recorded version counts as restored. unsettled is the error that kept its files from being settled.
+func (s *Supervisor) closeInterrupted(ctx context.Context, j *store.Job, message string, unsettled error) error {
+	status, code, progress := jobs.StatusFailed, errcode.Interrupted.String(), j.Progress
+	codePtr, messagePtr := &code, &message
+	rollback := j.Kind == jobs.KindSetupRestore.String() || j.Kind == jobs.KindSetupRollback.String()
+	committed := deref(j.Checkpoint) == RestoreCommitted
+	switch {
+	case !rollback || !settledWhole(j):
+		if message == "" {
+			message = "The panel stopped while this job was running."
+		}
+	case unsettled != nil:
+		message = "The panel stopped during this job, and its files are not settled yet. " +
+			"Choose Check this server to try again." + reason(unsettled)
+	case committed:
+		status, progress, codePtr, messagePtr = jobs.StatusSucceeded, 100, nil, nil
+		if err := s.DB.UpdateJobProgress(ctx, j.ID, progress, "version restored; the panel stopped meanwhile and "+
+			"finished this when it started again, so check whether the server runs"); err != nil {
+			return fmt.Errorf("sweep dead job %s: %w", j.ID, err)
+		}
+	default:
+		message = "The panel stopped during this job. No game, mods, config files or world were changed. " +
+			"If the server was stopped for it, start it yourself."
+	}
+	if err := s.DB.FinishJob(
+		ctx, j.ID, status, progress, codePtr, messagePtr, j.Log, j.Clean, time.Now(), nil,
+	); err != nil {
+		return fmt.Errorf("sweep dead job %s: %w", j.ID, err)
+	}
+	return nil
+}
+
+// settledWhole reports whether what the job j, a rollback or a restore of a saved version, left is settled as a
+// whole. One of an earlier panel version may have changed the mods and not the world.
+func settledWhole(j *store.Job) bool {
+	var payload struct {
+		StagingDir string `json:"staging_dir"`
+		OneChange  bool   `json:"one_change"`
+	}
+	if err := json.Unmarshal([]byte(j.Payload), &payload); err != nil {
+		return false
+	}
+	return payload.StagingDir == "" && (payload.OneChange || j.Kind == jobs.KindSetupRestore.String())
+}
+
+// repair settles the files of a job the panel was killed in the middle of, per kind, from the paths on the
+// job's payload. It returns what the job's row should say when a person has to act, else "". It runs again
+// when the panel dies before the row is closed, so every kind's repair is safe to repeat.
+func (s *Supervisor) repair(ctx context.Context, j *store.Job) string {
 	recovery, modRecovery := s.recovery, s.modRecovery
 	switch j.Kind {
 	case jobs.KindWorldImport.String():
 		recovery.sweepImportStaging(ctx, j)
+		return recovery.sweepImportSwap(ctx, j)
 	case jobs.KindModInstall.String():
 		modRecovery.SweepModInstall(ctx, j)
 	case jobs.KindModUninstall.String():
@@ -245,7 +351,7 @@ func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
 	case jobs.KindStop.String(), jobs.KindRestart.String():
 		recovery.sweepPlannedArchive(ctx, j)
 	case jobs.KindRestore.String():
-		recovery.sweepRestoreSwap(ctx, j)
+		return recovery.sweepRestoreSwap(ctx, j)
 	case jobs.KindGameUpdate.String():
 		recovery.sweepUpdateSwap(ctx, j)
 	case jobs.KindClone.String():
@@ -254,12 +360,14 @@ func (s *Supervisor) sweepStaging(ctx context.Context, j *store.Job) {
 		recovery.sweepSetupSave(ctx, j)
 	case jobs.KindSetupRestore.String():
 		recovery.sweepSetupRestore(ctx, j)
+		recovery.sweepPlannedArchive(ctx, j)
 	case jobs.KindExport.String():
 		if err := export.Sweep(s.DataRoot); err != nil {
 			slog.WarnContext(ctx, "interrupted export: leftovers not removed",
 				slog.String("job_id", j.ID), slog.Any("error", err))
 		}
 	}
+	return ""
 }
 
 // resumeIntents re-submits the starts a crash interrupted. It runs after reconciliation,
@@ -418,14 +526,16 @@ func (s *Supervisor) reconcileOne(ctx context.Context, inst *store.Instance, c *
 	}
 
 	if verdict.Rerun != (jobs.Kind{}) {
-		if err := s.rerun(ctx, inst, verdict.Rerun); err == nil {
+		err := s.rerun(ctx, inst, verdict.Rerun)
+		if err == nil {
 			slog.InfoContext(ctx, "re-submitted an interrupted job",
 				slog.String("instance_id", inst.ID), slog.String("kind", verdict.Rerun.String()))
 			return
-		} else if verdict.To == "" {
-			slog.WarnContext(ctx, "interrupted job could not be re-submitted",
-				slog.String("instance_id", inst.ID), slog.String("kind", verdict.Rerun.String()),
-				slog.Any("error", err))
+		}
+		slog.WarnContext(ctx, "interrupted job could not be re-submitted",
+			slog.String("instance_id", inst.ID), slog.String("kind", verdict.Rerun.String()),
+			slog.Any("error", err))
+		if verdict.To == "" {
 			return
 		}
 	}

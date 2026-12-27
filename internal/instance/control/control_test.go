@@ -28,7 +28,7 @@ type world struct {
 
 // newWorld builds every component against a fresh database and a fake runtime, with readiness
 // timings short enough that a start never waits out the real settle.
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, configure ...func(*jobs.Config)) *world {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Defaults()
@@ -43,12 +43,16 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	db := storetest.Open(t)
-	engine := jobs.New(db, "test:"+store.NewID(), jobs.Config{
+	jobsCfg := jobs.Config{
 		LeaseTTL:         cfg.Jobs.LeaseTTL.Std(),
 		ProgressInterval: cfg.Jobs.ProgressInterval.Std(),
 		LogCap:           cfg.Jobs.LogCap,
 		RetentionDays:    cfg.Jobs.RetentionDays,
-	})
+	}
+	for _, change := range configure {
+		change(&jobsCfg)
+	}
+	engine := jobs.New(db, "test:"+store.NewID(), jobsCfg)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -66,6 +70,9 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A trial is refused on a host short of memory, whatever the one running the tests has.
+	c.UpdateTester.AvailableMemoryMB = func() (int, error) { return 1 << 20, nil }
+	c.UpdateTester.WorldWait = 20 * time.Millisecond
 	return &world{c: c, db: db, fake: fake, cfg: &cfg, keeper: keeper}
 }
 

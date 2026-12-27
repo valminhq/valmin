@@ -46,6 +46,18 @@ var (
 	frameRoot = regexp.MustCompile("^\\s*(?:at\\s+)?([A-Za-z_][\\w`]*)[.:+]")
 	// dottedRoot is the first segment of a dotted identifier anywhere in a message.
 	dottedRoot = regexp.MustCompile(`\b([A-Za-z_]\w*)\.[A-Za-z_]`)
+	// exceptionType is the exception a reason opens with, as in "MissingFieldException: Field…".
+	exceptionType = regexp.MustCompile("^([\\w.+`]+): ")
+	// unwoundFrame is a stack line an exception passed through, which Unity prints as `X.Awake ()
+	// (at <…>:0)`, or the line on which it was rethrown. A call still running when the error was
+	// logged reads `X:Awake()` instead.
+	unwoundFrame = regexp.MustCompile(`^(?:[^(]+ \(.*\) \(at .+:\d+\)|Rethrow as .+)$`)
+)
+
+// The calls through which the chainloader creates a plugin, as they stand in a Unity stack trace.
+const (
+	addPluginFrame   = "UnityEngine.GameObject:AddComponent(Type)"
+	chainloaderFrame = "BepInEx.Bootstrap.Chainloader:Start()"
 )
 
 // errorCollector gathers a run's errors a line at a time. Untagged lines continue the open
@@ -56,6 +68,12 @@ type errorCollector struct {
 	seen map[string]int
 	// current is the error still taking lines, or nil.
 	current *LoaderError
+	// loading is the plugin whose load the chainloader announced last, or nil outside its run.
+	loading *LoadedPlugin
+	// above is the two lines before the current one in the open error, the nearest last.
+	above [2]string
+	// crashed is every plugin whose load an exception ended.
+	crashed []CrashedPlugin
 	// afterTag is whether the previous line was tagged, so an untagged exception on this one is
 	// that message's own detail rather than an error standing alone.
 	afterTag bool
@@ -74,6 +92,7 @@ func (c *errorCollector) add(line string) {
 		(c.current == nil && !afterTag && exceptionHeadline.MatchString(line)):
 		c.finish()
 		c.current = &LoaderError{Line: bounded(withoutTimestamp(line)), Detail: []string{}, Count: 1}
+		c.above = [2]string{}
 		c.current.take(line)
 	case c.afterTag || line == "":
 		c.finish()
@@ -85,7 +104,30 @@ func (c *errorCollector) add(line string) {
 			c.current.frames = append(c.current.frames, m[1])
 		}
 		c.current.take(line)
+		c.noteCrash(line)
+		c.above = [2]string{c.above[1], line}
 	}
+}
+
+// noteCrash records the plugin being loaded as crashed when line completes the end of a stack
+// whose exception unwound all the way to the chainloader. One the plugin caught, or that ended
+// only something the plugin was creating, has a call of the plugin's own there. Each plugin is
+// recorded once per exception type.
+func (c *errorCollector) noteCrash(line string) {
+	if c.loading == nil || line != chainloaderFrame || c.above[1] != addPluginFrame ||
+		!unwoundFrame.MatchString(c.above[0]) {
+		return
+	}
+	crash := CrashedPlugin{LoadedPlugin: *c.loading, Reason: failureReason(c.current.Line)}
+	if m := exceptionType.FindStringSubmatch(crash.Reason); m != nil {
+		crash.Type = m[1]
+	}
+	for _, seen := range c.crashed {
+		if seen.LoadedPlugin == crash.LoadedPlugin && seen.Type == crash.Type {
+			return
+		}
+	}
+	c.crashed = append(c.crashed, crash)
 }
 
 // take records the assembly and plugin folder names a line holds.
@@ -136,8 +178,9 @@ func (c *errorCollector) finish() {
 
 // observe takes one line of the log with what the patterns made of it. Errors are kept for the
 // whole run, after the chainloader finished as well; a count line starts a new run. A plugin
-// failure is already in PluginLoad.Failed, so it is not kept twice.
-func (c *errorCollector) observe(line string, ev LogEvent, matched bool) {
+// failure is already in PluginLoad.Failed, so it is not kept twice. inRun is whether the
+// chainloader is still loading plugins, since a loading line after that is a mod's own output.
+func (c *errorCollector) observe(line string, ev LogEvent, matched, inRun bool) {
 	switch {
 	case matched && ev.Kind == EventPluginCount:
 		*c = errorCollector{afterTag: true}
@@ -146,6 +189,13 @@ func (c *errorCollector) observe(line string, ev LogEvent, matched bool) {
 		c.afterTag = true
 	default:
 		c.add(line)
+	}
+	switch {
+	case !inRun:
+		c.loading = nil
+	case matched && ev.Kind == EventPluginLoading:
+		plugin := parseLoadedPlugin(ev.Groups[1])
+		c.loading = &plugin
 	}
 }
 

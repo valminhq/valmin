@@ -4,6 +4,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -23,6 +24,7 @@ type Dispatcher interface {
 
 // Scanner gathers alert state, reconciles conditions, and dispatches transitions. A nil
 // Dispatcher reconciles without notifying, and a nil ModUpdates never reports mod updates.
+// A nil Pulse never reports overdue saves.
 type Scanner struct {
 	DB         *store.DB
 	Engine     *jobs.Engine
@@ -33,6 +35,8 @@ type Scanner struct {
 	Patterns instance.PatternSet
 	// ModUpdates lists the mod updates the catalogue offers one server.
 	ModUpdates func(ctx context.Context, instanceID string) ([]manager.UpdateTarget, error)
+	// Pulse is what one server's log reader knows of it, zero while nothing reads its log.
+	Pulse func(instanceID string) instance.Pulse
 }
 
 // Submit enqueues a global condition scan.
@@ -45,6 +49,29 @@ func (s *Scanner) Submit(ctx context.Context, scheduleID string) (*store.Job, er
 		return nil, fmt.Errorf("submit alert scan: %w", err)
 	}
 	return j, nil
+}
+
+// busyRetry paces the attempts of SubmitSoon while another scan runs.
+const busyRetry = 500 * time.Millisecond
+
+// SubmitSoon enqueues a scan that sees what is true now, waiting for one that is already running to end. It returns
+// once the scan is queued, cannot be, or ctx ends; the scheduled scan follows either way.
+func (s *Scanner) SubmitSoon(ctx context.Context) {
+	for {
+		_, err := s.Submit(ctx, "")
+		var busy *store.JobConflict
+		if !errors.As(err, &busy) {
+			if err != nil {
+				slog.WarnContext(ctx, "alert scan not submitted", slog.Any("error", err))
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(busyRetry):
+		}
+	}
 }
 
 // run evaluates every condition and reconciles the stored set against it.
@@ -128,9 +155,19 @@ func (s *Scanner) snapshot(ctx context.Context) (*alerts.Snapshot, alerts.Resolv
 		return nil, nil, fmt.Errorf("read recent incidents: %w", err)
 	}
 
+	overdue, err := s.overdueSaves(ctx, instances, now)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	var observedBuild instance.PublicBuild
 	if _, err := s.DB.KVGet(ctx, instance.PublicBuildKey, &observedBuild); err != nil {
 		return nil, nil, fmt.Errorf("read the observed build: %w", err)
+	}
+
+	skips, err := s.DB.AllUpdateSkips(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	free, err := instance.FreeSpace(s.DataRoot)
@@ -150,12 +187,64 @@ func (s *Scanner) snapshot(ctx context.Context) (*alerts.Snapshot, alerts.Resolv
 		Incidents:       incidents,
 		FailedMods:      s.failedMods(ctx, instances, latest),
 		ModUpdates:      s.modUpdates(ctx, rules, instances),
+		OverdueSaves:    overdue,
 		InstalledBuilds: instance.InstalledBuilds(instances),
 		BranchBuilds:    observedBuild.BranchBuilds(),
+		Skips:           skips,
 		FreeBytes:       free,
 		AlarmBytes:      s.AlarmFloor(instances),
 		Now:             now,
 	}, alerts.RuleResolver(rules), nil
+}
+
+// overdueSaves is the running servers that have stopped saving their world. A server whose log says
+// nothing yet, as just after a daemon restart, is reported while its condition is still open, so
+// the scan neither opens nor resolves it.
+func (s *Scanner) overdueSaves(
+	ctx context.Context, instances []store.Instance, now time.Time,
+) (map[string]alerts.OverdueSaves, error) {
+	if s.Pulse == nil {
+		return nil, nil
+	}
+	open, err := s.DB.OpenConditions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read open conditions: %w", err)
+	}
+	reported := map[string]alerts.OverdueSaves{}
+	for i := range open {
+		if c := &open[i]; c.Kind == alerts.KindSaveOverdue.String() && c.InstanceID != nil {
+			reported[*c.InstanceID] = alerts.OverdueSaves{
+				Last: detailTime(c, alerts.DetailLast), Started: detailTime(c, alerts.DetailStarted),
+			}
+		}
+	}
+	out := map[string]alerts.OverdueSaves{}
+	for i := range instances {
+		id := instances[i].ID
+		if instances[i].State != string(instance.StateRunning) {
+			continue
+		}
+		pulse := s.Pulse(id)
+		switch pulse.Saves(now) {
+		case instance.SavesOverdue:
+			out[id] = alerts.OverdueSaves{Last: pulse.Saved, Started: pulse.Boot}
+		case instance.SavesUnknown:
+			if o, ok := reported[id]; ok {
+				out[id] = o
+			}
+		case instance.SavesOnTime:
+		}
+	}
+	return out, nil
+}
+
+// detailTime is the time a condition's detail holds under key, zero when it holds none.
+func detailTime(c *store.AlertCondition, key string) time.Time {
+	at, err := time.Parse(time.RFC3339, c.Detail[key])
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
 
 // failedMods reads each modded server's loader log for the mods its latest boot refused. A log

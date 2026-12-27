@@ -37,10 +37,12 @@ import (
 	"github.com/valminhq/valmin/internal/notify"
 	"github.com/valminhq/valmin/internal/notify/delivery"
 	"github.com/valminhq/valmin/internal/reachability"
+	"github.com/valminhq/valmin/internal/release"
 	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/scheduler"
 	"github.com/valminhq/valmin/internal/store"
 	"github.com/valminhq/valmin/internal/templaterepo"
+	"github.com/valminhq/valmin/internal/version"
 	"github.com/valminhq/valmin/internal/ws"
 	"github.com/valminhq/valmin/web"
 )
@@ -110,6 +112,7 @@ func (s *Server) Run(ctx context.Context) {
 	for _, run := range []func(context.Context){
 		s.supervisor.Run, s.mods.Run, s.scheduler.Run, s.shutdowns.Run, s.notifier.Run, s.notifier.Dispatcher.Run,
 		s.remoteBackups.worker.Run, s.players.Run, s.discord.Run, s.retention.Run,
+		s.instances.ctl.GameBuilds.Run, s.instances.ctl.WorldVersions.Run,
 	} {
 		wg.Go(func() { run(ctx) })
 	}
@@ -174,14 +177,17 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	players := history.New(w.db)
 	streams := instance.NewStreams(w.runtime, d.Patterns, instance.StreamHooks{
 		OnPlayers: players.Observe, OnIdentity: players.Identified, OnEye: notifier.NotifyGameEvent,
-		OnJoinCode: func(instanceID, code string) { hub.PublishJoinCode(instanceID, code) },
+		OnWorld: players.World,
+		OnJoinCode: func(instanceID string, s instance.JoinSession) {
+			hub.PublishJoinCode(instanceID, s.Code, s.AddressMissing)
+		},
 	})
 	logs := instance.NewContainerLogs(w.runtime, d.Patterns)
-	notifier.JoinCode = func(id string) string {
+	notifier.JoinSession = func(id string) instance.JoinSession {
 		if r := streams.Reader(id); r != nil {
-			return r.JoinCode()
+			return r.JoinSession()
 		}
-		return ""
+		return instance.JoinSession{}
 	}
 	notifier.Ready = func(ctx context.Context, inst *store.Instance) bool {
 		if inst.ContainerID == nil {
@@ -216,7 +222,7 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	mods.install.Version = ctl.SetupJobs.SaveVersion
 	instances := &Instances{
 		ctl:    ctl,
-		alerts: w.alertScanner(ctl.Starter, streams, mods, notifier),
+		alerts: w.alertScanner(ctl.Starter, players, streams, mods, notifier),
 		DB:     w.db, Authz: w.az, Runtime: w.runtime, Keeper: w.keeper, Engine: w.engine, Cfg: w.cfg,
 		Streams: streams, Commands: w.commands, Mods: mods.install, Notify: notifier,
 		Profiles:          mods.Profiles,
@@ -246,20 +252,26 @@ func newServer(d *Dependencies, extraRoutes []routeSpec) (*Server, error) {
 	return srv, nil
 }
 
-// alertScanner builds the alert scan and has every successful start run one, so mods that failed
-// to load are reported before players find them.
+// alertScanner builds the alert scan and has every successful start run one, and every world that was not
+// loaded, so mods that failed to load and a lost world are reported before players find them. Such a world is
+// also announced to the open pages.
 func (w *wiring) alertScanner(
-	starter *control.Starter, streams *instance.Streams, mods *Mods, notifier *delivery.Notifier,
+	starter *control.Starter, recorder *history.Recorder, streams *instance.Streams, mods *Mods,
+	notifier *delivery.Notifier,
 ) *scan.Scanner {
 	scanner := &scan.Scanner{
 		DB: w.db, Engine: w.engine, DataRoot: w.cfg.Data.Root, Dispatcher: notifier,
 		AlarmFloor: reportedAlarmFloor(streams, w.cfg.Data.FreeSpaceFloorBytes),
-		Patterns:   streams.Patterns(), ModUpdates: mods.plan.PendingUpdates,
+		Patterns:   streams.Patterns(), ModUpdates: mods.plan.PendingUpdates, Pulse: pulseOf(streams),
 	}
 	starter.AfterStart = func(ctx context.Context) {
 		if _, err := scanner.Submit(ctx, ""); err != nil {
 			slog.DebugContext(ctx, "alert scan after a start not submitted", slog.Any("error", err))
 		}
+	}
+	recorder.WorldNotLoaded = func(ctx context.Context, instanceID string) {
+		w.engine.AnnounceInstance(ctx, instanceID)
+		go scanner.SubmitSoon(ctx)
 	}
 	return scanner
 }
@@ -274,7 +286,7 @@ func (s *Server) onJobFinished(ctx context.Context, tx *sql.Tx, fin *jobs.Finish
 	return s.notifier.OnJobFinished(ctx, tx, fin)
 }
 
-// accountRoutes registers the user, session, permission, audit, job, key and export endpoints and
+// accountRoutes registers the user, session, permission, audit, job and key endpoints and
 // returns the grants handler, whose changes the hub announces, and the sign-in handler, which is
 // given the notifier once it exists.
 func (w *wiring) accountRoutes(gate *middleware.BootstrapGate) (*Grants, *Auth) {
@@ -295,12 +307,6 @@ func (w *wiring) accountRoutes(gate *middleware.BootstrapGate) (*Grants, *Auth) 
 	))
 	jobRoutes(w.routes, &Jobs{Engine: w.engine, Authz: w.az, DB: w.db})
 	keyRoutes(w.routes, &Keys{DB: w.db, Authz: w.az, Engine: w.engine, Keeper: w.keeper})
-	exportRoutes(w.routes, &Exports{DB: w.db, Authz: w.az, Engine: w.engine, Exporter: &export.Exporter{
-		DB: w.db, Root: w.cfg.Data.Root, KeyFile: w.cfg.Secrets.MasterKeyFile, Keeper: w.keeper,
-		RcloneConfig:   w.cfg.RemoteBackups.RcloneConfig,
-		FreeSpace:      func() (uint64, error) { return instance.FreeSpace(w.cfg.Data.Root) },
-		FreeSpaceFloor: uint64(max(w.cfg.Data.FreeSpaceFloorBytes, 0)),
-	}})
 	return grants, a
 }
 
@@ -381,6 +387,18 @@ func (w *wiring) remoteBackups() *RemoteBackups {
 	h.Setups = rclonesetup.New(h.rclone(), &http.Client{Timeout: 30 * time.Second}, allowed)
 	remoteBackupRoutes(w.routes, h)
 	return h
+}
+
+// releaseHTTPTimeout bounds one request for the latest release.
+const releaseHTTPTimeout = 15 * time.Second
+
+// releaseChecker asks through client whether a release newer than running is out, and never asks
+// when the check is turned off. running is the link-time version, empty for any other build.
+func releaseChecker(cfg *config.Config, client *http.Client, running string) *release.Checker {
+	if !cfg.Server.ReleaseCheck {
+		running = ""
+	}
+	return release.New(client, running)
 }
 
 // patchNotesHTTPTimeout bounds one request to Steam's news feed.
@@ -479,7 +497,17 @@ func (w *wiring) diagnostics(instances *Instances, mods *Mods) *Diagnostics {
 	}
 	d := &Diagnostics{Instances: instances, Clients: clients, StartedAt: time.Now().UTC()}
 	diagnosticRoutes(w.routes, d)
+	releaseRoutes(w.routes, &Releases{
+		Authz:   w.az,
+		Checker: releaseChecker(w.cfg, &http.Client{Timeout: releaseHTTPTimeout}, version.Version),
+	})
 	cacheRoutes(w.routes, &Caches{Authz: w.az, Pruner: instances.ctl.CachePruner})
+	exportRoutes(w.routes, &Exports{DB: w.db, Authz: w.az, Engine: w.engine, Exporter: &export.Exporter{
+		DB: w.db, Root: w.cfg.Data.Root, KeyFile: w.cfg.Secrets.MasterKeyFile, Keeper: w.keeper,
+		RcloneConfig:   w.cfg.RemoteBackups.RcloneConfig,
+		FreeSpace:      func() (uint64, error) { return instances.ctl.Space.Disk.Unreserved(w.cfg.Data.Root) },
+		FreeSpaceFloor: uint64(max(w.cfg.Data.FreeSpaceFloorBytes, 0)),
+	}})
 	leftoverRoutes(w.routes, instances)
 	return d
 }
@@ -517,6 +545,7 @@ func registerCancellationPolicies(engine *jobs.Engine) {
 	engine.RegisterCancelPolicy(jobs.KindModInstall, manager.InstallCancelPolicy)
 	engine.RegisterCancelPolicy(jobs.KindModUninstall, manager.UninstallCancelPolicy)
 	engine.RegisterCancelPolicy(jobs.KindModToggle, manager.ToggleCancelPolicy)
+	engine.RegisterCancelPolicy(jobs.KindSetupRollback, control.RollbackCancelPolicy)
 	engine.RegisterCancelPolicy(jobs.KindExport, export.CancelPolicy)
 }
 

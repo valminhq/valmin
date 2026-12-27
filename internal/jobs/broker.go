@@ -5,11 +5,12 @@ import "sync"
 // Event is what publishes to the job.{id} topic — in memory, immediately, ahead of the
 // WebSocket hub that carries it further. LogLine is empty for a pure progress event.
 type Event struct {
-	JobID    string
 	Status   string
 	Progress int
 	Message  string
 	LogLine  string
+	// Cancellable is whether the job still takes a cancel. It says nothing on a log line.
+	Cancellable bool
 }
 
 // broker fans a job's progress and log lines out to whoever is watching it. It is the seam

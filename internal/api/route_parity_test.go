@@ -77,6 +77,7 @@ B- PATCH /api/v1/instances/{id}/alert-rules/{rid}
 B- GET /api/v1/instances/{id}/backups
 B- POST /api/v1/instances/{id}/backups
 B- DELETE /api/v1/instances/{id}/backups/{bid}
+B- PATCH /api/v1/instances/{id}/backups/{bid}
 B- POST /api/v1/instances/{id}/backups/{bid}/acknowledge
 S- GET /api/v1/instances/{id}/backups/{bid}/download
 B- POST /api/v1/instances/{id}/backups/{bid}/remote-copy
@@ -124,9 +125,11 @@ B- GET /api/v1/instances/{id}/mods/queue
 B- POST /api/v1/instances/{id}/mods/queue
 B- DELETE /api/v1/instances/{id}/mods/queue/{full_name}
 B- POST /api/v1/instances/{id}/mods/resolve
+B- POST /api/v1/instances/{id}/mods/sides
 B- POST /api/v1/instances/{id}/mods/updates
 B- POST /api/v1/instances/{id}/mods/updates/queue
 B- POST /api/v1/instances/{id}/mods/updates/resolve
+B- DELETE /api/v1/instances/{id}/mods/skips
 B- DELETE /api/v1/instances/{id}/mods/{full_name}
 B- PATCH /api/v1/instances/{id}/mods/{full_name}
 S- GET /api/v1/instances/{id}/mods/{full_name}/changelog
@@ -150,12 +153,16 @@ B- DELETE /api/v1/instances/{id}/setups/{sid}
 B- GET /api/v1/instances/{id}/setups/{sid}
 B- GET /api/v1/instances/{id}/setups/{sid}/configs/{file}
 B- GET /api/v1/instances/{id}/setups/{sid}/preview
+B- PATCH /api/v1/instances/{id}/setups/{sid}
 B- POST /api/v1/instances/{id}/setups/{sid}/restore
 B- POST /api/v1/instances/{id}/setups/{sid}/rollback
 B- POST /api/v1/instances/{id}/start
 B- GET /api/v1/instances/{id}/stats
 B- POST /api/v1/instances/{id}/stop
 B- POST /api/v1/instances/{id}/update
+B- GET /api/v1/instances/{id}/update-preview
+B- PUT /api/v1/instances/{id}/update-skip
+B- DELETE /api/v1/instances/{id}/update-skip
 B- GET /api/v1/instances/{id}/update-status
 B- GET /api/v1/instances/{id}/update-test
 B- POST /api/v1/instances/{id}/update-test
@@ -169,6 +176,7 @@ B- POST /api/v1/instances/{id}/webhooks/{wid}/test
 B- GET /api/v1/instances/{id}/worlds
 SL POST /api/v1/instances/{id}/worlds/import
 S- POST /api/v1/instances/{id}/worlds/import-backup
+B- POST /api/v1/instances/{id}/worlds/keep
 B- DELETE /api/v1/instances/{id}/worlds/{name}
 B- POST /api/v1/instances/{id}/worlds/{name}/restore
 B- GET /api/v1/invites
@@ -189,6 +197,7 @@ B- DELETE /api/v1/orphans/{container_id}
 B- GET /api/v1/orphans/{container_id}
 B- POST /api/v1/orphans/{container_id}
 B- GET /api/v1/players
+B- GET /api/v1/release
 B- GET /api/v1/schedules
 B- POST /api/v1/schedules
 B- DELETE /api/v1/schedules/{id}

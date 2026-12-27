@@ -114,6 +114,7 @@ func (h *Instances) createInstance(
 	for _, v := range instance.ValidateLaunch(body.ServerName, body.WorldName, body.Password) {
 		addLaunchViolation(&val, v)
 	}
+	checkWorldName(&val, body.WorldName)
 	for _, v := range instance.ValidateResources(memLimitMB, body.CPULimit) {
 		addResourceViolation(&val, v)
 	}
@@ -147,43 +148,65 @@ func (h *Instances) createInstance(
 		return
 	}
 
-	basePort, err := h.createInstanceRow(r.Context(), id, dataDir, envelope, modifiers, memLimitMB, body)
+	run := newProvisionRun(id, dataDir, modifiers, memLimitMB, u.ID, body)
+	run.Audit = jobAudit(r.Context(), u.ID, id, store.AuditInstancesCreate,
+		map[string]string{"name": body.Name, "source": createSource(opKind)})
+	job, err := h.createAndInstall(r.Context(), run, envelope, body, opKind, createPlan(body, imported))
 	if err != nil {
 		writeCreateInstanceError(w, r, err)
 		return
 	}
+	Accepted(w, r, job.ID, toJobView(job))
+}
 
-	plan := createPlan(body, imported)
-	if err := h.ctl.Operations.Create(r.Context(), id, opKind, u.ID, plan); err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+// createAndInstall reserves the disk space run needs, creates its server with the sealed password envelope and the
+// definition operation opKind of plan, and submits the installation. Without room no server is created.
+func (h *Instances) createAndInstall(
+	ctx context.Context, run *control.ProvisionRun, envelope string, body *createInstanceRequest,
+	opKind string, plan *control.OperationPlan,
+) (job *store.Job, err error) {
+	if err := h.ctl.Provisioner.Reserve(ctx, run); err != nil {
+		return nil, err
 	}
+	defer func() {
+		// A panic leaves no job either.
+		if job == nil {
+			run.GiveUp()
+		}
+	}()
+	run.BasePort, err = h.createInstanceRow(
+		ctx, run.InstanceID, run.DataDir, envelope, run.Modifiers, run.MemLimitMB, body)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.ctl.Operations.Create(ctx, run.InstanceID, opKind, run.RequestedBy, plan); err != nil {
+		return nil, err
+	}
+	return h.submitProvision(ctx, run, instance.StateCreated)
+}
 
-	origin := "new"
+// createSource names in the audit log what a new server of the operation opKind was made from.
+func createSource(opKind string) string {
 	if opKind == control.OperationImport {
-		origin = "manifest"
+		return "manifest"
 	}
-	job, err := h.submitProvision(r.Context(), &control.ProvisionRun{
-		InstanceID: id, Name: body.Name, BasePort: basePort, DataDir: dataDir,
+	return "new"
+}
+
+// newProvisionRun is the installation of the new server id that body asks for on behalf of requestedBy, without
+// its port, which is reserved with the server's row.
+func newProvisionRun(
+	id, dataDir, modifiers string, memLimitMB int, requestedBy string, body *createInstanceRequest,
+) *control.ProvisionRun {
+	return &control.ProvisionRun{
+		InstanceID: id, Name: body.Name, DataDir: dataDir,
 		ServerName: body.ServerName, WorldName: body.WorldName, Password: body.Password,
 		Public: body.Public, Crossplay: body.Crossplay, CrossplayInstanceID: id,
 		Preset: body.Preset, Modifiers: modifiers, ExtraArgs: body.ExtraArgs,
 		MemLimitMB: memLimitMB, CPULimit: body.CPULimit,
 		GameBranch: body.GameBranch, GameBranchPassword: body.GameBranchPassword,
-		StartAfterProvision: body.StartAfterProvision, RequestedBy: u.ID,
-		Audit: jobAudit(r.Context(), u.ID, id, store.AuditInstancesCreate,
-			map[string]string{"name": body.Name, "source": origin}),
-	}, instance.StateCreated)
-	if err != nil {
-		var conflict *store.JobConflict
-		if errors.As(err, &conflict) {
-			apierr.Write(w, r, apierr.New(errcode.JobInProgress).With("job_id", conflict.JobID))
-			return
-		}
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+		StartAfterProvision: body.StartAfterProvision, RequestedBy: requestedBy,
 	}
-	Accepted(w, r, job.ID, toJobView(job))
 }
 
 // validateModRequests keeps a malformed mod entry with the rest of the body's validation,
@@ -310,7 +333,7 @@ func (h *Instances) submitProvision(
 	return h.ctl.Provisioner.Submit(ctx, run, from)
 }
 
-// createInstanceRow reserves a base port and inserts the row on it. The port is the panel's own
+// createInstanceRow reserves a base port and inserts the row on it, with the watchdog set to alert. The port is the panel's own
 // choice, so a collision is retried by the allocator rather than reported.
 func (h *Instances) createInstanceRow(
 	ctx context.Context, id, dataDir, envelope, modifiers string, memLimitMB int, body *createInstanceRequest,
@@ -328,7 +351,7 @@ func (h *Instances) createInstanceRow(
 			MemLimitMB: memLimitMB, CPULimit: body.CPULimit,
 			GameBranch: body.GameBranch, GameBranchPassword: branchEnvelope,
 			BackupKeepCold: body.BackupKeepCold, BackupKeepHot: body.BackupKeepHot,
-			BackupOnRestart: body.BackupOnRestart,
+			BackupOnRestart: body.BackupOnRestart, Watchdog: string(instance.WatchdogAlert),
 		})
 	})
 	if err != nil {
@@ -344,7 +367,18 @@ func writeCreateInstanceError(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, instance.ErrPortsExhausted), errors.Is(err, store.ErrBasePortTaken):
 		apierr.Write(w, r, apierr.New(errcode.PortExhausted).Wrap(err))
 	default:
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		writeJobSubmitError(w, r, err)
+	}
+}
+
+// checkWorldName adds a violation for a missing world name, and for one that could not be a file of its own
+// among the server's worlds.
+func checkWorldName(val *apierr.Validation, name string) {
+	switch {
+	case strings.TrimSpace(name) == "":
+		val.Add("world_name", apierr.FieldRequired, "World name is required.")
+	case strings.Contains(name, `\`) || instance.CheckWorldName(name) != nil:
+		val.Add("world_name", apierr.FieldInvalid, `World name must be a plain file name, without / or \.`)
 	}
 }
 

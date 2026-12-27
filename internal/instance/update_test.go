@@ -3,9 +3,12 @@ package instance
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/valminhq/valmin/internal/backup"
@@ -69,7 +72,7 @@ func read(t *testing.T, path string) string {
 // stageEverything runs the phases the job runs, minus the mod replay the api layer owns.
 func (w updateWorld) stageEverything(t *testing.T) {
 	t.Helper()
-	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID); err != nil {
+	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID, nil); err != nil {
 		t.Fatalf("StageUpdate: %v", err)
 	}
 	if err := SaveUpdateConfigs(w.dataDir); err != nil {
@@ -97,6 +100,85 @@ func TestStagingLeavesTheLiveServerAndWorldAlone(t *testing.T) {
 	staged := filepath.Join(StagedServerDir(w.dataDir), "valheim_server_Data", "shipped.dat")
 	if got := read(t, staged); got != "new build" {
 		t.Errorf("the staged server holds %q, want the new build", got)
+	}
+}
+
+// TestLinksAmongTheConfigsDoNotStopAnUpdate asserts a link to another config file becomes a copy of it on the new
+// server, and that any other link is left out and found beforehand.
+func TestLinksAmongTheConfigsDoNotStopAnUpdate(t *testing.T) {
+	w := newUpdateWorld(t)
+	configs := filepath.Join(ServerDir(w.dataDir), filepath.FromSlash(ConfigDir))
+	writeAt(t, filepath.Join(configs, "sub", "real.cfg"), "a = 1")
+	outside := filepath.Join(t.TempDir(), "outside.cfg")
+	writeAt(t, outside, "secret")
+	for name, target := range map[string]string{
+		"linked.cfg": "sub/real.cfg", "Shared": t.TempDir(), "folder": "sub", "gone.cfg": "nothing.cfg",
+		"escapes.cfg": outside,
+	} {
+		symlink(t, target, filepath.Join(configs, name))
+	}
+	lost := []string{
+		"BepInEx/config/Shared",
+		"BepInEx/config/escapes.cfg",
+		"BepInEx/config/folder",
+		"BepInEx/config/gone.cfg",
+	}
+	added, err := FindAddedFiles(w.dataDir, w.cacheRoot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(added.ConfigLinks, lost) {
+		t.Errorf("the update says it removes %v, want %v", added.ConfigLinks, lost)
+	}
+
+	w.stageEverything(t)
+	staged := filepath.Join(StagedServerDir(w.dataDir), filepath.FromSlash(ConfigDir))
+	info, err := os.Lstat(filepath.Join(staged, "linked.cfg"))
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("linked.cfg on the new server = %v, %v, want a file", info, err)
+	}
+	if got := read(t, filepath.Join(staged, "linked.cfg")); got != "a = 1" {
+		t.Errorf("linked.cfg holds %q, want what the link led to", got)
+	}
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range lost {
+		if !slices.Contains(carried.Left, name) {
+			t.Errorf("the log leaves out %s: %v", name, carried.Left)
+		}
+		_, err := os.Lstat(filepath.Join(StagedServerDir(w.dataDir), filepath.FromSlash(name)))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s on the new server: %v, want nothing", name, err)
+		}
+	}
+}
+
+// TestAConfigFolderThatIsALinkIsSavedAndListed asserts a config folder that leads to another folder of the instance is
+// saved, and that the lost links in it are found.
+func TestAConfigFolderThatIsALinkIsSavedAndListed(t *testing.T) {
+	w := newUpdateWorld(t)
+	configs := filepath.Join(ServerDir(w.dataDir), filepath.FromSlash(ConfigDir))
+	elsewhere := filepath.Join(w.dataDir, "elsewhere")
+	if err := os.Rename(configs, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, filepath.Join(elsewhere, "own.cfg"), "a = 1")
+	symlink(t, "nothing.cfg", filepath.Join(elsewhere, "gone.cfg"))
+	symlink(t, "../../elsewhere", configs)
+
+	added, err := FindAddedFiles(w.dataDir, w.cacheRoot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"BepInEx/config/gone.cfg"}; !slices.Equal(added.ConfigLinks, want) {
+		t.Errorf("the update says it removes %v, want %v", added.ConfigLinks, want)
+	}
+	w.stageEverything(t)
+	saved := filepath.Join(StagedServerDir(w.dataDir), filepath.FromSlash(ConfigDir), "own.cfg")
+	if got := read(t, saved); got != "a = 1" {
+		t.Errorf("own.cfg on the new server holds %q", got)
 	}
 }
 
@@ -230,7 +312,7 @@ func TestStagedBuildIDNamesWhatWasBeingInstalled(t *testing.T) {
 	if got := StagedBuildID(w.dataDir); got != "" {
 		t.Errorf("StagedBuildID with no update in flight = %q, want empty", got)
 	}
-	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID); err != nil {
+	if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildManifestID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := StagedBuildID(w.dataDir); got != buildManifestID {
@@ -244,7 +326,7 @@ func TestStageUpdateRefusesABuildTheCacheCannotVouchFor(t *testing.T) {
 	w := newUpdateWorld(t)
 
 	for _, buildID := range []string{"", "latest", "../escape", "99999999"} {
-		if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildID); err == nil {
+		if err := StageUpdate(t.Context(), w.dataDir, w.cacheRoot, buildID, nil); err == nil {
 			t.Errorf("StageUpdate(%q) succeeded, want a refusal", buildID)
 		}
 	}
@@ -325,35 +407,99 @@ func symlink(t *testing.T, target, link string) {
 	}
 }
 
-// Asserts the files under server/BepInEx that the staged server lacks are reported, so a game
-// update names what a mod wrote at runtime instead of dropping it silently.
-func TestDroppedByUpdateNamesWhatTheNewServerLacks(t *testing.T) {
-	dataDir := t.TempDir()
-	write := func(path string) {
-		t.Helper()
-		full := filepath.Join(dataDir, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
+// Asserts a game update keeps the files a person or a mod added under BepInEx and a mod loader
+// copied in by hand, without letting any of them replace a file the new server already has.
+func TestAddedFilesSurviveTheNewBuild(t *testing.T) {
+	w := newUpdateWorld(t)
+	server := ServerDir(w.dataDir)
+	added := map[string]string{
+		"BepInEx/plugins/Loose.dll":           "loose plugin",
+		"BepInEx/patchers/Patch/Patch.dll":    "patcher",
+		"BepInEx/plugins/Mod/data/state.json": "runtime data",
+		"BepInEx/vplus-data/map.dat":          "shared map",
+		"doorstop_libs/libdoorstop_x64.so":    "doorstop",
+		"doorstop_config.ini":                 "loader settings",
+	}
+	for name, body := range added {
+		writeAt(t, filepath.Join(server, filepath.FromSlash(name)), body)
+	}
+	writeAt(t, filepath.Join(server, "BepInEx", "plugins", "Mod", "Mod.dll"), "edited by hand")
+	writeAt(t, filepath.Join(server, "BepInEx", "LogOutput.log"), "the old boot")
+	writeAt(t, filepath.Join(server, "BepInEx", "LogOutput.log.1"), "an older boot")
+	writeAt(t, filepath.Join(server, "BepInEx", "cache", "chainloader_typeloader.dat"), "cache")
+	writeAt(t, filepath.Join(server, "start-mine.sh"), "outside the mod folders")
+	writeAt(t, filepath.Join(server, "BepInEx_backup", "core", "a.dll"), "a copy of the loader")
+	symlink(t, t.TempDir(), filepath.Join(server, "BepInEx", "plugins", "Linked"))
+
+	w.stageEverything(t)
+	writeAt(t, filepath.Join(StagedServerDir(w.dataDir), "BepInEx", "plugins", "Mod", "Mod.dll"), "shipped")
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
+	if err != nil {
+		t.Fatalf("CarryOver: %v", err)
+	}
+	if err := SwapUpdate(w.dataDir); err != nil {
+		t.Fatalf("SwapUpdate: %v", err)
+	}
+
+	if want := slices.Sorted(maps.Keys(added)); !slices.Equal(carried.Kept, want) {
+		t.Errorf("Kept = %v, want %v", carried.Kept, want)
+	}
+	if want := []string{"BepInEx/plugins/Linked"}; !slices.Equal(carried.Left, want) {
+		t.Errorf("Left = %v, want %v", carried.Left, want)
+	}
+	for name, want := range added {
+		if got := read(t, filepath.Join(server, filepath.FromSlash(name))); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
-	write("server/BepInEx/plugins/Mod/Mod.dll")
-	write("server/BepInEx/plugins/Mod/data/state.json")
-	write("server/BepInEx/config/mod.cfg")
-	write("server/valheim_server.x86_64")
-	staged := filepath.Base(StagedServerDir(dataDir))
-	write(staged + "/BepInEx/plugins/Mod/Mod.dll")
-	write(staged + "/BepInEx/config/mod.cfg")
-	write(staged + "/valheim_server.x86_64")
+	if got := read(t, filepath.Join(server, "BepInEx", "plugins", "Mod", "Mod.dll")); got != "shipped" {
+		t.Errorf("Mod.dll = %q, want the file the update placed", got)
+	}
+	for _, name := range []string{
+		"BepInEx/LogOutput.log", "BepInEx/LogOutput.log.1", "BepInEx/cache", "BepInEx/plugins/Linked",
+		"start-mine.sh", "BepInEx_backup",
+	} {
+		if _, err := os.Lstat(filepath.Join(server, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s reached the updated server: %v", name, err)
+		}
+	}
+}
 
-	dropped, err := DroppedByUpdate(dataDir)
-	if err != nil {
+// Asserts what cannot be carried over is named rather than failing the update: a mod loader folder
+// that is a link, and a file whose folder is a file on the updated server.
+func TestCarryOverNamesWhatItLeavesBehind(t *testing.T) {
+	w := newUpdateWorld(t)
+	server := ServerDir(w.dataDir)
+	if err := os.RemoveAll(filepath.Join(server, "doorstop_libs")); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"BepInEx/plugins/Mod/data/state.json"}; !slices.Equal(dropped, want) {
-		t.Errorf("dropped = %v, want %v", dropped, want)
+	symlink(t, t.TempDir(), filepath.Join(server, "doorstop_libs"))
+	writeAt(t, filepath.Join(server, "BepInEx", "plugins", "Foo", "x.dll"), "added")
+	w.stageEverything(t)
+	writeAt(t, filepath.Join(StagedServerDir(w.dataDir), "BepInEx", "plugins", "Foo"), "shipped")
+
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
+	if err != nil {
+		t.Fatalf("CarryOver: %v", err)
+	}
+	want := []string{"BepInEx/plugins/Foo/x.dll", "doorstop_libs"}
+	if len(carried.Kept) != 0 || !slices.Equal(carried.Left, want) {
+		t.Errorf("CarryOver = %+v, want only Left %v", carried, want)
+	}
+}
+
+// Asserts a server without mods has nothing to carry over.
+func TestCarryOverOfAServerWithoutModsKeepsNothing(t *testing.T) {
+	w := newUpdateWorld(t)
+	for _, dir := range []string{"BepInEx", "doorstop_libs"} {
+		if err := os.RemoveAll(filepath.Join(ServerDir(w.dataDir), dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.stageEverything(t)
+	carried, err := CarryOver(ServerDir(w.dataDir), StagedServerDir(w.dataDir), nil)
+	if err != nil || len(carried.Kept) != 0 || len(carried.Left) != 0 {
+		t.Errorf("CarryOver = %+v, %v; want nothing", carried, err)
 	}
 }
 
@@ -379,7 +525,7 @@ func TestARestoredServerKeepsItsFilesOverTheNewBuild(t *testing.T) {
 		t.Fatal("want a pending restore and a cached build")
 	}
 
-	if err := StageUpdate(t.Context(), dataDir, cacheRoot, buildManifestID); err != nil {
+	if err := StageUpdate(t.Context(), dataDir, cacheRoot, buildManifestID, nil); err != nil {
 		t.Fatalf("StageUpdate: %v", err)
 	}
 	if err := SaveRestoredFiles(dataDir); err != nil {
@@ -416,5 +562,70 @@ func TestBuildCachedRefusesAnInvalidOrMissingBuild(t *testing.T) {
 		if BuildCached(cacheRoot, id) {
 			t.Errorf("BuildCached(%q) = true, want false", id)
 		}
+	}
+}
+
+// TestABuildDeletedWhileItIsCopiedIsAnError asserts a copy of a game whose build leaves the cache meanwhile is not
+// taken for a complete one.
+func TestABuildDeletedWhileItIsCopiedIsAnError(t *testing.T) {
+	w := newUpdateWorld(t)
+	cached := filepath.Join(w.cacheRoot, buildManifestID)
+	cp, err := exec.LookPath("cp")
+	if err != nil {
+		t.Skip("no cp on this host")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" + cp + " \"$@\" && mv " + cached + " " + cached + ".trash\n"
+	if err := os.WriteFile(filepath.Join(dir, "cp"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err = CloneBuild(t.Context(), w.cacheRoot, buildManifestID, filepath.Join(t.TempDir(), "server"), nil)
+	if err == nil || !strings.Contains(err.Error(), "deleted while it was copied") {
+		t.Errorf("CloneBuild = %v, want it to notice", err)
+	}
+}
+
+// TestOnlyFoldersOfTheServersDiskAreSwapped asserts a server folder that is a link is found out before a rollback
+// changes anything, and plain or missing folders pass.
+func TestOnlyFoldersOfTheServersDiskAreSwapped(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := CanSwapNext(dataDir); err != nil {
+		t.Errorf("without folders = %v", err)
+	}
+	if err := os.Mkdir(ServerDir(dataDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := CanSwapNext(dataDir); err != nil {
+		t.Errorf("with a folder = %v", err)
+	}
+	if err := os.Symlink(t.TempDir(), ParkedModsDir(dataDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CanSwapNext(dataDir); err == nil || !strings.Contains(err.Error(), "mods-disabled") {
+		t.Errorf("with a link = %v, want it refused", err)
+	}
+}
+
+// TestASwapKeepsWhatItDoesNotKnow asserts a swap that finds files where it had moved the server's folder away stops
+// and deletes none of them.
+func TestASwapKeepsWhatItDoesNotKnow(t *testing.T) {
+	dataDir := t.TempDir()
+	for _, dir := range []string{
+		ServerDir(dataDir), ServerDir(NextDir(dataDir)), filepath.Join(replacedDir(dataDir), "server"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(ServerDir(dataDir), "mine.txt")
+	if err := os.WriteFile(file, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SwapNext(dataDir); err == nil {
+		t.Error("SwapNext over a folder with files succeeded, want an error")
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the file is gone: %v", err)
 	}
 }

@@ -47,14 +47,20 @@ every server gets its own copy.
 - Import a world from a single-player game or another server, restore one of the
   game's own rolling saves, or reset a world.
 - Make consistent or best-effort backups, on demand, on every restart or on a
-  schedule, with separate retention for each kind.
+  schedule, with separate retention for each kind. One a day and one a week are kept for longer,
+  and any backup you pick for as long as you want.
+- See on each backup whether the world inside was checked for damage. The last backup that
+  passed is kept however many damaged ones follow.
+- Refuse to start an older game on a world it cannot read, which would silently start an
+  empty one.
 - Restore, download and delete backups, and copy them off the host over WebDAV or
   rclone (Google Drive, S3, OneDrive and others).
-- Save a named setup of mods, configuration and settings, and roll back to it later.
-- Move the whole panel to a new host from one export: a light one carries only what
-  cannot be downloaded again, a full one also the game builds, mods and backups.
-- See which cached game builds and mod archives no server or saved setup uses, and
-  prune them to free disk space.
+- Save a named setup of mods, configuration and settings, and roll back to it later, whole or in parts, with its
+  game and a world backup if you choose.
+- Move the whole panel to a new host from one export: a light one leaves out what can be
+  downloaded again, a full one also carries the game builds in use, mods and backups.
+- Keep the last game versions each server ran, which Steam rarely offers again, and prune
+  the cached game builds and mod archives nothing keeps.
 
 **Sharing and people**
 

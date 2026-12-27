@@ -21,6 +21,8 @@ export const LABELS = {
 	'instances.restart': 'Server restarted',
 	'instances.delete': 'Server deleted',
 	'instances.game.update': 'Game updated',
+	'instances.game.skip': 'Game build skipped',
+	'instances.game.allow': 'Game builds allowed again',
 	'instances.update_test.start': 'Update test started',
 	'instances.update_test.apply': 'Update test applied',
 	'instances.backups.create': 'Backup created',
@@ -30,9 +32,11 @@ export const LABELS = {
 	'instances.setups.restore': 'Setup restored',
 	'instances.setups.rollback': 'Rolled back to a setup',
 	'instances.setups.delete': 'Setup deleted',
+	'instances.setups.keep': 'Setup kept or released',
 	'instances.worlds.import': 'World imported',
 	'instances.worlds.restore': 'World restored',
 	'instances.worlds.delete': 'World deleted',
+	'instances.worlds.keep': 'New world kept',
 	'instances.operation.resume': 'Operation resumed',
 	'instances.operation.abandon': 'Operation abandoned',
 	'jobs.cancel': 'Job cancelled',
@@ -43,6 +47,8 @@ export const LABELS = {
 	'instances.mods.disable': 'Mod disabled',
 	'instances.mods.lock': 'Mod version locked',
 	'instances.mods.unlock': 'Mod version unlocked',
+	'instances.mods.skip': 'Mod version skipped',
+	'instances.mods.allow': 'Mod versions allowed again',
 	'instances.settings.update': 'Settings changed',
 	'instances.configs.write': 'Config file edited',
 	'instances.configs.delete': 'Config file deleted',
@@ -76,6 +82,7 @@ export const LABELS = {
 	'instances.backups.remote_retry': 'Remote upload retried',
 	'instances.backups.remote_cancel': 'Remote upload cancelled',
 	'instances.backups.acknowledge_world': 'Backup warning acknowledged',
+	'instances.backups.keep': 'Backup kept or released',
 	'instances.acknowledge': 'Error state cleared',
 	'instances.worlds.import_backup': "World imported from a server's backup",
 	'instances.world_tools.run': 'World tool run',
@@ -216,6 +223,25 @@ function configPhrase(row: ChangeRow): string {
 
 const clip = (raw: string, max = 120) => (raw.length > max ? `${raw.slice(0, max)}…` : raw);
 
+/** What a rollback brought back. Its entry names only what differs from mods, config files and settings. */
+function rolledBack(d: Detail): string {
+	const name = text(d.name) || '(unnamed)';
+	const world = d.world ? ['world'] : [];
+	const more = [...(d.game ? ['game'] : []), ...world];
+	const consent = d.allow_new_world ? ', accepting that a new world may start' : '';
+	if (d.mods !== false && d.configs !== false) {
+		const its = more.length > 0 ? ` and its ${more.join(' and ')}` : '';
+		return `rolled back to setup ${name}${its}${consent}`;
+	}
+	const parts = [
+		...(d.mods === false ? [] : ['mods']),
+		...(d.configs === false ? [] : ['config files']),
+		...(d.mods_only ? [] : ['settings']),
+		...more
+	];
+	return `rolled back only the ${new Intl.ListFormat('en-GB').format(parts)} to setup ${name}${consent}`;
+}
+
 /**
  * Builds the phrase that follows the actor, or "" to fall back to the raw detail. `server` is the name to say for the server the
  * entry is about, empty when there is none; `on` is the same as a trailing " on X". `who` names
@@ -239,7 +265,10 @@ export const NOTIFY_OPERATIONS: Record<string, string> = {
 /** The panel operations audited under panel.settings that read as a sentence. */
 export const PANEL_OPERATIONS: Record<string, Phrase> = {
 	deep_checks: () => 'ran the deep checks',
-	cache_prune: () => 'pruned the unused cache',
+	cache_prune: (d) =>
+		Array.isArray(d.builds)
+			? `deleted cached game ${d.builds.length === 1 ? 'build' : 'builds'} ${d.builds.join(', ')}`
+			: 'pruned the unused cache',
 	discord_update: () => 'changed the Discord bot settings',
 	discord_delete: () => 'removed the Discord bot',
 	key_rotate: () => 'rotated the master key',
@@ -272,6 +301,13 @@ const playerList =
 	(d, _, on) =>
 		`edited the ${list}${on}${typeof d.entries === 'number' ? ` (${count(d.entries, 'entry', 'entries')})` : ''}`;
 
+/** What a start confirmed about a world its game cannot read, "" for an ordinary start. */
+function unreadableWorld(d: Record<string, unknown>): string {
+	if (d.allow_new_world !== true) return '';
+	const backup = d.back_up_first === true ? ', after a backup' : ', without a backup';
+	return ` with a world its game cannot read${backup}`;
+}
+
 /** The sentence for each action the daemon writes. */
 const PHRASES: Record<AuditActionName, Phrase> = {
 	'orphans.remove': (d) =>
@@ -282,7 +318,7 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 		const name = text(d.name) || 'a server';
 		return d.source === 'manifest' ? `created ${name} from a template` : `created ${name}`;
 	},
-	'instances.start': (_, s) => `started ${s || 'a server'}`,
+	'instances.start': (d, s) => `started ${s || 'a server'}${unreadableWorld(d)}`,
 	'instances.stop': (_, s) => `stopped ${s || 'a server'}`,
 	'instances.restart': (_, s) => `restarted ${s || 'a server'}`,
 	'instances.delete': (d, s) => {
@@ -294,7 +330,10 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 					: '';
 		return `deleted ${s || 'a server'}${worlds}`;
 	},
-	'instances.game.update': (_, __, on) => `updated the game${on}`,
+	'instances.game.update': (d, _, on) =>
+		`updated the game${on}${d.allow_new_world === true ? ' to a build that cannot read its world' : ''}`,
+	'instances.game.skip': (d, _, on) => `skipped game build ${text(d.build_id) || '(unknown)'}${on}`,
+	'instances.game.allow': (_, __, on) => `allowed every game build again${on}`,
 	'instances.update_test.start': (_, __, on) => `started an update test on a copy${on}`,
 	'instances.update_test.apply': (_, __, on) => `applied the tested update${on}`,
 	'instances.backups.create': (_, __, on) => `created a backup${on}`,
@@ -303,12 +342,18 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 	'instances.setups.save': (d, _, on) =>
 		`saved mod history version ${text(d.name) || '(unnamed)'}${on}`,
 	'instances.setups.restore': (d, _, on) => `restored setup ${text(d.name) || '(unnamed)'}${on}`,
-	'instances.setups.rollback': (d, _, on) =>
-		`rolled back to setup ${text(d.name) || '(unnamed)'}${d.world ? ' and its world' : ''}${on}`,
+	'instances.setups.rollback': (d, _, on) => rolledBack(d) + on,
 	'instances.setups.delete': (d, _, on) => `deleted setup ${text(d.name) || '(unnamed)'}${on}`,
+	'instances.setups.keep': (d, _, on) => {
+		const name = text(d.name) || '(unnamed)';
+		return d.kept === false
+			? `stopped keeping setup ${name}${on}`
+			: `marked setup ${name}${on} to be kept`;
+	},
 	'instances.worlds.import': (d, _, on) => `imported world ${text(d.world) || '(unnamed)'}${on}`,
 	'instances.worlds.restore': (d, _, on) => `restored world ${text(d.world) || '(unnamed)'}${on}`,
 	'instances.worlds.delete': (d, _, on) => `deleted world ${text(d.world) || '(unnamed)'}${on}`,
+	'instances.worlds.keep': (_, __, on) => `kept the new world${on}`,
 	'instances.operation.resume': (_, __, on) => `resumed an interrupted operation${on}`,
 	'instances.operation.abandon': (_, __, on) => `abandoned an interrupted operation${on}`,
 	'jobs.cancel': (d, _, on) => `cancelled a ${spaced(text(d.kind)) || 'background'} job${on}`,
@@ -343,6 +388,10 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 		return `locked ${text(d.full_name) || 'a mod'}${version ? ` at ${version}` : ''}${on}`;
 	},
 	'instances.mods.unlock': (d, _, on) => `unlocked ${text(d.full_name) || 'a mod'}${on}`,
+	'instances.mods.skip': (d, _, on) =>
+		`skipped ${text(d.full_name) || 'a mod'} ${text(d.version) || '(unknown version)'}${on}`,
+	'instances.mods.allow': (d, _, on) =>
+		`allowed ${text(d.full_name) ? `${text(d.full_name)} updates` : 'every mod update'} again${on}`,
 	'instances.settings.update': (d, _, on) => {
 		const rows = objects(d.changes).map(rowOf);
 		return rows.length ? `changed ${listed(rows.map(changePhrase))}${on}` : `changed settings${on}`;
@@ -416,6 +465,8 @@ const PHRASES: Record<AuditActionName, Phrase> = {
 	'instances.backups.remote_retry': (_, __, on) => `retried a remote upload${on}`,
 	'instances.backups.remote_cancel': (_, __, on) => `cancelled a remote upload${on}`,
 	'instances.backups.acknowledge_world': (_, __, on) => `acknowledged the warning on a backup${on}`,
+	'instances.backups.keep': (d, _, on) =>
+		d.kept === false ? `stopped keeping a backup${on}` : `marked a backup${on} to be kept`,
 	'instances.acknowledge': (_, s) => `cleared the error state of ${s || 'a server'}`,
 	'instances.worlds.import_backup': (d, _, on) =>
 		`imported world ${text(d.world) || '(unnamed)'} from a server's backup${on}`,

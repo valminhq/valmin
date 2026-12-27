@@ -602,6 +602,31 @@ func TestProxyAuthValidation(t *testing.T) {
 	}
 }
 
+// TestReleaseCheckIsOnUntilTurnedOff asserts the panel looks for a newer Valmin by default and
+// that the environment variable the deployment files set turns it off.
+func TestReleaseCheckIsOnUntilTurnedOff(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "true": true, "false": false} {
+		cfg := Defaults()
+		getenv := func(name string) string {
+			if name == "VALMIN_SERVER_RELEASE_CHECK" {
+				return value
+			}
+			return ""
+		}
+		if err := applyEnv(&cfg, getenv); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Server.ReleaseCheck != want {
+			t.Errorf(
+				"VALMIN_SERVER_RELEASE_CHECK=%q: release_check = %v, want %v",
+				value,
+				cfg.Server.ReleaseCheck,
+				want,
+			)
+		}
+	}
+}
+
 // TestDefaultsEnableHexium asserts the second mod registry ships enabled, pointed at the
 // host 03 §6.1 records.
 func TestDefaultsEnableHexium(t *testing.T) {

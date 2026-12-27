@@ -57,6 +57,20 @@ func (h *Worlds) Snapshot(
 // fail verification. The archive is still recorded consistent, which is 02 §4.4's claim about
 // a stopped server rather than about the bytes.
 func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger string) (*store.Backup, error) {
+	return h.snapshotTo(ctx, inst, trigger, planArchive(h.DataRoot, inst))
+}
+
+// planArchive names a new archive of inst's worlds.
+func planArchive(dataRoot string, inst *store.Instance) ArchivePlan {
+	id := store.NewID()
+	return ArchivePlan{ArchiveID: id, ArchivePath: ArchivePath(dataRoot, inst, id)}
+}
+
+// snapshotTo is snapshotRow for the archive plan names, which a job records before it runs, so that recovery
+// finds an archive no row names.
+func (h *Worlds) snapshotTo(
+	ctx context.Context, inst *store.Instance, trigger string, plan ArchivePlan,
+) (*store.Backup, error) {
 	empty, err := instance.SavesEmpty(inst.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("inspect the worlds of %s: %w", inst.ID, err)
@@ -66,19 +80,17 @@ func (h *Worlds) snapshotRow(ctx context.Context, inst *store.Instance, trigger 
 		return nil, AssertStopped(ctx, h.Runtime, inst)
 	}
 
-	backupID := store.NewID()
-	dest := filepath.Join(instance.BackupsDir(h.DataRoot), inst.ID,
-		backup.Name(inst.Name, time.Now().UTC().Format("20060102T150405Z"), backupID))
-	res, err := h.archiveStoppedWorlds(ctx, inst, dest)
+	res, err := h.archiveStoppedWorlds(ctx, inst, plan.ArchivePath)
 	if err != nil {
 		return nil, err
 	}
 	return &store.Backup{
-		ID: backupID, InstanceID: inst.ID, Path: res.Path,
+		ID: plan.ArchiveID, InstanceID: inst.ID, Path: res.Path,
 		SizeBytes: res.SizeBytes, SHA256: res.SHA256, ContentsSHA256: res.ContentsSHA256,
 		WorldName: inst.WorldName, Trigger: trigger,
 		// ArchiveStoppedWorlds saw the server down on both sides of the copy.
-		Consistent: true,
+		Consistent:   true,
+		WorldVersion: savedWorldVersion(ctx, inst.ID, inst.DataDir, inst.WorldName),
 	}, nil
 }
 
@@ -157,17 +169,8 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup, snapshot bool) func(cont
 	if held != nil {
 		heldID = held.ID
 	}
-	written, path := row.ID, row.Path
-	jh.AfterFinish(func(ctx context.Context) {
-		if row.ID == written {
-			return
-		}
-		// path is panel-built from data.root, the instance id and the archive's own id.
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			slog.WarnContext(ctx, "could not remove an archive of a world already backed up",
-				slog.String("instance_id", row.InstanceID), slog.Any("error", err))
-		}
-	})
+	written := row.ID
+	jh.AfterFinish(func(ctx context.Context) { dropUnrecorded(ctx, row, written) })
 	return func(ctx context.Context, tx *sql.Tx) error {
 		archive := *row
 		archive.ID = written
@@ -180,6 +183,23 @@ func keepHeld(jh *jobs.Handle, row, held *store.Backup, snapshot bool) func(cont
 			return store.TxSetJobSnapshot(ctx, tx, jh.ID(), kept)
 		}
 		return nil
+	}
+}
+
+// dropUnrecorded removes the archive of row, written under the ID written, once keepHeld's finish step has
+// committed and kept another backup instead.
+func dropUnrecorded(ctx context.Context, row *store.Backup, written string) {
+	if row.ID != written {
+		removeArchive(ctx, row)
+	}
+}
+
+// removeArchive deletes row's archive, which no catalogue row names. A failure is logged.
+func removeArchive(ctx context.Context, row *store.Backup) {
+	// The path is panel-built from data.root, the instance id and the archive's own id.
+	if err := os.Remove(row.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.WarnContext(ctx, "could not remove a world archive that is not in the list",
+			slog.String("instance_id", row.InstanceID), slog.Any("error", err))
 	}
 }
 

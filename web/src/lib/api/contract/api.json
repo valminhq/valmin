@@ -130,13 +130,19 @@
         "filename": "x",
         "prunes_next": true,
         "world_bytes": 1,
+        "world_version": 1,
+        "game_version": "x",
+        "fits_game": true,
         "world_attention": [
           {
             "code": "x",
             "message": "x"
           }
         ],
+        "world_check": "x",
+        "world_unchecked": "x",
         "kept_for_setup": true,
+        "kept": true,
         "linked_setups": [
           {
             "id": "x",
@@ -164,9 +170,69 @@
         "filename": ".",
         "prunes_next": false,
         "world_bytes": null,
+        "world_version": null,
+        "game_version": null,
+        "fits_game": null,
         "world_attention": [],
+        "world_check": "passed",
+        "world_unchecked": null,
         "kept_for_setup": false,
+        "kept": false,
         "mods_match_current": null
+      }
+    },
+    "cache_entry": {
+      "full": {
+        "kind": "x",
+        "name": "x",
+        "registry": "x",
+        "size_bytes": 1,
+        "reclaimable_bytes": 1,
+        "in_use": true,
+        "prunable": true,
+        "servers": [
+          {
+            "id": "x",
+            "name": "x"
+          }
+        ],
+        "setups": 1,
+        "prunable_at": "0001-01-01T00:00:00Z",
+        "game_version": "x",
+        "held_for": [
+          {
+            "id": "x",
+            "name": "x"
+          }
+        ],
+        "versions": [
+          {
+            "id": "x",
+            "name": "x",
+            "server": {
+              "id": "x",
+              "name": "x"
+            },
+            "kept": true
+          }
+        ],
+        "deletable_at": "0001-01-01T00:00:00Z"
+      },
+      "zero": {
+        "kind": "",
+        "name": "",
+        "registry": null,
+        "size_bytes": 0,
+        "reclaimable_bytes": 0,
+        "in_use": false,
+        "prunable": false,
+        "servers": [],
+        "setups": 0,
+        "prunable_at": null,
+        "game_version": null,
+        "held_for": [],
+        "versions": [],
+        "deletable_at": null
       }
     },
     "capabilities": {
@@ -289,6 +355,79 @@
         "updated_at": "0001-01-01T00:00:00Z"
       }
     },
+    "diagnosis": {
+      "full": {
+        "findings": [
+          {
+            "code": "x",
+            "severity": "x",
+            "title": "x",
+            "detail": "x",
+            "fixes": [
+              "x"
+            ],
+            "evidence": "x",
+            "related": [
+              "x"
+            ],
+            "target": "x",
+            "mod": "x"
+          }
+        ],
+        "checked_at": "0001-01-01T00:00:00Z",
+        "changes": {
+          "jobs": [
+            {
+              "job_id": "x",
+              "kind": "x",
+              "status": "x",
+              "instance_id": "x",
+              "progress": 1,
+              "message": "x",
+              "error_code": "x",
+              "error": "x",
+              "clean": true,
+              "created_at": "x",
+              "started_at": "x",
+              "finished_at": "x",
+              "requested_by_name": "x",
+              "scheduled": true,
+              "changes": [
+                {
+                  "action": "x",
+                  "full_name": "x",
+                  "from_version": "x",
+                  "to_version": "x"
+                }
+              ],
+              "snapshot_backup_id": "x",
+              "parent_job_id": "x",
+              "cancellable": true
+            }
+          ],
+          "configs": [
+            {
+              "file": "x",
+              "saved_at": "0001-01-01T00:00:00Z",
+              "saved_by": "x"
+            }
+          ],
+          "more": 1,
+          "started_since": true,
+          "changed_after": true,
+          "undo": {
+            "setup_id": "x",
+            "name": "x",
+            "partial": true
+          }
+        }
+      },
+      "zero": {
+        "findings": [],
+        "checked_at": "0001-01-01T00:00:00Z",
+        "changes": null
+      }
+    },
     "discord": {
       "full": {
         "configured": true,
@@ -377,10 +516,16 @@
         "name": "x",
         "version": "x",
         "update_version": "x",
+        "skipped_version": "x",
+        "held_back_by": {
+          "full_name": "x",
+          "version": "x"
+        },
         "is_deprecated": true,
         "not_indexed": true,
         "installed_as": "x",
         "side": "x",
+        "suggested_side": "x",
         "enabled": true,
         "locked": true,
         "is_pack": true,
@@ -416,10 +561,13 @@
         "name": "",
         "version": "",
         "update_version": "",
+        "skipped_version": "",
+        "held_back_by": null,
         "is_deprecated": false,
         "not_indexed": false,
         "installed_as": "",
         "side": "",
+        "suggested_side": "",
         "enabled": false,
         "locked": false,
         "is_pack": false,
@@ -462,6 +610,8 @@
         "game_backups": 1,
         "backup_keep_cold": 1,
         "backup_keep_hot": 1,
+        "backup_keep_daily": 1,
+        "backup_keep_weekly": 1,
         "backup_on_restart": true,
         "remote_backup_enabled": true,
         "remote_keep_cold": 1,
@@ -478,10 +628,13 @@
         "setup_before_update": "x",
         "setup_versions_kept": 1,
         "setup_worlds_kept": 1,
+        "game_builds_kept": 1,
         "test_of": "x",
+        "world_not_loaded_at": "0001-01-01T00:00:00Z",
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": "x",
+        "crossplay_address_missing": true,
         "join_address": "x",
         "steam_join_url": "x"
       },
@@ -504,6 +657,8 @@
         "game_backups": 0,
         "backup_keep_cold": 0,
         "backup_keep_hot": 0,
+        "backup_keep_daily": 0,
+        "backup_keep_weekly": 0,
         "backup_on_restart": false,
         "remote_backup_enabled": false,
         "remote_keep_cold": 0,
@@ -520,9 +675,12 @@
         "setup_before_update": "",
         "setup_versions_kept": 0,
         "setup_worlds_kept": 0,
+        "game_builds_kept": 0,
+        "world_not_loaded_at": null,
         "created_at": "0001-01-01T00:00:00Z",
         "updated_at": "0001-01-01T00:00:00Z",
         "crossplay_join_code": null,
+        "crossplay_address_missing": false,
         "join_address": null,
         "steam_join_url": null
       }
@@ -551,7 +709,75 @@
             "to_version": "x"
           }
         ],
-        "snapshot_backup_id": "x"
+        "snapshot_backup_id": "x",
+        "parent_job_id": "x",
+        "cancellable": true
+      },
+      "zero": {
+        "job_id": "",
+        "kind": "",
+        "status": "",
+        "progress": 0,
+        "created_at": "0001-01-01T00:00:00Z",
+        "scheduled": false
+      }
+    },
+    "job_entry": {
+      "full": {
+        "job_id": "x",
+        "kind": "x",
+        "status": "x",
+        "instance_id": "x",
+        "progress": 1,
+        "message": "x",
+        "error_code": "x",
+        "error": "x",
+        "clean": true,
+        "created_at": "x",
+        "started_at": "x",
+        "finished_at": "x",
+        "requested_by_name": "x",
+        "scheduled": true,
+        "changes": [
+          {
+            "action": "x",
+            "full_name": "x",
+            "from_version": "x",
+            "to_version": "x"
+          }
+        ],
+        "snapshot_backup_id": "x",
+        "parent_job_id": "x",
+        "cancellable": true,
+        "steps": [
+          {
+            "job_id": "x",
+            "kind": "x",
+            "status": "x",
+            "instance_id": "x",
+            "progress": 1,
+            "message": "x",
+            "error_code": "x",
+            "error": "x",
+            "clean": true,
+            "created_at": "x",
+            "started_at": "x",
+            "finished_at": "x",
+            "requested_by_name": "x",
+            "scheduled": true,
+            "changes": [
+              {
+                "action": "x",
+                "full_name": "x",
+                "from_version": "x",
+                "to_version": "x"
+              }
+            ],
+            "snapshot_backup_id": "x",
+            "parent_job_id": "x",
+            "cancellable": true
+          }
+        ]
       },
       "zero": {
         "job_id": "",
@@ -746,6 +972,8 @@
         "created_at": "0001-01-01T00:00:00Z",
         "created_by": "x",
         "game_build_id": "x",
+        "game_version": "x",
+        "game_files": "x",
         "world_name": "x",
         "instance": {
           "server_name": "x",
@@ -792,7 +1020,8 @@
           "size_bytes": 1,
           "trigger": "x",
           "linked": true,
-          "mods_match": true
+          "mods_match": true,
+          "fits_game": true
         },
         "world_backups_count": 1,
         "world_backups_newest_at": "0001-01-01T00:00:00Z",
@@ -806,13 +1035,15 @@
             "size_bytes": 1,
             "trigger": "x",
             "linked": true,
-            "mods_match": true
+            "mods_match": true,
+            "fits_game": true
           }
         ],
         "config_tree": true,
         "configs_truncated": true,
         "automatic": true,
         "world_pending": true,
+        "kept": true,
         "light": true
       },
       "zero": {
@@ -821,6 +1052,8 @@
         "created_at": "0001-01-01T00:00:00Z",
         "created_by": null,
         "game_build_id": "",
+        "game_version": null,
+        "game_files": null,
         "world_name": "",
         "instance": {
           "server_name": "",
@@ -839,7 +1072,20 @@
         "configs_truncated": false,
         "automatic": false,
         "world_pending": false,
+        "kept": false,
         "light": false
+      }
+    },
+    "setup_game": {
+      "full": {
+        "build": "x",
+        "game_version": "x",
+        "game_files": "x"
+      },
+      "zero": {
+        "build": "",
+        "game_version": null,
+        "game_files": null
       }
     },
     "shutdown": {
@@ -860,6 +1106,90 @@
         "created_by_name": ""
       }
     },
+    "start_changes": {
+      "full": {
+        "jobs": [
+          {
+            "job_id": "x",
+            "kind": "x",
+            "status": "x",
+            "instance_id": "x",
+            "progress": 1,
+            "message": "x",
+            "error_code": "x",
+            "error": "x",
+            "clean": true,
+            "created_at": "x",
+            "started_at": "x",
+            "finished_at": "x",
+            "requested_by_name": "x",
+            "scheduled": true,
+            "changes": [
+              {
+                "action": "x",
+                "full_name": "x",
+                "from_version": "x",
+                "to_version": "x"
+              }
+            ],
+            "snapshot_backup_id": "x",
+            "parent_job_id": "x",
+            "cancellable": true
+          }
+        ],
+        "configs": [
+          {
+            "file": "x",
+            "saved_at": "0001-01-01T00:00:00Z",
+            "saved_by": "x"
+          }
+        ],
+        "more": 1,
+        "started_since": true,
+        "changed_after": true,
+        "undo": {
+          "setup_id": "x",
+          "name": "x",
+          "partial": true
+        }
+      },
+      "zero": {
+        "jobs": [],
+        "configs": [],
+        "more": 0,
+        "started_since": false,
+        "changed_after": false,
+        "undo": null
+      }
+    },
+    "stats": {
+      "full": {
+        "available": true,
+        "ts": "0001-01-01T00:00:00Z",
+        "cpu_pct": 1.5,
+        "mem_bytes": 1,
+        "mem_limit": 1,
+        "mem_pct": 1.5,
+        "rx_bytes_per_second": 1.5,
+        "tx_bytes_per_second": 1.5,
+        "players": 1,
+        "last_saved_at": "0001-01-01T00:00:00Z",
+        "world_loaded": true
+      },
+      "zero": {
+        "available": false,
+        "ts": null,
+        "cpu_pct": null,
+        "mem_bytes": null,
+        "mem_limit": null,
+        "mem_pct": null,
+        "rx_bytes_per_second": null,
+        "tx_bytes_per_second": null,
+        "players": null,
+        "last_saved_at": null,
+        "world_loaded": null
+      }
+    },
     "update_test": {
       "full": {
         "copy_id": "x",
@@ -874,6 +1204,11 @@
         "game_newer": true,
         "applicable": true,
         "apply_blocker": "x",
+        "result": "x",
+        "problems": [
+          "x"
+        ],
+        "new_world": true,
         "mod_changes": [
           {
             "full_name": "x",
@@ -892,6 +1227,14 @@
         ],
         "not_seen": [
           "x"
+        ],
+        "crashed": [
+          {
+            "name": "x",
+            "version": "x",
+            "load_error": "x",
+            "before": "x"
+          }
         ],
         "plugin_load": {
           "observed_at": "x",
@@ -915,11 +1258,15 @@
         "game_newer": false,
         "applicable": false,
         "apply_blocker": null,
+        "result": null,
+        "problems": [],
+        "new_world": false,
         "mod_changes": [],
         "modded": false,
         "made_by_schedule": false,
         "failed": [],
         "not_seen": [],
+        "crashed": [],
         "plugin_load": null
       }
     },

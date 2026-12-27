@@ -1,0 +1,30 @@
+12/23/2026 22:21:16: Missing audio clip in music respawn
+12/23/2026 22:21:16: Get create world World
+12/23/2026 22:21:16: Removing orphan save file: /opt/valheim/worlds/worlds_local/World/_main.1.fwl2
+12/23/2026 22:21:16: Removing orphan save file: /opt/valheim/worlds/worlds_local/World/_main.1.ok
+12/23/2026 22:21:16: Removing orphan save file: /opt/valheim/worlds/worlds_local/World/_main.1.db2
+12/23/2026 22:21:16: Removing orphan save file: /opt/valheim/worlds/worlds_local/World/_main.1.chunks
+12/23/2026 22:21:16: SaveSystem.Reload for World is done [116ms]
+12/23/2026 22:21:16: There are two none-backup files for save World
+12/23/2026 22:21:16:  > /opt/valheim/worlds/worlds_local/World/_main.406.fwl2
+12/23/2026 22:21:16:  > /opt/valheim/worlds/worlds_local/World_backup_20261223-221954.fwl
+12/23/2026 22:21:16: Second is older so backing up that one ...
+12/23/2026 22:21:16:  done.
+12/23/2026 22:21:16: Valheim version: l-1.0.32 (network version 42)
+12/23/2026 22:21:16: SaveSystem.Reload for Character is done [0ms]
+12/23/2026 22:21:16: SaveSystem.Reload for World is done [22ms]
+12/23/2026 22:21:16: There are two none-backup files for save World_backup_20261223-222116
+12/23/2026 22:21:16:  > /opt/valheim/worlds/worlds_local/World_backup_20261223-222116.fwl
+12/23/2026 22:21:16:  > /opt/valheim/worlds/worlds_local/World/_main.406.fwl2
+12/23/2026 22:21:16: Second is older so backing up that one ...
+12/23/2026 22:21:16:  done.
+12/23/2026 22:21:21: Loading: ZNet Start
+12/23/2026 22:21:21: ZNet.LoadWorld: World (World), save number 406
+12/23/2026 22:21:21:   missing /opt/valheim/worlds/worlds_local/World/_main.406.db2
+12/23/2026 22:21:29: Game server connected
+12/23/2026 22:21:34: Game - OnApplicationQuit
+12/23/2026 22:21:34: World save (1/5) Cloud & Backup checks done [1ms] => Save number 407
+12/23/2026 22:21:34: World save (2/5) Chunks writing done [17ms]
+12/23/2026 22:21:34: World save (3/5) DB2 writing done [22ms]
+12/23/2026 22:21:34: World save (4/5) FWL writing done [7ms]
+12/23/2026 22:21:34: World save (5/5) done. Total time [54ms]

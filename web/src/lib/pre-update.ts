@@ -24,13 +24,21 @@ export function preUpdateNotice(saves: PreUpdateSaves, change: string): string |
 }
 
 /** What applying a tested update does, as its confirmation says it. parts names what the copy
- * installs; a server running when there is something to install is stopped and started again. */
-export function applyDescription(o: { parts: string[]; running: boolean }): string {
+ * installs; a server running when there is something to install is stopped and started again.
+ * problems is what speaks against the test, which comes first. */
+export function applyDescription(o: {
+	parts: readonly string[];
+	/** Whether parts holds a game build, before which the whole server is saved. */
+	game: boolean;
+	running: boolean;
+	problems: readonly string[];
+}): string {
 	const running = o.running && o.parts.length > 0;
 	return [
+		o.problems.length > 0 ? `The test did not pass: ${o.problems.join('; ')}.` : '',
 		running ? 'The server is stopped, with its world saved.' : '',
 		o.parts.length > 0
-			? `The world is backed up, then the copy's changes are installed: ${o.parts.join(' and ')}.`
+			? `${o.game ? 'The world, mods and settings are saved' : 'The world is backed up'}, then the copy's changes are installed: ${o.parts.join(' and ')}.`
 			: 'The copy runs nothing that differs from this server.',
 		running ? 'The server is started again.' : '',
 		'The copy is deleted.',

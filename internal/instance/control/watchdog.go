@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -66,7 +67,7 @@ func (h *hangWatch) tick(now time.Time) time.Duration {
 // now. A silence is counted from the latest of its start, the last rearm and the moment the log
 // became readable, so one the panel could not see is never held against the server, and a rearm
 // delays a report without making a new episode of one already made.
-func (h *hangWatch) silent(id string, p instance.Pulse, now time.Time) (anchor time.Time, ok bool) {
+func (h *hangWatch) silent(id string, p *instance.Pulse, now time.Time) (anchor time.Time, ok bool) {
 	now = now.Round(0)
 	anchor, limit := p.Boot.Round(0), hangAfterStart
 	if !p.Beat.IsZero() {
@@ -160,7 +161,7 @@ func (s *Supervisor) watchdog(ctx context.Context, now time.Time) {
 		if !ok {
 			continue
 		}
-		if anchor, hung := s.hang.silent(inst.ID, pulse, now); hung {
+		if anchor, hung := s.hang.silent(inst.ID, &pulse, now); hung {
 			s.handleHang(ctx, inst, hungServer{mode: mode, seen: !pulse.Beat.IsZero(), anchor: anchor}, now)
 		}
 	}
@@ -204,7 +205,7 @@ func (s *Supervisor) handleHang(ctx context.Context, inst *store.Instance, hung 
 		return
 	}
 	wantRestart := hung.mode == instance.WatchdogRestart && hung.seen
-	if wantRestart && s.hang.mayRestart(inst.ID, now) && s.restartHung(ctx, inst) {
+	if wantRestart && s.hang.mayRestart(inst.ID, now) && s.restartHung(ctx, inst, now) {
 		s.hang.markRestarted(inst.ID, now)
 		s.reportHang(ctx, inst, hung, instance.ReasonUnresponsiveRestarting)
 		return
@@ -251,8 +252,9 @@ func (s *Supervisor) logShowsLife(ctx context.Context, inst *store.Instance, anc
 }
 
 // restartHung queues the restart of a hung server, forced so that a stop that ends in a kill
-// still starts it, and reports whether it was queued.
-func (s *Supervisor) restartHung(ctx context.Context, inst *store.Instance) bool {
+// still starts it, and reports whether it was queued. A restart refused because the game cannot read
+// the world is not tried again within the hour.
+func (s *Supervisor) restartHung(ctx context.Context, inst *store.Instance, now time.Time) bool {
 	_, err := s.Restarter.Submit(ctx, &RestartSubmission{
 		Instance: inst, ContainerID: *inst.ContainerID, ForceStart: true,
 		Audit: &store.AuditEntry{
@@ -262,6 +264,9 @@ func (s *Supervisor) restartHung(ctx context.Context, inst *store.Instance) bool
 	})
 	if busy(err) {
 		return false
+	}
+	if failureCode(err) == errcode.WorldTooNew {
+		s.hang.markRestarted(inst.ID, now)
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "watchdog restart not submitted",

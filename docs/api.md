@@ -184,9 +184,8 @@ run tries the game when the last update check did not find the server current, a
 when any update is pending; with neither, the run is skipped. A run on a server that still
 has a copy is skipped too, and so is one held by `wait_for_mod_release` (as for a
 `game_update`). `apply` (boolean, default `false`) applies the tested updates once
-the test ends, as `POST /instances/{id}/update-test/apply` would, but only when the copy's
-mod loader finished, named every enabled plugin package without a failure and kept its count,
-and the server is stopped or running with a player count of zero, read again when the test
+the test ends, as `POST /instances/{id}/update-test/apply` would, but only when the
+[result](#test-updates-on-a-copy) is `passed` and the server is stopped or running with a player count of zero, read again when the test
 ends. Otherwise the copy is kept. The `update_apply` job carries the schedule's id and the
 test's `requested_by`.
 Each schedule returns `apply`, `null` unless its kind is `update_test`; `apply` on any other
@@ -219,7 +218,7 @@ comes; otherwise the step is skipped and the job log says which condition failed
 | `ready`                    | The server logged that its world loaded.                                                                                                                    | yes        | no        |
 | `empty`                    | Nobody can be on the server: it is stopped, or running with a player count of zero. In `only_if`, an unknown count follows the schedule's `unknown_players`. | yes        | yes       |
 | `update_test_passed`       | The chain's `test_update` step, earlier in the same run, came out clean.                                                                                   | no         | yes       |
-| `mod_released_since_build` | The server has no mods, or one of its enabled, unlocked mods has a release in the catalogue published after its branch's game build went live on Steam. | no         | yes       |
+| `mod_released_since_build` | The server has no mods, or one of its enabled, unlocked mods has a release in the catalogue, not a skipped one or one that needs a skipped version, published after its branch's game build went live on Steam. | no         | yes       |
 
 Writing, editing or deleting a chain needs `instance.stop` and every action its steps need, so
 `403` means the caller could not run a step by hand. A `command` outside the operator allowlist also needs
@@ -244,17 +243,18 @@ chain if the server stops while it waits.
 
 On a scheduled run, including **Run now**, a `game_update` step is tested on a copy first,
 with or without mods. A `test_update` step, or a `game_update` with none before it, skips
-with its reason when the server's branch has no known newer build, when the server already
-has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, or
-its mods did not load) and no newer build or mod release has come out since, or when the host has too little memory for the copy.
+with its reason when the server's branch has no known newer build, when the server
+[skips that build](#skip-a-game-build), when the server already has a copy a person made, when a copy an earlier scheduled run made failed (it did not boot, started a new world, or
+its mods did not load or newly crashed) and since then no newer build or mod release has come out and no update was skipped, or when the host has too little memory for the copy.
 Otherwise it copies the server, installs the new build (and, for `update_mods`, the pending
 mod updates) on the copy, starts it and judges it as `POST /instances/{id}/update-test` does;
 a copy an earlier scheduled run made is deleted first. A copy that runs nothing newer than the
 server is deleted, and so is the copy of a test that failed for another reason, such as a
-download error, so the next run tries again. The `game_update` then installs what a clean copy runs: a running server is
+download error, so the next run tries again. A copy whose `result` is `needs_look` is kept and
+replaced by the next run. The `game_update` then installs what a clean copy runs: a running server is
 stopped first and started again, and a stopped one stays stopped. It is skipped when the copy
 is gone, the server's enabled mods changed after the copy was made, mod installs are queued for
-the server, or a power cut is planned within 15 minutes; the chain cannot be cancelled while
+the server, the server skips the tested build by then, or a power cut is planned within 15 minutes; the chain cannot be cancelled while
 the copy is applied. A run whose test ran sends one
 `update_test_finished` notification at its end, saying whether the update was applied and, if
 not, why. On a scheduled run, a `start` after a `stop` of the same run, run or skipped, is
@@ -278,7 +278,7 @@ are. It needs what editing the schedule needs, and is entered in the audit log a
 A schedule holding a run for players, a panel schedule (`update_check`, `prune`,
 `alert_scan`), a server in a state the kind cannot run from, and a `game_update` schedule with
 no newer build to test or held by `wait_for_mod_release` are `409 invalid_state`, naming the
-reason. So is a `backup` of a stopped server whose
+reason, and so is one whose newer build the server skips. So is a `backup` of a stopped server whose
 save directory holds nothing but its player lists, as before its first start. So is an `update_test` with nothing
 pending, or on a server that already has a copy, answered as `POST /instances/{id}/update-test`
 answers it. A `backup` or `restart` schedule on a server busy with another job, and a chain,
@@ -387,7 +387,7 @@ The job includes `status`, `progress`, and timestamps. It can also include
 `message`, `error_code`, and `error`. Terminal statuses are `succeeded`, `failed`,
 and `cancelled`. Reading a failed job still returns HTTP 200: inspect its status.
 
-A job also carries four fields that say who started it and what it changed. They
+A job also carries five fields that say who started it, what it belongs to and what it changed. They
 appear on `GET /api/v1/jobs/{id}`, on each item of `GET /api/v1/instances/{id}/jobs`,
 and in the body of a `202` response:
 
@@ -395,6 +395,7 @@ and in the body of a `202` response:
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `requested_by_name` | Username of the person who started the job, or who ran a schedule now. Omitted for system work, runs the schedule clock started, and users since deleted. |
 | `scheduled`         | `true` when a schedule started the job, run now included. Always present, and still `true` after the schedule is deleted.                                 |
+| `parent_job_id`     | The job this one is a step of: the outermost that ran when it was started. Omitted for a job of its own. The job it names can be on another server or no longer in the history. |
 | `changes`           | Mod jobs only, omitted for every other kind. The packages the job was asked to change, as `action` and `full_name` entries.                               |
 | `snapshot_backup_id` | The backup the job took of the world before changing it, such as a restore's `pre_restore` or an import's `pre_import` archive, or the existing backup kept because it already held that world. A chain carries the one its step took. Restoring it undoes the job's change to the world. Omitted when the job took none, or when what it archived did not hold the server's own world; the backup may since have been removed by retention. |
 
@@ -417,12 +418,44 @@ While the data root has less free space than `data.free_space_floor_bytes`, jobs
 write a lot to it (provision, clone, world import, mod install, game update, backup,
 restore, world tool, setup save, restore and rollback, update test and its apply) return
 `409 insufficient_disk` with
-`free_bytes` and `floor_bytes`. Other jobs still run.
+`free_bytes` and `floor_bytes`. Other jobs still run. A job that stops a server for its work is checked before
+the stop and not again after it, so it goes on when the space falls below the floor meanwhile.
+
+A provision, clone, backup, backup restore, game update, update test and setup rollback also need room
+for what they are going to write, beside what other running jobs still write. Without it the request
+returns `409 insufficient_disk` with `need_bytes` and `free_bytes`, before a server is created or
+stopped. A job that stops the server first holds the space during the stop. The need is an estimate: a game that has never been downloaded counts as 2 GiB, one download
+that several jobs wait for counts once, and copies of game files count nothing on a disk where they
+share blocks with the original, as on btrfs and most XFS disks.
 
 Jobs that archive or replace world data (import, world restore and delete, backup
 restore, clone, and game or mod updates) also ask Docker whether the game container
 is running. If it was started outside the panel, the job fails with `error_code`
 `instance_must_be_stopped` and leaves the world unchanged.
+
+An older game starts a new, empty world in place of one a newer game saved, without an error. A start,
+a restart, a game update, a backup restore, a world restore, a setup rollback that restores a world or
+starts the server, and a world import therefore fail with `world_too_new` when the installed build, or
+the one an update installs, cannot open the world. So does a backup or a clone that would stop a running
+server and start it again; a backup with `mode=hot` does not. Where this is known at the request it is a
+`409`, and a running server keeps running; otherwise the job carries the code as `error_code` and the
+server's files are unchanged. A server that was already stopped for the job stays `stopped`, and one
+refused a restart, or a stop that a later step of the same sequence would undo, keeps running. The
+details hold `world_version`, `reads_up_to` (the highest
+version the build opens), `game_version` (the build's) and `world_game_version` (of the game that saved
+the world), the last two `null` when not known. A world or build whose version is not known is not
+refused, except by a [rollback](#saved-setups) that brings back the game.
+
+An administrator can go ahead with a start, a game update or a rollback, which describes its own
+`allow_new_world`. `POST /instances/{id}/start` takes an
+optional body: `"allow_new_world": true` starts the server once on such a world, and
+`"back_up_first": true` with it runs a `chain` job that takes a backup, marks it kept, and starts the
+server only if the backup succeeded. `POST /instances/{id}/update` takes `allow_new_world` too; the
+start after it asks again, so with `start` that job ends in `world_too_new` with the server stopped.
+`allow_new_world` needs `instance.update`, and `back_up_first` without it is a `422`. Neither can be
+part of a schedule. A refused start's details also hold `backup`: the `id` and `created_at` of the
+newest consistent backup of the server's world that has no world warning and a recorded version the
+installed game opens. It is `null` when there is none or the caller may not restore one.
 
 Some actions that need a stopped server can stop a running one first. Their body takes
 `"stop": true` to allow that and `"start": true` to start the server again once the action is
@@ -457,13 +490,19 @@ refused with `415`, as on the other endpoints that take a body.
 
 `POST /api/v1/jobs/{job_id}/cancel` requests cancellation and returns 204. Cancellation
 is cooperative and can be refused with `409 job_not_cancellable` after a job
-passes its cancellation point.
+passes its cancellation point. `GET /api/v1/jobs/{job_id}` and the job's live messages carry
+`"cancellable": true` while the job still takes a cancel, and leave the field out otherwise, also
+once it was asked to cancel. The field does not say whether the caller may cancel the job. Other
+answers that hold a job never carry it.
 
 `GET /api/v1/instances/{id}/jobs` lists a server's jobs, newest first, with the usual
 `cursor` and `limit` pagination. It needs `instance.view` and nothing more. Add
 `scheduled=true` to list only the runs a schedule started. `since` (inclusive) and `until`
 (exclusive), as RFC 3339 timestamps, keep the jobs that finished in that window; a job that
-has not finished counts by when it was created. A `scheduled` that is not a boolean, or a
+has not finished counts by when it was created. Add `nested=true` to leave
+out the steps of a listed job, such as the stop, restore and start of a rollback: the job then holds
+them as `steps`, oldest first. A step whose job is on another server, no longer in the history or not in
+the window is listed on its own; `scheduled`, `since` and `until` do not leave out any of `steps`. A `scheduled` or `nested` that is not a boolean, or a
 timestamp that does not parse, returns `400 invalid_parameter`. A skipped scheduled run, such as one that found another
 job holding the server, is recorded as `cancelled` with an `error_code` and an `error`
 that explains why. A job an operator cancelled has no `error_code`.
@@ -501,6 +540,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `PATCH`  | `/me`                                     | Change your own preferences; returns the account.                     |
 | `GET`    | `/game/options`                           | Launch options and validation limits; any signed-in account.          |
 | `GET`    | `/game/patch-notes`                       | The game's recent patch posts from Steam; any signed-in account.      |
+| `GET`    | `/release`                                | Whether a newer Valmin is out; administrators only.                   |
 | `GET`    | `/instances`                              | Visible servers.                                                      |
 | `GET`    | `/instances/inbox`                        | Open alert conditions on visible servers and the host.                |
 | `POST`   | `/instances`                              | Provision a server; returns a job.                                    |
@@ -513,44 +553,50 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/world-tools`             | Back up, start and run a world-maintenance mod's command; returns a job. |
 | `GET`    | `/instances/{id}/password`                | Game password. Needs `instance.view`; every read is audited.          |
 | `GET`    | `/instances/{id}/reachability`            | Whether players outside the host can find the server; needs `instance.view`. |
-| `POST`   | `/instances/{id}/start`                   | Start a server; returns a job.                                        |
+| `POST`   | `/instances/{id}/start`                   | Start a server; returns a job. Takes an optional `allow_new_world`.   |
 | `POST`   | `/instances/{id}/stop`                    | Stop a server gracefully, after its players leave if asked; returns a job. |
 | `POST`   | `/instances/{id}/restart`                 | Restart a server, after its players leave if asked; returns a job.    |
 | `POST`   | `/instances/{id}/acknowledge`             | Re-check a server parked in `error`; needs start permission, audited. |
-| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch.             |
-| `POST`   | `/instances/{id}/update`                  | Update the game; returns a job.                                       |
+| `GET`    | `/instances/{id}/update-status`           | Game update availability against the server's own branch. `update_skipped` is `true` when the server skips the update, and `update_available` is then `false`; see [Skip a game build](#skip-a-game-build). `older_build` is `true` when updating would install an older build than the current one, and `null` when either is unknown. `installed_version` and `branch_version` are the game versions of the two builds, such as `1.0.32`, and `null` for a build the panel has not read. `world_fits_installed` and `world_fits_branch` say whether the installed build and the branch's build open the server's world, each `null` when that is not known. The second is also `null` when the last update check is over three hours old, and for a server still to be rebuilt from an installation export. |
+| `PUT`    | `/instances/{id}/update-skip`             | Skip one game build of the server; returns `204`.                     |
+| `DELETE` | `/instances/{id}/update-skip`             | End every game skip of the server; returns `204`.                     |
+| `GET`    | `/instances/{id}/update-preview`          | What a game update keeps and removes of the files added by hand.     |
+| `POST`   | `/instances/{id}/update`                  | Update the game; returns a job. `409 invalid_state` while `server.old` is in the server's data folder. |
 | `GET`    | `/instances/{id}/update-test`             | The server's update-test copy and how it booted, or `{"test": null}`. |
 | `POST`   | `/instances/{id}/update-test`             | Copy the server and try updates on the copy; returns a job.           |
 | `POST`   | `/instances/{id}/update-test/apply`       | Install the tested updates on the server; returns a job.              |
 | `GET`    | `/instances/{id}/logs`                    | Recent game logs: the last `tail` lines (default 500, at most 2000). With `q` (at most 200 bytes), the last `tail` lines of the whole log that contain it, ignoring case. |
 | `GET`    | `/instances/{id}/logs/download`           | The whole container log as a `text/plain` attachment, one `<RFC3339 time> <stream> <line>` per line; needs `console.read`. Empty for a server with no container. |
 | `GET`    | `/instances/{id}/loader-log`              | The BepInEx log (`BepInEx/LogOutput.log`) as the game wrote it, as a `text/plain` attachment; needs `console.read`. Empty for a server with no log yet. |
-| `GET`    | `/instances/{id}/diagnosis`               | Why the current start failed or is degraded; needs `console.read`.    |
+| `GET`    | `/instances/{id}/diagnosis`               | Why the current start failed or is degraded, and [what changed before it](#why-a-start-failed); needs `console.read`. |
 | `GET`    | `/instances/{id}/stats`                   | Current resource sample. Unknown values can be null; see [stats samples](#stats-samples). |
 | `GET`    | `/instances/{id}/disk`                    | Disk use by category and free space; needs `stats.read`.              |
 | `GET`    | `/instances/{id}/operation`               | The unfinished create or import operation, or `null`.                 |
 | `POST`   | `/instances/{id}/operation/resume`        | Continue an interrupted operation; returns a job.                     |
 | `POST`   | `/instances/{id}/operation/abandon`       | Drop the steps that never ran; returns the operation.                 |
-| `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `since`/`until` bound it. |
-| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes` and `world_attention`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
+| `GET`    | `/instances/{id}/jobs`                    | Server job history; `scheduled=true` lists scheduled runs only, `nested=true` puts steps inside their job, `since`/`until` bound it. |
+| `GET`    | `/instances/{id}/backups`                 | World backup catalog, with each archive's `world_bytes`, `world_version`, `game_version`, `world_attention` and `world_check`, and `removed_by_next_consistent` and `removed_by_next_best_effort`: the `{id, created_at}` of the archives retention deletes once the next backup of that kind writes a new archive. |
 | `POST`   | `/instances/{id}/backups?mode=quiesced`   | Stop, back up, and resume a previously running server, after its players leave if asked; returns a job. A stopped server with no world on disk is `409 invalid_state`. |
 | `POST`   | `/instances/{id}/backups?mode=hot`        | Best-effort backup without stopping; returns a job.                   |
 | `GET`    | `/instances/{id}/backups/{bid}/download`  | Download an archive.                                                  |
 | `GET`    | `/backups/orphaned`                       | World archives left by deleted servers; administrators only.          |
-| `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an unlinked archive.                                           |
+| `DELETE` | `/instances/{id}/backups/{bid}`           | Delete an archive that is neither linked nor kept; `409 invalid_state` while the job that took it before changing the server runs. |
+| `PATCH`  | `/instances/{id}/backups/{bid}`           | Keep the archive or stop keeping it, `{"kept": true}`; needs `backups.restore`. |
 | `POST`   | `/instances/{id}/backups/{bid}/restore`   | Restore a backup, stopping a running server if asked; returns a job.  |
 | `POST`   | `/instances/{id}/backups/{bid}/acknowledge` | Clear the archive's world check findings; needs `backups.restore`.  |
-| `GET`    | `/instances/{id}/setups`                  | Saved setups for the server.                                          |
+| `GET`    | `/instances/{id}/setups`                  | Saved setups for the server. `game_version` is the version of the build each was saved on, `null` when unknown. |
 | `POST`   | `/instances/{id}/setups`                  | Save a setup from a stopped or running server; returns a job.         |
 | `GET`    | `/instances/{id}/setups/{sid}`            | One saved setup and its linked world backup.                          |
 | `GET`    | `/instances/{id}/setups/{sid}/configs/{file}` | The saved text of one config file of the setup.                   |
 | `GET`    | `/instances/{id}/setups/{sid}/preview`    | Compare and validate a restore; returns an `etag`.                    |
 | `POST`   | `/instances/{id}/setups/{sid}/restore`    | Restore a stopped server; requires `If-Match`, returns a job.         |
 | `POST`   | `/instances/{id}/setups/{sid}/rollback`   | Roll back a stopped or running server; returns a job.                 |
+| `PATCH`  | `/instances/{id}/setups/{sid}`            | Keep the setup and its game build or stop keeping them, `{"kept": true}`; needs `setups.manage`. |
 | `DELETE` | `/instances/{id}/setups/{sid}`            | Delete a setup and release its links; returns a job.                  |
 | `GET`    | `/instances/{id}/worlds`                  | Worlds in the server's save directory.                                |
 | `POST`   | `/instances/{id}/worlds/import`           | Upload a world into a stopped server; returns a job.                  |
 | `POST`   | `/instances/{id}/worlds/import-backup`    | Import a world from another server's backup or a deleted server's archive; returns a job. |
+| `POST`   | `/instances/{id}/worlds/keep`             | Go on with the new world the server opened instead of its saved one; needs `world.import`, audited. |
 | `POST`   | `/instances/{id}/worlds/{name}/restore`   | Load another world already on disk; returns a job.                    |
 | `DELETE` | `/instances/{id}/worlds/{name}`           | Delete a world from a stopped server; returns a job.                  |
 | `GET`    | `/instances/{id}/players/history`         | Player count history; see above.                                      |
@@ -565,7 +611,8 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `POST`   | `/instances/{id}/mods/resolve`            | Preview the dependency closure an install would apply.                |
 | `POST`   | `/instances/{id}/mods`                    | Install a mod and its dependencies; returns a job.                    |
 | `DELETE` | `/instances/{id}/mods/{full_name}`        | Uninstall a mod; returns a job.                                       |
-| `PATCH`  | `/instances/{id}/mods/{full_name}`        | Change a mod's client tag or lock, or enable or disable it.           |
+| `PATCH`  | `/instances/{id}/mods/{full_name}`        | Change a mod's client tag or lock, skip a version, or enable or disable it. |
+| `DELETE` | `/instances/{id}/mods/skips`              | End every mod version skip of the server; returns `204`.              |
 | `GET`    | `/instances/{id}/mods/{full_name}/changelog` | The `CHANGELOG.md` a package version ships; `version` is required. |
 | `POST`   | `/instances/{id}/mods/code/preview`       | Preview applying a r2modman or Gale profile code.                     |
 | `POST`   | `/instances/{id}/mods/code/apply`         | Back up the world, then apply those changes; returns a job.           |
@@ -574,6 +621,7 @@ permissions as well as the server's current state. IDs in braces are path parame
 | `GET`    | `/instances/{id}/mods/export`             | Client manifest preview, or the archive with `format=r2z`.            |
 | `GET`    | `/instances/{id}/mods/export/code`        | The stored profile code while the mods still match it.                |
 | `POST`   | `/instances/{id}/mods/export/code`        | Upload the client manifest; returns a profile code. `409` if empty.   |
+| `POST`   | `/instances/{id}/mods/sides`              | Label several mods for players at once, such as the suggested labels. |
 | `GET`    | `/instances/{id}/mods/queue`              | Mod changes waiting for the server to stop.                           |
 | `POST`   | `/instances/{id}/mods/queue`              | Queue an install, uninstall, enable or disable for the next stop or restart. |
 | `POST`   | `/instances/{id}/mods/updates/queue`      | Queue confirmed updates together, all or none; returns the queue.     |
@@ -622,7 +670,7 @@ cookies, and the CSRF header. For example:
 
 `name` is the panel label; `server_name` is the game's server name. The password
 must have at least five characters and must not occur inside the server or world
-name. Use `/game/options` for the launch vocabulary and limits of this build.
+name. `world_name` becomes a file name: one with `/` or `\` in it answers `422`. Use `/game/options` for the launch vocabulary and limits of this build.
 
 Optional fields include `preset`, `modifiers`, `cpu_limit`, `mods`, `seed`, `game_branch`,
 `game_branch_password`, `backup_keep_cold`, `backup_keep_hot` and `backup_on_restart`.
@@ -658,7 +706,9 @@ These routes are for administrators only.
 returns a job. It removes the container, the game installation with its mods and
 configuration, the logs and the server's record. The world files and backup archives
 stay in the data root unless the request adds `keep_worlds=false`, which removes them
-too. Kept data is listed and removed through [`/admin/leftovers`](#cache).
+too. Kept data is listed and removed through [`/admin/leftovers`](#cache). The delete is
+refused with `409 job_in_progress` while a rollback, an update test or another sequence of
+the server runs.
 
 `POST /api/v1/instances/{id}/clone` with `{"name": "Copy of Friends"}` copies a stopped
 server: world, game build, mods, configuration files, launch settings and password. The
@@ -668,6 +718,63 @@ running and the body adds `"stop": true` (and `"start": true` to start it again)
 under jobs; a name another server holds is then refused with `409 name_taken` before anything
 stops.
 
+### Skip a game build
+
+`PUT /api/v1/instances/{id}/update-skip` with `{"build_id": "27032955"}` makes the server leave that Steam
+build alone, whatever state the server is in. It needs `instance.update`. A `build_id` that is not a
+build number answers `422`. The skip covers that build only, not older or newer ones.
+`DELETE` on the same path ends every game skip of the server. Both answer `204` and start an alert scan,
+unless one is already running.
+
+A skipped build is not offered by `update-status`, raises no `update_available` alert, and is not
+tested or installed by a schedule. An update test leaves it out. `POST /instances/{id}/update`,
+`POST /instances/{id}/update-test/apply` and a `game_update` step of a sequence without a schedule still install
+it, and running it ends its skip. A `test_update` step tests no skipped build, whoever started the sequence. On a branch whose newest build is not known, `update_skipped` is `true` while the server skips a
+build newer than the one it runs, and `update_available` stays `null`.
+
+### Preview a game update
+
+`GET /api/v1/instances/{id}/update-preview` says what a game update does with the files that
+neither the game nor an installed mod placed. It needs `instance.update`. `kept`
+lists what the update carries over, everything under `BepInEx` and a mod
+loader's files beside it. Configs are kept too and are not listed. `removed`
+lists links there and files added elsewhere in the server's folder. Its group `BepInEx/config`
+holds the links that lead to no file in that folder; the others are kept as copies. Each entry is a group of
+files that look like one thing from their names: `kind` is `loader` (a mod framework copied in
+by hand), `mod` (a mod copied in by hand), `mod_files` (data of the installed package `name`) or
+`other`, with `name`, `file_count` and up to five paths in `files`. Each list has at most 50
+groups; the last one then has an empty `name` and stands for the rest. `removed_known` is
+`false` when the game build the server runs is no longer cached: files outside `BepInEx` cannot
+then be told from the game's own, and `removed` lists none of them.
+
+### Why a start failed
+
+`GET /api/v1/instances/{id}/diagnosis` answers with `findings`, most actionable first and empty
+when nothing is wrong, `checked_at` and `changes`. A finding has `code`, `severity` (`error` or
+`warning`), `title`, `detail` and `fixes`, and, when known, `evidence` (the log line it rests on),
+`related` (mods skipped because of it), `target` (`mods` or `settings`) and `mod` (the full name of
+the installed, enabled package at fault). A failed start stays explained after
+`POST /instances/{id}/acknowledge`, until the server is started or stopped again.
+
+`changes` is what changed on the server before that start, or `null` when there are no findings or
+no change is on record:
+
+- `jobs`: the succeeded `mod_install`, `mod_uninstall`, `mod_toggle`, `game_update` and
+  `setup_restore` jobs back to the last successful start before the newest change, newest first,
+  as in the job history. An install that found nothing to do is left out.
+- `configs`: config files saved in the panel in the same period and at most 30 days before the
+  start, each once, with `file`, `saved_at` and `saved_by`. Saves of deleted accounts are left out.
+  Empty without `config.read`.
+- `more`: how many changes were left out; each list holds at most ten.
+- `started_since`: the server had already started successfully with these changes.
+- `changed_after`: something changed after the start, so the findings may be out of date.
+- `undo`: the saved setup from before these changes, as `setup_id`, `name` and `partial`, for
+  `POST /instances/{id}/setups/{sid}/rollback`. When there is none, it is the oldest one saved
+  between them and `partial` is `true`: rolling back to it keeps the changes before it. A setup older
+  than the last successful start counts only when no change is on record between the two. Null when
+  there is neither, when the newest change was a restore of that setup, or for a caller who cannot list saved
+  setups. When every change is a game update, only a rollback with `game` undoes it.
+
 ### Test updates on a copy
 
 Starting a test needs clone, update, mod management and start on the server, and applying
@@ -676,10 +783,13 @@ in the `stopped` or `running` state.
 
 `POST /api/v1/instances/{id}/update-test` with `{"game": true, "mods": true}` returns a
 `202` `update_test` job. At least one of the two must be true, or the request answers
-`422`. When neither chosen part has anything to try (the last check found the game current,
-and no mod update is pending), it answers `409 invalid_state`. The job copies the server, puts the new game build (`game`) and the pending mod
-updates (`mods`) on the copy, starts it, waits for its world to load and logs what the mod
-loader said about each plugin.
+`422`. A chosen part with nothing to try is left out: the game when the last check found it current or
+the server skips its build, and the mods when no update is pending. With nothing left it answers
+`409 invalid_state`, naming the reason. The job copies the server, puts the new game build (`game`) and the pending mod
+updates (`mods`) on the copy, starts it, waits up to twice `jobs.ready_timeout` for it to report
+ready and logs what the mod loader said about each plugin. A test whose updates may be applied
+unattended (an `update_test` schedule with `apply`, or a scheduled `game_update`) then stops a copy
+that came out clean, to check that it confirms its world save.
 A running source is copied live, so the copy's world is as of the game's last save and its
 seed backup is not marked consistent. The copy is a server whose `test_of` is the source's
 id. It is not public, has crossplay off, runs with the source's `mem_limit_mb` and half its
@@ -697,15 +807,29 @@ copy, and otherwise `{"test": {...}}` with `copy_id`, `copy_name`, `copy_state`,
 `copy_mem_limit_mb`, `copy_cpu_limit`, `branch`, the `source_build_id` and `copy_build_id`,
 `game_newer` (the copy's build is newer, so an apply installs it), `applicable` (the copy is
 stopped or running and its test ran to the end), `apply_blocker` (why it is not applicable, as
-a sentence, or null), the
+a sentence, or null), `result`, `problems`, the
 `mod_changes` (`full_name`, `from`, `to`, `source`) where the copy runs a newer version,
 `modded` (whether the server runs the mod framework; a copy of a server without it has no
-load to verify, and its test passes only when its world loads), `made_by_schedule` (a schedule
+load to verify, and its test passes when it reports ready and started no new world), `made_by_schedule` (a schedule
 made the copy, so its next run may replace it), `failed` (`full_name`, `load_error`) and
-`not_seen` for the copy's load verification, and `plugin_load`, which is null until the
+`not_seen` for the copy's load verification, `crashed` (`name`, `version`, `load_error`, `before`)
+for the plugins that threw while loading, and `plugin_load`, which is null until the
 copy's loader has written a log. Its `complete` is
 false while the loader has not logged that it finished, and the counts are then partial.
-While the copy is being created the build ids are empty and the lists are empty. The copy has no grants of
+While the copy is being created the build ids are empty and the lists are empty.
+
+`result` is `null` while the test runs and for a test a person started that did not run to the end.
+Otherwise it is `passed`, `failed` (the copy started a new world instead of loading the server's, the
+mods did not all load, one newly crashed while loading, or a scheduled test's copy did not boot) or `needs_look`: nothing failed, but the copy had
+not reported ready in time, did not confirm its world save when it was stopped, saved a world of less
+than half the size it was given, or ran a plugin that crashed with nothing to compare it with. A
+crash's `before` is what the server's mod loader log said about that plugin when the copy was made:
+`loaded` (without this crash, though it may have crashed with another exception type), `crashed`
+(with the same exception type, so it does not count against the test) or `unknown`. `problems` lists what speaks against the test as phrases, empty for one that passed, and `new_world` is
+`true` when the copy started a new world. Only a
+`passed` test is ever applied unattended; a person may apply any `applicable` copy.
+
+The copy has no grants of
 its own, so an account that cannot see the copy, which is anyone but an administrator, gets
 `{"test": null}` even when the server has one.
 
@@ -717,6 +841,19 @@ and backups. A failed step ends the job and leaves the copy; a server that was s
 it stays stopped. The job can be cancelled until it starts changing the server; after that
 a cancel answers `409 job_not_cancellable`. A server without a copy answers `404`; a copy
 that is not `applicable` answers `409 invalid_state`.
+
+`GET /api/v1/release` answers the version the panel runs and the latest release when that is newer:
+
+```json
+{
+  "running": "1.12.1",
+  "newer": { "version": "1.13.0", "url": "https://github.com/valminhq/valmin/releases/tag/v1.13.0" }
+}
+```
+
+`newer` is `null` when the panel is up to date, and also when it does not know: the check is
+[turned off](configuration.md#check-for-a-newer-valmin), GitHub could not be reached, or the panel is
+not a release build. It needs `panel.settings`; other accounts get `404`.
 
 `GET /api/v1/game/patch-notes` answers `{"notes": [...]}`, at most five patch posts from
 Steam's news for the game, newest first. Each has `title`, `url`, `published_at` and `text`
@@ -843,7 +980,8 @@ preferred, otherwise whichever enabled registry carries that version. A disabled
 registry never supplies a resolution, which is a `409`.
 
 Each node also has `from_version`, the installed version, empty when the package is not
-installed, and `change`: `none`, `install`, `upgrade`, or `downgrade`. The response also
+installed, `change`: `none`, `install`, `upgrade`, or `downgrade`, and `skipped`, `true` when it
+raises the package to a version the server skips. The response also
 has `removals` (installed packages the change uninstalls), `kept` (modpack members it
 leaves at another version, with a `reason`), and `conflicts`. A conflict is a dependency
 the change would leave unmet: `full_name` at `version` needs `dependency` at `requires`
@@ -889,10 +1027,14 @@ from the pin on purpose.
 `GET /instances/{id}/mods` reports each installed mod's `source` and an
 `update_version`, which is empty unless a strictly newer version exists **in the
 registry the mod was installed from**. Installing the same mod from a second registry
-into one server is not possible; uninstall it first. Each row also has `enabled`, and a
-`load_status` of `loaded`, `not_seen`, `failed`, `pending`, or `null`. `pending` is a plugin
+into one server is not possible; uninstall it first. While the server skips that version,
+`skipped_version` names it and `update_version` is empty. `held_back_by` is `null`, or the
+`{full_name, version}` of another mod's skipped version that this update needs; **Update all** then
+leaves the update out. Each row also has `enabled`, and a
+`load_status` of `loaded`, `not_seen`, `failed`, `crashed`, `pending`, or `null`. `crashed` is a
+plugin that threw while loading, which the mod loader itself counts as loaded. `pending` is a plugin
 installed after the server's last mod loader run, which could not have loaded it. When the status is `failed`,
-`load_error` carries the mod loader's own message. `log_errors` lists, as `{line, detail, count}`,
+`load_error` carries the mod loader's own message, and when it is `crashed`, the exception. `log_errors` lists, as `{line, detail, count}`,
 the first five distinct errors in that run's loader log that name the mod, `count` being how
 many times the run logged it, with the same line and stack. `log_error_count` is how many distinct errors
 named the mod. The panel keeps the first 200 distinct errors of a run and goes on counting
@@ -917,6 +1059,23 @@ them back. `locked` is `true` for a locked mod and
 `pack_version` the version it pins; both are empty outside a modpack. `pack_override` is
 `true` when the mod no longer follows its modpack.
 
+`suggested_side` is the label the registry's own tags point to: `client_required` for a mod
+tagged for the client and the server, `client_optional` for the client alone, `server_only` for the
+server alone. It is empty for a mod that has a label, a modpack, and a mod whose tags say nothing.
+
+`POST /instances/{id}/mods/sides` labels several unlabelled mods at once:
+
+```json
+{ "sides": [{ "full_name": "Author-Mod", "side": "client_required" }] }
+```
+
+Each label also reaches the mods that mod needs, and no label is lowered. A mod that already has a
+label is not relabelled by its own entry. The answer lists what else happened: `raised` is every other
+mod whose label changed, and every named one that got a stronger label than asked for, each with
+its new `side`; `skipped` names the mods that were labelled or removed before the request arrived.
+Either every label is written or none is: a label that changes during the request answers
+`409 mod_conflict` with `details.reason`. It works while the server runs.
+
 `PATCH /instances/{id}/mods/{full_name}` with `{"side": ...}` edits the client-requirement
 tag and answers the row. `{"locked": true}` locks the mod at its installed version and
 `{"locked": false}` unlocks it; both answer the row, work while the server runs, and are
@@ -925,7 +1084,21 @@ all** skips a locked mod. An install that needs a locked mod at another version 
 a conflict instead of moving it. Resolving a locked mod at another version answers
 `409 mod_conflict` with `details.locked`; installing it is accepted, and the job fails
 with `mod_conflict`. A lock applies to changes planned after it is set, not to a mod
-change already running. With `{"enabled": false}` or `{"enabled": true}` it moves the
+change already running.
+
+`{"skip_version": "1.2.0"}` leaves that version, and any older one, out of **Update all**, update tests
+and scheduled updates; `{"skip_version": ""}` allows the mod's updates again. A version that is not newer
+than the installed one answers `422`. Both answer the row and work while the server runs.
+`DELETE /instances/{id}/mods/skips` allows every mod's updates again and answers `204`. The audit log
+records them as `instances.mods.skip` and `instances.mods.allow`.
+
+An install job that lowers a mod named in the request makes the server skip the version the mod leaves, which
+the job log names. Installing the skipped version or a newer one ends the skip. A failed job changes no skip.
+A skip refuses no install, but an install does not raise BepInEx to a skipped version by itself, and a queued install the skip covers is removed from the
+queue. A queued install of another mod that would raise one to a version skipped since is dropped when the server
+stops.
+
+With `{"enabled": false}` or `{"enabled": true}` it moves the
 mod's files out of or back into the server and returns a job. Send `enabled` on its own,
 and stop the server first. A request that matches the mod's current state answers the
 row. Disabling is refused (`409 mod_conflict`) for BepInEx itself and while an enabled
@@ -962,7 +1135,8 @@ uninstall of a mod another one now needs, is dropped from the queue without a jo
 `POST /instances/{id}/mods/updates/resolve` takes no body and returns `targets` (each
 mod with a newer version in its own registry), `nodes` (every package that would
 change, with `from_version` empty for a new dependency), `conflicts`, `backup` and `setup`.
-`setup` is `true` unless the server's `setup_before_update` is `off`. Locked mods, modpacks, and members that follow their modpack are never targets; update
+`setup` is `true` unless the server's `setup_before_update` is `off`. Locked mods, skipped versions, updates that
+need a skipped version, modpacks, and members that follow their modpack are never targets; update
 a modpack by installing its new version. To apply, send `{"targets": [...]}` with the
 targets from the preview to `POST /instances/{id}/mods/updates`. The job backs up the
 world and, when `setup` is `true`, saves the current setup, then updates all targets together, rolling all of them back if one fails. It is
@@ -971,11 +1145,11 @@ refused while the preview has conflicts.
 `POST /instances/{id}/mods/code/preview` takes `{"code": "<profile code>", "select": [...]}`
 and applies a r2modman or Gale profile code to this server as a dry run. It fetches the code
 as the import routes do. `select` names exactly the packages to apply; left out, installs and
-raised versions are chosen and lowered versions are not. The answer has `profile_name`,
+raised versions are chosen, and lowered and skipped versions are not. The answer has `profile_name`,
 `registry` (the one that served the code), `matching` (packages already at the code's
 version), `rows`, `targets`, `nodes`, `conflicts`, `problems`, `backup` and `setup`, which
 mean what they do for the update preview. Each row has
-`full_name`, `installed_version` (empty when not installed), `version`, `source`, `selected`,
+`full_name`, `installed_version` (empty when not installed), `version`, `source`, `selected`, `skipped`,
 and either `change` (`install`, `upgrade` or `downgrade`) or `skip`, one of `locked`,
 `disabled`, `modpack`, `framework`, `other_registry`, `not_in_registry`, `registry_disabled`,
 `unknown_registry` or `unavailable`. `problems` and `conflicts` stop the apply.
@@ -1099,17 +1273,25 @@ registry archive or whose registry is disabled. `"back_up_world":true` takes a c
 backup during the save, with trigger `manual`, verified and world-checked like any manual
 backup, and links it. A backup that fails its check, or a data root below its free-space floor,
 fails the save job and publishes nothing. It needs `backups.create` and cannot be combined with
-`world_backup_id`, which is `422 validation_failed`. A server whose selected world has no
-`.db` or `.fwl` yet gets no backup; a failed check carries the error code
+`world_backup_id`, which is `422 validation_failed`. A server whose selected world was never
+saved, so has neither a `.db` or `.fwl` nor a file in its own folder, gets no backup, and the job's
+final `message` says so; a failed check carries the error code
 `backup_unverifiable`, as a manual backup's does. `back_up_world` on a running server is `422`.
 `"link_next_world_backup":true` saves the setup with `world_pending` set instead: the next
-`pre_update` backup a mod update or setup restore takes is linked to it. Any other change to the
+`pre_update` backup a mod update, game update or setup restore takes is linked to it. A game update
+on a server with no world yet clears `world_pending`. Any other change to the
 installed mods before then (a package added or removed, or its registry, version or enabled state
 changed, even back again) clears `world_pending`, and the setup keeps no backup. It cannot be combined with `world_backup_id` or
 `back_up_world` (`422`). A setup's `world_backup` includes the archive's `size_bytes`.
 A save of a running server fails if a mod or config file changes while it is read.
 The save job publishes the setup only after it captures every required package.
 Names can repeat; use the setup ID to identify one.
+
+`"kept":true` in the save, or `PATCH /instances/{id}/setups/{sid}` with `{"kept":true}`, keeps a
+setup. `kept` says so in each setup. Retention neither counts nor changes a kept setup, a cache prune
+spares the game build it was saved on, and deleting it is `409 invalid_state` until a `PATCH` with
+`{"kept":false}`. A setup kept after its deletion was accepted stays, and the job fails with
+`invalid_state`. The `PATCH` answers `204` and is written to the audit log.
 
 A setup records launch and backup settings, exact versions and registries of
 Valmin-managed mods, their locks, enabled states and client tags, and every file
@@ -1119,7 +1301,7 @@ payloads for offline restore. Game build and world name are comparison-only. The
 password, selected world, and world files are not restored.
 
 Each setup has `created_by`, `config_tree`, `configs_truncated`, `automatic`, `light`,
-`world_pending` and `configs_digest`. `configs_digest` is a hash over the setup's config file
+`world_pending`, `kept` and `configs_digest`. `configs_digest` is a hash over the setup's config file
 paths and bytes: two setups holding the same files have the same digest. The list carries each
 setup's `mods` and `configs_digest`, but not its `configs`.
 
@@ -1137,25 +1319,33 @@ and its preview add `world_backups`, every backup of the server newest first, fi
 each with `id`, `world_name`, `created_at`, `consistent`, `available` (the archive is on disk),
 `size_bytes`, `trigger`, `linked` (the backup the setup links) and `mods_match`: `true` when it
 fits, `false` when its world was played with other mods, left out when the backup or the setup
-recorded no mods. Best-effort backups are included. Backups taken before backups recorded their mods fit
+recorded no mods, and `fits_game`: whether the installed game, or the setup's own in a preview with
+`game=true`, opens the world, left out when that is not known. Best-effort backups are included. Backups taken before backups recorded their mods fit
 only the setup that links them.
+`game_files` says what became of the setup's game build: `held` for a copy the panel has and a cache
+prune leaves, because a server runs the build or keeps it, `unheld` for a copy the next prune can
+delete, `missing` when the panel has none, and `null` when the build is not known. The list also has
+`current_game`, the build the server runs now, as `build`, `game_version` and `game_files`.
 `created_by` is the username of whoever saved the setup or made the change an automatic one
 comes before, `null` for the panel's own change or a deleted account. `config_tree` is
 `false` for a setup saved before setups held the whole config tree: it holds only the `.cfg`
 files directly in `BepInEx/config`, and restoring it changes only those. `configs_truncated` is
 `true` when the listing limits left files out of the setup; a restore leaves such files alone.
-`automatic` marks a setup the panel saved from the server just before it changed anything:
-a restore's, named `Before rolling back`, or a mod change's, named
-`Before installing <mods>`, `Before removing <mods>`, `Before updating <mods>` or
-`Before changing mods` (see `setup_before_update`). It links the `pre_update` backup the job
-took first, when it took one: a restore that changes mods, an update, and an install that backs
-up the world first take one, while a plain install or a removal does not. The installs that
-create a server save none. Each server keeps its newest `setup_versions_kept` automatic setups, and the newest
-`setup_worlds_kept` of those that link a backup keep it. If that capture fails, the job goes
-ahead and its log says so. A `light`
-setup restores the packages it does not keep from the download cache or their registry; its
-preview lists, in `problems`, each such package that is not cached and that no enabled
-registry lists.
+`automatic` marks a setup the panel saved from the server just before it changed anything: a
+restore's, named `Before rolling back`, a mod change's, named `Before installing <mods>`,
+`Before removing <mods>`, `Before updating <mods>` or `Before changing mods` (see
+`setup_before_update`), or a game update's, named `Before updating to game <version>`, `Before
+going back to game <version>` or `Before reinstalling game <version>`, without a number when the
+version is not known (`Before updating the game`), and `Before updating the game and <mods>` for
+an update test that applies both. It links the `pre_update` backup the job took first, when it
+took one: a restore that changes mods, a mod or game update, and an install that backs up the
+world first take one, while a plain install or a removal does not. The installs that create a
+server save none. Each server keeps its newest `setup_versions_kept` automatic setups, and the
+newest `setup_worlds_kept` of those that link a backup keep it; those of the older game builds
+it keeps (`game_builds_kept`) stay on top of both. If that capture fails, the job goes ahead and
+its log says so. A `light` setup restores the packages it does not keep from the download cache
+or their registry; its preview lists, in `problems`, each such package that is not cached and
+that no enabled registry lists.
 
 Each entry of `configs`, in a setup and in a preview's `current`, has `file` (the path under
 `BepInEx/config`), `sha256` and `size_bytes`; `content` is included for a `.cfg` directly in
@@ -1166,17 +1356,22 @@ config routes, and the current one from `GET /instances/{id}/configs/{file}/raw`
 `GET /instances/{id}/setups/{sid}/preview` compares the saved setup with the
 current server and checks whether its packages, config files and settings can be applied.
 For a setup whose `config_tree` is `false`, `current.configs` lists only the files that
-restore would change. The response contains `etag`, `ready`, `problems`, `current`, and
-`setup`, and `stop_required`, which is `true` while the server is not stopped: a restore
+restore would change. `game_version` in `setup` and `current` is the version of each one's
+build, `null` when unknown. The response contains `etag`, `ready`, `problems`, `current`,
+`setup`, `skips`, the `{full_name, version}` of each mod version the restore lowers, `notices`, and
+`stop_required`, which is `true` while the server is not stopped: a restore
 refuses it, and a rollback stops a running one first. Send that `etag` as `If-Match` to
 `POST /instances/{id}/setups/{sid}/restore` while the server is stopped. Missing or stale
 fingerprints return `412 stale_write`. A restore
 removes config files the setup does not hold and keeps each file it replaces or removes in
-that file's history. A failed installation rolls back its changes, and the restore never
-starts the server.
+that file's history. A finished restore makes the server skip the versions in `skips`, as `skip_version`
+does, and ends the skips of the versions it installs and of older ones. It also takes
+queued installs of the mods it lowers or removes off the queue. A restore that fails changes
+nothing, and none ever starts the server. It is refused with `409 job_in_progress` while a rollback
+or another sequence of the server runs.
 
-`POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`,
-not cancellable): it stops the server if it runs, restores the setup, restores the world
+`POST /instances/{id}/setups/{sid}/rollback` does the whole undo as one job (`setup_rollback`):
+it stops the server if it runs, restores the setup, restores the world
 backup the setup links with `{"world":true}` or any of its `world_backups`, whatever its
 `mods_match`, with `{"world_backup_id":"BACKUP_ID"}`, recording that backup's mods as those the
 world was played with, and starts the server again with
@@ -1186,18 +1381,88 @@ launch and backup settings, which it then leaves as they are; a caller without
 the saved settings out of `problems`, as a preview for a caller without `setups.manage` always
 does. It needs `setups.manage` or `mods.manage`, plus
 `instance.stop` for a running server,
-`instance.start` for `start` and `backups.restore` for `world` or `world_backup_id`. A server that
+`instance.start` for `start`, `backups.restore` for `world` or `world_backup_id` and
+`instance.update` for `game`. A server that
 is neither stopped nor running returns `409 invalid_state`; `world` without an available linked
 backup is `422` naming `world`, and a `world_backup_id` that is not one of the setup's available
 `world_backups` is `422` naming `world_backup_id`. On a stopped server an optional `If-Match` is checked against the preview's
 `etag` (`412 stale_write` when it differs); on a running server it is ignored, and the job
-fingerprints the server once it is stopped. A step whose job meets another job holding a lock
-it needs waits for that job and tries again, up to three times. A step runs only after the one
-before succeeded, so a failed setup restore never restores the world or starts the server, and
-a stop that was done stays done. A failed world restore leaves the setup restored and the server
-in `error`. Each step is its own job, so with `world` the current
-world is archived by the setup restore when the mods change and once more as the world
-restore's own `pre_restore` snapshot.
+takes the server as it is once it is stopped. Without room on the disk for the rollback, beside what
+other running jobs still write, it returns `409 insufficient_disk` with `need_bytes` and `free_bytes`,
+also when only the disk of the worlds or of the backups is too small;
+the preview lists the same in `problems`.
+
+`{"game":true}` also brings back the game build the setup was saved on, from the panel's own copy.
+The server then follows the Steam branch that build came from, unless its own branch serves that
+build now, and a saved branch password is deleted when the branch changes. Updates skip the newer
+build the server leaves. Files you added under `BepInEx`, those of a mod loader beside it and the
+`.cfg` files in the server's folder are kept; other files you added there are not. Without a copy
+of that build, or when the server's folder is a link or on another disk, it returns
+`409 invalid_state`.
+
+Parts can go back on their own. `{"mods":false}` keeps the installed mods with their skips and
+queued changes, `{"configs":false}` keeps the config files, and `mods_only` keeps the settings. Both
+default to `true`. A part that stays also needs none of the version's files. A rollback and a
+preview that bring nothing back are `422` naming `mods`.
+
+The preview takes the choices of the rollback as query parameters of the same names (`game`,
+`world`, `world_backup_id`, `start`, `mods_only`, `mods`, `configs`, `allow_new_world`) and says
+in `notices` what they mean. With `game` it needs the right to update the game, since it names
+files added to the server, and is refused with `403` without it. A world backup that the setup
+does not have or that is gone is refused with `422`, as the rollback is. The rollback is checked
+against the same list. Each notice has a `text` for a person, the `part` it is about (`server`,
+`mods`, `configs`, `settings`, `game`, `world` or `undo`) and a `level`:
+
+- `block`: the rollback cannot run. `problems` lists the same texts, and `ready` is `false`.
+- `confirm`: the game the server then has cannot be trusted with its world: it cannot read it, may
+  not read the items in it, or that is not known. `ready` stays `true`, but the rollback is refused
+  with `409 world_too_new` or `409 invalid_state` unless it restores a world backup that fits or
+  sends `{"allow_new_world":true}`. That needs `instance.update`. The world is then always backed up,
+  as a backup that is kept, and `start` starts the server on it. It does not cover a world backup
+  that the game cannot read.
+- `note`: a consequence to know. With `game`, for example, the files you added that are removed,
+  the build that updates skip, a new Steam branch, where players get that game, and that Valmin has
+  no copy of the game the server leaves. `mods` says when mods and the game come from different
+  versions. `undo` says how far the
+  rollback can be undone: not at all, because files of an installed mod are missing, or apart from
+  files you added that are removed. Only the first is said when both hold. When it cannot be
+  undone, the job's last message says so too.
+
+`GET /instances/{id}/setups` names the setup saved before the newest game update as `setup_before_update`. It is `null`
+once another setup was saved, after a restore or a rollback, and when the panel has no copy of that setup's game.
+
+`GET /instances/{id}/setups` names the newest rollback or restore as `last_rollback`: `setup_id` (`null` once that
+setup is deleted), `name`, `finished_at` and `start_failed`, whether the newest start since then failed. `undo` is the
+rollback that brings the server back to how it was: its `setup_id`, whether `mods`, `configs`, `settings`,
+`game` and `world` go back, and the `world_backup_id` to send with it, `null` when the world stays. `lost` lists the
+parts that changed and that `undo` cannot bring back, because no setup, no copy of the game or no backup of
+the loaded world holds them; without an `undo` these are all that changed. `game` is the
+setup's game, like `current_game`, when the server runs another one and the panel has a copy of it. `last_rollback` is
+`null` without a rollback, when there is nothing to say about it, and once a later job or config save has
+changed the mods, the game, the configs or the world. It also ends with the job history, which it is read from.
+
+Until everything is prepared and the server is free, `POST /jobs/{job_id}/cancel` cancels the rollback, which then has
+changed nothing. It needs `mods.manage`. After that it returns `409 job_not_cancellable`.
+
+The job unpacks and checks everything while the server runs, then runs a `stop`, one
+`setup_restore` for the setup, the game and the world, and a `start`, each only after the one
+before succeeded. Before the stop it waits until no other job works on the server, and until a
+server that such a job stopped, for example a backup or a restart with queued mod changes, has been
+started again. When the queue does nothing for twice `jobs.ready_timeout`, the rollback goes on
+without that start. It can be cancelled until then. The restore and the start wait for other jobs too, also for one that holds the lock the
+setups of all servers share. Queued mod changes are left alone from the stop until the job ends.
+The restore is recorded in one transaction:
+a failure before it leaves mods, configs, settings, game and world as they were, with an
+`error` that starts with `Nothing was changed`, and a stop that was done stays done.
+When the files of a recorded version cannot be put in place, the job fails and the
+server is in `error`; `POST /instances/{id}/acknowledge` then finishes the rollback, or
+returns `409 invalid_state` while that is still not possible, or while a job of the server runs. A rollback the panel's own
+stop cut short is finished or undone at its next start. The job is `succeeded` when the
+version was recorded and `failed` with `interrupted` otherwise, and the server is not
+started. A server that stops by itself while the version is unpacked is rolled back and
+stays stopped even with `start`. A server that a restart stopped for its queued mod changes counts
+as running: the rollback needs `instance.stop` and stops it once it has started. One that was stopped when the rollback was asked for and has
+been started since is left running, and the job fails.
 
 A linked backup stays outside retention. Deleting it returns `409 invalid_state`
 while any setup links to it. Deleting the setup releases the link. Besides a rollback with
@@ -1283,7 +1548,7 @@ default is 4). It is a launch setting, so it sets `restart_required`.
 It is `0` (off) or 5 to 1440, needs both `instance.settings` and `instance.stop`, and takes effect immediately without
 setting `restart_required`. An unknown player count counts as occupied.
 
-`watchdog` is `off` (the default), `alert` or `restart`: what Valmin does about a running server
+`watchdog` is `off`, `alert` (a new server's value) or `restart`: what Valmin does about a running server
 whose log has shown no `Connections` status line for 15 minutes, or for 25 minutes after the
 server started. `alert` sends one `instance_down` event per silence and leaves the server running.
 `restart` also restarts it, at most once an hour per server (counted in memory), and only a server
@@ -1297,14 +1562,18 @@ without setting `restart_required`.
 `setup_before_update` is `full` (the default), `light` or `off`: what a mod install, removal or
 update saves of the setup before it moves any file. `full` and `light` save an automatic setup,
 full or light, linked to an update's `pre_update` backup; `off` saves none, and an update still
-takes its backup. It needs `setups.manage`, takes effect immediately without setting
-`restart_required`, and any other value returns `422`. A copy made to test an update gets `off`.
+takes its backup. A game update saves one whatever this says, light with `light` and full
+otherwise. It needs `setups.manage`, takes effect immediately without setting
+`restart_required`, and any other value returns `422`. A copy made to test an update gets `off`,
+and neither its mod changes nor its game updates save one.
 
 `setup_versions_kept` (1 to 100, default 10) is how many automatic setups the server keeps, and
 `setup_worlds_kept` (0 to 100, default 3) how many of those, newest first, keep the world backup
 they link. Lowering either removes the oldest automatic setups, or releases their backups to
-normal retention, in the same request. Both need `setups.manage`, take effect without setting
-`restart_required`, and a value out of range returns `422`.
+normal retention, in the same request. `game_builds_kept` (0 to 10, default 2) is how many of the game
+builds the server ran before this one a cache prune spares. On each of them the newest setup, and the
+newest that links a backup, are kept beyond the other two counts. All three need `setups.manage`, take
+effect without setting `restart_required`, and a value out of range returns `422`.
 
 `join_host` is the host name or IP address players connect to, without a port: an IP address,
 or a DNS name of letters, digits and hyphens. Anything else, including a port, returns `422`.
@@ -1314,6 +1583,16 @@ port, such as `play.example.com:2456` or `[2001:db8::1]:2456`. `steam_join_url` 
 `steam://run/` link that starts the game and connects to `join_address`; it does nothing while the
 game is already running. Both are `null` without
 a join host, and `steam_join_url` is also `null` for an IPv6 host and while crossplay is on.
+`crossplay_join_code` is the code the running server last logged, or `null`.
+`crossplay_address_missing` is `true` when the server logged that code without an address, which
+other server owners report as a session players cannot join. The `join_code` WebSocket message
+carries both, as `code` and `address_missing`, each time either changes.
+
+`world_not_loaded_at` is when the server opened a new world although it had a saved one, or `null`. It is set
+and cleared together with the [`world_not_loaded`](#notifications-and-alert-rules) condition, except on a copy
+made to test updates, which has no such condition. A `state` message on the instance's topic follows each
+change. `POST /instances/{id}/worlds/keep` clears it without touching a file and answers with the instance. It
+works while the server runs, and changes nothing when there is nothing to clear.
 
 `backup_on_restart` makes a consistent backup after the stop of every restart, every auto-stop
 and every stop a schedule fires, including the stop step of a schedule's chain. A stop a person
@@ -1350,6 +1629,7 @@ in the body:
 
 `status` is `ok`, `warn` or `unknown`; `unknown` means the check could not measure, such as a
 stopped server, a settings change waiting for a restart, or a public IP lookup that is turned off.
+A crossplay server is `warn` while it has no join code, or has one it logged without an address.
 `public_address` is where players connect directly and is absent for a stopped server, for a
 crossplay server, which joins by code, and when the host's address is unknown. `remedy` is absent
 when `status` is `ok`. `steps` lists what was measured: `public_ip`, `steam_listing` and
@@ -1415,18 +1695,20 @@ is marked as pending a restart.
 | `status_show_join`, `status_show_modpack`                                               | `instance.settings`                     |
 | `join_host`                                                                             | `instance.settings`                     |
 | `backup_on_restart`                                                                     | `instance.settings`                     |
-| `backup_keep_cold`, `backup_keep_hot`                                                   | `backups.restore`                       |
+| `backup_keep_cold`, `backup_keep_hot`, `backup_keep_daily`, `backup_keep_weekly`        | `backups.restore`                       |
 | `remote_backup_enabled`, `remote_keep_cold`, `remote_keep_hot`, `remote_keep_snapshots` | `backups.restore`                       |
 | `auto_stop_minutes`                                                                     | `instance.settings` and `instance.stop` |
 | `watchdog` set to `off` or `alert`                                                      | `instance.settings`                     |
 | `watchdog` set to `restart`                                                             | `instance.settings` and `instance.restart` |
-| `setup_before_update`, `setup_versions_kept`, `setup_worlds_kept`                       | `setups.manage`                         |
+| `setup_before_update`, `setup_versions_kept`, `setup_worlds_kept`, `game_builds_kept`   | `setups.manage`                         |
 | `game_branch`, `game_branch_password`                                                   | `instance.update`                       |
 | `mem_limit_mb`, `cpu_limit`                                                             | `instance.limits`                       |
 | `extra_args`                                                                            | `instance.extra_args`                   |
 
 The status page texts are plain text of at most 500 characters each. A retention count
-of `0` keeps every archive of that type.
+of `0` keeps every archive of that type. `backup_keep_daily` and `backup_keep_weekly` are for how
+many earlier days and weeks one consistent archive is also kept, 7 and 4 by default; `0` turns
+either off.
 
 ### Mod configuration files
 
@@ -1631,7 +1913,7 @@ must be shared or belong to the rule's server, so a rule for every server names 
 ones; any other is `422` on `webhook_ids`, worded as if it did not exist. The condition kinds are
 `job_failed`, `job_stuck`, `crash_loop`, `unclean_stop`, `instance_error`,
 `restart_required`, `update_available`, `stale_backup`, `backup_attention`, `mods_failed`,
-`mod_updates` and `low_disk`, plus the one-off events `server_started`, `server_stopped`,
+`mod_updates`, `save_overdue`, `world_not_loaded` and `low_disk`, plus the one-off events `server_started`, `server_stopped`,
 `instance_down`, `backup_failed`, `game_updated`, `new_game_build`, `update_test_finished`,
 `power_cut` and `sign_ins_blocked`, and the game events below.
 
@@ -1711,6 +1993,8 @@ kept. The names each kind fills:
 | `backup_attention` | `backup`, `findings`, `what_to_do`                            |
 | `mods_failed`      | `mods`, `reason`, `what_to_do`                                |
 | `mod_updates`      | `count`, `mods`, `what_to_do`                                 |
+| `save_overdue`     | `last_save`, `what_to_do`                                     |
+| `world_not_loaded` | `since`, `what_to_do`                                         |
 | `server_started`   | `server_name`, `world`, `join_code`, `port`, `time`           |
 | `server_stopped`   | `reason`, `server_name`, `world`, `time`                      |
 | `instance_down`    | `status`, `reason`, `what_to_do`, `time`                      |
@@ -1758,16 +2042,40 @@ follows either way. It is
 `Count` and `Mods` (`Name 1.2.0 → 1.3.0`), and resolves once none are pending. It is evaluated
 only for servers an enabled `mod_updates` rule covers, so without a rule it never appears.
 
+`save_overdue` opens for a `running` server when its log shows no finished world save while the
+game wrote as many of its 10-minute status lines as two saves should span, plus one. `Last` is
+the last finished save, absent when there was none since the start, and `Started` when the server
+started. It resolves on the next finished save, or when the server stops or starts again, and is
+`critical` in the inbox. See [how it is counted](operations.md#notice-a-world-that-is-not-saved).
+
+`world_not_loaded` opens when a server's log says that the game found no data for its world, although the
+world had a save before that boot: one the panel found on the disk before a start, or a save or load an
+earlier boot logged. `Since` is when the log said so. It covers a container that Docker
+restarted by itself, and never a start with `allow_new_world`, a world deleted through the panel or a copy
+made to test updates. It resolves once a restore, an import, a rollback with a world or a world delete puts
+another world in place, or someone keeps the new one with `POST /instances/{id}/worlds/keep`, not on the next
+start or stop, and is `critical` in the inbox. A scan runs as soon as the log says so. See
+[what it means](operations.md#notice-a-world-that-was-not-loaded).
+
 `backup_attention` opens when a server's newest archive other than a snapshot, counting an
 archive from its `confirmed_at`, was flagged by the [world check](operations.md#world-check),
-and resolves when a newer archive passes, an archive that passed is found still holding the
-world, or the flagged one is acknowledged. In the backup catalog, `world_bytes` is the size of the world
-inside the archive (`null` when never measured) and `world_attention` is a list of
+and resolves when a newer archive has no findings, an archive without findings is found still
+holding the world, or the flagged one is acknowledged or gone. A newer archive that is `unchecked`
+does not resolve it for a flagged one that was checked, so the flagged archive need not be the
+newest. In the backup catalog, `world_bytes` is the size of the world
+inside the archive (`null` when never measured), `world_version` its save version and
+`game_version` the version of the game it was last played with, such as `1.0.32` (each `null` when
+not known), `fits_game` whether the installed game opens it (`null` when that is not known), and
+`world_attention` is a list of
 `{code, message}` findings, empty when there are none. The codes are `world_shrunk`,
-`db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing` and
-`db2_damaged`; `message` is written for people. A finding never refuses an archive.
+`db_shorter_than_old`, `save_incomplete`, `version_mismatch`, `chunk_missing`,
+`db2_damaged` and `two_layouts`; `message` is written for people. A finding never refuses an archive.
+`world_check` sums it up: `attention` while there are findings, `unchecked` when the world's files
+were not read, otherwise `passed`. `world_unchecked` says in a few words why they were not read
+and is `null` when they were; it stays set beside findings of an archive that has both.
 `kept_for_setup` is `true` while a saved setup links the archive, which keeps it out of
-retention and makes deleting it `409 invalid_state`; `linked_setups` lists those setups as
+retention and makes deleting it `409 invalid_state`; `kept` is `true` while someone keeps the
+archive with `PATCH`, which does the same; `linked_setups` lists those setups as
 `{id, name}` for a caller with `setups.manage` and is absent otherwise.
 `mods_match_current` is `true` when the archive's world was played with the mods installed now,
 `false` when with other mods, and `null` when it recorded none or the installed mods could not be
@@ -1779,8 +2087,9 @@ this archive's files, by name and content, and kept this archive instead of reco
 one; `null` until one did. Such a job writes no catalog entry and removes its own file; a
 backup job's `message` says the world is unchanged since that backup. Only a consistent archive
 is kept, only in place of a consistent one, and only while its file still matches its `sha256`;
-a backup the world check checks keeps only an archive that was checked, and a snapshot keeps any
-consistent one.
+a backup keeps only an archive whose `world_bytes` was measured, and a snapshot keeps any
+consistent one. When the kept archive was `unchecked` and the new one was checked, the kept one
+takes the new result.
 
 Each rule sends its own message: a destination named by rules of different kinds, such as
 `job_failed` and `backup_failed`, gets one from each. A destination named by several rules of
@@ -1977,17 +2286,21 @@ Available topics:
 | `instance.{id}.console` | Game log lines.                                         |
 | `instance.{id}.stats`   | Resource samples.                                       |
 | `instance.{id}.state`   | Server state changes, `maintenance` and `mods` signals. |
-| `job.{id}`              | Job progress and status.                                |
+| `job.{id}`              | Job progress and status, and the lines of its log.      |
 
 The server checks permission per topic and replies with `subscribed` or `error`.
 
 A `state` message is also sent, with the state unchanged, when a job on the server starts or
-finishes and when its setup operation is abandoned. Read `GET /instances/{id}/jobs` and
+finishes, when its setup operation is abandoned, and when its `world_not_loaded_at` is set or
+someone keeps the new world. Read `GET /instances/{id}`, `GET /instances/{id}/jobs` and
 `GET /instances/{id}/operation` again on each one.
 
 `{"type":"mods","instance":"ID"}` means the mod queue submitted or dropped a change, or one
 finished with nothing queued after it. Read `GET /instances/{id}/mods` and
 `GET /instances/{id}/mods/queue` again.
+
+A `job` message with a `log` line has an empty `status` and says nothing about the job's progress.
+
 To stop listening, send `{"type":"unsubscribe","topics":["job.JOB_ID"]}`.
 
 After subscribing to a job, fetch its HTTP resource so a job that already finished
@@ -2019,6 +2332,8 @@ and every 30 seconds otherwise, so the HTTP read can be up to 30 seconds old:
 | `mem_bytes`, `mem_limit`, `mem_pct` | Memory in use, the container's limit, and their ratio; `mem_pct` is null without a limit. |
 | `rx_bytes_per_second`, `tx_bytes_per_second` | Network traffic received and sent since the previous sample, over every interface; null on the first sample and after a restart resets the counters. |
 | `players` | Current player count, or null when the panel cannot tell. |
+| `last_saved_at` | When the server last finished saving its world since it started, or null when its log has shown no finished save. |
+| `world_loaded` | `true` once the log shows that the saved world loaded, `false` when the server opened a new one, null while it has shown neither. |
 
 The HTTP read adds `available`, false with every other field null while nothing is
 sampled; the socket message adds `type` `stats` and `instance`.
@@ -2115,7 +2430,11 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   `partial_download`), `name`, `registry` (set for mod archives and their partial
   downloads), `size_bytes`, `reclaimable_bytes`, `in_use`, `prunable` (a prune now
   removes it), `servers` (`id` and `name` of the servers using it), `setups` (the saved
-  setups holding it) and `prunable_at` (`null` while in use). `reclaimable_bytes` is what
+  setups holding it), `prunable_at` (`null` while in use), `game_version` (the version
+  of a game build, `null` for other kinds and when unknown), `held_for` (the servers a game build is
+  kept for as one they ran before or for a kept setup) and `versions` (the setups saved on a game build, newest first, each
+  with `id`, `name`, `server` and `kept`; only a kept one keeps the build) and `deletable_at` (from
+  when a game build no server runs can be deleted on its own, `null` for anything else). `reclaimable_bytes` is what
   a prune now would free: `0` for an entry in use or inside its grace period, and for a
   file whose bytes another name still links, so a mod archive and the saved setup file
   sharing its bytes count once.
@@ -2124,7 +2443,10 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
   lock and the export lock, so it answers `409` while any of those jobs runs, and they get
   `409` while it runs. It is written to the audit log and cannot be cancelled; it takes
   seconds. While a game build download is in progress it leaves the game builds for a
-  later prune and says so in its log.
+  later prune and says so in its log. With `builds`, a list of up to 100 Steam build ids, as in
+  `{"builds": ["21981591"]}`, it deletes only those game builds, also ones a server or a kept setup
+  keeps. The job fails and deletes none when a server runs one of them, one was used in the last
+  hour or is not cached, or a download is in progress. Without `builds` it prunes; a list that is `null`, empty, longer or holds anything but build ids is `422`.
 
 ```json
 {
@@ -2139,7 +2461,11 @@ is described in [Reclaim cache space](operations.md#reclaim-cache-space).
       "prunable": true,
       "servers": [],
       "setups": 0,
-      "prunable_at": "2026-11-24T10:00:00Z"
+      "prunable_at": "2026-11-24T10:00:00Z",
+      "game_version": null,
+      "held_for": [],
+      "versions": [],
+      "deletable_at": null
     }
   ],
   "next_cursor": null,

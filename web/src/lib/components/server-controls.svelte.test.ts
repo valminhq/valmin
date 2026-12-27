@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { actions, type InstanceState } from '#lib/api/instances.js';
 import { instance, job } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
+import { socket } from '#lib/testing/socket.js';
 import { click } from '#lib/testing/interact.js';
 
 import { playerWaits } from '#lib/state/player-waits.svelte.js';
@@ -28,7 +29,104 @@ function show(state: InstanceState, allowed: string[] = all) {
 	return onfailure;
 }
 
+/** Answers a plain start with the refusal of a world the game cannot read, and a confirmed one with a
+ * job. */
+function refuseStart(details: Record<string, unknown> = {}) {
+	daemon.on('POST', '/instances/inst-a/start', (sent) =>
+		sent.body
+			? accepted()
+			: Response.json(
+					{
+						error: {
+							code: 'world_too_new',
+							message: 'This world was saved by a newer Valheim.',
+							request_id: 'req-test',
+							details: {
+								world_version: 42,
+								reads_up_to: 37,
+								game_version: '0.221.12',
+								world_game_version: null,
+								backup: { id: 'bk-1', created_at: '2026-09-20T12:00:00Z' },
+								...details
+							}
+						}
+					},
+					{ status: 409 }
+				)
+	);
+}
+const starts = () => daemon.requests('POST', '/instances/inst-a/start');
+
 describe('the server controls', () => {
+	it('lets an administrator start a world the game cannot read, once confirmed', async () => {
+		refuseStart();
+		const onfailure = show('stopped', [...all, actions.gameUpdate, actions.backupsRestore]);
+
+		await click(screen.getByRole('button', { name: 'Start' }));
+		const dialog = await screen.findByRole('dialog');
+		expect(dialog.textContent).toContain('world version 42');
+		expect(within(dialog).getByRole('link', { name: /^Restore the backup from/ })).toBeTruthy();
+		expect(onfailure).not.toHaveBeenCalledWith(expect.anything());
+		expect(starts()).toHaveLength(1);
+
+		await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+			target: { value: 'Live' }
+		});
+		await click(within(dialog).getByRole('button', { name: 'Start anyway' }));
+		await vi.waitFor(() => expect(starts()).toHaveLength(2));
+		expect(starts()[1].body).toEqual({ allow_new_world: true, back_up_first: true });
+	});
+
+	it.each(['failed', 'succeeded'] as const)(
+		'shows the backup before a confirmed start, and its outcome when it %s',
+		async (status) => {
+			refuseStart();
+			daemon.on('GET', '/jobs/job-1', () =>
+				Response.json(job({ kind: 'chain', status: 'running' }))
+			);
+			const onfailure = show('stopped', [...all, actions.gameUpdate]);
+			await click(screen.getByRole('button', { name: 'Start' }));
+			const dialog = await screen.findByRole('dialog');
+			await fireEvent.input(within(dialog).getByLabelText(/to confirm/), {
+				target: { value: 'Live' }
+			});
+			await click(within(dialog).getByRole('button', { name: 'Start anyway' }));
+
+			await screen.findByText('Backing up, then starting…');
+			expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+
+			const error = status === 'failed' ? 'step 1 of 2 (backup) failed: disk full' : undefined;
+			daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'chain', status, error })));
+			socket.push({ type: 'job', id: 'job-1', kind: 'chain', status, progress: 0, message: '' });
+
+			await vi.waitFor(() => expect(screen.queryByText('Backing up, then starting…')).toBeNull());
+			const reported = onfailure.mock.calls.map(([err]) => err).filter((err) => err !== null);
+			expect(reported).toEqual(error ? [expect.objectContaining({ message: error })] : []);
+		}
+	);
+
+	it('sends anyone else to an administrator', async () => {
+		refuseStart({ backup: null });
+		show('stopped');
+
+		await click(screen.getByRole('button', { name: 'Start' }));
+		const dialog = await screen.findByRole('dialog');
+		expect(dialog.textContent).toContain('Ask an administrator to start it anyway.');
+		expect(within(dialog).queryByRole('button', { name: 'Start anyway' })).toBeNull();
+		expect(within(dialog).queryByRole('link')).toBeNull();
+	});
+
+	it('reports any other failure to start, and one it cannot read', async () => {
+		refuseStart({ world_version: undefined });
+		const onfailure = show('stopped', [...all, actions.gameUpdate]);
+
+		await click(screen.getByRole('button', { name: 'Start' }));
+		await vi.waitFor(() =>
+			expect(onfailure).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'world_too_new' }))
+		);
+		expect(screen.queryByRole('dialog')).toBeNull();
+	});
+
 	it('renders nothing for a viewer', () => {
 		show('running', []);
 		expect(screen.queryByRole('group', { name: 'Controls for Live' })).toBeNull();

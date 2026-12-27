@@ -21,6 +21,8 @@ services:
       # Sign-in through an SSO gateway in the Caddyfile. Empty turns it off.
       VALMIN_SERVER_PROXY_AUTH_HEADER: ${VALMIN_PROXY_AUTH_HEADER:-}
       VALMIN_SERVER_PROXY_LOGOUT_URL: ${VALMIN_PROXY_LOGOUT_URL:-}
+      # Asks GitHub once a day whether a newer release is out. false turns it off.
+      VALMIN_SERVER_RELEASE_CHECK: ${VALMIN_RELEASE_CHECK:-true}
       # The data root inside the container and on the host. The panel checks they match at
       # startup.
       VALMIN_DATA_ROOT: /srv/valmin

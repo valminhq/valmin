@@ -102,6 +102,8 @@ type BuildCacheInput struct {
 	// Progress, when set, is called every downloadReportInterval while SteamCMD runs with how
 	// much the download has put on disk, so a long download shows it is still moving.
 	Progress func(message string)
+	// Written, when set, is called as often with the bytes the download has put on disk so far.
+	Written func(bytes int64)
 }
 
 func (in *BuildCacheInput) branch() string {
@@ -216,7 +218,7 @@ func (b *BuildCache) Ensure(ctx context.Context, in *BuildCacheInput) (string, e
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("stat build cache: %w", err)
 	}
-	return b.download(ctx, in, in.BuildID+".part")
+	return b.download(ctx, in, partialBuild(in.BuildID))
 }
 
 // download runs SteamCMD into partName under the cache and publishes the result under
@@ -265,8 +267,8 @@ func (b *BuildCache) download(ctx context.Context, in *BuildCacheInput, partName
 	return actual, nil
 }
 
-// publishBuild moves a verified download into the cache under the build id its own manifest
-// reports, which is not necessarily the one that was asked for: the public branch can advance
+// publishBuild moves a verified download, once its files are on the disk, into the cache under the build id
+// its own manifest reports, which is not necessarily the one that was asked for: the public branch can advance
 // between the lookup and the download. An entry already there is proof another caller published
 // the same bytes, so this one is discarded rather than overwriting an entry something may
 // already be cloning.
@@ -284,7 +286,13 @@ func publishBuild(cacheDir, partLocal, actual string) error {
 	case !errors.Is(err, os.ErrNotExist):
 		return fmt.Errorf("stat downloaded build: %w", err)
 	default:
+		if err := fsutil.SyncFS(partLocal); err != nil {
+			return fmt.Errorf("publish build %s: %w", actual, err)
+		}
 		if err := os.Rename(partLocal, final); err != nil {
+			return fmt.Errorf("publish build %s: %w", actual, err)
+		}
+		if err := fsutil.SyncDir(cacheDir); err != nil {
 			return fmt.Errorf("publish build %s: %w", actual, err)
 		}
 	}
@@ -341,7 +349,7 @@ func (b *BuildCache) Entries(cacheDir string) ([]BuildEntry, error) {
 			continue
 		}
 		e.Usage = fsutil.StatUsage(info)
-		if e.SizeBytes, err = diskUsage(filepath.Join(cacheDir, name)); err != nil {
+		if e.SizeBytes, err = AllocatedSize(filepath.Join(cacheDir, name)); err != nil {
 			return nil, err
 		}
 		entries = append(entries, e)
@@ -450,7 +458,7 @@ func (b *BuildCache) Branch(ctx context.Context, in *BuildCacheInput) (string, e
 		if err := ctx.Err(); err != nil {
 			return "", fmt.Errorf("wait for build cache: %w", err)
 		}
-		return b.download(ctx, in, "branch-"+branch+".part")
+		return b.download(ctx, in, partialBranch(branch))
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -549,9 +557,12 @@ func (in *BuildCacheInput) watchDownload(partLocal string, interval time.Duratio
 			case <-done:
 				return
 			case <-ticker.C:
-				used, err := diskUsage(partLocal)
+				used, err := AllocatedSize(partLocal)
 				if err != nil {
 					continue
+				}
+				if in.Written != nil {
+					in.Written(used)
 				}
 				in.Progress(fmt.Sprintf("downloading %s: %d MB on disk after %s",
 					in.label(), used>>20, time.Since(started).Round(time.Second)))
@@ -564,9 +575,9 @@ func (in *BuildCacheInput) watchDownload(partLocal string, interval time.Duratio
 	}
 }
 
-// diskUsage is the space the regular files under root occupy, counted in allocated blocks
+// AllocatedSize is the space the regular files under root occupy, counted in allocated blocks
 // rather than apparent size, so a preallocated file counts only what has been written.
-func diskUsage(root string) (int64, error) {
+func AllocatedSize(root string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -634,12 +645,12 @@ func CloneWithProgress(
 	var total int64
 	if progress {
 		var err error
-		if total, err = dirSize(srcDir); err != nil {
+		if total, err = DirSize(srcDir); err != nil {
 			return fmt.Errorf("measure %s: %w", srcDir, err)
 		}
 	}
 
-	tmp := dstDir + ".tmp"
+	tmp := CloneStaging(dstDir)
 	if err := resetCloneStaging(tmp); err != nil {
 		return err
 	}
@@ -667,6 +678,9 @@ func CloneWithProgress(
 	}
 }
 
+// CloneStaging is the folder CloneWithProgress fills before it becomes dstDir.
+func CloneStaging(dstDir string) string { return dstDir + ".tmp" }
+
 func resetCloneStaging(tmp string) error {
 	if err := os.RemoveAll(tmp); err != nil {
 		return fmt.Errorf("clear stale clone staging dir: %w", err)
@@ -683,15 +697,24 @@ func cloneCommand(ctx context.Context, srcDir, tmp string) *exec.Cmd {
 	return exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", srcDir+"/.", tmp) //nolint:gosec // see comment above
 }
 
+// finishClone publishes the copy in tmp as dstDir once its files are on the disk, or removes it when the copy,
+// which ended with waitErr, or the flush failed.
 func finishClone(waitErr error, tmp, dstDir string, report func(pct int)) error {
 	if waitErr != nil {
 		_ = os.RemoveAll(tmp)
 		return fmt.Errorf("clone to %s: %w", dstDir, waitErr)
 	}
+	if err := fsutil.SyncFS(tmp); err != nil {
+		_ = os.RemoveAll(tmp)
+		return fmt.Errorf("clone to %s: %w", dstDir, err)
+	}
 	if err := os.RemoveAll(dstDir); err != nil {
 		return fmt.Errorf("clear stale %s: %w", dstDir, err)
 	}
 	if err := os.Rename(tmp, dstDir); err != nil {
+		return fmt.Errorf("publish clone to %s: %w", dstDir, err)
+	}
+	if err := fsutil.SyncDir(filepath.Dir(dstDir)); err != nil {
 		return fmt.Errorf("publish clone to %s: %w", dstDir, err)
 	}
 	report(100)
@@ -704,12 +727,13 @@ func reportCloneProgress(tmp string, total int64, report func(pct int)) {
 	if total <= 0 {
 		return
 	}
-	if copied, err := dirSize(tmp); err == nil {
+	if copied, err := DirSize(tmp); err == nil {
 		report(int(min(int64(99), copied*100/total)))
 	}
 }
 
-func dirSize(root string) (int64, error) {
+// DirSize is the size of the regular files under root, 0 when it does not exist.
+func DirSize(root string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -720,6 +744,10 @@ func dirSize(root string) (int64, error) {
 		}
 		if d.Type().IsRegular() {
 			info, err := d.Info()
+			if errors.Is(err, os.ErrNotExist) {
+				// A running game replaces its files while they are counted.
+				return nil
+			}
 			if err != nil {
 				return fmt.Errorf("stat %s: %w", d.Name(), err)
 			}

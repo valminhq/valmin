@@ -160,10 +160,15 @@ describe('the shared channels', () => {
 		await type('Name', 'Raid alerts');
 		await type('URL', 'https://discord.com/api/webhooks/1/secret-token');
 		await click(screen.getByRole('button', { name: 'Add channel' }));
-		await vi.waitFor(() => expect(daemon.requests('POST', '/admin/alert-rules')).toHaveLength(3));
+		await vi.waitFor(() => expect(daemon.requests('POST', '/admin/alert-rules')).toHaveLength(8));
 		expect(daemon.requests('POST', '/admin/alert-rules').map((r) => r.body)).toEqual([
 			{ condition_kind: 'instance_down', webhook_ids: [ops.id] },
+			{ condition_kind: 'world_not_loaded', webhook_ids: [ops.id] },
 			{ condition_kind: 'backup_failed', webhook_ids: [ops.id] },
+			{ condition_kind: 'mods_failed', webhook_ids: [ops.id] },
+			{ condition_kind: 'backup_attention', webhook_ids: [ops.id] },
+			{ condition_kind: 'save_overdue', webhook_ids: [ops.id] },
+			{ condition_kind: 'low_disk', webhook_ids: [ops.id] },
 			{ condition_kind: 'new_game_build', webhook_ids: [ops.id] }
 		]);
 	});
@@ -205,7 +210,12 @@ describe('the shared channels', () => {
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/admin/alert-rules').map((r) => r.body)).toEqual([
 				{ condition_kind: 'instance_down', webhook_ids: ['wh-1'] },
+				{ condition_kind: 'world_not_loaded', webhook_ids: ['wh-1'] },
 				{ condition_kind: 'backup_failed', webhook_ids: ['wh-1'] },
+				{ condition_kind: 'mods_failed', webhook_ids: ['wh-1'] },
+				{ condition_kind: 'backup_attention', webhook_ids: ['wh-1'] },
+				{ condition_kind: 'save_overdue', webhook_ids: ['wh-1'] },
+				{ condition_kind: 'low_disk', webhook_ids: ['wh-1'] },
 				{ condition_kind: 'new_game_build', webhook_ids: ['wh-1'] }
 			])
 		);

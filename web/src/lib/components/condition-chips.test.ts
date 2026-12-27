@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { InboxItem, InboxKind } from '#lib/api/inbox.js';
+import { actions } from '#lib/api/instances.js';
+import { session } from '#lib/state/session.svelte.js';
+import { permissions } from '#lib/testing/daemon.js';
 import ConditionChips from './condition-chips.svelte';
 import ConditionDetails from './condition-details.svelte';
 
@@ -66,8 +69,22 @@ describe('condition chips', () => {
 	});
 
 	it('links a condition to where it is acted on', () => {
+		session.permissions = permissions('one', [actions.modsList, actions.backupsList]);
 		expect(body([item('stale_backup')])).toContain('href="/instances/one/backups"');
+		expect(body([item('backup_attention')])).toContain('href="/instances/one/backups"');
+		expect(body([item('world_not_loaded')])).toContain('href="/instances/one/backups"');
+		expect(body([item('mods_failed')])).toContain('href="/instances/one/mods"');
 		expect(body([item('update_available')])).toContain('href="/instances/one"');
+	});
+
+	it.each<[InboxKind, string]>([
+		['stale_backup', actions.modsList],
+		['backup_attention', actions.modsList],
+		['world_not_loaded', actions.modsList],
+		['mods_failed', actions.backupsList]
+	])('links %s to no tab the reader does not have', (kind, held) => {
+		session.permissions = permissions('one', [held]);
+		expect(body([item(kind)])).not.toContain('<a ');
 	});
 
 	it('offers no link for a condition with nowhere of its own to go', () => {

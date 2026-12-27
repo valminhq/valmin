@@ -207,10 +207,10 @@ func TestCloneRefusesRunningSourceWithoutStoppingIt(t *testing.T) {
 	}
 }
 
-// postCloneOf posts a clone of instance id with body.
-func postCloneOf(t *testing.T, rt *Server, u *store.User, id string, body map[string]any) *httptest.ResponseRecorder {
+// postCloneOf posts a clone of the seeded server with body.
+func postCloneOf(t *testing.T, rt *Server, u *store.User, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
-	return as(rt, u, httptest.NewRequest(http.MethodPost, clonePath(id), jsonBody(t, body)))
+	return as(rt, u, httptest.NewRequest(http.MethodPost, clonePath(seededInstanceID), jsonBody(t, body)))
 }
 
 // Asserts a clone with "stop" stops a running source, clones it at rest as its own job, and
@@ -220,7 +220,7 @@ func TestStopAndCloneOfARunningSource(t *testing.T) {
 	w := newBackupWorld(t, "running")
 	savesOnStop(w.fake)
 
-	rec := postCloneOf(t, w.rt, w.admin, seededInstanceID, map[string]any{"name": "copy", "stop": true, "start": true})
+	rec := postCloneOf(t, w.rt, w.admin, map[string]any{"name": "copy", "stop": true, "start": true})
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("clone = %d, want 202 (%s)", rec.Code, rec.Body)
 	}
@@ -254,7 +254,7 @@ func TestStopAndCloneRefusesBeforeStopping(t *testing.T) {
 	t.Parallel()
 	w := newBackupWorld(t, "running")
 
-	rec := postCloneOf(t, w.rt, w.admin, seededInstanceID, map[string]any{"name": "inst-a", "stop": true})
+	rec := postCloneOf(t, w.rt, w.admin, map[string]any{"name": "inst-a", "stop": true})
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "name_taken" {
 		t.Errorf("taken name = %d %s, want 409 name_taken", rec.Code, rec.Body)
 	}
@@ -484,6 +484,7 @@ func TestCloneCopiesWorldConfigurationAndModManifest(t *testing.T) {
 	}
 	rt, db, admin, _ := provisionWorld(t)
 	source := seedCloneSource(t, rt, db, string(instance.StateStopped))
+	seed(t, db, `UPDATE instances SET world_game_build = '100' WHERE id = ?`, source.ID)
 	cacheMarker := filepath.Join(rt.instances.Cfg.Data.Root, "cache", "pristine")
 	if err := os.MkdirAll(filepath.Dir(cacheMarker), 0o775); err != nil {
 		t.Fatal(err)
@@ -584,7 +585,14 @@ func TestCloneCopiesWorldConfigurationAndModManifest(t *testing.T) {
 	}
 	if len(destinationBackups) != 1 || destinationBackups[0].ID == "source-backup" ||
 		destinationBackups[0].Trigger != store.TriggerManual || !destinationBackups[0].Consistent {
-		t.Errorf("destination backup catalogue = %+v, want one independent seed archive", destinationBackups)
+		t.Fatalf("destination backup catalogue = %+v, want one independent seed archive", destinationBackups)
+	}
+	if b := destinationBackups[0]; b.GameBuild != "100" || b.WorldCheck() != backup.CheckUnchecked {
+		t.Errorf("seed archive records build %q and reads %s, want the source world's 100 and unchecked",
+			b.GameBuild, b.WorldCheck())
+	}
+	if v := destinationBackups[0].WorldVersion; v == nil || *v != 37 {
+		t.Errorf("seed archive records world version %v, want the source world's 37", v)
 	}
 
 	destinationConfig := filepath.Join(destination.DataDir, "server", "BepInEx", "config", "example.cfg")

@@ -25,13 +25,16 @@ type SavedSetup struct {
 	WorldName     string    `json:"world_name"`
 	SnapshotJSON  string    `json:"-"`
 	BackupID      string    `json:"backup_id,omitempty"`
-	// Automatic marks a setup the panel saved before a restore or a mod update.
+	// Automatic marks a setup the panel saved before a restore, a mod change or a game update.
 	Automatic bool `json:"automatic"`
 	// ConfigsTruncated reports that the config tree held files past the listing limits.
 	ConfigsTruncated bool `json:"configs_truncated"`
 	// WorldPending marks a setup waiting to be linked to the world backup the next mod change
 	// takes, if its mods are still the server's then.
 	WorldPending bool `json:"world_pending"`
+	// Kept is whether the operator keeps the setup, which holds it and its game build out of retention and
+	// refuses its deletion.
+	Kept bool `json:"kept"`
 	// ModsFingerprint hashes the managed mods the setup holds. Empty for a setup saved before
 	// fingerprints were recorded and not yet backfilled.
 	ModsFingerprint string `json:"-"`
@@ -66,6 +69,8 @@ type SetupArtifactRef struct {
 var (
 	ErrInvalidSetupBackup = errors.New("setup backup must be a consistent backup of this instance")
 	ErrSetupNotFound      = errors.New("saved setup not found")
+	// ErrSetupKept is a setup the operator keeps.
+	ErrSetupKept = errors.New("saved setup is kept by the operator")
 )
 
 // SaveSetup publishes a setup and all its artifact references in one transaction. Callers
@@ -98,12 +103,12 @@ func TxSaveSetup(ctx context.Context, tx *sql.Tx, setup *SavedSetup, artifacts [
 		INSERT INTO saved_setups (
 			id, instance_id, name, created_by, game_build_id, world_name,
 			snapshot_json, backup_id, created_at, automatic, configs_truncated, world_pending,
-			mods_fingerprint
-		) VALUES (?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			mods_fingerprint, kept
+		) VALUES (?, ?, ?, (SELECT id FROM users WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		setup.ID, setup.InstanceID, setup.Name, createdBy, setup.GameBuildID,
 		setup.WorldName, setup.SnapshotJSON, backupID, FormatTime(setup.CreatedAt),
 		setup.Automatic, setup.ConfigsTruncated, setup.WorldPending,
-		nullIfEmpty(setup.ModsFingerprint)); err != nil {
+		nullIfEmpty(setup.ModsFingerprint), setup.Kept); err != nil {
 		return fmt.Errorf("insert saved setup %s: %w", setup.ID, err)
 	}
 	for _, c := range setup.Configs {
@@ -176,7 +181,7 @@ const savedSetupColumns = `id, instance_id, name, created_by, game_build_id,
 	world_name, snapshot_json, backup_id, created_at, automatic, configs_truncated, world_pending,
 	(SELECT username FROM users WHERE users.id = saved_setups.created_by), mods_fingerprint,
 	(SELECT COUNT(*) FROM backups b WHERE ` + fitsSetup + `),
-	(SELECT MAX(b.created_at) FROM backups b WHERE ` + fitsSetup + `)`
+	(SELECT MAX(b.created_at) FROM backups b WHERE ` + fitsSetup + `), kept`
 
 func scanSavedSetup(row scanner) (SavedSetup, error) {
 	var s SavedSetup
@@ -185,7 +190,7 @@ func scanSavedSetup(row scanner) (SavedSetup, error) {
 	if err := row.Scan(&s.ID, &s.InstanceID, &s.Name, &createdBy,
 		&s.GameBuildID, &s.WorldName, &s.SnapshotJSON, &backupID, &createdAt,
 		&s.Automatic, &s.ConfigsTruncated, &s.WorldPending, &createdByName, &fingerprint,
-		&s.WorldBackups, &newest); err != nil {
+		&s.WorldBackups, &newest, &s.Kept); err != nil {
 		return SavedSetup{}, fmt.Errorf("scan saved setup: %w", err)
 	}
 	s.CreatedBy, s.CreatedByName = createdBy.String, createdByName.String
@@ -286,8 +291,8 @@ func (db *DB) PendingSetups(ctx context.Context, instanceID string) ([]SavedSetu
 }
 
 // TxLinkPendingSetups links backupID to the setups of the instance named in ids, which were
-// waiting for a world backup when it was taken. A setup waits only while the instance's mods are
-// the ones it holds: any change to them ends the wait.
+// waiting for a world backup when it was taken. A setup waits only while the instance's mods and
+// game build are the ones it holds: any change to them ends the wait.
 func TxLinkPendingSetups(ctx context.Context, tx *sql.Tx, instanceID, backupID string, ids []string) error {
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `UPDATE saved_setups SET backup_id = ?, world_pending = FALSE
@@ -402,79 +407,107 @@ func (db *DB) setupConfigs(ctx context.Context, id string) ([]SetupConfigRef, er
 	return configs, nil
 }
 
-// TxPruneAutomaticSetups deletes an instance's automatic setups beyond its newest keep.Versions
-// and releases the world backup of each linked one beyond the newest keep.Worlds, back to normal
-// retention, sparing the setup with ID spare. Their blobs stay until the blob store's GC finds
-// them unreferenced.
-func TxPruneAutomaticSetups(
-	ctx context.Context,
-	ex execer,
-	instanceID string,
-	keep SetupRetention,
-	spare string,
-) error {
-	if keep.Versions < 1 || keep.Worlds < 0 {
-		return fmt.Errorf("prune automatic setups of %s: invalid retention %+v", instanceID, keep)
-	}
+// TxPruneAutomaticSetups deletes an instance's automatic setups beyond the newest its row says to keep
+// and releases the world backup of each linked one beyond the newest it says to keep linked, back to normal
+// retention. It neither counts nor touches a setup the operator keeps, and spares the setup with ID spare
+// and those kept with an older game build. Blobs stay until the blob store's GC finds them unreferenced.
+func TxPruneAutomaticSetups(ctx context.Context, ex execer, instanceID, spare string) error {
 	if _, err := ex.ExecContext(ctx, `
-		DELETE FROM saved_setups WHERE instance_id = ? AND automatic AND id <> ? AND id NOT IN (
-			SELECT id FROM saved_setups WHERE instance_id = ? AND automatic
-			ORDER BY created_at DESC, id DESC LIMIT ?)`,
-		instanceID, spare, instanceID, keep.Versions); err != nil {
+		DELETE FROM saved_setups WHERE instance_id = ? AND automatic AND NOT kept AND id <> ? AND id NOT IN (
+			SELECT id FROM saved_setups WHERE instance_id = ? AND automatic AND NOT kept
+			ORDER BY created_at DESC, id DESC LIMIT (SELECT setup_versions_kept FROM instances WHERE id = ?)
+		) AND id NOT IN (`+heldSetups+`)`,
+		instanceID, spare, instanceID, instanceID); err != nil {
 		return fmt.Errorf("prune automatic setups of %s: %w", instanceID, err)
 	}
 	if _, err := ex.ExecContext(ctx, `
 		UPDATE saved_setups SET backup_id = NULL
-		WHERE instance_id = ? AND automatic AND backup_id IS NOT NULL AND id <> ? AND id NOT IN (
-			SELECT id FROM saved_setups WHERE instance_id = ? AND automatic AND backup_id IS NOT NULL
-			ORDER BY created_at DESC, id DESC LIMIT ?)`,
-		instanceID, spare, instanceID, keep.Worlds); err != nil {
+		WHERE instance_id = ? AND automatic AND NOT kept AND backup_id IS NOT NULL AND id <> ? AND id NOT IN (
+			SELECT id FROM saved_setups WHERE instance_id = ? AND automatic AND NOT kept AND backup_id IS NOT NULL
+			ORDER BY created_at DESC, id DESC LIMIT (SELECT setup_worlds_kept FROM instances WHERE id = ?)
+		) AND id NOT IN (`+heldSetups+`)`,
+		instanceID, spare, instanceID, instanceID); err != nil {
 		return fmt.Errorf("release world backups of automatic setups of %s: %w", instanceID, err)
 	}
 	return nil
 }
 
-// DeleteSetup releases a setup's artifact and backup references. It does not remove blobs;
-// use ReferencedSetupArtifacts and the blob store's GC after setup operations are idle.
+// DeleteSetup releases a setup's artifact and backup references, unless the operator keeps it. It does not
+// remove blobs; use ReferencedSetupArtifacts and the blob store's GC after setup operations are idle.
 func (db *DB) DeleteSetup(ctx context.Context, instanceID, id string) error {
 	return db.inTx(ctx, "delete setup", func(tx *sql.Tx) error {
-		return TxDeleteSetup(ctx, tx, instanceID, id)
+		var kept bool
+		err := tx.QueryRowContext(ctx, `SELECT kept FROM saved_setups WHERE instance_id = ? AND id = ?`,
+			instanceID, id).Scan(&kept)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return ErrSetupNotFound
+		case err != nil:
+			return fmt.Errorf("read whether setup %s is kept: %w", id, err)
+		case kept:
+			return ErrSetupKept
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM saved_setups WHERE instance_id = ? AND id = ?`, instanceID, id); err != nil {
+			return fmt.Errorf("delete saved setup %s: %w", id, err)
+		}
+		return nil
 	})
 }
 
-// TxDeleteSetup removes a setup inside a job's terminal transaction.
-func TxDeleteSetup(ctx context.Context, tx *sql.Tx, instanceID, id string) error {
-	res, err := tx.ExecContext(ctx,
-		`DELETE FROM saved_setups WHERE instance_id = ? AND id = ?`, instanceID, id)
-	if err != nil {
-		return fmt.Errorf("delete saved setup %s: %w", id, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("count deleted saved setups %s: %w", id, err)
-	}
-	if n == 0 {
-		return ErrSetupNotFound
-	}
-	return nil
+// SetSetupKept sets whether the operator keeps one setup and records audit with it. It reports whether the
+// setup exists.
+func (db *DB) SetSetupKept(ctx context.Context, instanceID, id string, kept bool, audit *AuditEntry) (bool, error) {
+	found := false
+	err := db.inTx(ctx, "keep setup", func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE saved_setups SET kept = ? WHERE id = ? AND instance_id = ?`,
+			kept, id, instanceID)
+		if err != nil {
+			return fmt.Errorf("set whether setup %s is kept: %w", id, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("set whether setup %s is kept: %w", id, err)
+		}
+		if found = n > 0; !found {
+			return nil
+		}
+		return writeAuditLog(ctx, tx, audit, time.Now().UTC())
+	})
+	return found && err == nil, err
 }
 
 // ErrBackupPinned is a backup a saved setup still links to.
 var ErrBackupPinned = errors.New("backup is linked to a saved setup")
 
+// ErrBackupKept is a backup the operator keeps.
+var ErrBackupKept = errors.New("backup is kept by the operator")
+
+// ErrBackupInUse is a backup taken by a job that has not ended, before it changes the server.
+var ErrBackupInUse = errors.New("backup belongs to a job that is still running")
+
 // DeleteBackupUnpinned removes one backup's catalogue row and records audit, in one
-// transaction that first checks no saved setup links to it. The archive file is the caller's
-// to remove once this returns, outside the transaction.
+// transaction that first checks no saved setup links to it, the operator does not keep it and no job
+// that took it is still running. The archive file is the caller's to remove once this returns, outside the
+// transaction.
 func (db *DB) DeleteBackupUnpinned(ctx context.Context, instanceID, backupID string, audit *AuditEntry) error {
 	return db.inTx(ctx, "delete backup", func(tx *sql.Tx) error {
-		var pinned bool
+		var pinned, kept, inUse bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM saved_setups WHERE instance_id = ? AND backup_id = ?)`,
-			instanceID, backupID).Scan(&pinned); err != nil {
-			return fmt.Errorf("check backup %s setup links: %w", backupID, err)
+			SELECT 1 FROM saved_setups WHERE instance_id = ? AND backup_id = ?), EXISTS (
+			SELECT 1 FROM backups WHERE instance_id = ? AND id = ? AND kept), EXISTS (
+			SELECT 1 FROM job_runs WHERE instance_id = ? AND snapshot_backup_id = ? AND finished_at IS NULL)`,
+			instanceID, backupID, instanceID, backupID, instanceID, backupID).Scan(&pinned, &kept, &inUse); err != nil {
+			return fmt.Errorf("check what keeps backup %s: %w", backupID, err)
 		}
 		if pinned {
 			return ErrBackupPinned
+		}
+		if kept {
+			return ErrBackupKept
+		}
+		if inUse {
+			return ErrBackupInUse
 		}
 		if err := TxDeleteBackup(ctx, tx, instanceID, backupID); err != nil {
 			return err
@@ -704,26 +737,32 @@ func TxApplySetupState(
 	if n == 0 {
 		return ErrInstanceNotStopped
 	}
-	return txApplySetupSettings(ctx, tx, instanceID, settings)
+	return TxApplySetupSettings(ctx, tx, instanceID, settings)
 }
 
-// txApplySetupSettings writes a restore's launch and backup settings to the stopped instance,
-// nothing when settings is nil.
-func txApplySetupSettings(ctx context.Context, tx *sql.Tx, instanceID string, settings *SetupSettings) error {
+// TxApplySetupSettings writes a restore's launch and backup settings to the instance, nothing when settings is
+// nil. An instance that is not stopped returns ErrInstanceNotStopped.
+func TxApplySetupSettings(ctx context.Context, tx *sql.Tx, instanceID string, settings *SetupSettings) error {
 	if settings == nil {
 		return nil
 	}
 	launch, backup := &settings.Launch, &settings.Backup
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE instances SET
+	res, err := tx.ExecContext(ctx, `
+		UPDATE instances SET pending_restart = TRUE, updated_at = ?,
 			server_name = ?, public = ?, crossplay = ?, preset = ?, modifiers = ?,
 			mem_limit_mb = ?, cpu_limit = ?, extra_args = ?,
 			backup_keep_cold = ?, backup_keep_hot = ?, backup_on_restart = ?
 		WHERE id = ? AND state = 'stopped'`,
-		launch.ServerName, launch.Public, launch.Crossplay, launch.Preset,
+		Now(), launch.ServerName, launch.Public, launch.Crossplay, launch.Preset,
 		launch.Modifiers, launch.MemLimitMB, launch.CPULimit, launch.ExtraArgs,
-		backup.KeepCold, backup.KeepHot, backup.OnRestart, instanceID); err != nil {
+		backup.KeepCold, backup.KeepHot, backup.OnRestart, instanceID)
+	if err != nil {
 		return fmt.Errorf("apply saved settings to instance %s: %w", instanceID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("count updated instance for saved settings: %w", err)
+	} else if n == 0 {
+		return ErrInstanceNotStopped
 	}
 	return nil
 }

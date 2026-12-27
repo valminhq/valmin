@@ -95,11 +95,7 @@ func (q *ModQueue) step(ctx context.Context, id string) error {
 		}
 		return nil
 	}
-	if op, err := q.DB.OpenOperation(ctx, id); err != nil || op != nil {
-		return err
-	}
-	// A server stopped ahead of a power cut keeps its queue until after it.
-	if soon, err := q.DB.PowerCutWithin(ctx, time.Now().UTC(), scheduler.ShutdownQuietLead); err != nil || soon {
+	if held, err := q.held(ctx, id); err != nil || held {
 		return err
 	}
 
@@ -118,6 +114,32 @@ func (q *ModQueue) step(ctx context.Context, id string) error {
 		return q.applyNext(ctx, inst, &queued[0])
 	}
 	return q.installUpdates(ctx, inst, &queued[0], targets)
+}
+
+// held reports whether the stopped server id has to be left as it is for now: by an unfinished operation, by a
+// rollback, or ahead of a power cut, after which its queue goes on.
+func (q *ModQueue) held(ctx context.Context, id string) (bool, error) {
+	if op, err := q.DB.OpenOperation(ctx, id); err != nil || op != nil {
+		return true, err
+	}
+	if rolling, err := q.inRollback(ctx, id); err != nil || rolling {
+		return true, err
+	}
+	return q.DB.PowerCutWithin(ctx, time.Now().UTC(), scheduler.ShutdownQuietLead)
+}
+
+// inRollback reports whether a rollback has gone on from its preparation to the server id, which it then has for
+// itself until it ends.
+func (q *ModQueue) inRollback(ctx context.Context, id string) (bool, error) {
+	holder, held, err := q.DB.LockHolder(ctx, jobs.ChainLockKey(id))
+	if err != nil || !held {
+		return false, err
+	}
+	job, err := q.DB.JobByID(ctx, holder)
+	if err != nil || job == nil {
+		return false, err
+	}
+	return job.Kind == jobs.KindSetupRollback.String() && job.Checkpoint != nil, nil
 }
 
 // applyNext submits the job for one queued change and takes it off the queue. The change runs on
@@ -166,7 +188,8 @@ func (q *ModQueue) applyNext(ctx context.Context, inst *store.Instance, next *st
 // An entry qualifies when the head's requester queued it, Update all would offer that mod, the
 // version is still a valid update, and no removal or switch is queued ahead of it. The result is
 // empty when the head itself doesn't qualify, so a new install, a downgrade, a modpack or a
-// change other than an install runs alone.
+// change other than an install runs alone, and when the updates together would raise a mod to a
+// skipped version, so that each is checked for that alone.
 func (q *ModQueue) updateBatch(
 	ctx context.Context, instanceID string, queued []store.QueuedModInstall,
 ) ([]manager.UpdateTarget, error) {
@@ -208,6 +231,13 @@ func (q *ModQueue) updateBatch(
 		return nil, fmt.Errorf("check queued updates: %w", err)
 	}
 	if !slices.ContainsFunc(checked, func(t manager.UpdateTarget) bool { return t.FullName == head.FullName }) {
+		return nil, nil
+	}
+	needSkipped, err := planner.UpdatesNeedSkipped(ctx, instanceID, checked)
+	if err != nil {
+		return nil, fmt.Errorf("check queued updates against the skipped versions: %w", err)
+	}
+	if needSkipped {
 		return nil, nil
 	}
 	return checked, nil
@@ -263,8 +293,21 @@ func updateAudit(instanceID, requestedBy string, targets []manager.UpdateTarget)
 	}
 }
 
-// install submits one queued install.
+// install submits one queued install. One that would raise a mod to a version the server skipped after it was
+// queued drops the entry instead, and nothing is submitted.
 func (q *ModQueue) install(ctx context.Context, inst *store.Instance, next *store.QueuedModInstall) (bool, error) {
+	needs, skipped, err := q.Installer.Planner().QueuedInstallNeeds(ctx, inst, next)
+	if err != nil {
+		return false, fmt.Errorf("check the queued install against the skipped versions: %w", err)
+	}
+	if skipped {
+		return false, q.drop(
+			ctx,
+			inst.ID,
+			next,
+			"it needs "+needs.FullName+" "+needs.Version+", which the server skips",
+		)
+	}
 	audit, err := q.audit(ctx, next)
 	if err != nil {
 		return false, err

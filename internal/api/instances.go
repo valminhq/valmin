@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
@@ -126,7 +127,6 @@ func instanceRoutes(rt *routeTable, h *Instances) {
 	rt.Handle("GET /api/v1/game/options", http.HandlerFunc(h.options))
 	rt.Handle("GET /api/v1/game/patch-notes", http.HandlerFunc(h.patchNotes))
 	rt.Handle("GET /api/v1/instances/{id}", http.HandlerFunc(h.get))
-	rt.Handle("GET /api/v1/instances/{id}/update-status", http.HandlerFunc(h.updateStatus))
 	rt.Handle("PATCH /api/v1/instances/{id}", http.HandlerFunc(h.patch))
 	rt.Handle("GET /api/v1/instances/{id}/password", http.HandlerFunc(h.password))
 	rt.Handle("GET /api/v1/instances/{id}/reachability", http.HandlerFunc(h.reachability))
@@ -140,9 +140,11 @@ func instanceRoutes(rt *routeTable, h *Instances) {
 	rt.Handle("GET /api/v1/instances/{id}/backups", http.HandlerFunc(h.listBackups))
 	rt.Handle("POST /api/v1/instances/{id}/backups", http.HandlerFunc(h.createBackup))
 	rt.Handle("DELETE /api/v1/instances/{id}/backups/{bid}", http.HandlerFunc(h.deleteBackup))
+	rt.Handle("PATCH /api/v1/instances/{id}/backups/{bid}", http.HandlerFunc(h.patchBackup))
 	rt.Handle("POST /api/v1/instances/{id}/backups/{bid}/restore", http.HandlerFunc(h.restoreBackup))
 	rt.Handle("POST /api/v1/instances/{id}/backups/{bid}/acknowledge", http.HandlerFunc(h.acknowledgeWorld))
 	rt.Handle("POST /api/v1/instances/{id}/acknowledge", http.HandlerFunc(h.acknowledge))
+	rt.Handle("POST /api/v1/instances/{id}/worlds/keep", http.HandlerFunc(h.keepWorld))
 	rt.Handle("GET /api/v1/instances/{id}/operation", http.HandlerFunc(h.operation))
 	rt.Handle("POST /api/v1/instances/{id}/operation/resume", http.HandlerFunc(h.resumeOperation))
 	rt.Handle("POST /api/v1/instances/{id}/operation/abandon", http.HandlerFunc(h.abandonOperation))
@@ -150,11 +152,8 @@ func instanceRoutes(rt *routeTable, h *Instances) {
 	rt.Handle("POST /api/v1/instances/{id}/stop", http.HandlerFunc(h.stop))
 	rt.Handle("POST /api/v1/instances/{id}/restart", http.HandlerFunc(h.restart))
 	rt.Handle("POST /api/v1/instances/{id}/clone", http.HandlerFunc(h.clone))
-	rt.Handle("POST /api/v1/instances/{id}/update", http.HandlerFunc(h.updateGame))
-	rt.Handle("GET /api/v1/instances/{id}/update-test", http.HandlerFunc(h.updateTestReport))
-	rt.Handle("POST /api/v1/instances/{id}/update-test", http.HandlerFunc(h.startUpdateTest))
-	rt.Handle("POST /api/v1/instances/{id}/update-test/apply", http.HandlerFunc(h.applyUpdateTest))
 	rt.Handle("DELETE /api/v1/instances/{id}", http.HandlerFunc(h.delete))
+	h.gameUpdateRoutes(rt)
 	h.listRoutes(rt)
 	h.configRoutes(rt)
 	h.setupRoutes(rt)
@@ -172,6 +171,9 @@ type instanceView struct {
 	// CrossplayJoinCode is this boot's code, null until the session logs one (Q25). Read from
 	// the log rather than stored, since a previous boot's code names a session that is gone.
 	CrossplayJoinCode *string `json:"crossplay_join_code"`
+	// CrossplayAddressMissing is true when the server logged that code without an address, which
+	// other server owners report as a session players cannot join.
+	CrossplayAddressMissing bool `json:"crossplay_address_missing"`
 	// JoinAddress is the join host with the game port, null when no join host is set.
 	// SteamJoinURL starts the game through Steam and connects to it, null without a join
 	// address, for an IPv6 address, or with crossplay on.
@@ -183,8 +185,8 @@ func (h *Instances) view(inst *store.Instance) instanceView {
 	addr := joinAddress(inst.JoinHost, inst.BasePort)
 	v := instanceView{Instance: inst, JoinAddress: addr, SteamJoinURL: steamJoinURL(addr, inst.Crossplay)}
 	if reader := h.Streams.Reader(inst.ID); reader != nil {
-		if code := reader.JoinCode(); code != "" {
-			v.CrossplayJoinCode = &code
+		if join := reader.JoinSession(); join.Code != "" {
+			v.CrossplayJoinCode, v.CrossplayAddressMissing = &join.Code, join.AddressMissing
 		}
 	}
 	return v
@@ -258,6 +260,8 @@ type patchInstanceRequest struct {
 	// they shape no container, so changing one sets no restart_required.
 	BackupKeepCold      *int  `json:"backup_keep_cold"`
 	BackupKeepHot       *int  `json:"backup_keep_hot"`
+	BackupKeepDaily     *int  `json:"backup_keep_daily"`
+	BackupKeepWeekly    *int  `json:"backup_keep_weekly"`
 	BackupOnRestart     *bool `json:"backup_on_restart"`
 	RemoteBackupEnabled *bool `json:"remote_backup_enabled"`
 	RemoteKeepCold      *int  `json:"remote_keep_cold"`
@@ -291,6 +295,9 @@ type patchInstanceRequest struct {
 	// backup. Lowering either applies at once.
 	SetupVersionsKept *int `json:"setup_versions_kept"`
 	SetupWorldsKept   *int `json:"setup_worlds_kept"`
+	// GameBuildsKept is 0 to maxGameBuildsKept: how many game builds the server ran before this one stay
+	// in the cache, with the setups saved on them last. Lowering it applies at once to the setups.
+	GameBuildsKept *int `json:"game_builds_kept"`
 	// GameBranch and GameBranchPassword choose the Steam branch the next game update installs.
 	// They are applied together: a password branch needs its password each time it is chosen,
 	// and a branch set without one clears the stored password.
@@ -327,9 +334,9 @@ func (b *patchInstanceRequest) launch() bool {
 		b.ExtraArgs != nil || b.GameBackups != nil
 }
 
-// setupRetention reports whether the body touches how many automatic setups are kept.
+// setupRetention reports whether the body touches how many automatic setups or older game builds are kept.
 func (b *patchInstanceRequest) setupRetention() bool {
-	return b.SetupVersionsKept != nil || b.SetupWorldsKept != nil
+	return b.SetupVersionsKept != nil || b.SetupWorldsKept != nil || b.GameBuildsKept != nil
 }
 
 // backupPolicy reports whether the body touches retention at all.
@@ -395,7 +402,8 @@ func (b *patchInstanceRequest) statusPage() bool {
 
 // retention reports whether the body touches how many archives are kept, here or off-host.
 func (b *patchInstanceRequest) retention() bool {
-	return b.BackupKeepCold != nil || b.BackupKeepHot != nil || b.remotePolicy()
+	return b.BackupKeepCold != nil || b.BackupKeepHot != nil || b.BackupKeepDaily != nil ||
+		b.BackupKeepWeekly != nil || b.remotePolicy()
 }
 
 // mergeInstanceLaunch is PATCH semantics (11 §1.1): every field starts from current and only
@@ -464,9 +472,35 @@ func mergeBackupPolicy(current *store.Instance, body *patchInstanceRequest) stor
 func addBackupPolicyViolations(val *apierr.Validation, body *patchInstanceRequest) {
 	addKeepCountViolation(val, "backup_keep_cold", body.BackupKeepCold)
 	addKeepCountViolation(val, "backup_keep_hot", body.BackupKeepHot)
+	addTierViolation(val, "backup_keep_daily", "days", body.BackupKeepDaily)
+	addTierViolation(val, "backup_keep_weekly", "weeks", body.BackupKeepWeekly)
 	addKeepCountViolation(val, "remote_keep_cold", body.RemoteKeepCold)
 	addKeepCountViolation(val, "remote_keep_hot", body.RemoteKeepHot)
 	addKeepCountViolation(val, "remote_keep_snapshots", body.RemoteKeepSnapshots)
+}
+
+// addTierViolation rejects a number of days or weeks below 0. An unset one is not checked.
+func addTierViolation(val *apierr.Validation, field, unit string, count *int) {
+	if count != nil && *count < 0 {
+		val.Add(field, apierr.FieldOutOfRange, "Enter a whole number of "+unit+", or 0 to turn this off.")
+	}
+}
+
+// backupTiersUpdate is the retention tiers after body, and what it changes, or nil when it touches
+// neither.
+func backupTiersUpdate(current *store.Instance, body *patchInstanceRequest) (*store.BackupTiers, []change) {
+	if body.BackupKeepDaily == nil && body.BackupKeepWeekly == nil {
+		return nil, nil
+	}
+	tiers := store.BackupTiers{Daily: current.BackupKeepDaily, Weekly: current.BackupKeepWeekly}
+	if body.BackupKeepDaily != nil {
+		tiers.Daily = *body.BackupKeepDaily
+	}
+	if body.BackupKeepWeekly != nil {
+		tiers.Weekly = *body.BackupKeepWeekly
+	}
+	changes := fieldChange(nil, "backup_keep_daily", current.BackupKeepDaily, tiers.Daily)
+	return &tiers, fieldChange(changes, "backup_keep_weekly", current.BackupKeepWeekly, tiers.Weekly)
 }
 
 // addKeepCountViolation rejects a retention count below 0. An unset count is not checked.
@@ -503,34 +537,48 @@ func addSetupBeforeUpdateViolations(val *apierr.Validation, body *patchInstanceR
 	}
 }
 
-// setupRetentionUpdate merges the body's automatic setup counts over current's, returning nil
-// when they change nothing.
+// setupRetentionUpdate merges the body's automatic setup and game build counts over current's,
+// returning nil when they change nothing.
 func setupRetentionUpdate(current *store.Instance, body *patchInstanceRequest) (*store.SetupRetention, []change) {
-	keep := store.SetupRetention{Versions: current.SetupVersionsKept, Worlds: current.SetupWorldsKept}
+	now := store.SetupRetention{
+		Versions: current.SetupVersionsKept, Worlds: current.SetupWorldsKept, Builds: current.GameBuildsKept,
+	}
+	keep := now
 	if v := body.SetupVersionsKept; v != nil {
 		keep.Versions = *v
 	}
 	if v := body.SetupWorldsKept; v != nil {
 		keep.Worlds = *v
 	}
-	if keep.Versions == current.SetupVersionsKept && keep.Worlds == current.SetupWorldsKept {
+	if v := body.GameBuildsKept; v != nil {
+		keep.Builds = *v
+	}
+	if keep == now {
 		return nil, nil
 	}
-	changes := fieldChange(nil, "setup_versions_kept", current.SetupVersionsKept, keep.Versions)
-	return &keep, fieldChange(changes, "setup_worlds_kept", current.SetupWorldsKept, keep.Worlds)
+	changes := fieldChange(nil, "setup_versions_kept", now.Versions, keep.Versions)
+	changes = fieldChange(changes, "setup_worlds_kept", now.Worlds, keep.Worlds)
+	return &keep, fieldChange(changes, "game_builds_kept", now.Builds, keep.Builds)
 }
 
-// maxSetupKept bounds both automatic setup counts.
-const maxSetupKept = 100
+const (
+	// maxSetupKept bounds both automatic setup counts.
+	maxSetupKept = 100
+	// maxGameBuildsKept bounds the older game builds a server keeps, at about 2 GiB each.
+	maxGameBuildsKept = 10
+)
 
-// addSetupRetentionViolations rejects a setup_versions_kept outside 1..maxSetupKept and a
-// setup_worlds_kept outside 0..maxSetupKept.
+// addSetupRetentionViolations rejects a setup_versions_kept outside 1..maxSetupKept, a
+// setup_worlds_kept outside 0..maxSetupKept and a game_builds_kept outside 0..maxGameBuildsKept.
 func addSetupRetentionViolations(val *apierr.Validation, body *patchInstanceRequest) {
 	if v := body.SetupVersionsKept; v != nil && (*v < 1 || *v > maxSetupKept) {
 		val.Add("setup_versions_kept", apierr.FieldOutOfRange, fmt.Sprintf("Use 1 to %d.", maxSetupKept))
 	}
 	if v := body.SetupWorldsKept; v != nil && (*v < 0 || *v > maxSetupKept) {
 		val.Add("setup_worlds_kept", apierr.FieldOutOfRange, fmt.Sprintf("Use 0 to %d.", maxSetupKept))
+	}
+	if v := body.GameBuildsKept; v != nil && (*v < 0 || *v > maxGameBuildsKept) {
+		val.Add("game_builds_kept", apierr.FieldOutOfRange, fmt.Sprintf("Use 0 to %d.", maxGameBuildsKept))
 	}
 }
 
@@ -818,6 +866,9 @@ func (h *Instances) settingsUpdate(
 		update.Backup = &policy
 		changes = append(changes, backupPolicyChanges(current, policy)...)
 	}
+	var tierChanges []change
+	update.BackupTiers, tierChanges = backupTiersUpdate(current, body)
+	changes = append(changes, tierChanges...)
 	if v := body.AutoStopMinutes; v != nil && *v != current.AutoStopMinutes {
 		update.AutoStopMinutes = v
 		changes = fieldChange(changes, "auto_stop_minutes", current.AutoStopMinutes, *v)
@@ -1039,10 +1090,10 @@ func (h *Instances) password(w http.ResponseWriter, r *http.Request) {
 	JSON(w, r, http.StatusOK, instancePassword{Password: plaintext})
 }
 
-// acknowledge is POST /instances/{id}/acknowledge (12 §2.4), the only way out of `error`. It
-// re-runs reconciliation for this one instance and lands on the state Docker supports, rather
-// than clearing the flag. Releasing a parked instance makes it startable again, so it needs
-// instance.start, and the move is audited with its from and to states.
+// acknowledge is POST /instances/{id}/acknowledge, the only way out of `error`. It settles a
+// rollback that was cut short, re-runs reconciliation for this one instance and lands on the state
+// Docker supports, rather than clearing the flag. Releasing a parked instance makes it startable
+// again, so it needs instance.start, and the move is audited with its from and to states.
 func (h *Instances) acknowledge(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -1073,6 +1124,21 @@ func (h *Instances) acknowledge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !installLanded(w, r, h.DB, id) {
+		return
+	}
+	err = h.ctl.Recovery.SettleOnCheck(r.Context(), inst)
+	if errors.Is(err, control.ErrStillWorking) {
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).
+			Msg("A job of this server is still running. Check the server again once it has ended.").
+			With("state", inst.State))
+		return
+	}
+	if err != nil {
+		slog.ErrorContext(r.Context(), "a rollback could not be settled",
+			slog.String("instance_id", id), slog.Any("error", err))
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).
+			Msg("The server's files are still between two versions: "+err.Error()+".").
+			With("state", inst.State))
 		return
 	}
 

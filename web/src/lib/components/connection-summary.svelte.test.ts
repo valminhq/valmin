@@ -306,6 +306,24 @@ describe('the connect step', () => {
 		expect(screen.queryByText('play.example.com:2456')).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Join with Steam' })).toBeNull();
 	});
+
+	it('warns whoever can restart the server that a code without an address may not work', () => {
+		const row = instance({
+			crossplay: true,
+			crossplay_join_code: '123456',
+			crossplay_address_missing: true
+		});
+		session.permissions = permissions('inst-a', [actions.view, actions.restart]);
+		const { unmount } = render(ConnectionSummary, { instance: row });
+		expect(screen.getByText('123456')).toBeTruthy();
+		expect(screen.getByText(/may not work.*restart the server/s)).toBeTruthy();
+		unmount();
+
+		session.permissions = permissions('inst-a', [actions.view]);
+		render(ConnectionSummary, { instance: row });
+		expect(screen.getByText('123456')).toBeTruthy();
+		expect(screen.queryByText(/may not work/)).toBeNull();
+	});
 });
 
 describe('the mods step', () => {
@@ -361,6 +379,9 @@ describe('the mods step', () => {
 		await click(await screen.findByRole('button', { name: 'Create profile code' }));
 		expect(await screen.findByText('01234567-89ab-cdef-0123-456789abcdef')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Copy profile code' })).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Open in Gale' }).getAttribute('href')).toBe(
+			'gale://profile/import/01234567-89ab-cdef-0123-456789abcdef'
+		);
 		expect(screen.queryByText('Works in Gale only.')).toBeNull();
 		expect(uploads()).toHaveLength(1);
 	});

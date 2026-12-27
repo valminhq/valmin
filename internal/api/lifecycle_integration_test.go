@@ -13,9 +13,13 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,6 +86,14 @@ func lifecycleRouter(t *testing.T) (*Server, *store.DB, *runtime.Docker, *store.
 // already `stopped` — the state a successful provision leaves behind (12 §2.2).
 func seedRealInstance(t *testing.T, rt *Server, db *store.DB, d *runtime.Docker, name string, env ...string) string {
 	t.Helper()
+	return seedRealContainer(t, rt, db, d, name, &runtime.ContainerSpec{Env: env})
+}
+
+// seedRealContainer is seedRealInstance with the environment, arguments and mounts of extra.
+func seedRealContainer(
+	t *testing.T, rt *Server, db *store.DB, d *runtime.Docker, name string, extra *runtime.ContainerSpec,
+) string {
+	t.Helper()
 	// Real io.valmin.* labels and a real data_dir under the configured root: reconciliation
 	// joins Docker to the DB on io.valmin.instance.id (08 §6.1) and the delete job checks its
 	// target against that root (B5), so a container seeded without either would make both
@@ -94,7 +106,7 @@ func seedRealInstance(t *testing.T, rt *Server, db *store.DB, d *runtime.Docker,
 	containerID, err := d.Create(t.Context(), &runtime.ContainerSpec{
 		User:  testContainerUser,
 		Name:  instance.ContainerName(name),
-		Image: integrationGameImage, Env: env, Labels: labels,
+		Image: integrationGameImage, Env: extra.Env, Cmd: extra.Cmd, Binds: extra.Binds, Labels: labels,
 		StopSignal: "SIGINT", StopTimeout: 15 * time.Second,
 	})
 	if err != nil {
@@ -250,6 +262,73 @@ func TestLifecycleStartWithoutReadinessIsRunning(t *testing.T) {
 	}
 	if got := instanceState(t, rt, admin, id); got != "running" {
 		t.Errorf("state = %q, want running with a warning, never error", got)
+	}
+}
+
+// TestAServerThatLosesItsWorldRaisesTheAlert asserts the whole path against a real container: a server that finds
+// its saved world raises nothing, and one that starts a new world instead is reported.
+func TestAServerThatLosesItsWorldRaisesTheAlert(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		mode, line string
+		lost       bool
+	}{
+		"e2e-world-loaded": {"normal", "ZDOMan.LoadChunks done", false},
+		"e2e-world-lost":   {"new-world", "  missing /opt/valheim/worlds/worlds_local/World.db", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, d, admin := lifecycleRouter(t)
+			dataDir := rt.instances.Cfg.Data.HostRoot + "/instances/" + name
+			data := filepath.Join(instance.WorldsDir(dataDir), instance.WorldsLocalDir, "World.db")
+			if err := os.MkdirAll(filepath.Dir(data), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(data, []byte("save"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				rt.players.Run(ctx)
+			}()
+			t.Cleanup(func() {
+				cancel()
+				<-done
+			})
+			id := seedRealContainer(t, rt, db, d, name, &runtime.ContainerSpec{
+				Env:   []string{"STUB_MODE=" + tt.mode},
+				Cmd:   []string{"-world", "World", "-savedir", "/opt/valheim/worlds"},
+				Binds: []runtime.Bind{{HostPath: instance.WorldsDir(dataDir), ContainerPath: "/opt/valheim/worlds"}},
+			})
+			if final := runJob(
+				t,
+				rt,
+				admin,
+				http.MethodPost,
+				"/api/v1/instances/"+id+"/start",
+			); final.Status != "succeeded" {
+				t.Fatalf("start job = %+v, want succeeded", final)
+			}
+			startup, _ := rt.instances.Streams.Reader(id).Ring.Replay()
+			if !slices.ContainsFunc(startup, func(e instance.Entry) bool { return strings.Contains(e.Text, tt.line) }) {
+				t.Fatalf("the server did not log %q", tt.line)
+			}
+			reported := func() bool {
+				inst, err := db.InstanceByID(t.Context(), id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return inst.WorldNotLoadedAt != nil
+			}
+			for deadline := time.Now().Add(10 * time.Second); tt.lost && !reported() && time.Now().Before(deadline); {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if got := reported(); got != tt.lost {
+				t.Errorf("reported = %v, want %v", got, tt.lost)
+			}
+		})
 	}
 }
 

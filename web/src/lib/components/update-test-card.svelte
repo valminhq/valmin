@@ -10,6 +10,7 @@
 		type UpdateStatus,
 		type UpdateTest
 	} from '#lib/api/instances.js';
+	import { unfinishedJob } from '#lib/api/jobs.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { socket } from '#lib/socket/index.svelte.js';
 	import { topics } from '#lib/socket/messages.js';
@@ -19,9 +20,11 @@
 	import ChangelogToggle from '#lib/components/changelog-toggle.svelte';
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import LastCopyWarning from '#lib/components/last-copy-warning.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
 	import FlaskConical from '@lucide/svelte/icons/flask-conical';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
@@ -37,7 +40,12 @@
 	let chosen = false;
 	let tryGame = $state(true);
 	let tryMods = $state(true);
+	/** Whether what a test tries can be chosen. */
+	let choosing = $state(false);
+	let starting = $state(false);
 	let confirmingApply = $state(false);
+	/** Whether applying replaces the only copy of the game the server runs, as far as that is known. */
+	let losesLastCopy = $state(false);
 	let confirmingDiscard = $state(false);
 
 	// Derived so a replaced row with the same id does not refetch.
@@ -55,9 +63,15 @@
 	const copySettled = $derived(test !== null && !isTransient(test.copy_state));
 	const sourceSettled = $derived(instance.state === 'stopped' || instance.state === 'running');
 	const gameChanged = $derived(test !== null && test.copy_build_id !== test.source_build_id);
-	const gameOffered = $derived(status?.update_available !== false);
+	const gameOffered = $derived(offersGame(status));
+	/** The branch's build cannot read the server's world, so a test of it cannot succeed. */
+	const gameUnreadable = $derived(status?.world_fits_branch === false);
+	const testGame = $derived(tryGame && gameOffered && !gameUnreadable);
 	// A server without the mod framework can only have its game build tested.
 	const testMods = $derived(modded && tryMods);
+	// Crashes the update may have caused, and those the server has as well.
+	const newCrashes = $derived(test?.crashed.filter((c) => c.before !== 'crashed') ?? []);
+	const oldCrashes = $derived(test?.crashed.filter((c) => c.before === 'crashed') ?? []);
 	// What an apply installs, as the confirmation names it. An apply with nothing to install
 	// leaves the server running.
 	const applyParts = $derived([
@@ -65,7 +79,12 @@
 		...(test && test.mod_changes.length > 0 ? [plural(test.mod_changes.length, 'mod update')] : [])
 	]);
 	const description = $derived(
-		applyDescription({ parts: applyParts, running: instance.state === 'running' })
+		applyDescription({
+			parts: applyParts,
+			game: test?.game_newer ?? false,
+			running: instance.state === 'running',
+			problems: test?.problems ?? []
+		})
 	);
 
 	// Only someone who can test sees the card, so no one else asks the daemon about it.
@@ -84,6 +103,11 @@
 		});
 	});
 
+	/** Whether a test can install a new game build. A status that is not known offers one. */
+	function offersGame(status: UpdateStatus | null): boolean {
+		return status?.update_available !== false && status?.update_skipped !== true;
+	}
+
 	const testJobs = ['update_test', 'update_apply'];
 
 	/** Reads the copy, the update status and whether a test or apply is still running, so the
@@ -97,13 +121,10 @@
 			]);
 			test = report;
 			status = latest;
-			const running = page.items.find(
-				(job) =>
-					testJobs.includes(job.kind) && (job.status === 'queued' || job.status === 'running')
-			);
+			const running = unfinishedJob(page.items, testJobs);
 			if (running && jobId === null) jobId = running.job_id;
 			if (!chosen) {
-				tryGame = latest?.update_available !== false;
+				tryGame = offersGame(latest);
 				chosen = true;
 			}
 		} catch (err) {
@@ -123,8 +144,23 @@
 		}
 	}
 
-	const startTest = () =>
-		run(() => instances.startUpdateTest(id, { game: tryGame, mods: testMods }));
+	/** Starts a test of what is ticked. A refused one leaves the choices open, since the answer is about them. */
+	async function startTest() {
+		if (starting) return;
+		starting = true;
+		await run(() => instances.startUpdateTest(id, { game: testGame, mods: testMods }));
+		starting = false;
+		if (jobId !== null) choosing = false;
+	}
+	/** Opens the confirmation to apply, and looks up whether the old game would be lost. */
+	async function askToApply() {
+		confirmingApply = true;
+		losesLastCopy = false;
+		if (!test?.game_newer) return;
+		const preview = await instances.updatePreview(id).catch(() => null);
+		losesLastCopy = preview?.removed_known === false;
+	}
+
 	const apply = () => run(() => instances.applyUpdateTest(id));
 	/** Runs action on the test copy, when there is one. */
 	function onCopy(action: (copy: string) => Promise<{ job_id: string }>) {
@@ -146,8 +182,9 @@
 		}`;
 </script>
 
+<!-- It stands in the row of the update's own buttons, and takes a line of its own for anything more. -->
 {#if isCopy}
-	<Alert.Root>
+	<Alert.Root class="basis-full">
 		<FlaskConical />
 		<Alert.Title>This is a copy made to test an update</Alert.Title>
 		<Alert.Description>
@@ -157,8 +194,8 @@
 			>.
 		</Alert.Description>
 	</Alert.Root>
-{:else if canTest}
-	<section id="update-test" class="grid gap-3" aria-labelledby="update-test-heading">
+{:else if canTest && ((busy && jobId) || test)}
+	<section id="update-test" class="grid basis-full gap-3" aria-labelledby="update-test-heading">
 		<h3 id="update-test-heading" class="text-sm font-semibold">Test on a copy</h3>
 		{#if busy && jobId}
 			<div class="rounded-lg border p-4">
@@ -189,8 +226,8 @@
 				{#if test.made_by_schedule}
 					<p class="text-muted-foreground">
 						Made by a schedule. A scheduled game update replaces it on its next run, or, after a
-						failed test, once a newer game build or mod release is out. A scheduled update test
-						waits until you apply or discard it.
+						failed test, once a newer game build or mod release is out or you skip an update. A
+						scheduled update test waits until you apply or discard it.
 					</p>
 				{/if}
 			</div>
@@ -220,6 +257,35 @@
 			{/if}
 
 			<div class="grid gap-2 text-sm" data-testid="boot-result">
+				{#if test.new_world}
+					<Alert.Root variant="destructive">
+						<TriangleAlert />
+						<Alert.Title>
+							The copy started a new world instead of loading the one of {instance.name}
+						</Alert.Title>
+						<Alert.Description>
+							The update may do the same on {instance.name}, so do not apply it.
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
+				{#if test.result === 'needs_look'}
+					<Alert.Root>
+						<TriangleAlert />
+						<Alert.Title>This test needs a look</Alert.Title>
+						<Alert.Description>
+							<p>The test does not prove that the update works:</p>
+							<ul class="list-disc pl-5">
+								{#each test.problems as problem (problem)}
+									<li>{problem}</li>
+								{/each}
+							</ul>
+							<p>
+								{copyRunning ? 'Join the copy' : 'Start the copy, join it'} and check its world before
+								you apply the update.
+							</p>
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
 				{#if test.failed.length > 0}
 					<Alert.Root variant="destructive">
 						<Alert.Title>
@@ -237,9 +303,34 @@
 							</ul>
 						</Alert.Description>
 					</Alert.Root>
+				{/if}
+				{#if newCrashes.length > 0}
+					<Alert.Root variant={test.result === 'failed' ? 'destructive' : 'default'}>
+						<Alert.Title>
+							{plural(newCrashes.length, 'mod')} crashed while loading on the copy
+						</Alert.Title>
+						<Alert.Description>
+							<ul class="grid gap-1">
+								{#each newCrashes as c, i (i)}
+									<li>
+										<span class="font-medium">{c.name} {c.version}</span>
+										<span class="font-mono text-xs break-all">{c.load_error}</span>
+										{#if c.before === 'loaded'}
+											<span class="block"
+												>It did not crash this way when {instance.name} last started.</span
+											>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
+				{#if test.failed.length > 0 || newCrashes.length > 0}
+					<!-- The alerts above are the report. -->
 				{:else if test.plugin_load === null && !test.modded}
-					{#if test.applicable}
-						<p>No mods to check: the copy started and its world loaded.</p>
+					{#if test.result === 'passed'}
+						<p>No mods to check: the copy started and reported ready.</p>
 					{/if}
 				{:else if test.plugin_load === null}
 					<p class="text-muted-foreground">
@@ -257,6 +348,12 @@
 						{test.plugin_load.loaded === 1 ? 'mod' : 'mods'} loaded so far.
 					</p>
 				{/if}
+				{#if oldCrashes.length > 0}
+					<p class="text-muted-foreground">
+						Crashed while loading, as on {instance.name} now:
+						{[...new Set(oldCrashes.map((c) => c.name))].join(', ')}.
+					</p>
+				{/if}
 				{#if test.not_seen.length > 0}
 					<p class="text-muted-foreground">
 						The loader said nothing about {test.not_seen.join(', ')}.
@@ -265,11 +362,7 @@
 			</div>
 
 			<div class="flex flex-wrap items-center gap-3">
-				<Button
-					size="sm"
-					disabled={!test.applicable || !sourceSettled}
-					onclick={() => (confirmingApply = true)}
-				>
+				<Button size="sm" disabled={!test.applicable || !sourceSettled} onclick={askToApply}>
 					Apply to {instance.name}
 				</Button>
 				{#if copyRunning}
@@ -300,71 +393,97 @@
 					running.
 				</p>
 			{/if}
-		{:else if loaded}
-			<div class="grid gap-3 text-sm">
-				<p class="text-muted-foreground">
-					The copy gets the latest world{modded ? ' and mods' : ''}, runs beside {instance.name} on half
-					the CPU, unlisted, and stops itself after 10 minutes with nobody on it.
-				</p>
-				<div class="flex flex-wrap items-start gap-x-6 gap-y-2">
-					<div class="flex items-start gap-2">
-						<input
-							id="try-game"
-							type="checkbox"
-							class="mt-0.5 size-4 accent-primary"
-							bind:checked={tryGame}
-							onchange={() => (chosen = true)}
-						/>
-						<Label for="try-game" class="grid gap-1 text-sm font-normal">
-							Install the new game build
-							{#if !gameOffered}
-								<span class="text-xs text-muted-foreground">
-									This server already has the newest {status?.branch ?? ''} build.
-								</span>
-							{/if}
-						</Label>
-					</div>
-					{#if modded}
-						<div class="flex items-start gap-2">
-							<input
-								id="try-mods"
-								type="checkbox"
-								class="mt-0.5 size-4 accent-primary"
-								bind:checked={tryMods}
-							/>
-							<Label for="try-mods" class="text-sm font-normal"
-								>Install the pending mod updates</Label
-							>
-						</div>
-					{/if}
-				</div>
-				<div>
-					<Button size="sm" variant="outline" disabled={!tryGame && !testMods} onclick={startTest}>
-						Test on a copy
-					</Button>
-				</div>
-			</div>
 		{/if}
-
 		<Problem error={failure} />
 	</section>
-
-	{#if test}
-		<DestructiveConfirm
-			bind:open={confirmingApply}
-			name={instance.name}
-			title="Apply the update to {instance.name}?"
-			{description}
-			confirmLabel="Apply"
-			onconfirm={apply}
-		/>
-		<DestructiveConfirm
-			bind:open={confirmingDiscard}
-			name={test.copy_name}
-			title="Discard {test.copy_name}?"
-			description="The copy is deleted with its world and backups. {instance.name} is not touched."
-			confirmLabel="Discard"
-			onconfirm={discard}
-		/>
+{:else if canTest && loaded}
+	<Button
+		size="sm"
+		variant="outline"
+		aria-expanded={choosing}
+		aria-controls={choosing ? 'update-test' : undefined}
+		onclick={() => (choosing = !choosing)}
+	>
+		<FlaskConical /> Test on a copy
+	</Button>
+	{#if choosing}
+		<div
+			id="update-test"
+			role="group"
+			aria-label="Test on a copy"
+			class="grid basis-full gap-3 rounded-lg border p-3 text-sm"
+		>
+			<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+				<div class="flex items-start gap-2">
+					<input
+						id="try-game"
+						type="checkbox"
+						class="mt-0.5 size-4 accent-primary"
+						bind:checked={() => testGame, (on) => (tryGame = on)}
+						disabled={gameUnreadable || !gameOffered}
+						onchange={() => (chosen = true)}
+					/>
+					<Label for="try-game" class="grid gap-1 text-sm font-normal">
+						New game build
+						{#if gameUnreadable}
+							<span class="text-xs text-muted-foreground">
+								It cannot read this server's world.
+							</span>
+						{:else if status?.update_skipped}
+							<span class="text-xs text-muted-foreground">This server skips it.</span>
+						{:else if !gameOffered}
+							<span class="text-xs text-muted-foreground">
+								This server already has the newest {status?.branch ?? ''} build.
+							</span>
+						{/if}
+					</Label>
+				</div>
+				{#if modded}
+					<div class="flex items-start gap-2">
+						<input
+							id="try-mods"
+							type="checkbox"
+							class="mt-0.5 size-4 accent-primary"
+							bind:checked={tryMods}
+						/>
+						<Label for="try-mods" class="text-sm font-normal">Pending mod updates</Label>
+					</div>
+				{/if}
+				<Button
+					size="sm"
+					aria-disabled={starting}
+					disabled={!testGame && !testMods}
+					onclick={startTest}>Start the test</Button
+				>
+			</div>
+			<p class="text-muted-foreground">
+				The copy runs beside {instance.name} on half the CPU, unlisted, and stops after 10 minutes with
+				nobody on it.
+			</p>
+		</div>
 	{/if}
+	{#if failure}<div class="basis-full"><Problem error={failure} /></div>{/if}
+{/if}
+
+{#if canTest && !isCopy && test}
+	<DestructiveConfirm
+		bind:open={confirmingApply}
+		name={instance.name}
+		title="Apply the update to {instance.name}?"
+		{description}
+		confirmLabel="Apply"
+		onconfirm={apply}
+	>
+		{#if losesLastCopy}
+			<LastCopyWarning />
+		{/if}
+	</DestructiveConfirm>
+	<DestructiveConfirm
+		bind:open={confirmingDiscard}
+		name={test.copy_name}
+		title="Discard {test.copy_name}?"
+		description="The copy is deleted with its world and backups. {instance.name} is not touched."
+		confirmLabel="Discard"
+		onconfirm={discard}
+	/>
 {/if}

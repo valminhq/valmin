@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { withLive } from '#lib/state/instances.svelte.js';
+	import { backupAge } from '#lib/backup-points.js';
 	import { formatBytes } from '#lib/format.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import {
 		actions,
 		instances,
@@ -12,9 +14,12 @@
 		type StatsReading
 	} from '#lib/api/instances.js';
 	import { installOutstanding, operations, type Operation } from '#lib/api/operations.js';
-	import type { Job } from '#lib/api/types.js';
-	import { jobLabel } from '#lib/job-history.js';
+	import type { JobEntry } from '#lib/api/types.js';
+	import { jobLabel, jobsAndSteps } from '#lib/job-history.js';
 	import { latestCall } from '#lib/latest.js';
+	import { setups, type SetupList } from '#lib/api/setups.js';
+	import { gameAlone, rollbackQuery } from '#lib/rollback-form.js';
+	import { gameNameBeside, gameOf } from '#lib/versions.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { ConsoleBuffer } from '#lib/state/console.svelte.js';
 	import { StatsWindow } from '#lib/state/stats.svelte.js';
@@ -33,19 +38,23 @@
 	import StartupDiagnosis from '#lib/components/startup-diagnosis.svelte';
 	import JobHistory from '#lib/components/job-history.svelte';
 	import Sparkline from '#lib/components/sparkline.svelte';
+	import LastRollback from '#lib/components/last-rollback.svelte';
 	import UpdateNotice from '#lib/components/update-notice.svelte';
 	import UpdateTestCard from '#lib/components/update-test-card.svelte';
+	import WorldNotLoaded from '#lib/components/world-not-loaded.svelte';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
 	const id = $derived(page.params.id ?? '');
 
 	let instance = $state<Instance | null>(null);
-	let history = $state<Job[]>([]);
+	let history = $state<JobEntry[]>([]);
 	let historyNext = $state<string | null>(null);
 	let loadingOlder = $state(false);
 	let disk = $state<DiskUsage | null>(null);
 	let operation = $state<Operation | null>(null);
 	let capabilities = $state<CommandCapabilities | null>(null);
+	/** The server's versions and its last rollback, null when they cannot be read. */
+	let versions = $state<SetupList | null>(null);
 	let failure = $state<unknown>(null);
 	let busy = $state(false);
 
@@ -57,14 +66,26 @@
 	const canStats = $derived(allowed.includes(actions.statsRead));
 	const canSendCommands = $derived(allowed.includes(actions.commandsSend));
 
+	/** The version with the game from before an update, for someone who may bring it back. */
+	const gameBefore = $derived(
+		allowed.includes(actions.gameUpdate)
+			? versions?.items.find((setup) => setup.id === versions?.setup_before_update)
+			: undefined
+	);
+	const canSeeVersions = $derived(
+		allowed.includes(actions.modsManage) || allowed.includes(actions.setupsManage)
+	);
+
 	const historyPage = 10;
 	const beginLoad = latestCall();
 	const beginHistory = latestCall();
+	const beginVersions = latestCall();
+	const beginRow = latestCall();
 
 	/** Reads the newest page of operations and merges it over the list, so older pages stay open. */
 	async function loadHistory() {
 		const current = beginHistory();
-		const page = await instances.jobPage(id, historyPage);
+		const page = await instances.jobPage(id, historyPage, null, { nested: true });
 		if (!current()) return;
 		if (history.length <= page.items.length) {
 			history = page.items;
@@ -80,7 +101,7 @@
 		if (!historyNext || loadingOlder) return;
 		loadingOlder = true;
 		try {
-			const page = await instances.jobPage(id, historyPage, historyNext);
+			const page = await instances.jobPage(id, historyPage, historyNext, { nested: true });
 			history = [...history, ...page.items];
 			historyNext = page.next_cursor;
 		} catch (err) {
@@ -90,8 +111,31 @@
 		}
 	}
 
+	/** Reads the versions for the ways back. The page stays usable without them. */
+	async function loadVersions() {
+		const current = beginVersions();
+		const list = canSeeVersions ? await setups.list(id).catch(() => null) : null;
+		if (current()) versions = list;
+	}
+
+	/** Reads the server's row and, once the page shows one, puts it there. An answer that a later read overtook,
+	 * as newest says, is left out. */
+	async function readRow(newest = beginRow()) {
+		const row = await instances.get(id);
+		if (newest() && instance) instance = row;
+		return row;
+	}
+
+	/** Reads the row again, for what a message about the server does not carry. */
+	function reloadRow() {
+		readRow().catch(() => {
+			// The next message or load reads it again.
+		});
+	}
+
 	async function load() {
 		const current = beginLoad();
+		const newest = beginRow();
 		try {
 			// The permission set is fetched at sign-in and on a topic error, neither of
 			// which fires when an instance is created, so an instance missing from it would hide
@@ -105,19 +149,22 @@
 			const [nextOperation, nextCapabilities, nextInstance, nextDisk] = await Promise.all([
 				operations.get(id),
 				instances.capabilities(id),
-				instances.get(id),
+				readRow(newest),
 				canStats ? instances.disk(id) : null,
 				loadHistory()
 			]);
 			if (!current()) return;
 			operation = nextOperation;
 			capabilities = nextCapabilities;
-			instance = nextInstance;
 			disk = nextDisk;
 			failure = null;
+			// The page's first row waits for the rest.
+			instance ??= nextInstance;
+			if (!newest()) reloadRow();
 		} catch (err) {
 			if (current()) failure = err;
 		}
+		void loadVersions();
 	}
 
 	// Subscribe, then fetch (G3, `14 §7.2`), and again on every reconnect: the socket cannot say
@@ -126,6 +173,7 @@
 	$effect(() => {
 		if (!session.ready) return;
 		const off = socket.subscribe(topics.state(id), (m: ServerMessage) => {
+			if (m.type === 'state' || m.type === 'join_code') reloadRow();
 			if (!instance) return;
 			// The join code is latched from the log seconds after the server reaches running, so
 			// nothing the page fetched on load carries it.
@@ -133,6 +181,7 @@
 			if (m.type !== 'state') return;
 			// A transition finished; the job that drove it is what carries the warning.
 			loadHistory().catch((err) => (failure = err));
+			void loadVersions();
 		});
 		untrack(() => void load());
 		return off;
@@ -143,12 +192,13 @@
 	$effect(() => (canConsole ? consoleBuffer.open() : undefined));
 	$effect(() => (canStats ? stats.open() : undefined));
 
-	const lastJob = $derived(history[0] ?? null);
+	const ran = $derived(jobsAndSteps(history));
+	const lastJob = $derived(ran[0] ?? null);
 	/** The newest stop that reported whether it was clean, and only when it was not: the server
 	 * stopped without the panel seeing the world save finish. Older stops that the history
 	 * lists further down do not count. */
 	const uncleanStop = $derived.by(() => {
-		const stop = history.find((j) => j.clean !== undefined);
+		const stop = ran.find((j) => j.clean !== undefined);
 		return stop?.clean === false ? stop : null;
 	});
 	const parked = $derived(instance?.state === 'error' && !installOutstanding(operation));
@@ -179,6 +229,21 @@
 		const rx = bytes(r?.rx_bytes_per_second);
 		const tx = bytes(r?.tx_bytes_per_second);
 		return rx === null || tx === null ? null : `↓ ${rx}/s ↑ ${tx}/s`;
+	}
+
+	/** How long ago the server finished a world save, or a dash while nothing is sampled. Before the first
+	 * save, a world that loaded says so. */
+	function lastSaved(r: StatsReading | null): string {
+		if (!r?.ts) return '—';
+		if (r.last_saved_at) return backupAge(r.last_saved_at, Date.parse(r.ts));
+		return r.world_loaded ? 'World loaded, not saved yet' : 'No save since it started';
+	}
+
+	/** Whether the server runs and a sample from after instant says that it loaded its saved world. */
+	function loadedSince(instant: string): boolean {
+		const r = stats.latest;
+		if (instance?.state !== 'running' || !r?.ts) return false;
+		return r.world_loaded === true && Date.parse(r.ts) > Date.parse(instant);
 	}
 
 	function pct(n: number | null | undefined): string | null {
@@ -226,6 +291,20 @@
 					{/if}
 				</Alert.Description>
 			</Alert.Root>
+		{/if}
+
+		<WorldNotLoaded instance={inst} onchange={load} />
+
+		{#if canConsole}
+			<StartupDiagnosis instance={inst} {versions} onchange={load} />
+		{/if}
+
+		{#if versions?.last_rollback}
+			<LastRollback
+				instanceId={id}
+				last={versions.last_rollback}
+				worldLoaded={loadedSince(versions.last_rollback.finished_at)}
+			/>
 		{/if}
 
 		<OperationNotice
@@ -322,6 +401,12 @@
 									]}>{stats.latest?.players ?? '—'}</span
 								>
 							</div>
+							<div class="flex items-baseline justify-between">
+								<span class="text-xs text-muted-foreground">Last saved</span>
+								<span class={['text-sm', !stats.latest?.last_saved_at && 'text-muted-foreground']}
+									>{lastSaved(stats.latest)}</span
+								>
+							</div>
 						{/if}
 						{#if disk}
 							<div class="grid gap-1 border-t pt-3 first:border-t-0 first:pt-0">
@@ -347,6 +432,10 @@
 									<p class="text-xs text-destructive">
 										Below {bytes(disk.alarm_bytes)} free. The server stops saving the world when the disk
 										fills, and it does that silently — free space here before playing further.
+										{#if session.allowedGlobally().includes(actions.panelSettings)}
+											Older game versions take about 2 GB each: see
+											<a class="underline" href={resolve('/admin/cache')}>Cache</a>.
+										{/if}
 									</p>
 								{/if}
 								<!--
@@ -392,6 +481,19 @@
 						onchange={load}
 						test={inst.test_of ? undefined : updateTest}
 					/>
+					{#if versions && gameBefore}
+						<a
+							class="justify-self-start text-sm underline"
+							href="{resolve('/instances/[id]/setups', { id })}?{rollbackQuery(
+								gameBefore.id,
+								gameAlone
+							)}"
+							>Go back to {gameNameBeside(gameOf(gameBefore), {
+								build: versions.current_game.build,
+								version: versions.current_game.game_version
+							})}</a
+						>
+					{/if}
 				{/if}
 			{/snippet}
 		</JobHistory>
@@ -402,7 +504,6 @@
 			</Card.Header>
 			<Card.Content class="grid gap-4">
 				{#if canConsole}
-					<StartupDiagnosis instanceId={inst.id} serverState={inst.state} />
 					<ConsoleView
 						buffer={consoleBuffer}
 						commandChannel={capabilities?.command_channel ?? 'none'}

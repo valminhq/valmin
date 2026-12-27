@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/mods/fsutil"
+	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/setupblob"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -34,10 +36,12 @@ type setupModView struct {
 }
 
 type setupStateView struct {
-	Build   string                 `json:"build"`
-	Launch  control.ManifestLaunch `json:"launch"`
-	Mods    []setupModView         `json:"mods"`
-	Configs []setupConfigView      `json:"configs"`
+	Build string `json:"build"`
+	// GameVersion is the game version of that build, null for one the panel has not read.
+	GameVersion *string                `json:"game_version"`
+	Launch      control.ManifestLaunch `json:"launch"`
+	Mods        []setupModView         `json:"mods"`
+	Configs     []setupConfigView      `json:"configs"`
 }
 
 // setupConfigView is one config file of a setup or of the current server, by path under
@@ -63,6 +67,9 @@ type setupBackupView struct {
 	// ModsMatch, in world_backups, is whether the world was played with the setup's mods: true for
 	// the linked backup, null when the backup or the setup recorded no mods.
 	ModsMatch *bool `json:"mods_match,omitempty"`
+	// FitsGame, in world_backups, is whether the installed game reads the world, or the setup's own in a preview
+	// that asks for it, absent when the version of either is not known.
+	FitsGame *bool `json:"fits_game,omitempty"`
 }
 
 type setupDetailView struct {
@@ -71,12 +78,17 @@ type setupDetailView struct {
 	CreatedAt time.Time `json:"created_at"`
 	// CreatedBy is the username of whoever saved the setup or made the change an automatic one
 	// comes before, null for the panel's own or a deleted account.
-	CreatedBy   *string                `json:"created_by"`
-	GameBuildID string                 `json:"game_build_id"`
-	WorldName   string                 `json:"world_name"`
-	Instance    control.ManifestLaunch `json:"instance"`
-	Mods        []setupModView         `json:"mods"`
-	Configs     []setupConfigView      `json:"configs"`
+	CreatedBy   *string `json:"created_by"`
+	GameBuildID string  `json:"game_build_id"`
+	// GameVersion is the game version of that build, null for one the panel has not read.
+	GameVersion *string `json:"game_version"`
+	// GameFiles says whether the panel has a copy of that build and whether a cache prune leaves it: "held",
+	// "unheld" or "missing", null when the build is not known.
+	GameFiles *string                `json:"game_files"`
+	WorldName string                 `json:"world_name"`
+	Instance  control.ManifestLaunch `json:"instance"`
+	Mods      []setupModView         `json:"mods"`
+	Configs   []setupConfigView      `json:"configs"`
 	// ConfigsDigest is a hash over every config file's path and bytes, so two setups can be
 	// told apart by their config files without listing them.
 	ConfigsDigest string           `json:"configs_digest"`
@@ -99,9 +111,29 @@ type setupDetailView struct {
 	// WorldPending marks a setup waiting to be linked to the world backup the next mod change
 	// takes, if its mods are still the server's then.
 	WorldPending bool `json:"world_pending"`
+	// Kept is true while the operator keeps the setup, and its game build with it.
+	Kept bool `json:"kept"`
 	// Light marks a setup that keeps only the packages their registry archives cannot
 	// reproduce, and downloads the rest on restore.
 	Light bool `json:"light"`
+}
+
+// setupListView is a server's setups, newest first, and the game it runs now.
+type setupListView struct {
+	Items       []setupDetailView `json:"items"`
+	CurrentGame setupGameView     `json:"current_game"`
+	// SetupBeforeUpdate is the setup saved before the newest game update, null once another was saved, after a
+	// restore, and when the panel has no copy of its game.
+	SetupBeforeUpdate *string `json:"setup_before_update"`
+	// LastRollback is null when there was none, or when something else has changed the server since.
+	LastRollback *lastRollbackView `json:"last_rollback"`
+}
+
+// setupGameView is the game build a server runs, with its version and copy as a setup's are given.
+type setupGameView struct {
+	Build       string  `json:"build"`
+	GameVersion *string `json:"game_version"`
+	GameFiles   *string `json:"game_files"`
 }
 
 type setupPreviewView struct {
@@ -109,10 +141,14 @@ type setupPreviewView struct {
 	Ready bool   `json:"ready"`
 	// StopRequired reports that the server is not stopped: a restore refuses it, and a rollback
 	// stops a running one first.
-	StopRequired bool            `json:"stop_required"`
-	Problems     []string        `json:"problems"`
-	Current      setupStateView  `json:"current"`
-	Setup        setupDetailView `json:"setup"`
+	StopRequired bool     `json:"stop_required"`
+	Problems     []string `json:"problems"`
+	// Skips is the mod versions the restore lowers, which automatic updates then leave alone.
+	Skips []manager.PackageVersion `json:"skips"`
+	// Notices is everything to know before the rollback runs, the problems included.
+	Notices []control.Notice `json:"notices"`
+	Current setupStateView   `json:"current"`
+	Setup   setupDetailView  `json:"setup"`
 }
 
 func setupModsView(mods []control.SetupMod) []setupModView {
@@ -134,6 +170,7 @@ func (h *Instances) setupRoutes(rt *routeTable) {
 	rt.Handle("GET /api/v1/instances/{id}/setups/{sid}/preview", http.HandlerFunc(h.previewSetup))
 	rt.Handle("POST /api/v1/instances/{id}/setups/{sid}/restore", http.HandlerFunc(h.restoreSetup))
 	rt.Handle("POST /api/v1/instances/{id}/setups/{sid}/rollback", http.HandlerFunc(h.rollbackSetup))
+	rt.Handle("PATCH /api/v1/instances/{id}/setups/{sid}", http.HandlerFunc(h.patchSetup))
 	rt.Handle("DELETE /api/v1/instances/{id}/setups/{sid}", http.HandlerFunc(h.deleteSetup))
 }
 
@@ -174,35 +211,53 @@ func (h *Instances) listSetups(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := h.DB.ListSetups(r.Context(), inst.ID)
+	view, err := h.setupList(r.Context(), inst)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	configs, err := h.DB.SetupConfigsOf(r.Context(), inst.ID)
+	JSON(w, r, http.StatusOK, view)
+}
+
+// setupList reads the setups of inst without their config files, the game it runs and the ways back.
+func (h *Instances) setupList(ctx context.Context, inst *store.Instance) (*setupListView, error) {
+	rows, err := h.DB.ListSetups(ctx, inst.ID)
 	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
+		return nil, err
 	}
-	items := make([]setupDetailView, 0, len(rows))
+	configs, err := h.DB.SetupConfigsOf(ctx, inst.ID)
+	if err != nil {
+		return nil, err
+	}
+	gameFiles, err := h.ctl.CachePruner.GameFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view := &setupListView{Items: make([]setupDetailView, 0, len(rows))}
+	if view.CurrentGame, err = h.gameView(ctx, deref(inst.GameBuildID), gameFiles); err != nil {
+		return nil, err
+	}
 	for i := range rows {
 		rows[i].Configs = configs[rows[i].ID]
 		snap, err := control.DecodeSetupSnapshot(&rows[i])
 		if err != nil {
-			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-			return
+			return nil, err
 		}
 		digest := configsDigest(&snap)
 		snap.Configs, snap.ConfigFiles = nil, nil
-		item, err := h.setupDetail(r.Context(), &rows[i], &snap)
+		item, err := h.setupDetail(ctx, &rows[i], &snap)
 		if err != nil {
-			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-			return
+			return nil, err
 		}
 		item.Configs, item.ConfigsDigest = nil, digest
-		items = append(items, item)
+		item.GameFiles = optional(string(gameFiles(item.GameBuildID)))
+		view.Items = append(view.Items, item)
 	}
-	JSON(w, r, http.StatusOK, map[string]any{"items": items})
+	if view.SetupBeforeUpdate, err = h.setupBeforeUpdate(ctx, inst, rows, gameFiles); err != nil {
+		return nil, err
+	}
+	view.LastRollback, err = h.lastRollback(ctx, inst, rows, gameFiles)
+	return view, err
 }
 
 func (h *Instances) getSetup(w http.ResponseWriter, r *http.Request) {
@@ -232,12 +287,7 @@ func (h *Instances) getSetup(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	snap, err := control.DecodeSetupSnapshot(row)
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	view, err := h.setupDetailWithWorlds(r.Context(), row, &snap)
+	view, err := h.setupDetailWithWorlds(r.Context(), row, "")
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -327,8 +377,12 @@ func (h *Instances) setupDetail(
 		Configs:       savedConfigViews(setupblob.New(h.Cfg.Data.Root), snap),
 		ConfigsDigest: configsDigest(snap),
 		ConfigTree:    snap.ConfigTree, ConfigsTruncated: snap.ConfigsTruncated, Automatic: row.Automatic,
-		WorldPending: row.WorldPending,
-		Light:        snap.Light, WorldBackupsCount: row.WorldBackups,
+		WorldPending: row.WorldPending, Kept: row.Kept,
+		Light: snap.Light, WorldBackupsCount: row.WorldBackups,
+	}
+	var err error
+	if view.GameVersion, err = gameVersionOf(ctx, h.DB, row.GameBuildID); err != nil {
+		return view, err
 	}
 	if !row.WorldBackupsNewest.IsZero() {
 		view.WorldBackupsNewestAt = &row.WorldBackupsNewest
@@ -355,25 +409,39 @@ func (h *Instances) setupDetail(
 	return view, nil
 }
 
-// setupDetailWithWorlds is setupDetail with the backups a rollback to row can restore.
+// setupDetailWithWorlds is setupDetail with the state of the copy of row's game and the backups a rollback to
+// row, with the game build game unless it is "", can restore.
 func (h *Instances) setupDetailWithWorlds(
-	ctx context.Context, row *store.SavedSetup, snap *control.SetupSnapshot,
+	ctx context.Context, row *store.SavedSetup, game string,
 ) (setupDetailView, error) {
-	view, err := h.setupDetail(ctx, row, snap)
+	snap, err := control.DecodeSetupSnapshot(row)
+	if err != nil {
+		return setupDetailView{}, err
+	}
+	view, err := h.setupDetail(ctx, row, &snap)
 	if err != nil {
 		return view, err
 	}
-	view.WorldBackups, err = h.setupWorldBackups(ctx, row)
+	gameFiles, err := h.ctl.CachePruner.GameFiles(ctx)
+	if err != nil {
+		return view, err
+	}
+	view.GameFiles = optional(string(gameFiles(view.GameBuildID)))
+	view.WorldBackups, err = h.setupWorldBackups(ctx, row, game)
 	return view, err
 }
 
 // setupWorldBackups lists the backups a rollback to row can restore, newest first: every backup
-// of its server, marked with whether its world was played with row's mods.
-func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup) ([]setupBackupView, error) {
+// of its server, marked with whether its world was played with row's mods and whether the game build game, or the
+// installed one when that is "", reads it.
+func (h *Instances) setupWorldBackups(
+	ctx context.Context, row *store.SavedSetup, game string,
+) ([]setupBackupView, error) {
 	rows, err := h.DB.SetupWorldBackups(ctx, row)
 	if err != nil {
 		return nil, err
 	}
+	reads := h.ctl.GameBuilds.Installed(ctx, instance.DataDir(h.Cfg.Data.Root, row.InstanceID)).WorldVersion
 	out := make([]setupBackupView, 0, len(rows))
 	for i := range rows {
 		b := &rows[i]
@@ -381,10 +449,14 @@ func (h *Instances) setupWorldBackups(ctx context.Context, row *store.SavedSetup
 		if err != nil {
 			return nil, fmt.Errorf("inspect backup %s: %w", b.ID, err)
 		}
+		fits := instance.FitWorld(deref(b.WorldVersion), reads).Known()
+		if game != "" {
+			fits = h.ctl.GameBuilds.FitsRollback(ctx, game, b)
+		}
 		out = append(out, setupBackupView{
 			ID: b.ID, WorldName: b.WorldName, CreatedAt: b.CreatedAt, Consistent: b.Consistent,
 			Available: available, SizeBytes: b.SizeBytes, Trigger: b.Trigger, Linked: b.ID == row.BackupID,
-			ModsMatch: worldModsMatch(b, row),
+			ModsMatch: worldModsMatch(b, row), FitsGame: fits,
 		})
 	}
 	return out, nil
@@ -425,6 +497,8 @@ func setupBackupAvailable(dataRoot, path string) (bool, error) {
 	return true, nil
 }
 
+// previewSetup is GET /instances/{id}/setups/{sid}/preview: what the rollback its query describes would do. One with
+// the game names files somebody added to the server, so it needs the right to update the game.
 func (h *Instances) previewSetup(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -452,10 +526,15 @@ func (h *Instances) previewSetup(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.NotFound))
 		return
 	}
-	modsOnly := r.URL.Query().Get("mods_only") == "true" || !h.Authz.Can(r.Context(), u, authz.SetupsManage, id)
-	preview, err := h.setupPreview(r.Context(), inst, row, refs, modsOnly)
+	choice := queriedChoice(r.URL.Query())
+	if choice.Game && !h.Authz.Can(r.Context(), u, authz.InstanceUpdate, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	choice.ModsOnly = choice.ModsOnly || !h.Authz.Can(r.Context(), u, authz.SetupsManage, id)
+	preview, _, err := h.setupPreview(r.Context(), inst, row, refs, &choice)
 	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		apierr.Write(w, r, err)
 		return
 	}
 	if !h.Authz.Can(r.Context(), u, authz.ConfigRaw, id) {
@@ -466,105 +545,89 @@ func (h *Instances) previewSetup(w http.ResponseWriter, r *http.Request) {
 	JSON(w, r, http.StatusOK, preview)
 }
 
-// setupPreview compares row with inst's current setup and lists what keeps a restore of it from
-// running. A mods-only restore keeps the current launch and backup settings, so the saved ones
-// are not checked.
+// restoreSkips is the versions a restore from the mods current to those of target makes the server skip.
+func restoreSkips(current, target []control.SetupMod) []manager.PackageVersion {
+	out := []manager.PackageVersion{}
+	for _, m := range control.RestoreMoves(current, target) {
+		if m.LoweredFrom != "" {
+			out = append(out, manager.PackageVersion{FullName: m.FullName, Version: m.LoweredFrom})
+		}
+	}
+	return out
+}
+
+// queriedChoice is the rollback a preview's query asks about, by the names the rollback request uses.
+func queriedChoice(q url.Values) control.RollbackChoice {
+	on := func(name string) bool { return q.Get(name) == "true" }
+	backup := q.Get(worldBackupIDField)
+	part := func(name string) *bool {
+		if q.Get(name) != "false" {
+			return nil
+		}
+		return new(false)
+	}
+	return control.RollbackChoice{
+		Mods: part(rollbackModsField), Configs: part(rollbackConfigsField), AllowNewWorld: on(rollbackNewWorldField),
+		World: on(rollbackWorldField) || backup != "", WorldBackupID: backup, Game: on(rollbackGameField),
+		Start: on(rollbackStartField), ModsOnly: on(rollbackModsOnlyField),
+	}
+}
+
+// setupPreview plans choice of row on inst and renders the plan. A choice that brings nothing back is refused, and so
+// is a world backup that row does not have.
 func (h *Instances) setupPreview(
-	ctx context.Context, inst *store.Instance, row *store.SavedSetup, refs []store.SetupArtifactRef, modsOnly bool,
-) (setupPreviewView, error) {
-	snap, err := control.DecodeSetupSnapshot(row)
+	ctx context.Context, inst *store.Instance, row *store.SavedSetup, refs []store.SetupArtifactRef,
+	choice *control.RollbackChoice,
+) (setupPreviewView, *control.RollbackPlan, error) {
+	if choice.Empty() {
+		return setupPreviewView{}, nil, apierr.New(errcode.ValidationFailed).With("field", rollbackModsField).
+			Msg("Choose at least one part to roll back.")
+	}
+	game := ""
+	if choice.Game {
+		game = control.GameToRestore(inst, row)
+	}
+	detail, err := h.setupDetailWithWorlds(ctx, row, game)
 	if err != nil {
-		return setupPreviewView{}, err
+		return setupPreviewView{}, nil, err
 	}
-	detail, err := h.setupDetailWithWorlds(ctx, row, &snap)
+	if err := checkRollbackWorld(choice, &detail); err != nil {
+		return setupPreviewView{}, nil, err
+	}
+	plan, err := h.ctl.SetupRollback.Plan(ctx, inst, row, refs, choice)
 	if err != nil {
-		return setupPreviewView{}, err
+		return setupPreviewView{}, nil, err
 	}
-	current, currentSnap, etag, err := h.currentSetupState(ctx, inst, &snap)
+	current, err := h.currentSetupView(ctx, inst, &plan.Current)
 	if err != nil {
-		return setupPreviewView{}, err
+		return setupPreviewView{}, nil, err
 	}
-	p := setupPreviewView{
-		ETag: etag, Problems: []string{},
-		Current: current, Setup: detail,
-	}
-	p.StopRequired = inst.State != string(instance.StateStopped)
-	if !p.StopRequired {
-		if err := h.assertStopped(ctx, inst); errors.Is(err, instance.ErrServerRunning) {
-			p.Problems = append(p.Problems, "The game container is running. Stop it before restoring.")
-		} else if err != nil {
-			return p, err
-		}
-	}
-	if err := h.ctl.SetupJobs.ValidateSettings(ctx, inst, &snap.Instance); err != nil && !modsOnly {
-		p.Problems = append(p.Problems, err.Error())
-	}
-	targetPaths, err := control.SetupPaths(snap.Mods, snap.ConfigPaths())
-	if err != nil {
-		p.Problems = append(p.Problems, fmt.Sprintf("This version's files or configuration are invalid: %v", err))
-	} else {
-		currentPaths, err := control.SetupPaths(currentSnap.Mods, currentSnap.ConfigPaths())
-		if err != nil {
-			return p, err
-		}
-		if err := control.PreflightSetupTargets(inst, currentPaths, targetPaths); err != nil {
-			p.Problems = append(p.Problems, fmt.Sprintf("Restore target conflicts with current files: %v", err))
-		}
-	}
-	if err := control.ValidateSetupRefs(&snap, refs); err != nil {
-		p.Problems = append(p.Problems, "A saved package payload is missing or invalid.")
-	}
-	missing, err := h.ctl.SetupJobs.UnavailableArchives(ctx, &snap, refs)
-	if err != nil {
-		return p, err
-	}
-	for _, name := range missing {
-		p.Problems = append(p.Problems, fmt.Sprintf("%s is not in the download cache and no enabled "+
-			"registry lists it, so this light setup cannot restore it.", name))
-	}
-	p.Problems = append(p.Problems, unavailableSetupBlobs(setupblob.New(h.Cfg.Data.Root), refs, &snap)...)
-	p.Ready = len(p.Problems) == 0
-	return p, nil
+	problems := plan.Problems()
+	return setupPreviewView{
+		ETag: plan.Restore.ETag, Ready: len(problems) == 0, Problems: problems,
+		StopRequired: inst.State != string(instance.StateStopped),
+		Skips:        restoreSkips(plan.Current.Mods, plan.Snapshot.Mods),
+		Notices:      append([]control.Notice{}, plan.Notices...), Current: current, Setup: detail,
+	}, plan, nil
 }
 
-// unavailableSetupBlobs names each saved package and config file of a setup whose blob is
-// missing or no longer matches its digest.
-func unavailableSetupBlobs(
-	blobs *setupblob.Store, refs []store.SetupArtifactRef, snap *control.SetupSnapshot,
-) []string {
-	var problems []string
-	for _, ref := range refs {
-		if _, err := blobs.Verify(ref.SHA256); err != nil {
-			problems = append(problems, fmt.Sprintf("Package files for %s are unavailable.", ref.FullName))
-		}
-	}
-	for _, c := range snap.ConfigFiles {
-		if _, err := blobs.Verify(c.SHA256); err != nil {
-			problems = append(problems, fmt.Sprintf("The saved %s is unavailable.", c.File))
-		}
-	}
-	return problems
-}
-
-// currentSetupState captures inst's setup as a restore of target would compare it: with only
-// the config files that restore manages. It returns the view, the full capture cut to that
-// scope, and the capture's ETag.
-func (h *Instances) currentSetupState(
-	ctx context.Context, inst *store.Instance, target *control.SetupSnapshot,
-) (setupStateView, control.SetupSnapshot, string, error) {
-	snap, etag, err := h.ctl.SetupState.Current(ctx, inst)
-	if err != nil {
-		return setupStateView{}, control.SetupSnapshot{}, "", err
-	}
-	snap = snap.ScopedTo(target)
+// currentSetupView renders snap, inst's own setup.
+func (h *Instances) currentSetupView(
+	ctx context.Context, inst *store.Instance, snap *control.SetupSnapshot,
+) (setupStateView, error) {
 	configs, err := currentConfigViews(inst, snap.ConfigFiles)
 	if err != nil {
-		return setupStateView{}, control.SetupSnapshot{}, "", err
+		return setupStateView{}, err
+	}
+	build := deref(inst.GameBuildID)
+	version, err := gameVersionOf(ctx, h.DB, build)
+	if err != nil {
+		return setupStateView{}, err
 	}
 	return setupStateView{
-		Build: deref(inst.GameBuildID), Launch: snap.Instance,
+		Build: build, GameVersion: version, Launch: snap.Instance,
 		Mods: setupModsView(snap.Mods), Configs: configs,
-	}, snap, etag, nil
+	}, nil
 }
 
 // configsDigest hashes the path and bytes of every config file snap holds, in path order.

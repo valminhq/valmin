@@ -86,16 +86,37 @@ archive is not a backup of those files; see
 
 Long operations run as jobs. The HTTP handler records the job and returns its ID;
 the browser follows progress through HTTP and WebSocket messages. A per-instance
-lock prevents conflicting operations from changing the same server at once. A
+lock prevents conflicting operations from changing the same server at once. A job that
+writes a lot reserves that disk space in an account all jobs share before it is accepted,
+and gives it back as it writes, so two jobs never count on the same free space. A job made
+of steps reserves for all of them before it stops the server, and each step takes its part
+of that. A
 transaction covers the change of state, never the work itself, so a slow Docker call
 or file copy never holds the database.
 
 The daemon holds an exclusive lock on `.valmind.lock` in the data directory, so a second
 daemon refuses to start against the same installation. The kernel releases the lock when
-the process exits, so a restart after a crash is never kept waiting. On startup, the supervisor removes helper containers a killed
-daemon left behind, closes out the jobs a crash interrupted, reconciles database records with
-Docker containers, and resumes starts that a crash cut short. Interrupted multi-step
-operations, such as provisioning, wait for an operator to resume or abandon them.
+the process exits, so a restart after a crash is never kept waiting. On startup, the
+supervisor removes helper containers a killed daemon left behind, closes out the jobs a
+crash interrupted, reconciles database records with Docker containers, and resumes
+starts that a crash cut short. It repairs the files of an interrupted job before it
+closes the job, and every repair can run again, so a second crash during a repair loses
+nothing. Interrupted multi-step operations, such as provisioning, wait for an operator
+to resume or abandon them.
+
+Restoring a saved setup works in `.rollback` in the server's data directory. The setup
+is unpacked there, and every file it replaces is copied there and listed in a journal. A
+chosen world is unpacked beside the live one. The copies are flushed to the disk before the
+journal is written. Once the new files are flushed too, one transaction records the mods,
+settings and world, and marks the server with the job. Only then does the world take the
+place of the old one. The journal names its job: recovery finishes the restore when the
+server is marked with that job, and undoes it from the journal otherwise. The folder and
+the mark go last. Neither moves files that a running container uses.
+
+A restore with another game replaces no file in place. It builds a whole new server folder in
+`.rollback/new`: a copy of the game, the version's mods and configs, the server's own where they
+stay, and the files no setup manages. After the transaction the new folders take the place of the old ones by renaming, so a
+kill in between is finished by the renames that are left.
 
 After startup, the supervisor runs the same reconciliation every 10 seconds. It joins
 containers to servers by their labels rather than by stored container IDs, so it also
@@ -214,6 +235,7 @@ reset ends every session of the account.
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | `cmd/valmind`                                    | Startup gate, shutdown, healthcheck, diagnose and key-recovery commands.                                                         |
 | `internal/config`                                | Settings precedence, validation and the host data path check.                                                                    |
+| `internal/release`                               | The check for a newer Valmin release on GitHub.                                                                                  |
 | `internal/version`                               | The build version reported by the daemon and the release artefacts.                                                              |
 | `internal/api`                                   | HTTP handlers and server assembly: authorize, load, pre-check, call the owning package.                                          |
 | `internal/api/errors`, `internal/api/middleware` | The error envelope and the request middleware chain.                                                                             |

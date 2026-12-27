@@ -222,6 +222,17 @@ func TestAdoptionPreservesTheRunningContainerAndFilesystem(t *testing.T) {
 	t.Parallel()
 	rt, db, fake, admin, _ := lifecycleWorld(t)
 	containerID, dataDir, marker := createAdoptableOrphan(t, rt, fake, true)
+	code, err := os.ReadFile(filepath.Join("..", "gameversion", "testdata", "one-zero.dll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	managed := filepath.Join(dataDir, "server", "valheim_server_Data", "Managed")
+	if err := os.MkdirAll(managed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(managed, "assembly_valheim.dll"), code, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	runsBefore := fake.Runs()
 	containersBefore, err := fake.List(t.Context(), map[string]string{instance.LabelManaged: "true"})
 	if err != nil {
@@ -268,6 +279,10 @@ func TestAdoptionPreservesTheRunningContainerAndFilesystem(t *testing.T) {
 		adopted.ExtraArgs == nil || *adopted.ExtraArgs != "-saveinterval 1800" ||
 		adopted.MemLimitMB != 6144 || adopted.CPULimit == nil || *adopted.CPULimit != 1.5 {
 		t.Errorf("adopted launch config = %+v, want the submitted fields", adopted)
+	}
+
+	if b, err := db.GameBuild(t.Context(), "123456"); err != nil || b.GameVersion != "1.0.32" || b.Downloaded {
+		t.Errorf("GameBuild = %+v, %v, want the adopted server's 1.0.32", b, err)
 	}
 
 	envelope, err := db.InstancePassword(t.Context(), adoptionInstanceID)

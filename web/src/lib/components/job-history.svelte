@@ -3,9 +3,9 @@
 	import { formatInstant } from '#lib/format.js';
 	import { resolve } from '$app/paths';
 	import { actions } from '#lib/api/instances.js';
-	import type { Job } from '#lib/api/types.js';
+	import type { JobEntry } from '#lib/api/types.js';
 	import { outcomeLabel, outcomeVariant } from '#lib/audit.js';
-	import { ago, jobLabel, jobOutcome } from '#lib/job-history.js';
+	import { ago, jobDuration, jobLabel, jobOutcome } from '#lib/job-history.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -26,7 +26,7 @@
 	}: {
 		instanceId: string;
 		/** Newest first. */
-		jobs: Job[];
+		jobs: JobEntry[];
 		/** Whether older operations are left to fetch. */
 		more?: boolean;
 		loadingMore?: boolean;
@@ -55,40 +55,13 @@
 	</Card.Header>
 	<Card.Content class="grid gap-3">
 		{#if offered}
-			<div class="grid gap-4 border-b pb-4 empty:hidden">{@render offered()}</div>
+			<!-- What is offered may turn out to be nothing, or a row without anything in it. -->
+			<div class="hidden gap-4 border-b pb-4 has-[>*>*,>a]:grid">{@render offered()}</div>
 		{/if}
 		{#if jobs.length}
 			<ul class="divide-y rounded-md border">
 				{#each shown as job (job.job_id)}
-					{@const failed = job.status === 'failed'}
-					{@const outcome = jobOutcome(job.status)}
-					<li class={failed ? 'border-l-2 border-l-destructive bg-destructive/5' : ''}>
-						<details class="group">
-							<summary class="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
-								<ChevronRight
-									class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
-									aria-hidden="true"
-								/>
-								{#if failed}
-									<TriangleAlert class="size-4 text-destructive" aria-hidden="true" />
-								{/if}
-								<span class="font-medium {failed ? 'text-destructive' : ''}">
-									{jobLabel(job.kind, job.changes)}
-								</span>
-								{#if outcome !== 'succeeded'}
-									<Badge variant={outcomeVariant(outcome)}>{outcomeLabel(outcome)}</Badge>
-								{/if}
-								<span
-									class="ml-auto text-xs text-muted-foreground"
-									title={formatInstant(job.created_at)}
-								>
-									{ago(job.created_at, Date.now())}
-								</span>
-							</summary>
-
-							<div class="border-t px-3 py-3"><JobDetail {job} /></div>
-						</details>
-					</li>
+					{@render entry(job)}
 				{/each}
 			</ul>
 		{/if}
@@ -113,3 +86,50 @@
 		{/if}
 	</Card.Content>
 </Card.Root>
+
+<!-- One operation, which opens to its details and to the steps it ran. A step says how long it took. -->
+{#snippet entry(job: JobEntry, took: string | null = null)}
+	{@const failed = job.status === 'failed'}
+	{@const outcome = jobOutcome(job.status)}
+	<li class={failed ? 'border-l-2 border-l-destructive bg-destructive/5' : ''}>
+		<details>
+			<summary class="flex cursor-pointer flex-wrap items-center gap-2 px-3 py-2">
+				<ChevronRight
+					class="size-4 shrink-0 text-muted-foreground transition-transform in-[details[open]>summary]:rotate-90"
+					aria-hidden="true"
+				/>
+				{#if failed}
+					<TriangleAlert class="size-4 text-destructive" aria-hidden="true" />
+				{/if}
+				<span class="font-medium {failed ? 'text-destructive' : ''}">
+					{jobLabel(job.kind, job.changes)}
+				</span>
+				{#if outcome !== 'succeeded'}
+					<Badge variant={outcomeVariant(outcome)}>{outcomeLabel(outcome)}</Badge>
+				{:else if job.steps?.some((step) => step.status === 'failed')}
+					<Badge variant={outcomeVariant('failed')}>A step failed</Badge>
+				{/if}
+				<span class="ml-auto text-xs text-muted-foreground" title={formatInstant(job.created_at)}>
+					{took ?? ago(job.created_at, Date.now())}
+				</span>
+			</summary>
+
+			<div class="grid gap-3 border-t px-3 py-3">
+				<JobDetail {job} />
+				{#if job.steps?.length}
+					<div class="grid gap-1 text-sm">
+						<p class="text-muted-foreground">Steps</p>
+						<ol
+							class="divide-y rounded-md border"
+							aria-label="Steps of {jobLabel(job.kind, job.changes)}"
+						>
+							{#each job.steps as step (step.job_id)}
+								{@render entry(step, jobDuration(step))}
+							{/each}
+						</ol>
+					</div>
+				{/if}
+			</div>
+		</details>
+	</li>
+{/snippet}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Backup } from '#lib/api/backups.js';
 	import { formatBytes, formatInstant } from '#lib/format.js';
-	import { backupAge, type RecoveryPoints } from '#lib/backup-points.js';
+	import { backupAge, worldCheckNote, type RecoveryPoints } from '#lib/backup-points.js';
 	import { warningBox } from '#lib/tone.js';
 
 	/**
@@ -34,7 +34,10 @@
 			</span>
 		</span>
 		<span class="text-xs text-muted-foreground">
-			{note} · {formatBytes(archive.size_bytes)} · {archive.trigger.replaceAll('_', ' ')}
+			{note} · {worldCheckNote(archive)} · {formatBytes(archive.size_bytes)} · {archive.trigger.replaceAll(
+				'_',
+				' '
+			)}
 		</span>
 		{#if archive.confirmed_at}
 			<span class="text-xs text-muted-foreground" data-testid="recovery-point-unchanged">

@@ -579,3 +579,56 @@ func TestUploadNowAcceptsTheLastArchiveWhoseWorldPassed(t *testing.T) {
 		t.Errorf("upload of the last archive whose world passed = %d (%s), want it accepted", rec.Code, rec.Body)
 	}
 }
+
+// TestRemoteRetentionKeepsTheLastPassedCopyPastUncheckedOnes asserts that copies whose worlds
+// nothing could check cannot push out the newest copy whose world passed, that the newest copy
+// without a warning is kept beside it, and that neither is refused as pruned on arrival.
+func TestRemoteRetentionKeepsTheLastPassedCopyPastUncheckedOnes(t *testing.T) {
+	t.Parallel()
+	rt, db, root, admin, _ := backupsWorld(t)
+	saveRemoteDestination(t, db)
+	seed(t, db, `UPDATE instances SET remote_keep_cold=1 WHERE id='inst-a'`)
+	now := time.Now().UTC()
+	ids := []string{"older", "passed", "unread1", "unread2", "bad1", "bad2"}
+	for i, id := range ids {
+		at := now.Add(time.Duration(i-len(ids)) * time.Hour)
+		seedArchive(t, db, root, id, store.TriggerScheduled, true, at)
+		if i >= 2 {
+			seed(t, db, `UPDATE backups SET world_unchecked='Version 43.' WHERE id=?`, id)
+		}
+		if i >= 4 {
+			seed(t, db, `UPDATE backups SET world_attention='[{"code":"world_shrunk","message":"m"}]' WHERE id=?`, id)
+		}
+		queued, err := db.QueueRemoteCopy(t.Context(), "inst-a", id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed(t, db, `UPDATE remote_copies SET status='succeeded',archive_created_at=? WHERE id=?`,
+			store.FormatTime(at), queued.ID)
+	}
+
+	if err := rt.remoteBackups.worker.MarkRetention(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	copies, err := db.ListRemoteCopies(t.Context(), "inst-a", "", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"older": true, "unread1": true, "bad1": true}
+	for _, c := range copies {
+		if c.CleanupPending != want[c.BackupID] {
+			t.Errorf("copy of %s marked for cleanup = %v, want %v", c.BackupID, c.CleanupPending, want[c.BackupID])
+		}
+	}
+	for _, id := range ids[:4] {
+		seed(t, db, `DELETE FROM remote_copies WHERE backup_id=?`, id)
+		rec := as(rt, admin, httptest.NewRequest(http.MethodPost, backupsPath+"/"+id+"/remote-copy", http.NoBody))
+		if refused := rec.Code == http.StatusConflict; refused != want[id] {
+			t.Errorf("upload of %s = %d, want refused %v", id, rec.Code, want[id])
+		}
+		if rec.Code != http.StatusConflict {
+			seed(t, db, `UPDATE remote_copies SET status='succeeded' WHERE backup_id=?`, id)
+		}
+	}
+}

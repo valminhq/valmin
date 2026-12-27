@@ -18,7 +18,9 @@ export const CONDITION_LABEL: Record<InboxKind, string> = {
 	job_stuck: 'job stuck',
 	backup_attention: 'backup needs a look',
 	mods_failed: 'mods failed',
-	mod_updates: 'mod updates'
+	mod_updates: 'mod updates',
+	save_overdue: 'save overdue',
+	world_not_loaded: 'world not loaded'
 };
 
 /** Each condition as a full sentence without its full stop. */
@@ -32,9 +34,11 @@ export const CONDITION_SENTENCE: Record<InboxKind, string> = {
 	instance_error: 'A server is in an error state',
 	crash_loop: 'A server is crashing repeatedly',
 	job_stuck: 'A job has been running unusually long',
-	backup_attention: 'The newest backup’s world needs a look before it is relied on',
+	backup_attention: 'A backup’s world needs a look before it is relied on',
 	mods_failed: 'Mods failed to load when the server last started',
-	mod_updates: 'Newer versions of installed mods are available'
+	mod_updates: 'Newer versions of installed mods are available',
+	save_overdue: 'A running server has not finished a world save for too long',
+	world_not_loaded: 'The server started a new world instead of the saved one'
 };
 
 /**
@@ -111,6 +115,14 @@ export function conditionDetail(item: InboxItem): string {
 		return item.detail?.Last
 			? `last archive ${formatInstant(item.detail.Last)}`
 			: 'no archive on record';
+	}
+	if (item.kind === 'save_overdue') {
+		return item.detail?.Last
+			? `last save ${formatInstant(item.detail.Last)}`
+			: 'no save since the server started';
+	}
+	if (item.kind === 'world_not_loaded') {
+		return item.detail?.Since ? `new world since ${formatInstant(item.detail.Since)}` : '';
 	}
 	return '';
 }

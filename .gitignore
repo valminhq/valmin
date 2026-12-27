@@ -5,6 +5,7 @@
 *.exe
 *.exe~
 *.dll
+!/internal/gameversion/testdata/*.dll
 *.so
 *.dylib
 

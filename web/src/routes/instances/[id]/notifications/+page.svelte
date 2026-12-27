@@ -206,7 +206,7 @@
 				<div class="flex flex-wrap items-center gap-3">
 					<p class="flex-1 text-sm text-muted-foreground">
 						No rules yet. Add one to choose what gets posted{ownChannels.length > 0
-							? ', or start with unexpected stops and failed backups.'
+							? ', or start with unexpected stops, failed or doubtful backups and mods that fail to load.'
 							: '.'}
 					</p>
 					{#if ownChannels.length > 0}

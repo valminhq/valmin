@@ -1,25 +1,34 @@
 package api
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
+	"context"
+	"database/sql"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	apierr "github.com/valminhq/valmin/internal/api/errors"
+	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/errcode"
 	"github.com/valminhq/valmin/internal/instance"
+	"github.com/valminhq/valmin/internal/runtime"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -564,6 +573,307 @@ func TestImportingAOneZeroWorldLeavesNoTraceOfTheOldOne(t *testing.T) {
 	}
 }
 
+// TestImportReplacesTheWorldInEitherFormat asserts an import leaves one copy of the server's world
+// whatever format each has, and that the backup taken first still holds the replaced one. Given
+// both, the game opens the copy with the highest save number at a later start.
+func TestImportReplacesTheWorldInEitherFormat(t *testing.T) {
+	t.Parallel()
+	pair := map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}
+	for _, tc := range []struct {
+		name   string
+		seed   func(t *testing.T, db *store.DB)
+		upload map[string][]byte
+		want   []string
+		backup string
+	}{
+		{
+			"an older pair over a 1.0 folder",
+			func(t *testing.T, db *store.DB) {
+				t.Helper()
+				writeWorldDir(t, filepath.Join(worldsDirOf(t, db), "worlds_local", "World"), 99, "")
+			},
+			pair,
+			[]string{"World.db", "World.fwl"},
+			"worlds_local/World/_main.99.db2",
+		},
+		{
+			"a 1.0 folder over an older pair",
+			func(t *testing.T, db *store.DB) {
+				t.Helper()
+				seedExistingWorld(t, db)
+				local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+				if err := os.WriteFile(filepath.Join(local, "World.db.old"), dbBytes(), 0o664); err != nil {
+					t.Fatal(err)
+				}
+			},
+			oneZeroUpload("Old"),
+			[]string{"World"},
+			"worlds_local/World.db",
+		},
+		{
+			"an older pair over another",
+			func(t *testing.T, db *store.DB) {
+				t.Helper()
+				seedExistingWorld(t, db)
+				local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+				for _, name := range []string{"World.db.old", "World.fwl.old"} {
+					if err := os.WriteFile(filepath.Join(local, name), dbBytes(), 0o664); err != nil {
+						t.Fatal(err)
+					}
+				}
+			},
+			pair,
+			[]string{"World.db", "World.fwl"},
+			"worlds_local/World.db",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			tc.seed(t, db)
+			local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+			writeWorldDir(t, filepath.Join(local, "Neighbour"), 3, "")
+
+			rec := as(rt, admin, uploadRequest(t, importPath, tc.upload))
+			var stub jobView
+			decodeInto(t, rec, &stub)
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+				t.Fatalf("import = %+v", final)
+			}
+
+			want := append([]string{"Neighbour"}, tc.want...)
+			if got := namesIn(t, local); !slices.Equal(got, want) {
+				t.Errorf("worlds_local holds %v, want %v", got, want)
+			}
+			if held := archivedNames(t, db); !slices.Contains(held, tc.backup) {
+				t.Errorf("the pre-import backup holds %v, not the replaced %s", held, tc.backup)
+			}
+		})
+	}
+}
+
+// TestDeletingAWorldRemovesBothFormats asserts no copy of a deleted world is left for the next start
+// to open.
+func TestDeletingAWorldRemovesBothFormats(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	seedExistingWorld(t, db)
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a/worlds/World", http.NoBody))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+		t.Fatalf("delete = %+v", final)
+	}
+	if left := namesIn(t, local); len(left) != 0 {
+		t.Errorf("worlds_local still holds %v", left)
+	}
+}
+
+// TestAFailedImportKeepsItsBackup asserts the backup taken before an import is in the list even when
+// the world could not be installed.
+func TestAFailedImportKeepsItsBackup(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	blockPair(t, local)
+
+	rec := as(rt, admin, uploadRequest(t, importPath, map[string][]byte{
+		"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old"),
+	}))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "failed" {
+		t.Fatalf("import = %+v, want failed", final)
+	}
+	if held := archivedNames(t, db); !slices.Contains(held, "worlds_local/World/_main.99.db2") {
+		t.Errorf("the pre-import backup holds %v, not the world that was there", held)
+	}
+	if _, err := os.Stat(filepath.Join(local, "World", "_main.99.db2")); err != nil {
+		t.Errorf("the world a failed import should leave alone is gone: %v", err)
+	}
+}
+
+// blockPair puts a folder where the pair's .db file goes, which can be neither replaced nor removed as
+// a file.
+func blockPair(t *testing.T, local string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(local, "World.db", "in the way"), 0o775); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAFailedDeleteKeepsItsBackup asserts a delete that stops halfway still lists the backup that
+// holds what it had removed by then.
+func TestAFailedDeleteKeepsItsBackup(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	blockPair(t, local)
+
+	rec := as(rt, admin, httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a/worlds/World", http.NoBody))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	if final := waitJob(t, rt, admin, stub.JobID); final.Status != "failed" {
+		t.Fatalf("delete = %+v, want failed", final)
+	}
+	if held := archivedNames(t, db); !slices.Contains(held, "worlds_local/World/_main.99.db2") {
+		t.Errorf("the backup holds %v, not the deleted world", held)
+	}
+}
+
+// TestAnImportThatCannotRemoveTheOldWorldSaysSo asserts a world that was imported counts as the
+// server's world, never played, when the one it replaced could not be removed.
+func TestAnImportThatCannotRemoveTheOldWorldSaysSo(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	blockPair(t, local)
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	seed(t, db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+
+	rec := as(rt, admin, uploadRequest(t, importPath, oneZeroUpload("Old")))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	final := waitJob(t, rt, admin, stub.JobID)
+	if final.Status != "failed" || final.Error == nil ||
+		!strings.HasPrefix(*final.Error, "the world was imported, but") {
+		t.Fatalf("import = %+v, want a failure that says the world was imported", final)
+	}
+	if _, err := os.Stat(filepath.Join(local, "World", "_main.17.db2")); err != nil {
+		t.Errorf("the imported world is not there: %v", err)
+	}
+	if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.GameBuild != "" {
+		t.Errorf("the imported world's build = %q, %v, want unknown", got.GameBuild, err)
+	}
+	if held := archivedNames(t, db); !slices.Contains(held, "worlds_local/World/_main.99.db2") {
+		t.Errorf("the backup holds %v, not the replaced world", held)
+	}
+}
+
+// startedOnce reports the server as running from the moment path exists.
+type startedOnce struct {
+	runtime.Runtime
+	path string
+}
+
+func (r *startedOnce) Inspect(ctx context.Context, id string) (runtime.Container, error) {
+	c, err := r.Runtime.Inspect(ctx, id)
+	if _, statErr := os.Stat(r.path); statErr == nil {
+		c.Running = true
+	}
+	return c, err
+}
+
+// TestAnImportNeverRemovesTheWorldOfARunningServer asserts a server started outside the panel while
+// the import copies its files keeps the world it may have opened.
+func TestAnImportNeverRemovesTheWorldOfARunningServer(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+	worlds := rt.instances.ctl.Worlds
+	worlds.Runtime = &startedOnce{Runtime: worlds.Runtime, path: filepath.Join(local, "World.db")}
+
+	rec := as(rt, admin, uploadRequest(t, importPath, map[string][]byte{
+		"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old"),
+	}))
+	var stub jobView
+	decodeInto(t, rec, &stub)
+	final := waitJob(t, rt, admin, stub.JobID)
+	if final.Status != "failed" || final.ErrorCode == nil || *final.ErrorCode != "instance_must_be_stopped" {
+		t.Errorf("import = %+v, want instance_must_be_stopped", final)
+	}
+	if _, err := os.Stat(filepath.Join(local, "World", "_main.99.db2")); err != nil {
+		t.Errorf("the world of the running server is gone: %v", err)
+	}
+}
+
+// TestAnImportRefusesAWorldNameThatIsAPath asserts a server whose world name is not one file name is
+// refused before anything is written.
+func TestAnImportRefusesAWorldNameThatIsAPath(t *testing.T) {
+	t.Parallel()
+	for format, upload := range map[string]map[string][]byte{
+		"pair":   {"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")},
+		"folder": oneZeroUpload("Old"),
+	} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			seedExistingWorld(t, db)
+			seed(t, db, `UPDATE instances SET world_name = 'a/b' WHERE id = 'inst-a'`)
+
+			rec := as(rt, admin, uploadRequest(t, importPath, upload))
+			var stub jobView
+			decodeInto(t, rec, &stub)
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "failed" {
+				t.Errorf("import = %+v, want failed", final)
+			}
+			local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+			if got, want := namesIn(t, local), []string{"World.db", "World.fwl"}; !slices.Equal(got, want) {
+				t.Errorf("worlds_local holds %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// namesIn lists dir's entries, sorted.
+func namesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// archivedNames lists the files in the only catalogued backup of inst-a.
+func archivedNames(t *testing.T, db *store.DB) []string {
+	t.Helper()
+	var path string
+	if err := db.Reader.QueryRowContext(t.Context(),
+		`SELECT path FROM backups WHERE instance_id = 'inst-a'`).Scan(&path); err != nil {
+		t.Fatalf("no backup row: %v", err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tr := tar.NewReader(gz); ; {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return names
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Typeflag == tar.TypeReg {
+			names = append(names, hdr.Name)
+		}
+	}
+}
+
 // TestRestoreAGameBackupFromDisk is the operator's own use of 03 §4.1 rule 5: the game keeps
 // rolling saves beside the live world, and rolling back to one should not require downloading
 // it and uploading it again.
@@ -888,6 +1198,36 @@ func writeWorldDir(t *testing.T, dir string, gen int, data string) {
 	}
 }
 
+// TestAnUnplayedWorldHasNoGameBuild asserts that importing over the server's world and deleting it
+// each forget the build it was played with, since no build the panel knows played the next one.
+func TestAnUnplayedWorldHasNoGameBuild(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	seedExistingWorld(t, db)
+	for _, step := range []struct {
+		name string
+		req  *http.Request
+	}{
+		{"import", uploadRequest(t, importPath, map[string][]byte{
+			"Uploaded.db":  dbBytes(),
+			"Uploaded.fwl": fwlBytes(37, "Uploaded"),
+		})},
+		{"delete", httptest.NewRequest(http.MethodDelete, "/api/v1/instances/inst-a/worlds/World", http.NoBody)},
+	} {
+		seed(t, db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+		rec := as(rt, admin, step.req)
+		var accepted jobView
+		decodeInto(t, rec, &accepted)
+		if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
+			t.Fatalf("%s job = %+v", step.name, job)
+		}
+		if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.GameBuild != "" {
+			t.Errorf("after the %s the world's build = %q, %v, want unknown", step.name, got.GameBuild, err)
+		}
+	}
+}
+
 // TestWorldJobsWriteAnAuditEntryNamingTheWorld asserts that an import, a restore from disk and a
 // delete each record the world they were about, linked to the job they started.
 func TestWorldJobsWriteAnAuditEntryNamingTheWorld(t *testing.T) {
@@ -1018,5 +1358,593 @@ func TestASecondConcurrentImportToOneServerIsRefused(t *testing.T) {
 	}
 	if rec := <-done; rec.Code != http.StatusAccepted {
 		t.Fatalf("first import = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+}
+
+// TestImportWorksWhenTheReplacedWorldCannotBeDeleted asserts an import that put the new world in place
+// succeeds and names what it could not delete, and that the next import is refused before it changes
+// anything until that is gone.
+func TestImportWorksWhenTheReplacedWorldCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	live, left := filepath.Join(local, "World"), filepath.Join(local, "World.old")
+	writeWorldDir(t, live, 99, "")
+	if err := os.Mkdir(filepath.Join(live, "locked"), 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(live, "locked", "file"), []byte("x"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(live, "locked"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(left, "locked"), 0o775) })
+	upload := func() jobView {
+		var stub jobView
+		decodeInto(t, as(rt, admin, uploadRequest(t, importPath, oneZeroUpload("Old"))), &stub)
+		return waitJob(t, rt, admin, stub.JobID)
+	}
+
+	final := upload()
+	if final.Status != "succeeded" || !strings.Contains(deref(final.Message), "worlds_local/World.old") {
+		t.Errorf("import = %+v, want success naming what is left", final)
+	}
+	if _, err := os.Stat(filepath.Join(live, "_main.17.db2")); err != nil {
+		t.Errorf("the imported world is not in place: %v", err)
+	}
+
+	before := namesIn(t, live)
+	final = upload()
+	if final.Status != "failed" || !strings.Contains(deref(final.Error), "worlds_local/World.old") {
+		t.Errorf("import over a stuck leftover = %+v, want a failure naming it", final)
+	}
+	if after := namesIn(t, live); !slices.Equal(before, after) {
+		t.Errorf("the refused import changed the world: %v, want %v", after, before)
+	}
+
+	if err := errors.Join(os.Chmod(filepath.Join(left, "locked"), 0o775), os.RemoveAll(left)); err != nil {
+		t.Fatal(err)
+	}
+	if final = upload(); final.Status != "succeeded" || strings.Contains(deref(final.Message), "World.old") {
+		t.Errorf("import once the leftover is gone = %+v, want a plain success", final)
+	}
+}
+
+// TestImportKeepsACopySetAside asserts an import of a 1.0 world is refused before it changes anything while
+// a folder has a name it would use for its own, with and without a world in place, and that a pair, which
+// uses neither, still imports beside it.
+func TestImportKeepsACopySetAside(t *testing.T) {
+	t.Parallel()
+	pair := map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}
+	for _, tt := range []struct {
+		name   string
+		copied string
+		alone  bool
+		upload map[string][]byte
+		want   string
+		reason string
+	}{
+		{"beside a world", "World.old", false, oneZeroUpload("Old"), "failed", "Rename or delete it"},
+		{"alone", "World.old", true, oneZeroUpload("Old"), "failed", "Rename it to World"},
+		{"under the staging name", "World.new", false, oneZeroUpload("Old"), "failed", "Rename or delete it"},
+		{"a pair", "World.old", false, pair, "succeeded", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+			copied := filepath.Join(local, tt.copied)
+			writeWorldDir(t, copied, 98, "")
+			if !tt.alone {
+				writeWorldDir(t, filepath.Join(local, "World"), 99, "")
+			}
+			kept, before := filesUnder(t, copied), filesUnder(t, local)
+
+			var stub jobView
+			decodeInto(t, as(rt, admin, uploadRequest(t, importPath, tt.upload)), &stub)
+			final := waitJob(t, rt, admin, stub.JobID)
+			if final.Status != tt.want {
+				t.Fatalf("import = %s %q, want %s", final.Status, deref(final.Error), tt.want)
+			}
+			if after := filesUnder(t, copied); !maps.Equal(kept, after) {
+				t.Errorf("the copy set aside is now %v, want %v", after, kept)
+			}
+			if tt.want == "succeeded" {
+				return
+			}
+			if got := deref(final.Error); !strings.Contains(got, "worlds_local/"+tt.copied+" is in the way") ||
+				!strings.Contains(got, tt.reason) {
+				t.Errorf("error = %q, want it to name %s and say %q", got, tt.copied, tt.reason)
+			}
+			if after := filesUnder(t, local); !maps.Equal(before, after) {
+				t.Errorf("the refused import left %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+// TestRecoverResolvesAnInterruptedImport asserts an import the panel was stopped in the middle of leaves
+// exactly one world under the server's world name at the next start of the panel, that nothing is moved
+// under a running server, and that one stopped before it replaced anything leaves the folders alone. The
+// game build the old world was played with is forgotten exactly when the imported world is the one there, and
+// a power cut does not undo that.
+func TestRecoverResolvesAnInterruptedImport(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		present []string
+		staged  bool
+		running bool
+		want    string
+		started bool
+		build   string
+	}{
+		{"between the two renames", []string{"World.old", "World.new"}, true, false, "worlds_local/World.new", true, ""},
+		{"before either rename", []string{"World", "World.new"}, true, false, "worlds_local/World", true, "100"},
+		{"after the second rename", []string{"World", "World.old"}, false, false, "worlds_local/World", true, ""},
+		{"staging cut in half", []string{"World", "World.new"}, false, false, "worlds_local/World", true, "100"},
+		{"staging cut in half, no world", []string{"World.old", "World.new"}, false, false, "worlds_local/World.old", true, "100"},
+		{"the staged world is gone", []string{"World.old"}, false, false, "worlds_local/World.old", true, "100"},
+		{"the server runs", []string{"World.old", "World.new"}, true, true, "", true, "100"},
+		{"before it began", []string{"World", "World.old"}, false, false, "worlds_local/World", false, "100"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake := supervisorWorld(t)
+			containerID := seedInstance(t, rt, db, fake, "stopped")
+			present := make([]string, len(tt.present))
+			for i, name := range tt.present {
+				present[i] = filepath.Join("worlds_local", name)
+			}
+			root := seedInterruptedSwap(t, db, present...)
+			live := filepath.Join(root, "worlds_local", "World")
+			if tt.staged {
+				if err := backup.MarkStaged(live); err != nil {
+					t.Fatal(err)
+				}
+			}
+			checkpoint := ""
+			if tt.started {
+				checkpoint = "replacing"
+			}
+			seedStaleJob(t, db, "world_import", checkpoint, `{}`)
+			seed(t, db, `UPDATE instances SET world_game_build = '100', world_mods_fingerprint = 'old mods'
+				WHERE id = 'inst-a'`)
+			seed(t, db, `CREATE TABLE commits (synchronous INTEGER)`)
+			seed(t, db, `CREATE TRIGGER note AFTER UPDATE OF world_game_build ON instances BEGIN
+				INSERT INTO commits SELECT synchronous FROM pragma_synchronous; END`)
+			if tt.running {
+				if err := fake.Start(t.Context(), containerID); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := rt.supervisor.Recover(t.Context()); err != nil {
+				t.Fatalf("Recover: %v", err)
+			}
+			played, err := db.WorldPlayed(t.Context(), "inst-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if played.GameBuild != tt.build || (played.ModsFingerprint == "old mods") != (tt.build != "") {
+				t.Errorf("the world is recorded as played with %+v, want build %q", played, tt.build)
+			}
+			var unflushed int
+			if err := db.Reader.QueryRowContext(t.Context(),
+				`SELECT count(*) FROM commits WHERE synchronous <> 2`).Scan(&unflushed); err != nil {
+				t.Fatal(err)
+			}
+			if unflushed != 0 {
+				t.Error("what the world was played with is recorded without the full flush")
+			}
+
+			data, err := os.ReadFile(filepath.Join(live, "marker"))
+			if tt.running {
+				if !os.IsNotExist(err) {
+					t.Errorf("recovery moved a world under a running server: %q, %v", data, err)
+				}
+				return
+			}
+			if err != nil || string(data) != tt.want {
+				t.Errorf("the world is %q, %v, want %q", data, err, tt.want)
+			}
+			if got := stateOf(t, db); got != "stopped" {
+				t.Errorf("state = %q, want stopped", got)
+			}
+			if !tt.started {
+				if _, err := os.Stat(live + ".old"); err != nil {
+					t.Errorf("a copy the import did not make is gone: %v", err)
+				}
+				return
+			}
+			for _, leftover := range []string{live + ".new", live + ".old"} {
+				if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+					t.Errorf("%s survived recovery", filepath.Base(leftover))
+				}
+			}
+		})
+	}
+}
+
+// TestImportRecordsItsBackupBeforeItReplacesTheWorld asserts the backup of the replaced world is in the list
+// and on the job by the time the import begins to replace it, which is what startup recovery relies on, and
+// that a pair, which has no folder to recover, does not claim to have begun.
+func TestImportRecordsItsBackupBeforeItReplacesTheWorld(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		upload map[string][]byte
+		want   []string
+	}{
+		{"a folder", oneZeroUpload("Old"), []string{"replacing 1 pre_import"}},
+		{"a pair", map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			writeWorldDir(t, filepath.Join(worldsDirOf(t, db), "worlds_local", "World"), 99, "")
+			seed(t, db, `CREATE TABLE seen (line TEXT)`)
+			seed(t, db, `CREATE TRIGGER see AFTER UPDATE OF checkpoint ON job_runs WHEN NEW.kind = 'world_import'
+				BEGIN INSERT INTO seen SELECT NEW.checkpoint || ' ' || count(*) || ' ' || max(trigger)
+				FROM backups WHERE id = NEW.snapshot_backup_id; END`)
+
+			var stub jobView
+			decodeInto(t, as(rt, admin, uploadRequest(t, importPath, tt.upload)), &stub)
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+				t.Fatalf("import = %s %q", final.Status, deref(final.Error))
+			}
+			var seen []string
+			rows, err := db.Reader.QueryContext(t.Context(), `SELECT line FROM seen`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var line string
+				if err := rows.Scan(&line); err != nil {
+					t.Fatal(err)
+				}
+				seen = append(seen, line)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(seen, tt.want) {
+				t.Errorf("checkpoints with the backups listed then = %q, want %q", seen, tt.want)
+			}
+		})
+	}
+}
+
+// changeWorld submits a job that replaces or deletes the server's world and waits for it.
+type changeWorld func(*testing.T, *Server, *store.User) jobView
+
+// importing is an import of files.
+func importing(files map[string][]byte) changeWorld {
+	return func(t *testing.T, rt *Server, admin *store.User) jobView {
+		t.Helper()
+		var stub jobView
+		decodeInto(t, as(rt, admin, uploadRequest(t, importPath, files)), &stub)
+		return waitJob(t, rt, admin, stub.JobID)
+	}
+}
+
+// restoring is a restore of the backup id.
+func restoring(id string) changeWorld {
+	return func(t *testing.T, rt *Server, admin *store.User) jobView {
+		t.Helper()
+		return runRestoreJob(t, rt, admin, id)
+	}
+}
+
+// deleting deletes the server's world.
+func deleting(t *testing.T, rt *Server, admin *store.User) jobView {
+	t.Helper()
+	return waitJob(t, rt, admin, submitWorldDelete(t, rt, admin, seededWorldName))
+}
+
+// submitWorldDelete asks for world to be deleted and returns the job's id.
+func submitWorldDelete(t *testing.T, rt *Server, admin *store.User, world string) string {
+	t.Helper()
+	var stub jobView
+	decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodDelete,
+		"/api/v1/instances/inst-a/worlds/"+world, http.NoBody)), &stub)
+	return stub.JobID
+}
+
+// TestAReplacedWorldIsRecordedDurably asserts a restore, an import and a delete commit the backup of the world
+// they replace with the full flush, and after it what the next world was played with, so a power cut cannot
+// undo either.
+func TestAReplacedWorldIsRecordedDurably(t *testing.T) {
+	t.Parallel()
+	const normal, full = "1", "2"
+	for name, tt := range map[string]struct {
+		change changeWorld
+		want   []string
+	}{
+		"a restore": {
+			restoring("b-1"), []string{
+				"pre_restore " + normal, "pre_backup_taken " + normal, "staged " + full,
+				"played " + full, "swapped " + normal,
+			},
+		},
+		"an import of a folder": {
+			importing(oneZeroUpload("Old")), []string{"pre_import " + full, "replacing " + full, "played " + full},
+		},
+		"an import of a pair": {
+			importing(map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}),
+			[]string{"pre_import " + full, "played " + full},
+		},
+		"a delete": {deleting, []string{"pre_import " + full, "played " + full}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newBackupWorld(t, "stopped")
+			backupID := takeBackup(t, w.rt, w.admin)
+			seed(t, w.db, `UPDATE backups SET id = 'b-1' WHERE id = ?`, backupID)
+			playWorld(t, w.db, "played since the backup")
+			seed(t, w.db, `CREATE TABLE commits (line TEXT)`)
+			for event, line := range map[string]string{
+				`INSERT ON backups`:                       `NEW.trigger`,
+				`UPDATE OF checkpoint ON job_runs`:        `NEW.checkpoint`,
+				`UPDATE OF world_game_build ON instances`: `'played'`,
+			} {
+				seed(t, w.db, `CREATE TRIGGER "note `+event+`" AFTER `+event+` BEGIN
+					INSERT INTO commits SELECT `+line+` || ' ' || synchronous FROM pragma_synchronous; END`)
+			}
+
+			if final := tt.change(t, w.rt, w.admin); final.Status != "succeeded" {
+				t.Fatalf("job = %s %q", final.Status, deref(final.Error))
+			}
+			var got string
+			if err := w.db.Reader.QueryRowContext(t.Context(),
+				`SELECT group_concat(line, ', ') FROM commits`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Join(tt.want, ", "); got != want {
+				t.Errorf("commits with their synchronous = %s; want %s", got, want)
+			}
+		})
+	}
+}
+
+// TestAWorldStaysWhenItsBackupCannotBeRecorded asserts a restore, an import and a delete touch no file of the
+// world they were to replace when the panel cannot record its backup, or that the replacement begins.
+func TestAWorldStaysWhenItsBackupCannotBeRecorded(t *testing.T) {
+	t.Parallel()
+	const (
+		backupRow = `INSERT ON backups WHEN NEW.trigger = 'pre_import'`
+		staged    = `UPDATE OF checkpoint ON job_runs WHEN NEW.checkpoint = 'staged'`
+		replacing = `UPDATE OF checkpoint ON job_runs WHEN NEW.checkpoint = 'replacing'`
+	)
+	pair := map[string][]byte{"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")}
+	for _, tt := range []struct {
+		name    string
+		refused string
+		change  changeWorld
+	}{
+		{"a restore, its checkpoint", staged, restoring("b-1")},
+		{"an import of a folder, its backup", backupRow, importing(oneZeroUpload("Old"))},
+		{"an import of a folder, its checkpoint", replacing, importing(oneZeroUpload("Old"))},
+		{"an import of a pair, its backup", backupRow, importing(pair)},
+		{"a delete, its backup", backupRow, deleting},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newBackupWorld(t, "stopped")
+			seed(t, w.db, `UPDATE backups SET id = 'b-1' WHERE id = ?`, takeBackup(t, w.rt, w.admin))
+			playWorld(t, w.db, "played since the backup")
+			local := filepath.Join(worldsDirOf(t, w.db), "worlds_local")
+			before := filesUnder(t, local)
+			seed(t, w.db, `CREATE TRIGGER refuse BEFORE `+tt.refused+` BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+
+			final := tt.change(t, w.rt, w.admin)
+			if final.Status != "failed" || !strings.Contains(deref(final.Error), "refused") {
+				t.Fatalf("job = %s %q, want it to fail on the refused record", final.Status, deref(final.Error))
+			}
+			if after := filesUnder(t, local); !maps.Equal(before, after) {
+				t.Errorf("the world's files are %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+// TestADeleteCutShortKeepsItsBackup asserts a world deleted by a job the panel did not live to finish has its
+// backup in the list and on that job once the panel starts again, where it can be restored.
+func TestADeleteCutShortKeepsItsBackup(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+	local := filepath.Join(worldsDirOf(t, w.db), "worlds_local")
+	before := filesUnder(t, local)
+	// Only the sweep of a panel that starts again can end the job.
+	seed(t, w.db, `CREATE TRIGGER die BEFORE UPDATE OF status ON job_runs
+		WHEN NEW.kind = 'world_delete' AND NEW.status <> 'running' AND NEW.error_code IS NOT 'interrupted'
+		BEGIN SELECT RAISE(ABORT, 'the panel stopped'); END`)
+
+	jobID := submitWorldDelete(t, w.rt, w.admin, seededWorldName)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		played, err := w.db.WorldPlayed(t.Context(), "inst-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if played.GameBuild == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job did not record that the next world is a new one")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(local, seededWorldName+".db")); !os.IsNotExist(err) {
+		t.Fatalf("the world was not deleted: %v", err)
+	}
+	seed(t, w.db, `UPDATE job_runs SET lease_owner = 'panel:a-boot-that-died' WHERE id = ?`, jobID)
+
+	if err := w.rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	var status string
+	var snapshot sql.NullString
+	if err := w.db.Reader.QueryRowContext(t.Context(),
+		`SELECT status, snapshot_backup_id FROM job_runs WHERE id = ?`, jobID).Scan(&status, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	listed := backupsWithTrigger(t, w.rt, w.admin, store.TriggerPreImport)
+	if status != "failed" || len(listed) != 1 || snapshot.String != listed[0] {
+		t.Fatalf("the job is %s with backup %q; the list has %v", status, snapshot.String, listed)
+	}
+	if final := runRestoreJob(t, w.rt, w.admin, listed[0]); final.Status != "succeeded" {
+		t.Fatalf("restore = %s %q", final.Status, deref(final.Error))
+	}
+	if after := filesUnder(t, local); !maps.Equal(before, after) {
+		t.Errorf("the restored world's files are %v, want %v", after, before)
+	}
+}
+
+// TestDeletingAnotherWorldKeepsWhatTheServersWasPlayedWith asserts the record of what the server's world was
+// last played with outlives the deletion of a world the server does not load.
+func TestDeletingAnotherWorldKeepsWhatTheServersWasPlayedWith(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+	other := filepath.Join(worldsDirOf(t, w.db), "worlds_local", "Midgard")
+	writeWorldDir(t, other, 22, "another world")
+
+	final := waitJob(t, w.rt, w.admin, submitWorldDelete(t, w.rt, w.admin, "Midgard"))
+	if _, err := os.Stat(other); final.Status != "succeeded" || !os.IsNotExist(err) {
+		t.Fatalf("delete = %s %q; the world's folder: %v", final.Status, deref(final.Error), err)
+	}
+	if played, err := w.db.WorldPlayed(t.Context(), "inst-a"); err != nil || played.GameBuild != "100" {
+		t.Errorf("the server's world is recorded as played with %+v, %v; want build 100", played, err)
+	}
+}
+
+// TestRecoverDiscardsAnImportThatReplacedNothing asserts an import stopped before its first rename is not
+// put in place beside the world pair it was to replace.
+func TestRecoverDiscardsAnImportThatReplacedNothing(t *testing.T) {
+	t.Parallel()
+	rt, db, fake := supervisorWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	seedExistingWorld(t, db)
+	local := filepath.Join(seedInterruptedSwap(t, db, "worlds_local/World.new"), "worlds_local")
+	if err := backup.MarkStaged(filepath.Join(local, "World")); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, db, `UPDATE instances SET world_game_build = '100', world_mods_fingerprint = 'mods on 100'
+		WHERE id = 'inst-a'`)
+	seedStaleJob(t, db, "world_import", "replacing", `{}`)
+
+	if err := rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	wantPlayedOn(t, db, "100")
+	if got, want := namesIn(t, local), []string{"World.db", "World.fwl"}; !slices.Equal(got, want) {
+		t.Errorf("worlds_local holds %v, want the pair alone", got)
+	}
+	if got := stateOf(t, db); got != "stopped" {
+		t.Errorf("state = %q, want stopped", got)
+	}
+}
+
+// TestRecoverParksAServerWhoseWorldStaysSetAside asserts a server whose world recovery could not put back
+// is not left ready to start, since a start would create an empty world.
+func TestRecoverParksAServerWhoseWorldStaysSetAside(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	rt, db, fake := supervisorWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(seedInterruptedSwap(t, db, "worlds_local/World.old"), "worlds_local")
+	jobID := seedStaleJob(t, db, "world_import", "replacing", `{}`)
+	if err := os.Chmod(local, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(local, 0o775) })
+
+	if err := rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	if got := stateOf(t, db); got != "error" {
+		t.Errorf("state = %q, want error", got)
+	}
+	var reason string
+	if err := db.Reader.QueryRowContext(t.Context(), `SELECT error FROM job_runs WHERE id = ?`, jobID).
+		Scan(&reason); err != nil || !strings.Contains(reason, "worlds_local/World.old") {
+		t.Errorf("the job's error = %q, %v, want it to name the folder", reason, err)
+	}
+}
+
+// TestAFailedSwapDoesNotBlockTheNextImport asserts an import that could not put its world in place clears
+// what it staged, so the next one is not refused for it.
+func TestAFailedSwapDoesNotBlockTheNextImport(t *testing.T) {
+	t.Parallel()
+	rt, db, fake, admin, _ := lifecycleWorld(t)
+	seedInstance(t, rt, db, fake, "stopped")
+	local := filepath.Join(worldsDirOf(t, db), "worlds_local")
+	writeWorldDir(t, filepath.Join(local, "Neighbour"), 3, "")
+	// A link to nothing cannot be replaced by a folder.
+	if err := os.Symlink("nowhere", filepath.Join(local, "World")); err != nil {
+		t.Fatal(err)
+	}
+	upload := func() jobView {
+		var stub jobView
+		decodeInto(t, as(rt, admin, uploadRequest(t, importPath, oneZeroUpload("Old"))), &stub)
+		return waitJob(t, rt, admin, stub.JobID)
+	}
+	if final := upload(); final.Status != "failed" {
+		t.Fatalf("import over a dangling link = %s, want failed", final.Status)
+	}
+	if got, want := namesIn(t, local), []string{"Neighbour", "World"}; !slices.Equal(got, want) {
+		t.Errorf("the failed import left %v, want %v", got, want)
+	}
+	if err := os.Remove(filepath.Join(local, "World")); err != nil {
+		t.Fatal(err)
+	}
+	if final := upload(); final.Status != "succeeded" {
+		t.Errorf("the next import = %s %q, want succeeded", final.Status, deref(final.Error))
+	}
+}
+
+// TestImportForgetsWhatTheReplacedWorldWasPlayedWithAtOnce asserts that is recorded while the import still
+// runs, so a panel stopped before the import ends does not keep it for the new world.
+func TestImportForgetsWhatTheReplacedWorldWasPlayedWithAtOnce(t *testing.T) {
+	t.Parallel()
+	for name, upload := range map[string]map[string][]byte{
+		"a folder": oneZeroUpload("Old"),
+		"a pair":   {"Old.db": dbBytes(), "Old.fwl": fwlBytes(37, "Old")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, fake, admin, _ := lifecycleWorld(t)
+			seedInstance(t, rt, db, fake, "stopped")
+			writeWorldDir(t, filepath.Join(worldsDirOf(t, db), "worlds_local", "World"), 99, "")
+			seed(t, db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+			// Runs as the job is marked finished, before its own finish step.
+			seed(t, db, `CREATE TABLE seen (build TEXT)`)
+			seed(t, db, `CREATE TRIGGER see AFTER UPDATE OF status ON job_runs WHEN NEW.kind = 'world_import'
+				AND NEW.status = 'succeeded' BEGIN INSERT INTO seen
+				SELECT COALESCE(world_game_build, 'none') FROM instances WHERE id = 'inst-a'; END`)
+
+			var stub jobView
+			decodeInto(t, as(rt, admin, uploadRequest(t, importPath, upload)), &stub)
+			if final := waitJob(t, rt, admin, stub.JobID); final.Status != "succeeded" {
+				t.Fatalf("import = %s %q", final.Status, deref(final.Error))
+			}
+			var build string
+			if err := db.Reader.QueryRowContext(t.Context(), `SELECT build FROM seen`).Scan(&build); err != nil {
+				t.Fatal(err)
+			}
+			if build != "none" {
+				t.Errorf("as the import ended the world was recorded as played on build %s, want none", build)
+			}
+		})
 	}
 }

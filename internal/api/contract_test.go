@@ -5,6 +5,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/authz"
 	"github.com/valminhq/valmin/internal/contracttest"
+	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/instance/control"
 	"github.com/valminhq/valmin/internal/store"
 )
@@ -30,7 +31,11 @@ func TestContract(t *testing.T) {
 				Full: contracttest.Full[instanceView](),
 				Zero: instanceView{Instance: &store.Instance{}},
 			},
-			"job":  {Full: contracttest.Full[jobView](), Zero: toJobView(&store.Job{})},
+			"stats": {Full: contracttest.Full[statsView](), Zero: statsView{}},
+			"job":   {Full: contracttest.Full[jobView](), Zero: toJobView(&store.Job{})},
+			"job_entry": {
+				Full: contracttest.Full[jobEntryView](), Zero: jobEntryView{jobView: toJobView(&store.Job{})},
+			},
 			"user": {Full: contracttest.Full[store.User](), Zero: store.User{}},
 			"permissions": {
 				Full: contracttest.Full[myPermissions](),
@@ -67,7 +72,8 @@ func TestContract(t *testing.T) {
 				Full: contracttest.Full[setupDetailView](),
 				Zero: setupDetailView{Mods: setupModsView(nil), Configs: []setupConfigView{}},
 			},
-			"world": {Full: contracttest.Full[worldView](), Zero: worldView{}},
+			"setup_game": {Full: contracttest.Full[setupGameView](), Zero: setupGameView{}},
+			"world":      {Full: contracttest.Full[worldView](), Zero: worldView{}},
 			"mod_summary": {
 				Full: contracttest.Full[modSummary](),
 				Zero: toModSummary(t.Context(), &store.ModPackage{}),
@@ -77,7 +83,18 @@ func TestContract(t *testing.T) {
 			"seen_player": {Full: contracttest.Full[seenPlayerView](), Zero: seenPlayerView{Names: nameViews(nil)}},
 			"update_test": {
 				Full: contracttest.Full[updateTestView](),
-				Zero: updateTestView{ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{}},
+				Zero: updateTestView{
+					Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+					Crashed: []crashedModView{},
+				},
+			},
+			"diagnosis": {
+				Full: contracttest.Full[diagnosisView](),
+				Zero: diagnosisView{Findings: []instance.Finding{}},
+			},
+			"start_changes": {
+				Full: contracttest.Full[startChangesView](),
+				Zero: startChangesView{Jobs: []jobView{}, Configs: []configEditView{}},
 			},
 			"config_revision": {
 				Full: contracttest.Full[configRevisionView](),
@@ -88,6 +105,10 @@ func TestContract(t *testing.T) {
 				Zero: discordView{Links: []store.DiscordLink{}, AdminIDs: []string{}},
 			},
 			"shutdown": {Full: contracttest.Full[shutdownView](), Zero: shutdownView{}},
+			"cache_entry": {
+				Full: contracttest.Full[cacheEntryView](),
+				Zero: toCacheInventoryView([]control.CacheEntry{{}}).Items[0],
+			},
 		},
 	})
 }

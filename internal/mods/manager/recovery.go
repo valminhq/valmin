@@ -93,6 +93,8 @@ func rollbackEntries(manifest []installer.ManifestEntry, stale []string) []insta
 	return out
 }
 
+// SweepModInstall undoes an interrupted mod_install from what it saved: its files, and the rows of the
+// versions it replaced. It is safe to repeat.
 func (s *Recovery) SweepModInstall(ctx context.Context, j *store.Job) {
 	var payload InstallPayload
 	if err := json.Unmarshal([]byte(j.Payload), &payload); err != nil {
@@ -112,7 +114,7 @@ func (s *Recovery) SweepModInstall(ctx context.Context, j *store.Job) {
 		return
 	}
 	defer func() {
-		if err := os.RemoveAll(payload.StagingDir); err != nil {
+		if err := fsutil.Discard(payload.StagingDir); err != nil {
 			slog.WarnContext(ctx, "interrupted mod install: staging directory not removed",
 				slog.String("job_id", j.ID), slog.Any("error", err))
 		}
@@ -187,31 +189,29 @@ func (s *Recovery) SweepModToggle(ctx context.Context, j *store.Job) {
 		slog.String("job_id", j.ID), slog.String("full_name", payload.FullName))
 }
 
-// restoreRemoval puts one package of an interrupted uninstall back, per tree, with the same call
-// the job's own failure path makes: a manifest path with a saved copy goes back, and one without
-// was already gone before the uninstall began. A config file is outside packageGroups and goes
-// back only when the backup holds a copy, which an uninstall interrupted under an earlier build
-// may have saved and removed; one without a copy is the admin's and is left alone.
+// restoreRemoval puts one package of an interrupted uninstall back, per tree. Only a path with a saved copy
+// is touched: an uninstall saves every file before it removes any, so one without a copy was not removed.
 func restoreRemoval(
 	ctx context.Context, j *store.Job, inst *store.Instance, name string,
 	manifest []installer.ManifestEntry, backupDir string,
 ) bool {
-	var saved []installer.ManifestEntry
+	var configs []installer.ManifestEntry
 	for _, e := range manifest {
-		if !installer.UserConfig(e.Path) {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(backupDir, filepath.FromSlash(e.Path))); err == nil {
-			saved = append(saved, e)
+		if installer.UserConfig(e.Path) {
+			configs = append(configs, e)
 		}
 	}
 	ok := true
 	groups := append(
 		packageGroups(inst, name, manifest),
-		fileGroup{root: instance.ServerDir(inst.DataDir), manifest: saved},
+		fileGroup{root: instance.ServerDir(inst.DataDir), manifest: configs},
 	)
 	for _, g := range groups {
-		if err := installer.Rollback(g.manifest, g.root, backupDir); err != nil {
+		saved := savedCopies(installer.Paths(g.manifest), backupDir)
+		if len(saved) == 0 {
+			continue
+		}
+		if err := installer.Rollback(saved, g.root, backupDir); err != nil {
 			slog.ErrorContext(ctx, "interrupted mod uninstall: files not fully restored",
 				slog.String("job_id", j.ID), slog.String("full_name", name), slog.Any("error", err))
 			ok = false
@@ -242,7 +242,7 @@ func (s *Recovery) SweepModUninstall(ctx context.Context, j *store.Job) {
 		return
 	}
 	defer func() {
-		if err := os.RemoveAll(payload.StagingDir); err != nil {
+		if err := fsutil.Discard(payload.StagingDir); err != nil {
 			slog.WarnContext(ctx, "interrupted mod uninstall: staging directory not removed",
 				slog.String("job_id", j.ID), slog.Any("error", err))
 		}

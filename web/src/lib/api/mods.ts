@@ -90,9 +90,10 @@ export interface ModSearchPage {
  * panel has nothing to compare against — no load report yet, or a package that places
  * nothing loadable — which is not the same claim as `not_seen`. `failed` is a plugin the
  * loader said it could not load, with its own line in `load_error` (Q38); `not_seen` is one
- * it said nothing about. `pending` is a plugin installed after the last load report, which
+ * it said nothing about. `crashed` is one that threw while loading, with the exception in
+ * `load_error`; the loader counts it as loaded. `pending` is a plugin installed after the last load report, which
  * could not have loaded it. */
-export type LoadStatus = 'loaded' | 'not_seen' | 'failed' | 'pending';
+export type LoadStatus = 'loaded' | 'not_seen' | 'failed' | 'crashed' | 'pending';
 
 /** The curator-supplied compatibility labels accepted by the daemon. */
 export type ModSide = 'server_only' | 'client_required' | 'client_optional' | 'unknown';
@@ -103,6 +104,29 @@ export const modSides: readonly { value: ModSide; label: string }[] = [
 	{ value: 'client_required', label: 'Client required' },
 	{ value: 'client_optional', label: 'Client optional' }
 ];
+
+/** How a label reads on screen. */
+export const sideLabel = (side: ModSide) => modSides.find((s) => s.value === side)?.label ?? side;
+
+/** One installed mod and the label it gets, or got. */
+export interface ModLabel {
+	full_name: string;
+	side: ModSide;
+}
+
+/** What labelling several mods did beyond the labels asked for: `raised` got a label, or a
+ * stronger one, because a labelled mod needs them; `skipped` have a label already or are no
+ * longer installed. */
+export interface LabelResult {
+	raised: ModLabel[];
+	skipped: string[];
+}
+
+/** One version of a package. */
+export interface PackageVersion {
+	full_name: string;
+	version: string;
+}
 
 export interface InstalledMod {
 	full_name: string;
@@ -118,14 +142,22 @@ export interface InstalledMod {
 	version: string;
 	/** `explicit` if somebody asked for it, `dependency` if a closure pulled it in. */
 	installed_as: string;
-	/** A newer version from the enabled, installed registry, or an empty string. */
+	/** A newer version from the enabled, installed registry, or an empty string, also while the
+	 * server skips it: `skipped_version` names it then. */
 	update_version: string;
+	skipped_version: string;
+	/** The skipped version of another mod that this update needs, so Update all leaves it out;
+	 * null when it needs none. */
+	held_back_by: PackageVersion | null;
 	is_deprecated: boolean;
 	/** True for a mod its registry's last complete listing did not carry. Nothing about it can
 	 * be read any more, so the absence is stated rather than shown as a row with nothing to
 	 * say, and `update_version` is empty (Q39). */
 	not_indexed: boolean;
 	side: ModSide;
+	/** The label the mod's registry tags point to, empty once it is labelled or when they say
+	 * nothing. */
+	suggested_side: ModSide | '';
 	/** False once the mod is disabled: its files are moved out of the server, so it does not
 	 * load, and its load status is null (Q37). */
 	enabled: boolean;
@@ -151,8 +183,8 @@ export interface InstalledMod {
 	 * wrote. An uninstall leaves them unless asked to remove them. */
 	leftover_configs?: string[];
 	load_status: LoadStatus | null;
-	/** The loader's own line naming the failure, set only when `load_status` is `failed`.
-	 * Rendered as sent: the wording is the loader's, not the panel's. */
+	/** The log line naming the failure, set only when `load_status` is `failed` or `crashed`.
+	 * Rendered as sent: the wording is the loader's or the mod's, not the panel's. */
 	load_error: string | null;
 	/** The first few distinct errors in the loader log's last run that name this mod. They are
 	 * matched by name, so a likely link, not a certain one; empty for a disabled mod or one
@@ -239,6 +271,8 @@ export interface ResolvedNode {
 	change: ModChange;
 	transitive: boolean;
 	no_op: boolean;
+	/** Whether the change raises the package to a version this server skips. */
+	skipped: boolean;
 }
 
 /** An installed package a change uninstalls: a member a modpack's new version drops. */
@@ -335,6 +369,8 @@ export interface UpdateNode {
 	version: string;
 	change: ModChange;
 	transitive: boolean;
+	/** Whether the change raises the package to a version this server skips. */
+	skipped: boolean;
 }
 
 /** `GET /instances/{id}/mods/{full_name}/changelog`. `registry_url` is empty where the registry's
@@ -347,7 +383,8 @@ export interface Changelog {
 }
 
 /** `POST /instances/{id}/mods/updates/resolve`: everything "Update all" would change.
- * Locked mods, modpacks and the members following a modpack are never targets. */
+ * Locked mods, skipped versions, modpacks and the members following a modpack are never
+ * targets. */
 export interface UpdatePreview {
 	targets: UpdateTarget[];
 	nodes: UpdateNode[];
@@ -381,6 +418,8 @@ export interface CodeRow {
 	source: ModSource | '';
 	change?: 'install' | 'upgrade' | 'downgrade';
 	skip?: CodeSkip;
+	/** Whether this server skips the version, which is then not selected by itself. */
+	skipped: boolean;
 	selected: boolean;
 }
 
@@ -417,6 +456,9 @@ export const mods = {
 	installed: (id: string) => api.get<InstalledMods>(`/instances/${id}/mods`),
 	setSide: (id: string, fullName: string, side: ModSide) =>
 		api.patch<InstalledMod>(`/instances/${id}/mods/${encodeURIComponent(fullName)}`, { side }),
+	/** Labels several unlabelled mods together, and the mods they need. */
+	label: (id: string, sides: ModLabel[]) =>
+		api.post<LabelResult>(`/instances/${id}/mods/sides`, { sides }),
 	/** Disabling moves the mod's files out of the server and enabling puts them back (Q37), so
 	 * it answers a job and needs a stopped server. A mod already in the asked-for state answers
 	 * its row instead. */
@@ -426,6 +468,14 @@ export const mods = {
 		}),
 	setLocked: (id: string, fullName: string, locked: boolean) =>
 		api.patch<InstalledMod>(`/instances/${id}/mods/${encodeURIComponent(fullName)}`, { locked }),
+	/** Leaves one version of a mod, and any older one, out of Update all and schedules. An empty
+	 * version allows the mod's updates again. */
+	setSkip: (id: string, fullName: string, version: string) =>
+		api.patch<InstalledMod>(`/instances/${id}/mods/${encodeURIComponent(fullName)}`, {
+			skip_version: version
+		}),
+	/** Allows every skipped mod version again. */
+	allowAll: (id: string) => api.del<void>(`/instances/${id}/mods/skips`),
 
 	/**
 	 * One package's catalogue row — what the index knows about a mod: its current version,

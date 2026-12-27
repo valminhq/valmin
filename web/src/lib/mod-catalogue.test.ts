@@ -7,6 +7,7 @@ import {
 	explainModError,
 	installedUpdateTarget,
 	keptText,
+	leftVersionsText,
 	listedMod,
 	mainSource,
 	modOffer,
@@ -27,6 +28,11 @@ describe('mod offers', () => {
 		const sameSource = { ...installed, source: 'hexium' as const, update_version: '3.0.0' };
 		expect(modOffer(listing, sameSource)).toBe('installed');
 		expect(modOffer({ ...listing, latest_version: '3.0.0' }, sameSource)).toBe('update');
+	});
+	it('still offers a skipped update by hand', () => {
+		const skipping = { ...installed, source: 'hexium' as const, skipped_version: '3.0.0' };
+		expect(modOffer({ ...listing, latest_version: '3.0.0' }, skipping)).toBe('update');
+		expect(modOffer(listing, skipping)).toBe('installed');
 	});
 	it('offers an install when the package is absent', () => {
 		expect(modOffer(listing, undefined)).toBe('install');
@@ -111,13 +117,20 @@ describe('the installed mods list', () => {
 		['every mod', mod(), 'all', '', true],
 		['a mod with an update', mod({ update_version: '2.0.0' }), 'updates', '', true],
 		['a mod without one', mod(), 'updates', '', false],
+		['a skipped update apart', mod({ skipped_version: '2.0.0' }), 'updates', '', false],
+		['a skipped update', mod({ skipped_version: '2.0.0' }), 'skipped', '', true],
+		['an update that is not skipped', mod({ update_version: '2.0.0' }), 'skipped', '', false],
 		['a disabled mod', mod({ enabled: false }), 'disabled', '', true],
 		['an enabled one', mod(), 'disabled', '', false],
 		['a mod that failed to load', mod({ load_status: 'failed' }), 'problems', '', true],
 		['a mod never seen loading', mod({ load_status: 'not_seen' }), 'problems', '', true],
+		['a mod that crashed loading', mod({ load_status: 'crashed' }), 'problems', '', true],
 		['a deprecated mod', mod({ is_deprecated: true }), 'problems', '', true],
 		['a mod gone from the index', mod({ not_indexed: true }), 'problems', '', true],
 		['a healthy mod', mod(), 'problems', '', false],
+		['a mod with logged errors', mod({ log_error_count: 2 }), 'log_errors', '', true],
+		['a mod without them', mod({ load_status: 'failed' }), 'log_errors', '', false],
+		['logged errors apart from problems', mod({ log_error_count: 2 }), 'problems', '', false],
 		['a match on the name, ignoring case', mod(), 'all', ' FARM ', true],
 		['a match on the author', mod(), 'all', 'author', true],
 		['no match', mod(), 'all', 'portal', false],
@@ -211,5 +224,22 @@ describe('enabledAfterQueue', () => {
 	});
 	it('a queued enable turns a disabled mod on', () => {
 		expect(enabledAfterQueue({ ...mod, enabled: false }, [queued('A', 'enable')])).toBe(true);
+	});
+});
+
+describe('leftVersionsText', () => {
+	const left = (n: number) =>
+		Array.from({ length: n }, (_, i) => ({ full_name: `Odin-Mod${i + 1}`, version: '1.0.0' }));
+
+	it.each([
+		[0, ''],
+		[1, 'skip Odin-Mod1 1.0.0'],
+		[3, 'skip Odin-Mod1 1.0.0, Odin-Mod2 1.0.0 and Odin-Mod3 1.0.0'],
+		[4, 'skip the versions of 4 mods this moves away from']
+	])('names up to three of %i versions', (n, want) => {
+		const text = leftVersionsText(left(n));
+		if (n === 0) expect(text).toBe('');
+		else
+			expect(text).toBe(`Update all and schedules will ${want}, but still install newer versions.`);
 	});
 });

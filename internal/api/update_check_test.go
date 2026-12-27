@@ -104,11 +104,13 @@ func TestUpdateStatusFollowsTheBranch(t *testing.T) {
 	for _, tc := range []struct {
 		branch, installed string
 		head              *string
-		available         *bool
+		available, older  *bool
 	}{
-		{"default_old", "150", new("150"), new(false)},
-		{"default_old", "200", new("150"), new(true)},
-		{"public-test", "200", nil, nil},
+		{"default_old", "150", new("150"), new(false), new(false)},
+		{"default_old", "200", new("150"), new(true), new(true)},
+		{"default_old", "100", new("150"), new(true), new(false)},
+		{"public", "300", new("200"), new(true), new(true)},
+		{"public-test", "200", nil, nil, nil},
 	} {
 		t.Run(tc.branch+"@"+tc.installed, func(t *testing.T) {
 			rt, db, fake, admin, _ := lifecycleWorld(t)
@@ -126,6 +128,9 @@ func TestUpdateStatusFollowsTheBranch(t *testing.T) {
 			if (v.UpdateAvailable == nil) != (tc.available == nil) ||
 				(tc.available != nil && *v.UpdateAvailable != *tc.available) {
 				t.Errorf("available = %v, want %v", v.UpdateAvailable, tc.available)
+			}
+			if (v.OlderBuild == nil) != (tc.older == nil) || (tc.older != nil && *v.OlderBuild != *tc.older) {
+				t.Errorf("older = %v, want %v", v.OlderBuild, tc.older)
 			}
 		})
 	}
@@ -343,7 +348,7 @@ func TestCancelledUpdateCheckDoesNotPublish(t *testing.T) {
 		close(release)
 		t.Fatal("query did not start")
 	}
-	err = db.RequestJobCancel(t.Context(), j.ID, time.Now())
+	err = rt.instances.Engine.Cancel(t.Context(), j.ID)
 	close(release)
 	if err != nil {
 		t.Fatal(err)
@@ -385,6 +390,10 @@ func TestUpdateStatusIgnoresAStaleObservation(t *testing.T) {
 			v := readUpdateStatus(t, rt, admin)
 			if v.UpdateAvailable == nil || *v.UpdateAvailable != tc.available {
 				t.Errorf("available = %v, want %v", v.UpdateAvailable, tc.available)
+			}
+			// Every install here is the newer one, so whatever would replace it is older.
+			if v.OlderBuild == nil || *v.OlderBuild != tc.available {
+				t.Errorf("older = %v, want %v", v.OlderBuild, tc.available)
 			}
 		})
 	}

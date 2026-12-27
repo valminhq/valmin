@@ -41,6 +41,7 @@ mounts, ports, and the browser address.
 | `VALMIN_SOCKET_PROXY_IMAGE` | Defaults to `tecnativa/docker-socket-proxy:v0.5.0`, pinned by digest.                              |
 | `VALMIN_PROXY_AUTH_HEADER`  | Turns on [reverse proxy sign-in](#sign-in-through-a-reverse-proxy) with this header; unset (off).  |
 | `VALMIN_PROXY_LOGOUT_URL`   | The SSO gateway's logout page, opened on sign-out; unset.                                          |
+| `VALMIN_RELEASE_CHECK`      | `false` stops the [check for a newer Valmin](#check-for-a-newer-valmin); defaults to `true`.       |
 | `VALMIN_CADDY_IMAGE`        | Defaults to `caddy:2-alpine`, pinned by digest. A Caddy built with a DNS provider for `VALMIN_ACME_DNS`. |
 | `VALMIN_HTTP_PORT`          | Host TCP port for HTTP redirects; defaults to `80`.                                                |
 | `VALMIN_HTTPS_PORT`         | Host TCP and UDP port for HTTPS; defaults to `443`. When changed, also set `VALMIN_EXTERNAL_URL`.  |
@@ -62,6 +63,7 @@ override from a registry should name a digest too; an image built on the host ha
 | `VALMIN_SERVER_TRUSTED_PROXIES`             | Trusted proxy CIDRs; empty by default. Compose sets Caddy's address.               |
 | `VALMIN_SERVER_PROXY_AUTH_HEADER`           | Header a trusted proxy sets to the signed-in username; empty (off). See [reverse proxy sign-in](#sign-in-through-a-reverse-proxy). |
 | `VALMIN_SERVER_PROXY_LOGOUT_URL`            | Absolute URL that sign-out opens when the proxy owns sign-in; empty.               |
+| `VALMIN_SERVER_RELEASE_CHECK`               | Whether the panel asks GitHub for a [newer Valmin](#check-for-a-newer-valmin); `true`. |
 | `VALMIN_DATA_ROOT`                          | Data path visible to the daemon; `/srv/valmin`.                                    |
 | `VALMIN_DATA_HOST_ROOT`                     | Required absolute path to that same directory on the Docker host.                  |
 | `VALMIN_DATA_FREE_SPACE_FLOOR_BYTES`        | Free space below which disk-heavy jobs are refused; `2147483648` (2 GiB).          |
@@ -136,6 +138,16 @@ variable, which Compose passes to the daemon only through `deploy/compose.overri
 file passed with `--config`: an empty environment variable is ignored, so it cannot switch the
 lookup off. The check then reports the address as unknown, except for crossplay servers, which
 need no address.
+
+## Check for a newer Valmin
+
+When an administrator opens the server list, the panel asks GitHub (`api.github.com`) for the latest
+Valmin release and says so if it is newer than the one running. It asks at most once a day, or an hour
+after a check that failed. GitHub learns the host's address from the request; nothing about the
+panel or its servers is sent. A panel you built yourself without a release version never asks.
+
+To turn the check off, set `VALMIN_RELEASE_CHECK=false` in `.env`, or `release_check: false` under
+`server` in a config file.
 
 ## Apply configuration changes
 
@@ -341,8 +353,11 @@ lines with `|`. From the environment, pass a JSON object:
 `VALMIN_GAME_LOG_PATTERNS='{"ready":"Game server connected"}'`.
 
 The kinds are `ready`, `save_complete`, `saved_zdos`, `quit`, `plugin_count`,
-`plugin_loading`, `plugin_failed`, `crossplay_registered`, `crossplay_session`, `crossplay_ready`,
+`plugin_loading`, `plugin_failed`, `plugin_skipped` (a mod left out because one it needs was not
+loaded), `chainloader_done`, `loader_error`, `wrong_password`, `crossplay_registered`, `crossplay_session`, `crossplay_ready`,
 `player_count`, `connections`, `peer_joined`, `peer_left`, `disk_thresholds`,
+`world_loaded` (the server opened its saved world), `world_missing` (it found no saved data at the
+path in the one capture group and plays a new world, as on a server's first start),
 `player_identity`, `platform_id`, `character` (a character spawning: its name in group 1 and
 the connection's number in group 2), `peer_timeout`, and `valmin_eye` (a ValminEye event line,
 its JSON object in the one capture group). Their built-in patterns are in
@@ -354,7 +369,8 @@ that matched every line could, for example, make Valmin think a world save had f
 before it had. For the same reason, a `save_complete` override is refused if it matches
 any of the earlier save steps the server logs, such as `World save writing finishing` or
 `World save (1/5) Cloud & Backup checks done`: `World save` alone would fire before the
-world is written. The daemon logs a warning at startup while overrides are set, and the
+world is written. A `world_loaded` or `world_missing` override is refused in the same way when it
+matches one of the other lines measured while a world opens. The daemon logs a warning at startup while overrides are set, and the
 [support bundle](troubleshooting.md#support-bundle) includes them. Remove each
 override after upgrading to a release that supports the new line.
 

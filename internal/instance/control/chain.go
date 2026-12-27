@@ -54,12 +54,19 @@ type ChainStep struct {
 	// Trigger names the backup trigger of a backup step. Set only by code that builds a chain
 	// itself, never read from a request.
 	Trigger string `json:"-"`
+	// Keep records a backup step's archive as one the operator keeps. Set only by code that builds a
+	// chain itself, never read from a request.
+	Keep bool `json:"-"`
 	// RequireSave fails a stop step whose server stopped without confirming its world was saved,
 	// so nothing after it acts on that world. Set only by code that builds a chain itself.
 	RequireSave bool `json:"-"`
 	// Confirmed lets a game_update step update a modded server: a person confirmed it. Set only
 	// by code that builds a chain itself, never read from a request.
 	Confirmed bool `json:"-"`
+	// AllowNewWorld lets a start or game_update step put a game on a world it cannot read: an
+	// administrator confirmed it. Set only by code that builds a chain itself, never read from a request,
+	// so no schedule can carry it.
+	AllowNewWorld bool `json:"-"`
 	// Job submits a StepJob step's job against the instance as it is when the step runs, and
 	// Label names the step in the chain's progress. Set only by code that builds a chain itself.
 	Job   func(ctx context.Context, inst *store.Instance) (*store.Job, error) `json:"-"`
@@ -390,6 +397,9 @@ type ChainSubmission struct {
 	// UnknownPlayers is how the empty condition treats a player count that is not known yet,
 	// store.UnknownPlayersWait when empty. Set only by code that builds a chain itself.
 	UnknownPlayers string
+	// Space is what the chain reserves for all its steps, nil for none. A scheduled one is planned when it is
+	// about to stop the server.
+	Space *instance.SpaceReservation
 }
 
 // chainRun is what one run of a chain has learned, for the steps and conditions after it.
@@ -401,6 +411,19 @@ type chainRun struct {
 	// stopSeen is set once the run reaches a stop step, run or skipped; a scheduled start after
 	// one leaves a server that was stopped before the run stopped.
 	stopSeen bool
+	// after is what follows the step being run.
+	after []ChainStep
+	// gameUpdate is the result line of the run's game update, "" when it ran none.
+	gameUpdate string
+}
+
+// note keeps what the finished job of a step says for the run's own result, nil for a step without one. It
+// also logs it on jh, where it stays when a later step fails.
+func (r *chainRun) note(jh *jobs.Handle, job *store.Job) {
+	if job != nil && job.Kind == jobs.KindGameUpdate.String() {
+		r.gameUpdate = deref(job.Message)
+		jh.Log(r.gameUpdate)
+	}
 }
 
 // Submit queues the chain. A person's game update step is refused for a modded server unless they
@@ -415,11 +438,15 @@ func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, 
 		}
 	}
 	id := in.Instance.ID
-	job, err := c.Engine.Submit(ctx, &jobs.Spec{
+	spec := &jobs.Spec{
 		Kind: in.Kind, LockKey: jobs.ChainLockKey(id),
 		InstanceID: &id, InstanceName: in.Instance.Name, ScheduleID: in.ScheduleID,
 		RequestedBy: in.RequestedBy, Payload: in.Payload, Audit: in.Audit,
-	}, c.Run(in))
+	}
+	if in.Space != nil {
+		spec.Space = in.Space
+	}
+	job, err := c.Engine.Submit(ctx, spec, c.Run(in))
 	if err != nil {
 		return nil, fmt.Errorf("submit chain for instance %s: %w", id, err)
 	}
@@ -428,12 +455,16 @@ func (c *Chainer) Submit(ctx context.Context, in *ChainSubmission) (*store.Job, 
 
 // SubmitAfterPlayers submits step against the running inst. Given minutes, it warns the players
 // first and waits up to that long for them to leave, all as one chain job; without, the step is
-// its own job, as SubmitStep submits it.
+// its own job, as SubmitStep submits it. A restart or backup the server would not come back from is
+// refused with a WorldTooNewError before any player is warned.
 func (c *Chainer) SubmitAfterPlayers(
 	ctx context.Context, inst *store.Instance, step *ChainStep, minutes int, origin StepOrigin,
 ) (*store.Job, error) {
 	if minutes <= 0 {
 		return c.SubmitStep(ctx, inst, step, origin)
+	}
+	if err := c.returnsFrom(ctx, inst, step.Type); err != nil {
+		return nil, err
 	}
 	left := time.Duration(minutes) * time.Minute
 	steps := []ChainStep{
@@ -447,21 +478,38 @@ func (c *Chainer) SubmitAfterPlayers(
 	})
 }
 
+// returnsFrom returns a WorldTooNewError when a step of type typ would stop the running inst and could
+// not start it again.
+func (c *Chainer) returnsFrom(ctx context.Context, inst *store.Instance, typ string) error {
+	switch typ {
+	case StepRestart:
+		return c.Starter.GameBuilds.CheckStart(ctx, inst)
+	case StepBackup:
+		return c.Starter.GameBuilds.CheckBackup(ctx, inst)
+	}
+	return nil
+}
+
 // ChainCancelPolicy lets a chain be cancelled at any point but the apply of a tested update: the
 // step in flight finishes on its own and no further step runs.
 func ChainCancelPolicy(checkpoint string) (cancellable bool, phase string) {
 	return UpdateApplyCancelPolicy(checkpoint)
 }
 
-// chainMessage is a finished chain's progress line, naming the steps it skipped.
-func chainMessage(skipped, steps int) string {
-	switch skipped {
-	case 0:
-		return "All steps done"
-	case 1:
-		return fmt.Sprintf("Done, 1 of %d steps skipped", steps)
+// chainMessage is a finished chain's result line: how many steps it skipped, and what its game update
+// reported, "" for a chain without one.
+func chainMessage(skipped, steps int, gameUpdate string) string {
+	done := "All steps done"
+	if skipped > 0 {
+		done = fmt.Sprintf("Done, %d of %d steps skipped", skipped, steps)
+	}
+	switch {
+	case gameUpdate == "":
+		return done
+	case skipped == 0:
+		return gameUpdate
 	default:
-		return fmt.Sprintf("Done, %d of %d steps skipped", skipped, steps)
+		return done + ". " + gameUpdate
 	}
 }
 
@@ -478,6 +526,7 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 		}
 		run := &chainRun{stoppedBefore: instance.State(inst.State) == instance.StateStopped}
 		defer c.announceTest(ctx, run)
+		defer func() { in.Space.Release() }()
 		skipped := 0
 		for i := range steps {
 			step := &steps[i]
@@ -485,6 +534,7 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 				return jobs.Outcome{Status: jobs.StatusCancelled}
 			}
 			jh.Progress(ctx, i*100/len(steps), fmt.Sprintf("step %d of %d: %s", i+1, len(steps), step))
+			run.after = steps[i+1:]
 			err := c.runChainStep(ctx, jh, in, run, step)
 			switch {
 			case err == nil:
@@ -503,7 +553,7 @@ func (c *Chainer) Run(in *ChainSubmission) jobs.Runner {
 				}
 			}
 		}
-		jh.Progress(ctx, 100, chainMessage(skipped, len(steps)))
+		jh.Progress(ctx, 100, chainMessage(skipped, len(steps), run.gameUpdate))
 		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
 }
@@ -545,6 +595,6 @@ func chainFailureCode(err error) string {
 	case errors.Is(err, errUnsavedStop):
 		return errcode.BackupUnverifiable.String()
 	default:
-		return errcode.Internal.String()
+		return failureCode(err).String()
 	}
 }

@@ -56,6 +56,8 @@ type Server struct {
 	ProxyAuthHeader string `yaml:"proxy_auth_header"`
 	// ProxyLogoutURL is where sign-out sends the browser when the proxy owns the sign-in.
 	ProxyLogoutURL string `yaml:"proxy_logout_url"`
+	// ReleaseCheck lets the panel ask GitHub whether a newer Valmin is out.
+	ReleaseCheck bool `yaml:"release_check"`
 }
 
 type Jobs struct {
@@ -201,6 +203,7 @@ func Defaults() Config {
 			RequestTimeout: Duration(30 * time.Second),
 			BodyLimitBytes: 1 << 20,
 			ShutdownGrace:  Duration(60 * time.Second),
+			ReleaseCheck:   true,
 		},
 		Jobs: Jobs{
 			LeaseTTL:         Duration(30 * time.Second),

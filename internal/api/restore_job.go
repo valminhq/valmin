@@ -17,7 +17,7 @@ import (
 // stopped server's world. With "stop" in the optional body, a running server is stopped first and
 // started again afterwards when "start" is set, as one stop_and_restore job. The restore itself
 // is never cancellable and parks the instance in `error` on any failure, and nothing starts the
-// server after a failed one.
+// server after a failed one. A world the installed game cannot read is refused first.
 func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
 	if !ok {
@@ -49,23 +49,32 @@ func (h *Instances) restoreBackup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := h.ctl.Restorer.Check(r.Context(), inst, b); err != nil {
+		writeJobSubmitError(w, r, err)
+		return
+	}
 
 	audit := jobAudit(r.Context(), u.ID, id, store.AuditInstancesBackupsRestore, control.RestorePayload{BackupID: b.ID})
 	var job *store.Job
 	var err error
 	if around {
+		space, planErr := h.ctl.Restorer.Plan(inst, b)
+		if planErr != nil {
+			writeJobSubmitError(w, r, planErr)
+			return
+		}
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
-			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit,
+			Kind: jobs.KindStopAndRestore, Start: req.Start, RequestedBy: u.ID, Audit: audit, Space: space,
 			Payload: stopAndRestorePayload{BackupID: b.ID, Start: req.Start},
 			Work: control.ChainStep{
 				Type: control.StepJob, Label: "restore the backup",
 				Job: func(ctx context.Context, inst *store.Instance) (*store.Job, error) {
-					return h.ctl.Restorer.Submit(ctx, inst, b, u.ID, nil)
+					return h.ctl.Restorer.Submit(ctx, inst, b, u.ID, nil, space)
 				},
 			},
 		})
 	} else {
-		job, err = h.ctl.Restorer.Submit(r.Context(), inst, b, u.ID, audit)
+		job, err = h.ctl.Restorer.Submit(r.Context(), inst, b, u.ID, audit, nil)
 	}
 	if err != nil {
 		writeJobSubmitError(w, r, err)

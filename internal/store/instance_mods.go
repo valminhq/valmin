@@ -38,28 +38,45 @@ func (db *DB) InstanceModVersion(
 	return version, src, true, nil
 }
 
-// LatestModRelease is when the newest of the catalogue's latest versions of instanceID's
-// enabled, unlocked packages was published: the releases an update could bring to the server.
-// ok is false when none of them has a known date.
-func (db *DB) LatestModRelease(ctx context.Context, instanceID string) (at time.Time, ok bool, err error) {
-	var latest sql.NullString
-	if err := db.Reader.QueryRowContext(ctx, `
-		SELECT MAX(v.published_at)
+// LatestModRelease is when the newest of the catalogue's latest versions of instanceID's enabled, unlocked
+// packages was published: the releases an update could bring to it. Versions the server skips and the packages
+// heldBack reports are left out. ok is false when none of the others has a known date.
+func (db *DB) LatestModRelease(
+	ctx context.Context, instanceID string, heldBack func(fullName string) bool,
+) (at time.Time, ok bool, err error) {
+	skips, err := db.UpdateSkips(ctx, instanceID)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	rows, err := db.Reader.QueryContext(ctx, `
+		SELECT v.full_name, v.version, v.published_at
 		FROM instance_mods im
 		JOIN mod_packages p ON p.full_name = im.full_name AND p.source = im.source
 		JOIN mod_versions v ON v.full_name = p.full_name AND v.source = p.source
 			AND v.version = p.latest_version
-		WHERE im.instance_id = ? AND im.enabled = TRUE AND im.locked = FALSE`, instanceID,
-	).Scan(&latest); err != nil {
+		WHERE im.instance_id = ? AND im.enabled = TRUE AND im.locked = FALSE AND v.published_at IS NOT NULL
+		ORDER BY v.published_at DESC`, instanceID)
+	if err != nil {
 		return time.Time{}, false, fmt.Errorf("read the latest mod release of %s: %w", instanceID, err)
 	}
-	if !latest.Valid {
-		return time.Time{}, false, nil
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var fullName, version, published string
+		if err := rows.Scan(&fullName, &version, &published); err != nil {
+			return time.Time{}, false, fmt.Errorf("scan a mod release of %s: %w", instanceID, err)
+		}
+		if skips.Mod(fullName, version) || heldBack(fullName) {
+			continue
+		}
+		if at, err = ParseTime(published); err != nil {
+			return time.Time{}, false, err
+		}
+		return at, true, nil
 	}
-	if at, err = ParseTime(latest.String); err != nil {
-		return time.Time{}, false, err
+	if err := rows.Err(); err != nil {
+		return time.Time{}, false, fmt.Errorf("read the latest mod release of %s: %w", instanceID, err)
 	}
-	return at, true, nil
+	return time.Time{}, false, nil
 }
 
 // EnabledModVersion reads the version of fullName on instanceID when it is installed and
@@ -104,9 +121,14 @@ const (
 	InstalledDependency = "dependency"
 )
 
-// SideUnknown is a fresh install's side. Thunderstore metadata does not encode whether a mod
-// is server-only or client-required (03 §5.6), so an admin sets it over PATCH.
-const SideUnknown = "unknown"
+// The labels an installed mod can carry, saying whether players need it. A fresh install is
+// unknown until an admin labels it: the registry's tags only suggest a label.
+const (
+	SideUnknown        = "unknown"
+	SideServerOnly     = "server_only"
+	SideClientOptional = "client_optional"
+	SideClientRequired = "client_required"
+)
 
 const instanceModColumns = `instance_id, full_name, source, version, installed_as, side, enabled, locked, file_manifest, installed_at`
 
@@ -263,7 +285,8 @@ func TxDeleteInstanceMods(ctx context.Context, tx *sql.Tx, instanceID string, fu
 }
 
 // RollbackInstanceMods restores the rows an unfinished install had replaced and deletes the
-// ones it had added, in one transaction. It runs after the files are undone from the manifests.
+// ones it had added, in one transaction that a power cut does not undo. It runs after the files are
+// undone from the manifests.
 //
 // Both halves in one call: an update rewrites a row in place, so undoing it means restoring the
 // previous row. Deleting it instead would leave the old version's files on disk with no row
@@ -274,27 +297,16 @@ func (db *DB) RollbackInstanceMods(
 	if len(restore) == 0 && len(remove) == 0 {
 		return nil
 	}
-	tx, err := db.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin instance_mods rollback: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if err := TxUpsertInstanceMods(ctx, tx, restore); err != nil {
-		return err
-	}
-	if err := TxDeleteInstanceMods(ctx, tx, instanceID, remove); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit instance_mods rollback: %w", err)
-	}
-	return nil
+	return db.InDurableTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := TxUpsertInstanceMods(ctx, tx, restore); err != nil {
+			return err
+		}
+		return TxDeleteInstanceMods(ctx, tx, instanceID, remove)
+	})
 }
 
 // SetInstanceModSide writes the admin's own client-requirement label on an installed package
-// (04 §3); ok is false when no such mod is installed on this instance. side is never derived,
-// only set by a human (03 §5.6).
+// (04 §3); ok is false when no such mod is installed on this instance.
 func (db *DB) SetInstanceModSide(
 	ctx context.Context, instanceID, fullName, side string,
 ) (ok bool, err error) {
@@ -374,6 +386,43 @@ func (db *DB) RaiseInstanceModSides(
 		return fmt.Errorf("raise the side tag of %d mods on %s: %w", len(fullNames), instanceID, err)
 	}
 	return nil
+}
+
+// SideChange is the label of one installed mod before and after an edit.
+type SideChange struct {
+	FullName, From, To string
+}
+
+// errSideChanged rolls a set of label changes back.
+var errSideChanged = errors.New("a mod no longer carries the label a change starts from")
+
+// ChangeInstanceModSides writes several label changes together. ok is false, and nothing is
+// written, when a mod is gone or no longer carries the label its change starts from.
+func (db *DB) ChangeInstanceModSides(
+	ctx context.Context, instanceID string, changes []SideChange,
+) (ok bool, err error) {
+	err = db.inTx(ctx, "change side tags", func(tx *sql.Tx) error {
+		for _, c := range changes {
+			res, err := tx.ExecContext(ctx, `
+				UPDATE instance_mods SET side = ? WHERE instance_id = ? AND full_name = ? AND side = ?`,
+				c.To, instanceID, c.FullName, c.From)
+			if err != nil {
+				return fmt.Errorf("change the side tag of %s/%s: %w", instanceID, c.FullName, err)
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("change the side tag of %s/%s: %w", instanceID, c.FullName, err)
+			}
+			if n == 0 {
+				return errSideChanged
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errSideChanged) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // TxSetInstanceModSides writes side tags by package name inside the caller's transaction. A

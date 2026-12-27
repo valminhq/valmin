@@ -39,8 +39,8 @@ var mainFile = regexp.MustCompile(`^_main\.\d+\.(db2|fwl2)$`)
 // world as a `<name>.db` + `<name>.fwl` pair, and build 25253791 writes it as a directory
 // named exactly what `-world` names, holding `_main.<gen>.db2`, `_main.<gen>.fwl2`, a chunk
 // index, an `.ok` marker and one file per chunk (03 §4,
-// evidence/world-format-1.0-2026-09-14.md). Whether 1.0 converts a pre-1.0 world it opens is
-// unmeasured (Q56), so neither reader can be retired on a guess.
+// evidence/world-format-1.0-2026-09-14.md). 1.0 turns a pair it opens into a directory at its first
+// save and renames the pair, so an unopened world keeps the older layout.
 //
 // rel is slash-separated and relative to the savedir, so one function serves a walk of the
 // filesystem and a walk of a tar. The game's own rolling saves are named after the world and

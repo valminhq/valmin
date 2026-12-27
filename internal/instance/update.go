@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/valminhq/valmin/internal/backup"
@@ -89,23 +91,22 @@ func HasDoorstop(dataDir string) (bool, error) {
 // filesystem so publishing it is a rename. It leaves server/ untouched.
 //
 // StagedServerDir is what the caller then verifies the ownership of, the same seam
-// provisioning uses: the clone happens here, A4's uid assertion belongs to the job.
-func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string) error {
+// provisioning uses: the clone happens here, A4's uid assertion belongs to the job. report receives the
+// percentage copied, as CloneWithProgress has it.
+func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string, report func(pct int)) error {
 	if _, err := validSteamBuild(buildID); err != nil {
 		return err
 	}
-	cache := filepath.Join(cacheRoot, buildID)
-	if _, err := cachedBuildID(cache, buildID); err != nil {
+	if _, err := cachedBuildID(filepath.Join(cacheRoot, buildID), buildID); err != nil {
 		return err
 	}
 
-	staged := StagedServerDir(dataDir)
 	// Not a bare RemoveAll: a previous attempt's completion marker is a sibling of this tree,
 	// and one left behind would let a clone this crashes inside be published (ADR-177).
 	if err := backup.DiscardStaged(ServerDir(dataDir)); err != nil {
 		return fmt.Errorf("clear the staged server: %w", err)
 	}
-	if err := CloneWithProgress(ctx, cache, staged, time.Second, nil); err != nil {
+	if err := CloneBuild(ctx, cacheRoot, buildID, StagedServerDir(dataDir), report); err != nil {
 		return err
 	}
 
@@ -119,10 +120,30 @@ func StageUpdate(ctx context.Context, dataDir, cacheRoot, buildID string) error 
 	return nil
 }
 
+// CloneBuild copies the complete build buildID from cacheRoot to dst, whose parent exists. A build that leaves the
+// cache meanwhile is an error, since the copy may lack files.
+func CloneBuild(ctx context.Context, cacheRoot, buildID, dst string, report func(pct int)) error {
+	if _, err := validSteamBuild(buildID); err != nil {
+		return err
+	}
+	cache := filepath.Join(cacheRoot, buildID)
+	if _, err := cachedBuildID(cache, buildID); err != nil {
+		return err
+	}
+	if err := CloneWithProgress(ctx, cache, dst, time.Second, report); err != nil {
+		return err
+	}
+	if _, err := cachedBuildID(cache, buildID); err != nil {
+		return fmt.Errorf("build %s was deleted while it was copied: %w", buildID, err)
+	}
+	return nil
+}
+
 // SaveUpdateConfigs copies the user's whole config tree into the replay directory, `.bak` and
 // `.orig` included: those are edits and saved copies a package manifest cannot reconstruct
 // (ADR-125, ADR-138). The `.cfg` files at the root of the game installation, and their copies,
-// go with it. An instance with no config directory has nothing else to save.
+// go with it. A link to a file in the tree is saved as that file, and any other is left out. An
+// instance with no config directory has nothing else to save.
 func SaveUpdateConfigs(dataDir string) error { return saveUserFiles(dataDir, ConfigDir) }
 
 // SaveRestoredFiles is SaveUpdateConfigs for a server unpacked from an installation export.
@@ -143,19 +164,35 @@ func saveUserFiles(dataDir, dir string) error {
 		return err
 	}
 
-	tree, err := root.OpenRoot(filepath.Join(serverDirName, filepath.FromSlash(dir)))
+	tree, err := openUserTree(dataDir, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("open %s: %w", dir, err)
+		return err
 	}
 	defer func() { _ = tree.Close() }()
 
-	if err := installer.CopyTree(tree, filepath.Join(UpdateReplayDir(dataDir), filepath.FromSlash(dir))); err != nil {
+	saved := filepath.Join(UpdateReplayDir(dataDir), filepath.FromSlash(dir))
+	if err := installer.CopyLinkedTree(tree, saved); err != nil {
 		return fmt.Errorf("save the user's files under %s: %w", dir, err)
 	}
 	return nil
+}
+
+// openUserTree opens the server-relative directory dir, which may be a link to another folder of the instance. A
+// missing one is an error wrapping fs.ErrNotExist. The caller closes the root.
+func openUserTree(dataDir, dir string) (*os.Root, error) {
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("open instance: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	tree, err := root.OpenRoot(filepath.Join(serverDirName, filepath.FromSlash(dir)))
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", dir, err)
+	}
+	return tree, nil
 }
 
 // restorePendingFile marks an instance unpacked from an installation export whose game
@@ -184,6 +221,27 @@ func ClearRestorePending(dataDir string) error {
 		return fmt.Errorf("clear restore pending: %w", err)
 	}
 	return nil
+}
+
+// PartialDownloads are the folders in cacheDir where an interrupted download of build, or of a branch whose build
+// is not known, is resumed from.
+func PartialDownloads(cacheDir, build, branch string) []string {
+	parts := []string{partialBranch(branch)}
+	if build != "" {
+		parts = append(parts, partialBuild(build))
+	}
+	for i := range parts {
+		parts[i] = filepath.Join(cacheDir, parts[i])
+	}
+	return parts
+}
+
+// partialBuild names the folder the download of build works in until it is complete.
+func partialBuild(build string) string { return build + ".part" }
+
+// partialBranch is partialBuild for the build of a branch that Steam does not list.
+func partialBranch(branch string) string {
+	return "branch-" + cmp.Or(branch, PublicBranch) + ".part"
 }
 
 // BuildCached reports whether cacheDir holds a complete copy of build id.
@@ -225,40 +283,134 @@ func saveRootConfigs(instanceRoot *os.Root, dest string) error {
 	return nil
 }
 
-// DroppedByUpdate lists the regular files under the live server's BepInEx tree that the staged
-// server lacks, slash-separated and relative to the server root. They are what mods wrote at
-// runtime outside their manifests and configs, which the swap removes.
-func DroppedByUpdate(dataDir string) ([]string, error) {
-	live, err := os.OpenRoot(ServerDir(dataDir))
+// doorstopDir holds the mod framework's loader, slash-separated and relative to ServerDir. The
+// game never ships it, so an unmanaged one was copied in by hand.
+const doorstopDir = "doorstop_libs"
+
+// Carried is what CarryOver did, as sorted slash-separated paths relative to the server root.
+type Carried struct {
+	// Kept are the files copied into the staged server.
+	Kept []string
+	// Left are the entries left behind: links and special files, and files in a folder whose
+	// place an updated file took.
+	Left []string
+}
+
+// CarryOver copies into the server folder next the files the server folder live holds under BepInEx, and the mod
+// loader's and `.cfg` files outside it, that next lacks: mods copied in by hand and data mods wrote. It runs once
+// next has its own files, which always win. The loader's log and cache, which describe the old server's boot, are
+// left behind, and so is every path that leaveOut, unless nil, names.
+func CarryOver(live, next string, leaveOut func(rel string) bool) (Carried, error) {
+	return carryOver(live, next, carries, leaveOut)
+}
+
+// CarryOverAll is CarryOver for a folder of which everything is carried. A folder live that does not exist holds
+// nothing.
+func CarryOverAll(live, next string, leaveOut func(rel string) bool) (Carried, error) {
+	if _, err := os.Lstat(live); errors.Is(err, os.ErrNotExist) {
+		return Carried{}, nil
+	}
+	return carryOver(live, next, func(string) bool { return true }, leaveOut)
+}
+
+// carryOver copies what of the entries of from that pick names, a folder's name ending in a slash, is missing in
+// to.
+func carryOver(from, to string, pick, leaveOut func(rel string) bool) (Carried, error) {
+	live, err := os.OpenRoot(from)
 	if err != nil {
-		return nil, fmt.Errorf("open server directory: %w", err)
+		return Carried{}, fmt.Errorf("open the folder to keep files of: %w", err)
 	}
 	defer func() { _ = live.Close() }()
-	staged, err := os.OpenRoot(StagedServerDir(dataDir))
+	staged, err := os.OpenRoot(to)
 	if err != nil {
-		return nil, fmt.Errorf("open staged server: %w", err)
+		return Carried{}, fmt.Errorf("open the new folder: %w", err)
 	}
 	defer func() { _ = staged.Close() }()
 
-	var dropped []string
-	err = fs.WalkDir(live.FS(), "BepInEx", func(rel string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && rel == "BepInEx" {
-			return fs.SkipAll
+	entries, err := fs.ReadDir(live.FS(), ".")
+	if err != nil {
+		return Carried{}, fmt.Errorf("list server directory: %w", err)
+	}
+	var c Carried
+	for _, e := range entries {
+		root := e.Name()
+		if e.IsDir() {
+			root += "/"
 		}
-		if err != nil || !d.Type().IsRegular() {
+		if !pick(root) {
+			continue
+		}
+		if err := c.addMissing(live, staged, e.Name(), leaveOut); err != nil {
+			return Carried{}, err
+		}
+	}
+	if err := installer.CopyFiles(live, c.Kept, to); err != nil {
+		return Carried{}, fmt.Errorf("carry over added files: %w", err)
+	}
+	return c, nil
+}
+
+// addMissing adds to c what live holds at tree, a file or a folder, that staged lacks and leaveOut, unless nil,
+// does not name. A link is left behind and never followed.
+func (c *Carried) addMissing(live, staged *os.Root, tree string, leaveOut func(rel string) bool) error {
+	info, err := live.Lstat(tree)
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", tree, err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		c.Left = append(c.Left, tree)
+		return nil
+	}
+	err = fs.WalkDir(live.FS(), tree, func(rel string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
 			return err
+		case bootLeftover(rel):
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		case d.IsDir(), leaveOut != nil && leaveOut(rel):
+			return nil
 		}
-		if _, err := staged.Lstat(filepath.FromSlash(rel)); errors.Is(err, fs.ErrNotExist) {
-			dropped = append(dropped, rel)
-		} else if err != nil {
+		_, err = staged.Lstat(filepath.FromSlash(rel))
+		switch {
+		case err == nil:
+		case errors.Is(err, syscall.ENOTDIR):
+			c.Left = append(c.Left, rel)
+		case !errors.Is(err, fs.ErrNotExist):
 			return fmt.Errorf("inspect staged %s: %w", rel, err)
+		case d.Type().IsRegular():
+			c.Kept = append(c.Kept, rel)
+		default:
+			c.Left = append(c.Left, rel)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list server files: %w", err)
+		return fmt.Errorf("list %s: %w", tree, err)
 	}
-	return dropped, nil
+	return nil
+}
+
+// carries reports whether an update keeps what the server root holds at the slash-separated path
+// rel, a folder's ending in a slash: the BepInEx tree, and the `.cfg` files and those of a mod loader beside it.
+// An installed loader's files are put back by its manifest, so these matter for one copied in by hand.
+func carries(rel string) bool {
+	top, _, nested := strings.Cut(rel, "/")
+	return top == "BepInEx" || top == doorstopDir || (!nested && (isLoaderFile(top) || strings.Contains(top, ".cfg")))
+}
+
+// isLoaderFile reports whether the file name at the server root belongs to the mod framework, as
+// doorstop_config.ini, winhttp.dll and start_server_bepinex.sh do.
+func isLoaderFile(name string) bool {
+	name = strings.ToLower(name)
+	return name == "winhttp.dll" || strings.Contains(name, "doorstop") || strings.Contains(name, "bepinex")
+}
+
+// bootLeftover reports whether rel is the mod loader's log or cache, which each boot rewrites.
+func bootLeftover(rel string) bool {
+	return rel == "BepInEx/cache" || strings.HasPrefix(rel, "BepInEx/LogOutput.log")
 }
 
 // ApplyStagedFiles overlays the replay directory onto the staged server, so what the caller
@@ -279,17 +431,21 @@ func ApplyStagedFiles(dataDir string) error {
 	return nil
 }
 
+// FinishStagedUpdate flushes the staged server to the disk and records that it is complete, once the clone,
+// the mods and the configs are all in it. Recovery discards a staged server that does not say so.
+func FinishStagedUpdate(dataDir string) error {
+	if err := backup.MarkStaged(ServerDir(dataDir)); err != nil {
+		return fmt.Errorf("finish the new server: %w", err)
+	}
+	return nil
+}
+
 // SwapUpdate publishes the staged server through the same two renames a restore publishes a
 // world with: server/ aside, staged into place, aside removed. One implementation, so the
 // panel has one answer to being killed between the renames (12 §9.4).
+//
+// FinishStagedUpdate comes first.
 func SwapUpdate(dataDir string) error {
-	// The staged tree is complete before the first rename — the clone, the manifest replay and
-	// the configs all land ahead of this call — so this is where that is recorded. Recovery
-	// discards a staging that never said so, which is what keeps a half-written tree from
-	// being published as the server (ADR-177).
-	if err := backup.MarkStaged(ServerDir(dataDir)); err != nil {
-		return fmt.Errorf("replace the server: %w", err)
-	}
 	if err := backup.Swap(ServerDir(dataDir)); err != nil {
 		return fmt.Errorf("replace the server: %w", err)
 	}

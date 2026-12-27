@@ -162,6 +162,11 @@ func TestAdminCommandsRefuseWhatTheServerCannotDo(t *testing.T) {
 			control.ErrNoWorld, "**Alpha** has no world on disk",
 		},
 		{
+			"restart onto a world the game cannot read", slash("restart", opt("server", "Bravo")),
+			&control.WorldTooNewError{World: 42, Reads: 37, Remedy: "Do this."},
+			"**Bravo** could not be restarted. This world was saved by a newer Valheim (world version 42).",
+		},
+		{
 			"discard with no copy",
 			slash("update", sub("discard", opt("server", "Bravo"))),
 			nil,
@@ -180,6 +185,80 @@ func TestAdminCommandsRefuseWhatTheServerCannotDo(t *testing.T) {
 			}
 			if _, ephemeral := got.body["flags"]; !ephemeral {
 				t.Error("a refusal is not ephemeral")
+			}
+		})
+	}
+}
+
+// TestApplyingAnUnprovenTestSaysSo asserts the reply to an apply names what the test found wrong,
+// and says nothing about a test that passed.
+func TestApplyingAnUnprovenTestSaysSo(t *testing.T) {
+	broken := instance.FailedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Foo_Bar"}}
+	const start = "Installing the tested updates on **Bravo**…"
+	tests := []struct {
+		name    string
+		verdict *control.TestVerdict
+		want    string
+	}{
+		{"passed", &control.TestVerdict{NoMods: true}, start},
+		{
+			"a mod failed",
+			&control.TestVerdict{Load: &instance.PluginLoad{
+				Declared: -1, Complete: true, Failed: []instance.FailedPlugin{broken},
+			}},
+			start + " The test did not pass. Not every mod loaded. Failed: `Foo_Bar`.",
+		},
+		{
+			"a mod newly crashed",
+			&control.TestVerdict{
+				Load: &instance.PluginLoad{Declared: -1, Complete: true},
+				Crashed: []instance.ComparedCrash{
+					{
+						CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: broken.LoadedPlugin},
+						Before:        instance.CrashBeforeLoaded,
+					},
+					{
+						CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Old"}},
+						Before:        instance.CrashBeforeCrashed,
+					},
+				},
+			},
+			start + " The test did not pass. Not every mod loaded. Newly crashed while loading: `Foo_Bar`.",
+		},
+		{
+			"a crash with nothing to compare",
+			&control.TestVerdict{
+				Load: &instance.PluginLoad{Declared: -1, Complete: true},
+				Crashed: []instance.ComparedCrash{{
+					CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: broken.LoadedPlugin},
+					Before:        instance.CrashBeforeUnknown,
+				}},
+			},
+			start + " The test did not pass. It needs a look: 1 crashed while loading, and the server's last start " +
+				"does not say whether it did there: `Foo_Bar`.",
+		},
+		{
+			"needs a look", &control.TestVerdict{NoMods: true, Doubt: control.DoubtNotSaved},
+			start + " The test did not pass. It needs a look: the copy did not confirm that it saved its world " +
+				"when it stopped.",
+		},
+		{
+			"a new world", &control.TestVerdict{NoMods: true, Doubt: control.DoubtNewWorld},
+			start + " The test did not pass. It failed: the copy started a new world instead of loading the server's.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, testLinks)
+			w.withAdmins(t, `["u-1"]`)
+			w.addTestCopy(t, "stopped")
+			w.tester.verdict = tt.verdict
+			w.bot.handle(t.Context(), slash("update", sub("apply", opt("server", "Bravo"))))
+			if got := w.api.answer(t); got.body["content"] != tt.want {
+				t.Errorf("content = %q, want %q", got.body["content"], tt.want)
+			}
+			if len(w.tester.applies) != 1 {
+				t.Errorf("applies = %d, want 1", len(w.tester.applies))
 			}
 		})
 	}
@@ -214,6 +293,31 @@ func TestUpdateTestTakesWhatAndApply(t *testing.T) {
 		if got.Game != tt.game || got.Mods != tt.mods || got.Apply != tt.apply || got.Instance.ID != "inst-b" {
 			t.Errorf("what %q apply %v: submission = %+v", tt.what, tt.apply, got)
 		}
+	}
+}
+
+// TestAnUpdateTestSaysWhatItTries asserts the reply names only the updates that turned out to be pending, and
+// why there is nothing to test when none is.
+func TestAnUpdateTestSaysWhatItTries(t *testing.T) {
+	w := newWorld(t, testLinks)
+	w.withAdmins(t, `["u-1"]`)
+	replyTo := func() string {
+		w.bot.handle(t.Context(), slash("update", sub("test", opt("server", "Bravo"))))
+		content, _ := w.api.answer(t).body["content"].(string)
+		return content
+	}
+	w.tester.narrow = func(in *control.UpdateTestSubmission) { in.Game = false }
+	if got := replyTo(); !strings.Contains(got, "Testing mod updates for **") {
+		t.Errorf("reply = %q, want it to name the mods alone", got)
+	}
+	w.tester.narrow = func(in *control.UpdateTestSubmission) { in.Mods = false }
+	if got := replyTo(); !strings.Contains(got, "Testing game updates for **") {
+		t.Errorf("reply = %q, want it to name the game alone", got)
+	}
+	w.tester.narrow, w.tester.fail = nil, &control.NothingToTestError{Reason: "the game is current"}
+	if got := replyTo(); !strings.Contains(got, "There is nothing to test on **") ||
+		!strings.Contains(got, ": the game is current.") {
+		t.Errorf("reply = %q, want the reason there is nothing to test", got)
 	}
 }
 
@@ -255,7 +359,15 @@ func TestAnUpdateTestReportsHowTheModsLoaded(t *testing.T) {
 		},
 		{
 			"no mods", false, newer, &control.TestVerdict{NoMods: true},
-			" Game build 100 → 200. Its world loaded; the server has no mods to check. `/update apply` installs them.",
+			" Game build 100 → 200. The copy started and reported ready; the server has no mods to check. " +
+				"`/update apply` installs them.",
+		},
+		{
+			"needs a look", true, newer,
+			&control.TestVerdict{Load: loaded.Load, Doubt: control.DoubtNotReady},
+			" Game build 100 → 200. It needs a look: the copy had not reported that it was ready when it was " +
+				"checked. The updates were not applied. `/update apply` installs them anyway, or `/update discard` " +
+				"removes the copy.",
 		},
 		{
 			"nothing newer", false,

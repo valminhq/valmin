@@ -986,6 +986,25 @@ func TestLoadStatusWaitsForTheRunAfterAnInstall(t *testing.T) {
 	}
 }
 
+// Asserts a mod that threw while loading is reported as crashed with its exception, not as loaded.
+func TestLoadStatusOfAModThatCrashed(t *testing.T) {
+	manifest, err := json.Marshal([]installer.ManifestEntry{{Path: "BepInEx/plugins/Some-Mod/Mod.dll", SHA256: "0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin := instance.LoadedPlugin{Name: "Mod", Version: "1.0.0"}
+	view := toInstalledModView(&store.InstanceMod{
+		FullName: "Some-Mod", FileManifest: string(manifest), Enabled: true,
+	}, nil, &instance.PluginLoad{
+		Declared: 1, Plugins: []instance.LoadedPlugin{plugin},
+		Crashed: []instance.CrashedPlugin{{LoadedPlugin: plugin, Reason: "BoomException: boom"}},
+	})
+	if deref(view.LoadStatus) != LoadCrashed || deref(view.LoadError) != "BoomException: boom" {
+		t.Errorf("load_status = %q, load_error = %q; want crashed with its exception",
+			deref(view.LoadStatus), deref(view.LoadError))
+	}
+}
+
 // Asserts a row carries at most the first few loader errors naming it, with the full count, and
 // none at all when the mod was disabled or installed after the run they come from.
 func TestLogErrorsComeOnlyFromARunTheModWasIn(t *testing.T) {
@@ -1171,19 +1190,17 @@ func mkdirAllT(t *testing.T, dir string) string {
 	return dir
 }
 
-// TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced is the update's crash case. From
-// manifest_written onward the row describes the *new* version, so the only record of what
-// was installed a moment ago is what the job wrote into its staging area — and without
-// putting that row back, the restored files would be on disk with nothing naming them,
-// which is the orphan B9 exists to prevent, produced by the recovery itself.
-func TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced(t *testing.T) {
-	t.Parallel()
-	rt, db, _, _, dataDir := installWorld(t)
-
+// seedInterruptedUpdate leaves the files, rows and staging folder of an update of Ns-Only from 1.0.0 to 2.0.0
+// that was killed after it wrote its files, with its job. It returns the job's payload, the 1.0.0 row and
+// server/ as it was before the update.
+func seedInterruptedUpdate(t *testing.T, rt *Server, db *store.DB, dataDir string) (
+	payload []byte, v1 store.InstanceMod, before string,
+) {
+	t.Helper()
 	writeServerFile(t, dataDir, "valheim_server.x86_64", "the game binary")
 	writeServerFile(t, dataDir, "BepInEx/plugins/Only.dll", "v1")
 	writeServerFile(t, dataDir, "BepInEx/plugins/Gone.dll", "v1 only")
-	before := serverTree(t, dataDir)
+	before = serverTree(t, dataDir)
 
 	v1Manifest, err := json.Marshal([]installer.ManifestEntry{
 		{Path: "BepInEx/plugins/Only.dll"}, {Path: "BepInEx/plugins/Gone.dll"},
@@ -1191,7 +1208,7 @@ func TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v1 := store.InstanceMod{
+	v1 = store.InstanceMod{
 		Source:     source.Thunderstore,
 		InstanceID: "inst-a", FullName: "Ns-Only", Version: "1.0.0",
 		InstalledAs: store.InstalledExplicit, Side: "server_only", Enabled: true,
@@ -1243,13 +1260,28 @@ func TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(manager.InstallPayload{
+	payload, err = json.Marshal(manager.InstallPayload{
 		StagingDir: staging, FullName: "Ns-Only", Version: "2.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	seedStaleJob(t, db, "mod_install", manager.CheckpointManifestWritten, string(payload))
+	return payload, v1, before
+}
+
+// TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced is the update's crash case. From
+// manifest_written onward the row describes the *new* version, so the only record of what
+// was installed a moment ago is what the job wrote into its staging area — and without
+// putting that row back, the restored files would be on disk with nothing naming them,
+// which is the orphan B9 exists to prevent, produced by the recovery itself.
+func TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced(t *testing.T) {
+	t.Parallel()
+	rt, db, _, _, dataDir := installWorld(t)
+	_, v1, before := seedInterruptedUpdate(t, rt, db, dataDir)
+	seed(t, db, `CREATE TABLE flushes (synchronous INTEGER)`)
+	seed(t, db, `CREATE TRIGGER note_flush AFTER UPDATE ON instance_mods BEGIN
+		INSERT INTO flushes SELECT synchronous FROM pragma_synchronous; END`)
 
 	if _, err := rt.supervisor.Sweep(t.Context()); err != nil {
 		t.Fatalf("sweep: %v", err)
@@ -1263,11 +1295,65 @@ func TestTheSweepPutsBackTheRowAnInterruptedUpdateReplaced(t *testing.T) {
 	if !ok || len(rows) != 1 {
 		t.Fatalf("instance_mods = %+v, want the 1.0.0 row back", rows)
 	}
-	if row.Version != "1.0.0" || row.FileManifest != string(v1Manifest) {
+	if row.Version != "1.0.0" || row.FileManifest != v1.FileManifest {
 		t.Errorf("restored row = %+v, want 1.0.0 with its own manifest", row)
 	}
 	if row.InstalledAt != v1.InstalledAt {
 		t.Errorf("installed_at = %q, want the original %q", row.InstalledAt, v1.InstalledAt)
+	}
+	// The saved copies are gone after this, so a power cut must not undo the row.
+	const full = 2
+	var flushed int
+	if err := db.Reader.QueryRowContext(t.Context(), `SELECT synchronous FROM flushes`).Scan(&flushed); err != nil ||
+		flushed != full {
+		t.Errorf("synchronous when the row was put back = %d, %v; want %d", flushed, err, full)
+	}
+}
+
+// TestRecoveringAnUpdateTwiceKeepsItsFiles asserts a recovery that could not finish removing the staging
+// folder does no harm when it runs again: the files and the row stay as the first one put them back.
+func TestRecoveringAnUpdateTwiceKeepsItsFiles(t *testing.T) {
+	t.Parallel()
+	rt, db, _, _, dataDir := installWorld(t)
+	payload, v1, before := seedInterruptedUpdate(t, rt, db, dataDir)
+	root := modStagingRoot(rt.instances.Cfg.Data.Root)
+	var job manager.InstallPayload
+	if err := json.Unmarshal(payload, &job); err != nil {
+		t.Fatal(err)
+	}
+	locked := mkdirAllT(t, filepath.Join(job.StagingDir, "pkg", "Ns-Only", "plugins"))
+	if err := errors.Join(
+		os.WriteFile(filepath.Join(locked, "Only.dll"), []byte("v2"), 0o644), os.Chmod(locked, 0o500),
+	); err != nil {
+		t.Fatal(err)
+	}
+	unlock := func() {
+		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, _ error) error {
+			if d != nil && d.IsDir() {
+				return os.Chmod(path, 0o755)
+			}
+			return nil
+		})
+	}
+	t.Cleanup(unlock)
+
+	for _, again := range []bool{false, true} {
+		if again {
+			unlock()
+			seedStaleJob(t, db, "mod_install", manager.CheckpointManifestWritten, string(payload))
+		}
+		if _, err := rt.supervisor.Sweep(t.Context()); err != nil {
+			t.Fatalf("sweep: %v", err)
+		}
+		if got := serverTree(t, dataDir); got != before {
+			t.Errorf("server/ after the sweep (again: %v):\n%s\nwant:\n%s", again, got, before)
+		}
+		if got := installedRows(t, db)["Ns-Only"]; got.Version != v1.Version {
+			t.Errorf("row after the sweep (again: %v) = %+v, want 1.0.0", again, got)
+		}
+	}
+	if left, err := os.ReadDir(root); err != nil || len(left) != 0 {
+		t.Errorf("staging root holds %v (%v), want nothing", left, err)
 	}
 }
 

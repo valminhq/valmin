@@ -43,6 +43,9 @@ type PluginLoad struct {
 	// so (Q38). A plugin whose load threw is named by a `Loading [...]` line first, so it is in
 	// Plugins as well; Failed is what decides.
 	Failed []FailedPlugin
+	// Crashed is every plugin that threw while it was being loaded, once per exception type. The
+	// chainloader does not notice, so each is in Plugins as well.
+	Crashed []CrashedPlugin
 	// FirstError is the run's first Error or Fatal line that names no plugin failure, as
 	// failureReason bounds it, or "" if there was none.
 	FirstError string
@@ -69,6 +72,16 @@ type FailedPlugin struct {
 	Skipped bool
 }
 
+// CrashedPlugin is one plugin that threw out of its own startup code while the chainloader was
+// loading it. What it had set up by then stays in place, so it may work in part.
+type CrashedPlugin struct {
+	LoadedPlugin
+	// Type is the exception's type, such as MissingFieldException, or "" when the line names none.
+	Type string
+	// Reason is the line that opened the error, bounded like a FailedPlugin's.
+	Reason string
+}
+
 // maxFailureReason bounds a failure line, which can carry a whole exception message.
 const maxFailureReason = 300
 
@@ -81,7 +94,12 @@ var bepinexPrefix = regexp.MustCompile(`^\[[^\]]*\]\s*`)
 // so it is opened through an os.Root and must be a regular file: a symlink out of the instance
 // or a named pipe in its place is an error, never read.
 func ReadPluginLoad(dataDir string, patterns PatternSet) (*PluginLoad, error) {
-	f, info, err := OpenPluginLog(dataDir)
+	return readPluginLoad(dataDir, bepinexLog, patterns)
+}
+
+// readPluginLoad is ReadPluginLoad for the log at name, relative to dataDir.
+func readPluginLoad(dataDir, name string, patterns PatternSet) (*PluginLoad, error) {
+	f, info, err := openPluginLog(dataDir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -99,13 +117,18 @@ func ReadPluginLoad(dataDir string, patterns PatternSet) (*PluginLoad, error) {
 // opened through an os.Root and must be a regular file. An error wrapping os.ErrNotExist is a
 // server with no log yet. The caller closes the file.
 func OpenPluginLog(dataDir string) (*os.File, fs.FileInfo, error) {
+	return openPluginLog(dataDir, bepinexLog)
+}
+
+// openPluginLog is OpenPluginLog for the log at name, relative to dataDir.
+func openPluginLog(dataDir, name string) (*os.File, fs.FileInfo, error) {
 	root, err := os.OpenRoot(dataDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open instance: %w", err)
 	}
 	defer func() { _ = root.Close() }()
 
-	f, info, err := fsutil.OpenRegularIn(root, bepinexLog)
+	f, info, err := fsutil.OpenRegularIn(root, name)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read plugin log: %w", err)
 	}
@@ -166,9 +189,10 @@ func parsePluginLoad(r io.Reader, patterns PatternSet) PluginLoad {
 				load.FirstError = failureReason(ev.Line)
 			}
 		}
-		errs.observe(line, ev, matched)
+		errs.observe(line, ev, matched, !load.Complete)
 		if err != nil {
 			load.Errors = errs.result()
+			load.Crashed = errs.crashed
 			return load
 		}
 	}
@@ -286,6 +310,21 @@ func (l *PluginLoad) FailedFor(fullName string, manifestPaths []string) (reason 
 	return "", false
 }
 
+// CrashedFor reports whether a plugin belonging to an installed package crashed while loading, and
+// the exception that ended it, matching names as FailedFor does.
+func (l *PluginLoad) CrashedFor(fullName string, manifestPaths []string) (reason string, ok bool) {
+	if l == nil {
+		return "", false
+	}
+	aliases := pluginAliases(fullName, manifestPaths)
+	for _, c := range l.Crashed {
+		if aliases[normalisePluginName(c.Name)] {
+			return c.Reason, true
+		}
+	}
+	return "", false
+}
+
 // Loaded reports whether this run named a plugin belonging to an installed package.
 //
 // The match is a heuristic: a `Loading [...]` line carries the assembly's plugin name, which
@@ -309,23 +348,28 @@ func (l *PluginLoad) Loaded(fullName string, manifestPaths []string) bool {
 type ModLoad string
 
 // ModLoad values. ModNotSeen is a plugin the run said nothing about, which stays the superset
-// for a failure no failure line describes.
+// for a failure no failure line describes. ModCrashed is a plugin that threw while loading, which
+// the loader itself counts as loaded.
 const (
 	ModLoaded  ModLoad = "loaded"
 	ModNotSeen ModLoad = "not_seen"
 	ModFailed  ModLoad = "failed"
+	ModCrashed ModLoad = "crashed"
 )
 
 // ModStatus reports what this run said about the package fullName whose manifest placed paths,
-// with the loader's line when it failed. "" is no answer: there is no run, or the package places
-// no plugin. A failure line outranks a load line, since a plugin whose load threw was named
-// `Loading [...]` on its way to the exception.
+// with the loader's line when it failed or crashed. "" is no answer: there is no run, or the
+// package places no plugin. A failure line outranks a crash, and both outrank a load line, since a
+// plugin whose load threw was named `Loading [...]` on its way to the exception.
 func (l *PluginLoad) ModStatus(fullName string, paths []string) (status ModLoad, reason string) {
 	if l == nil || !IsPlugin(paths) {
 		return "", ""
 	}
 	if why, failed := l.FailedFor(fullName, paths); failed {
 		return ModFailed, why
+	}
+	if why, crashed := l.CrashedFor(fullName, paths); crashed {
+		return ModCrashed, why
 	}
 	if l.Loaded(fullName, paths) {
 		return ModLoaded, ""

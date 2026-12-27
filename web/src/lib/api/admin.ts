@@ -173,6 +173,24 @@ export interface CacheEntry {
 	servers: { id: string; name: string }[];
 	setups: number;
 	prunable_at: string | null;
+	/** The version of a game build the panel has read. */
+	game_version: string | null;
+	/** The servers a game build is kept for besides the ones running it: as one they ran before, or
+	 * for a version someone keeps. */
+	held_for: { id: string; name: string }[];
+	/** The versions saved on a game build, newest first. Only a kept one keeps it. */
+	versions: CacheVersion[];
+	/** From when a game build no server runs can be deleted on its own; null for anything else. */
+	deletable_at: string | null;
+}
+
+/** A saved version of a server, as the cache names it. */
+export interface CacheVersion {
+	id: string;
+	name: string;
+	server: { id: string; name: string };
+	/** Marked to be kept, and its game build with it. */
+	kept: boolean;
 }
 
 export interface CacheInventory {
@@ -187,7 +205,9 @@ export const caches = {
 	/** Every cached mod archive, game build and setup file, with what pruning would free. */
 	inventory: (signal?: AbortSignal) => api.get<CacheInventory>('/admin/cache', signal),
 	/** Removes what nothing uses as a job. It holds every server's lock while it runs. */
-	prune: () => api.post<Job>('/admin/cache/prune')
+	prune: () => api.post<Job>('/admin/cache/prune'),
+	/** Deletes the given game builds alone as the same kind of job, whoever keeps them. */
+	deleteBuilds: (builds: string[]) => api.post<Job>('/admin/cache/prune', { builds })
 };
 
 /**
@@ -338,3 +358,13 @@ export const shutdowns = {
 		api.post<PlannedShutdown>('/admin/shutdowns', { local_time, timezone }),
 	remove: (id: string) => api.del<void>(`/admin/shutdowns/${encodeURIComponent(id)}`)
 };
+
+/** The Valmin version the panel runs, and the newest release when that is newer. */
+export interface ReleaseStatus {
+	running: string;
+	/** Null when there is no newer release, and when the panel does not know. */
+	newer: { version: string; url: string } | null;
+}
+
+/** Needs `panel.settings`. */
+export const releaseStatus = () => api.get<ReleaseStatus>('/release');

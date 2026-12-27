@@ -78,6 +78,8 @@ type Target struct {
 	RestartPending bool
 	// JoinCode is the crossplay session's code, empty until the server has logged one.
 	JoinCode string
+	// AddressMissing is set when the server logged JoinCode without an address.
+	AddressMissing bool
 }
 
 // Checker runs checks. SteamURL is the base URL of the Steam web API and PublicIPURL the
@@ -122,7 +124,7 @@ func (c *Checker) Check(ctx context.Context, t Target) Report {
 	if t.Running && !t.RestartPending && !t.Crossplay {
 		steps = c.measure(ctx, &f)
 	}
-	r := verdict(f)
+	r := verdict(&f)
 	r.Steps = steps
 	r.CheckedAt = time.Now().UTC()
 	return r
@@ -248,7 +250,7 @@ func queryStep(query string, err error) Step {
 }
 
 // verdict turns the measurements into one answer and what to do about it.
-func verdict(f facts) Report {
+func verdict(f *facts) Report {
 	switch {
 	case !f.Running:
 		return Report{
@@ -268,6 +270,13 @@ func verdict(f facts) Report {
 			Detail: "Crossplay is on, but the server has not logged a join code yet.",
 			Remedy: "The code appears a few seconds after the server starts. Check again; if it never " +
 				"appears, look for errors in the console.",
+		}
+	case f.Crossplay && f.AddressMissing:
+		return Report{
+			Status: StatusWarn,
+			Detail: "Crossplay is on and the server has a join code, but it registered without a public " +
+				"address. Other server owners report that players cannot join then.",
+			Remedy: "Try the code first. If friends cannot join, the server needs a restart.",
 		}
 	case f.Crossplay:
 		return Report{

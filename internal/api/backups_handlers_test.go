@@ -281,6 +281,31 @@ func TestDeleteRefusesBackupLinkedToSavedSetups(t *testing.T) {
 	}
 }
 
+// TestDeleteRefusesTheBackupOfARunningJob asserts the backup a job took before changing the server cannot be
+// deleted until that job has ended, and that another server's job does not hold it.
+func TestDeleteRefusesTheBackupOfARunningJob(t *testing.T) {
+	t.Parallel()
+	rt, db, root, admin, _ := backupsWorld(t)
+	path := seedArchive(t, db, root, "b-1", store.TriggerPreUpdate, true, time.Now().UTC())
+	seed(t, db, `INSERT INTO job_runs (id, kind, status, lock_key, instance_id, payload, snapshot_backup_id, created_at)
+		VALUES ('update', 'game_update', 'running', 'instance:'||?, ?, '{}', 'b-1', ?)`,
+		seededInstanceID, seededInstanceID, store.Now())
+	remove := func() *httptest.ResponseRecorder {
+		return as(rt, admin, httptest.NewRequest(http.MethodDelete, backupsPath+"/b-1", http.NoBody))
+	}
+	rec := remove()
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "still running") {
+		t.Fatalf("delete during the job = %d, want 409 saying why (%s)", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the archive changed: %v", err)
+	}
+	seed(t, db, `UPDATE job_runs SET status = 'succeeded', finished_at = ? WHERE id = 'update'`, store.Now())
+	if rec := remove(); rec.Code != http.StatusNoContent {
+		t.Errorf("delete after the job = %d, want 204 (%s)", rec.Code, rec.Body)
+	}
+}
+
 // TestDeleteRemovesTheRowBeforeTheFile asserts that the catalogue row goes in its transaction
 // and the archive is removed after the commit, so a file that cannot be removed leaves the
 // backup deleted and the file on disk rather than failing the request.

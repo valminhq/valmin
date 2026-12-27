@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -98,6 +99,9 @@ func TestUpdateAvailableComparesKnownBuildsOnly(t *testing.T) {
 		{"never provisioned", "public", "", "200", false},
 		{"on an older branch at its head", "default_old", "150", "200", false},
 		{"behind an older branch", "default_old", "100", "200", true},
+		{"newer than the older branch it was moved to", "default_old", "200", "200", false},
+		{"newer than the public branch it was moved back to", "public", "300", "200", false},
+		{"build ids of different lengths", "public", "99", "200", true},
 		{"password branch is never observed", "public-test", "100", "200", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -352,6 +356,25 @@ func TestBackupAttentionCarriesWhatWasFound(t *testing.T) {
 	}
 }
 
+// TestSaveOverdueNamesTheLastSaveOrTheStart asserts a server whose saves are overdue opens the
+// condition with its last save, and with only its start when it has made none.
+func TestSaveOverdueNamesTheLastSaveOrTheStart(t *testing.T) {
+	t.Parallel()
+	started, saved := now.Add(-3*time.Hour), now.Add(-70*time.Minute)
+	s := base()
+	s.OverdueSaves = map[string]OverdueSaves{"saved": {Last: saved, Started: started}, "never": {Started: started}}
+	got := Evaluate(&s, nil)
+
+	for id, want := range map[string]map[string]string{
+		"saved": {DetailLast: saved.Format(time.RFC3339), DetailStarted: started.Format(time.RFC3339)},
+		"never": {DetailStarted: started.Format(time.RFC3339)},
+	} {
+		if c, ok := has(t, got, KindSaveOverdue, id); !ok || !maps.Equal(c.Detail, want) {
+			t.Errorf("condition of %s = %+v, %v, want detail %v", id, c, ok, want)
+		}
+	}
+}
+
 // TestErrorCauseIsTheIncidentNoJobFinishedAfter asserts a parked server names the observer's
 // reason only when no later job is the cause.
 func TestErrorCauseIsTheIncidentNoJobFinishedAfter(t *testing.T) {
@@ -409,6 +432,32 @@ func TestModConditionsNameTheMods(t *testing.T) {
 	for _, k := range []Kind{KindModsFailed, KindModUpdates} {
 		if _, ok := has(t, got, k, "b"); ok {
 			t.Errorf("%s raised for a server with nothing to report", k)
+		}
+	}
+}
+
+// TestAWorldNotLoadedIsReportedInEveryState asserts the condition follows the record alone, running or not, and
+// names when the new world was started. A copy made to test an update is thrown away, so its world is no loss.
+func TestAWorldNotLoadedIsReportedInEveryState(t *testing.T) {
+	t.Parallel()
+	at, tested := now.Add(-time.Hour), "a"
+	s := base()
+	s.Instances = []store.Instance{
+		{ID: "a", State: "running", WorldNotLoadedAt: &at},
+		{ID: "b", State: "stopped", WorldNotLoadedAt: &at},
+		{ID: "c", State: "running"},
+		{ID: "copy", State: "running", WorldNotLoadedAt: &at, TestOf: &tested},
+	}
+	got := Evaluate(&s, nil)
+	for _, id := range []string{"a", "b"} {
+		c, ok := has(t, got, KindWorldNotLoaded, id)
+		if !ok || c.Detail[DetailSince] != "2026-09-19T11:00:00Z" {
+			t.Errorf("%s: %+v, %v, want it reported since 11:00", id, c, ok)
+		}
+	}
+	for _, id := range []string{"c", "copy"} {
+		if _, ok := has(t, got, KindWorldNotLoaded, id); ok {
+			t.Errorf("reported for %s", id)
 		}
 	}
 }

@@ -74,7 +74,8 @@ async function open(lines: string[]) {
 		})
 	);
 	await vi.waitFor(() => expect(buffer.rows).toHaveLength(lines.length));
-	await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+	// The first rows are drawn before the view follows the log to its last line.
+	await vi.waitFor(() => expect(rows().at(-1)?.textContent).toContain(lines.at(-1)));
 	return buffer;
 }
 
@@ -236,9 +237,9 @@ describe('copying the selected text', () => {
 		document.dispatchEvent(new Event('selectionchange'));
 	}
 
-	/** Selects the last line's text and waits for the button to notice. */
+	/** Selects the last line's text once the log has scrolled to it, and waits for the button to notice. */
 	async function selectLastLine() {
-		select(screen.getByText('line 59'));
+		select(await screen.findByText('line 59'));
 		await vi.waitFor(() => expect(disabled(COPY)).toBe(false));
 	}
 

@@ -230,6 +230,9 @@ func textAttachment(w http.ResponseWriter, name string) {
 type diagnosisView struct {
 	Findings  []instance.Finding `json:"findings"`
 	CheckedAt time.Time          `json:"checked_at"`
+	// Changes is what changed before the start the findings are about, null without findings or
+	// when no change is on record.
+	Changes *startChangesView `json:"changes"`
 }
 
 // diagnosis is GET /instances/{id}/diagnosis. It is authorized like logs, since its findings
@@ -255,23 +258,38 @@ func (h *Instances) diagnosis(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ev, err := h.diagnosisEvidence(r.Context(), inst)
+	history, err := h.DB.ListJobsForInstance(r.Context(), id, "", "", startHistoryRows,
+		&store.JobFilter{Kinds: instance.StartHistoryKinds()})
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	findings := instance.Diagnose(ev)
-	if findings == nil {
-		findings = []instance.Finding{}
+	ev, err := h.diagnosisEvidence(r.Context(), inst, instance.StartFailed(history))
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
 	}
-	JSON(w, r, http.StatusOK, diagnosisView{Findings: findings, CheckedAt: time.Now().UTC()})
+	view := diagnosisView{Findings: instance.Diagnose(ev), CheckedAt: time.Now().UTC()}
+	if len(view.Findings) == 0 {
+		view.Findings = []instance.Finding{}
+	} else if ev.Container != nil {
+		boot := instance.BootTime(history, ev.Container.StartedAt)
+		if view.Changes, err = h.startChanges(r.Context(), u, id, history, boot); err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+	}
+	JSON(w, r, http.StatusOK, view)
 }
 
-// diagnosisEvidence gathers what Diagnose reads. The boot's log is read only in the error state,
+// diagnosisEvidence gathers what Diagnose reads. The boot's log is read only after a failed start,
 // where the boot is bounded by the readiness deadline.
-func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance) (*instance.Evidence, error) {
+func (h *Instances) diagnosisEvidence(
+	ctx context.Context, inst *store.Instance, startFailed bool,
+) (*instance.Evidence, error) {
 	ev := &instance.Evidence{
-		State: instance.State(inst.State), Modded: inst.Modded, MemLimitMB: inst.MemLimitMB,
+		State: instance.State(inst.State), StartFailed: startFailed,
+		Modded: inst.Modded, MemLimitMB: inst.MemLimitMB,
 	}
 	if inst.ContainerID != nil {
 		c, err := h.Runtime.Inspect(ctx, *inst.ContainerID)
@@ -283,7 +301,7 @@ func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance)
 			ev.Container = &c
 		}
 	}
-	if ev.Container != nil && ev.State == instance.StateError {
+	if ev.Container != nil && (ev.State == instance.StateError || ev.State == instance.StateStopped && startFailed) {
 		boot, err := instance.NewContainerLogs(h.Runtime, h.Streams.Patterns()).ScanBoot(ctx, ev.Container)
 		if err != nil {
 			return nil, fmt.Errorf("scan boot of instance %s: %w", inst.ID, err)
@@ -299,22 +317,31 @@ func (h *Instances) diagnosisEvidence(ctx context.Context, inst *store.Instance)
 	}
 	ev.Plugins = plugins
 
-	mods, err := h.DB.InstanceModsCatalogued(ctx, inst.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list mods of instance %s: %w", inst.ID, err)
+	if ev.Mods, err = h.enabledMods(ctx, inst.ID); err != nil {
+		return nil, err
 	}
+	return ev, nil
+}
+
+// enabledMods lists the enabled packages of instance id as Diagnose reads them.
+func (h *Instances) enabledMods(ctx context.Context, id string) ([]instance.ModRef, error) {
+	mods, err := h.DB.InstanceModsCatalogued(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("list mods of instance %s: %w", id, err)
+	}
+	var enabled []instance.ModRef
 	for i := range mods {
 		m := &mods[i]
 		if !m.Enabled {
 			continue
 		}
-		ev.Mods = append(ev.Mods, instance.ModRef{
+		enabled = append(enabled, instance.ModRef{
 			FullName:      m.FullName,
 			ManifestPaths: instance.ManifestPaths(m.FileManifest),
 			Deprecated:    m.Package != nil && m.Package.Source == m.Source && m.Package.IsDeprecated,
 		})
 	}
-	return ev, nil
+	return enabled, nil
 }
 
 // readContainerLog demuxes and reassembles the container's log the same way the live reader
@@ -385,6 +412,12 @@ type statsView struct {
 	TxBytesPerSecond *float64 `json:"tx_bytes_per_second"`
 	// Players is null whenever the panel cannot say, on this route as on the socket (E7).
 	Players *int `json:"players"`
+	// LastSavedAt is when the server last finished saving its world since it started, null when
+	// its log has shown no finished save.
+	LastSavedAt *time.Time `json:"last_saved_at"`
+	// WorldLoaded is whether the server loaded its saved world since it started: false when it
+	// opened a new one, null when its log has shown neither.
+	WorldLoaded *bool `json:"world_loaded"`
 }
 
 // stats is GET /instances/{id}/stats, the one-shot read behind subscribe-then-fetch for a graph
@@ -429,6 +462,8 @@ func (h *Instances) stats(w http.ResponseWriter, r *http.Request) {
 		MemPct:    latest.MemPct,
 		Players:   latest.Players,
 
+		LastSavedAt:      latest.LastSavedAt,
+		WorldLoaded:      latest.WorldLoaded,
 		RxBytesPerSecond: latest.RxBytesPerSecond,
 		TxBytesPerSecond: latest.TxBytesPerSecond,
 	})
@@ -441,9 +476,31 @@ func (h *Instances) loadVisible(w http.ResponseWriter, r *http.Request) (*store.
 	return h.mustLoadInstance(w, r, strings.TrimSpace(r.PathValue("id")))
 }
 
+// jobFilterOf reads which jobs a request for a history asks for.
+func jobFilterOf(r *http.Request) (filter store.JobFilter, err error) {
+	for _, flag := range []struct {
+		name string
+		into *bool
+	}{{"scheduled", &filter.ScheduledOnly}, {"nested", &filter.Nested}} {
+		raw := r.URL.Query().Get(flag.name)
+		if raw == "" {
+			continue
+		}
+		if *flag.into, err = strconv.ParseBool(raw); err != nil {
+			return filter, apierr.New(errcode.InvalidParameter).With("parameter", flag.name).
+				Wrap(fmt.Errorf("%s %q is not a boolean", flag.name, raw))
+		}
+	}
+	if filter.Since, err = ParseTime(r, "since"); err != nil {
+		return filter, err
+	}
+	filter.Until, err = ParseTime(r, "until")
+	return filter, err
+}
+
 // jobHistory is GET /instances/{id}/jobs, the server's jobs newest first. scheduled=true keeps
-// the runs a schedule started; since (inclusive) and until (exclusive) bound when each job
-// finished, or was created while it has not.
+// the runs a schedule started, and nested=true lists the steps of a job inside it. since (inclusive)
+// and until (exclusive) bound when each job finished, or was created while it has not.
 // Authorized on instance.view, the same as GET /jobs/{id}.
 func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 	u, ok := caller(w, r)
@@ -469,25 +526,14 @@ func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, err)
 		return
 	}
-	var filter store.JobFilter
-	if raw := r.URL.Query().Get("scheduled"); raw != "" {
-		if filter.ScheduledOnly, err = strconv.ParseBool(raw); err != nil {
-			apierr.Write(w, r, apierr.New(errcode.InvalidParameter).With("parameter", "scheduled").
-				Wrap(fmt.Errorf("scheduled %q is not a boolean", raw)))
-			return
-		}
-	}
-	if filter.Since, err = ParseTime(r, "since"); err != nil {
-		apierr.Write(w, r, err)
-		return
-	}
-	if filter.Until, err = ParseTime(r, "until"); err != nil {
+	filter, err := jobFilterOf(r)
+	if err != nil {
 		apierr.Write(w, r, err)
 		return
 	}
 
 	// The extra row tells whether a next page exists.
-	rows, err := h.DB.ListJobsForInstance(r.Context(), id, cursor.SortKey, cursor.ID, limit+1, filter)
+	rows, err := h.DB.ListJobsForInstance(r.Context(), id, cursor.SortKey, cursor.ID, limit+1, &filter)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
@@ -501,6 +547,15 @@ func (h *Instances) jobHistory(w http.ResponseWriter, r *http.Request) {
 		next = &encoded
 	}
 
+	if filter.Nested {
+		entries, err := jobEntries(r.Context(), h.DB, id, rows)
+		if err != nil {
+			apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+			return
+		}
+		JSON(w, r, http.StatusOK, NewPage(entries, next))
+		return
+	}
 	views, err := jobViewsNamed(r.Context(), h.DB, rows)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))

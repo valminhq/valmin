@@ -30,6 +30,10 @@ export interface StatsMessage {
 	mem_pct: number | null;
 	/** Players connected, null when the panel cannot tell. Render "unknown", never 0. */
 	players: number | null;
+	/** When the server last finished saving its world since it started, null when no save was seen. */
+	last_saved_at: string | null;
+	/** Whether the server loaded its saved world since it started, null when its log has not said. */
+	world_loaded: boolean | null;
 	/** Network traffic since the previous sample; null until there is one, and after a restart. */
 	rx_bytes_per_second: number | null;
 	tx_bytes_per_second: number | null;
@@ -49,6 +53,8 @@ export interface JoinCodeMessage {
 	type: 'join_code';
 	instance: string;
 	code: string | null;
+	/** The session was logged without an address, so players may not be able to join. */
+	address_missing: boolean;
 }
 
 /** A schedule of this instance started or stopped holding a due run. Re-read the schedules. */
@@ -70,7 +76,10 @@ export interface JobMessage {
 	status: string;
 	progress: number;
 	message: string;
+	/** One line of the job's log. A message with one has no status, progress or message. */
 	log?: string;
+	/** True while the job can still be cancelled. */
+	cancellable?: boolean;
 }
 
 /** A visible break, not a seamless lie (ADR-039). */

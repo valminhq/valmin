@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -221,5 +223,114 @@ func TestACopyIsApplicableOnceItsTestRanToTheEnd(t *testing.T) {
 	seed(t, w.db, `UPDATE instances SET test_passed_at = ? WHERE id = ?`, store.Now(), testCopyID)
 	if got := readCopyReport(t, w.rt, w.admin); got.Test == nil || !got.Test.Applicable {
 		t.Errorf("report of a tested copy = %+v, want it applicable", got.Test)
+	}
+}
+
+// TestTheReportListsTheModsThatCrashed asserts the report names each plugin that threw while loading
+// on the copy and what the server's own last start said about it.
+func TestTheReportListsTheModsThatCrashed(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	seedTestCopy(t, w.db, "stopped")
+	log := `[Info   :   BepInEx] 1 plugin to load
+[Info   :   BepInEx] Loading [Mod 2.0]
+[Error  : Unity Log] BoomException: boom
+Stack trace:
+Mod.Plugin.Awake () (at <aa>:0)
+UnityEngine.GameObject:AddComponent(Type)
+BepInEx.Bootstrap.Chainloader:Start()
+
+[Message:   BepInEx] Chainloader startup complete
+`
+	for id, files := range map[string]map[string]string{
+		seededInstanceID: {},
+		testCopyID: {
+			"server/doorstop_libs/libdoorstop_x64.so": "",
+			"server/BepInEx/LogOutput.log":            log,
+		},
+	} {
+		dir := t.TempDir()
+		files["server/steamapps/appmanifest_896660.acf"] = `"AppState" { "appid" "896660" "buildid" "100" }`
+		for name, body := range files {
+			file := filepath.Join(dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seed(t, w.db, `UPDATE instances SET data_dir = ? WHERE id = ?`, dir, id)
+	}
+	seed(t, w.db, `UPDATE instances SET test_passed_at = ? WHERE id = ?`, store.Now(), testCopyID)
+
+	rec := sendUpdateTest(t, w.rt, w.admin, http.MethodGet, updateTestPath(), "")
+
+	want := `"crashed":[{"name":"Mod","version":"2.0","load_error":"BoomException: boom","before":"unknown"}]`
+	if !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), `"result":"needs_look"`) {
+		t.Errorf("report = %s, want %s and a look needed", rec.Body, want)
+	}
+}
+
+// TestTheReportSaysHowTheTestCameOut asserts the report carries the test's result with what speaks
+// against it, and none while a person's test has not run to the end.
+func TestTheReportSaysHowTheTestCameOut(t *testing.T) {
+	t.Parallel()
+	manifest := `"AppState" { "appid" "896660" "buildid" "100" }`
+	tests := []struct {
+		name, columns string
+		result        string
+		problems      int
+		newWorld      bool
+	}{
+		{"not finished", "test_doubt = NULL", "", 0, false},
+		{"stopped short by a schedule", "test_failed = TRUE", "failed", 0, false},
+		{"passed", "test_passed_at = '2026-01-01T00:00:00Z'", "passed", 0, false},
+		{"doubted", "test_passed_at = '2026-01-01T00:00:00Z', test_doubt = 'not_saved'", "needs_look", 1, false},
+		{"a new world", "test_passed_at = '2026-01-01T00:00:00Z', test_doubt = 'new_world'", "failed", 1, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newBackupWorld(t, "stopped")
+			seedTestCopy(t, w.db, "stopped")
+			for _, id := range []string{seededInstanceID, testCopyID} {
+				dir := t.TempDir()
+				file := filepath.Join(dir, "server", "steamapps", "appmanifest_896660.acf")
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(manifest), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				seed(t, w.db, `UPDATE instances SET data_dir = ? WHERE id = ?`, dir, id)
+			}
+			seed(t, w.db, `UPDATE instances SET `+tt.columns+` WHERE id = ?`, testCopyID)
+
+			rec := sendUpdateTest(t, w.rt, w.admin, http.MethodGet, updateTestPath(), "")
+
+			var got struct {
+				Test struct {
+					CopyBuildID string   `json:"copy_build_id"`
+					Result      *string  `json:"result"`
+					Problems    []string `json:"problems"`
+					NewWorld    bool     `json:"new_world"`
+				} `json:"test"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("report = %d %s: %v", rec.Code, rec.Body, err)
+			}
+			if got.Test.NewWorld != tt.newWorld {
+				t.Errorf("new_world = %v, want %v", got.Test.NewWorld, tt.newWorld)
+			}
+			result := ""
+			if got.Test.Result != nil {
+				result = *got.Test.Result
+			}
+			if got.Test.CopyBuildID != "100" || result != tt.result || got.Test.Problems == nil ||
+				len(got.Test.Problems) != tt.problems {
+				t.Errorf("report = %s, want result %q with %d problems", rec.Body, tt.result, tt.problems)
+			}
+		})
 	}
 }

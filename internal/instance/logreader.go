@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -157,12 +159,15 @@ type Reader struct {
 	// onIdentity is called for every line that names an account. Set once at Attach; nil for
 	// a reader nobody records.
 	onIdentity func(PlayerIdentity)
-	// onJoinCode is called whenever the latched join code changes, including when it is
+	// onJoinCode is called whenever the latched crossplay session changes, including when it is
 	// cleared. Set once at Attach; nil for a reader nobody announces.
-	onJoinCode func(code string)
+	onJoinCode func(JoinSession)
 	// onEye is called for every ValminEye event newer than the stream's open. Set once at
 	// Attach; nil for a reader nobody announces.
 	onEye func(EyeEvent)
+	// onWorld is StreamHooks.OnWorld for this instance. Set once at Attach; nil for a reader nobody
+	// records.
+	onWorld func(WorldEvent)
 	// openedAt and restate belong to the run goroutine. Lines older than openedAt are a
 	// re-read of history already recorded; restate makes the first newer count line recorded
 	// even when its value did not change, so the history ends on a known count again.
@@ -183,10 +188,27 @@ type Reader struct {
 
 	mu       sync.Mutex
 	subs     subscribers[Entry]
-	joinCode string
+	join     JoinSession
 	disk     *DiskThresholds
 	boot     *bootLatch
 	watchers map[chan struct{}]struct{}
+}
+
+// JoinSession is the crossplay session a server's log last named.
+type JoinSession struct {
+	// Code is the join code players type, "" while there is no session.
+	Code string
+	// AddressMissing is true when the log names no address for the session. Owners of other
+	// servers report that players cannot join then.
+	AddressMissing bool
+}
+
+// WorldEvent is a line about the world a server plays: EventWorldLoaded or EventWorldMissing when it
+// opens one, or EventSaveComplete for a finished save.
+type WorldEvent struct {
+	Kind EventKind
+	// At is when the server logged the line.
+	At time.Time
 }
 
 // DiskThresholds is what the server said about its own disk floors. The panel reads them
@@ -220,7 +242,8 @@ func (r *Reader) latch() *bootLatch {
 
 // syncBoot records that the stream is reading the boot that began at at. When the container has
 // started again since the last call, the old record is ended and a new one starts, so a waiter
-// never mistakes the earlier boot's lines for this one's.
+// never mistakes the earlier boot's lines for this one's. The earlier boot's crossplay session
+// ends with it.
 func (r *Reader) syncBoot(at time.Time) {
 	r.mu.Lock()
 	old := r.boot
@@ -232,6 +255,7 @@ func (r *Reader) syncBoot(at time.Time) {
 	r.mu.Unlock()
 	if old != current {
 		old.end()
+		r.setJoinSession(JoinSession{})
 	}
 }
 
@@ -273,8 +297,8 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 	if ev.Kind == EventReady {
 		r.Ring.Seal()
 	}
-	if ev.Kind == EventCrossplaySession {
-		r.setJoinCode(ev.Groups[1])
+	if ev.Kind == EventCrossplaySession && !r.beforeBoot(ts) {
+		r.setJoinSession(JoinSession{Code: ev.Groups[1], AddressMissing: addressMissing(ev.Line)})
 	}
 	if ev.Kind == EventDiskThresholds {
 		r.setDisk(ev.Groups)
@@ -301,20 +325,47 @@ func (r *Reader) matched(ev LogEvent, ts time.Time) {
 }
 
 // noteBoot records a recognised line in the current boot's record: that its kind was logged, and
-// when, for the periodic status line. A line stamped before the boot belongs to an earlier one.
+// when, for the periodic status line and a finished save. The first line of each kind about the
+// world is also handed to onWorld. A line stamped before the boot belongs to an earlier one, and so
+// does a status line or a save from before the container started: no server begins with one.
 func (r *Reader) noteBoot(ev LogEvent, ts time.Time) {
-	if !ts.IsZero() && ts.Before(r.bootAt) {
+	neverFirst := ev.Kind == EventConnections || ev.Kind == EventSaveComplete
+	if r.beforeBoot(ts) || neverFirst && r.beforeStart(ts) {
 		return
 	}
-	r.latch().note(ev.Kind)
+	if r.latch().note(ev.Kind) {
+		r.announceWorld(ev, ts)
+	}
 	if ev.Kind == EventConnections {
 		r.latch().heartbeat(receivedOr(ts, time.Now()))
 	}
+	if ev.Kind == EventSaveComplete {
+		r.latch().worldSaved(receivedOr(ts, time.Now()))
+	}
 }
 
-// Pulse is what a reader knows about whether a server's main thread is alive. The game writes a
-// periodic status line every ten minutes from that thread, so a long silence from a running
-// server means the thread has stopped, provided the panel could read the log meanwhile. Every
+// announceWorld hands ev to onWorld when it is about the world.
+func (r *Reader) announceWorld(ev LogEvent, ts time.Time) {
+	if r.onWorld == nil {
+		return
+	}
+	if ev.Kind == EventWorldLoaded || ev.Kind == EventWorldMissing || ev.Kind == EventSaveComplete {
+		r.onWorld(WorldEvent{Kind: ev.Kind, At: receivedOr(ts, time.Now())})
+	}
+}
+
+// beforeBoot reports whether a line stamped ts belongs to an earlier boot than the one being read.
+func (r *Reader) beforeBoot(ts time.Time) bool { return !ts.IsZero() && ts.Before(r.bootAt) }
+
+// beforeStart is beforeBoot without the margin it leaves for clocks that disagree.
+func (r *Reader) beforeStart(ts time.Time) bool {
+	return !ts.IsZero() && ts.Before(r.bootAt.Add(bootStartMargin))
+}
+
+// Pulse is what a reader knows about whether a server's main thread is alive and still saves the
+// world. The game writes a periodic status line every ten minutes from that thread, so a long
+// silence from a running server means the thread has stopped, provided the panel could read the
+// log meanwhile, and status lines with no save between them mean the world is not saved. Every
 // field is zero while unknown, and all come from one reading, so they describe the same boot.
 type Pulse struct {
 	// Boot is when the container boot being read began.
@@ -324,10 +375,29 @@ type Pulse struct {
 	// Open is when the log stream now being followed was opened, zero while no stream is open: a
 	// silence that began before it, or while it was closed, is not known to be the server's.
 	Open time.Time
+	// Saved is the receive time of the newest finished world save this boot, zero when it has
+	// logged none, and BeatsSinceSave how many status lines came after it, or since the boot.
+	Saved          time.Time
+	BeatsSinceSave int
+	// SaveInterval is how often the server is set to save its world.
+	SaveInterval time.Duration
 }
 
 // Pulse reports what the reader knows about the server's liveness this boot.
 func (r *Reader) Pulse() Pulse { return r.latch().pulse() }
+
+// LastSaved is when this boot last finished saving the world, or nil when no save was seen.
+func (r *Reader) LastSaved() *time.Time {
+	at := r.Pulse().Saved
+	if at.IsZero() {
+		return nil
+	}
+	return &at
+}
+
+// WorldLoaded is whether the server loaded its saved world this boot: false when it started a new one, nil while
+// the log has shown neither.
+func (r *Reader) WorldLoaded() *bool { return r.latch().worldLoaded() }
 
 // streamOpened records that the reader began following a log stream at at.
 func (r *Reader) streamOpened(at time.Time) { r.latch().streamOpened(at) }
@@ -460,20 +530,55 @@ func (r *Reader) WatchPlayers() (changed <-chan struct{}, stop func()) {
 func (r *Reader) JoinCode() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.joinCode
+	return r.join.Code
 }
 
-func (r *Reader) setJoinCode(code string) {
+// JoinSession is the crossplay session behind JoinCode, zero while there is none.
+func (r *Reader) JoinSession() JoinSession {
 	r.mu.Lock()
-	changed, announce := r.joinCode != code, r.onJoinCode
-	r.joinCode = code
+	defer r.mu.Unlock()
+	return r.join
+}
+
+func (r *Reader) setJoinSession(s JoinSession) {
+	r.mu.Lock()
+	changed, announce := r.join != s, r.onJoinCode
+	r.join = s
 	r.mu.Unlock()
 
 	// Outside the lock: the announcement reaches the hub, and a subscriber's queue is not
 	// somewhere to hold a reader's mutex.
 	if changed && announce != nil {
-		announce(code)
+		announce(s)
 	}
+}
+
+// addressMissing reports whether a crossplay session line names no address where the game prints
+// one. A line without that part, which only an overridden pattern matches, says nothing.
+func addressMissing(line string) bool {
+	const part = " and IP "
+	i := strings.LastIndex(line, part)
+	if i < 0 {
+		return false
+	}
+	address, _, _ := strings.Cut(line[i+len(part):], " ")
+	return !isAddress(address)
+}
+
+// isAddress reports whether s is an IP address, with or without a port or brackets.
+func isAddress(s string) bool {
+	if _, err := netip.ParseAddrPort(s); err == nil {
+		return true
+	}
+	if _, err := netip.ParseAddr(strings.Trim(s, "[]")); err == nil {
+		return true
+	}
+	i := strings.LastIndex(s, ":")
+	if i < 0 {
+		return false
+	}
+	_, err := netip.ParseAddr(s[:i])
+	return err == nil
 }
 
 // Disk is what this container's server last said about its own disk floors, or nil for "it has
@@ -538,6 +643,7 @@ func (r *Reader) run(ctx context.Context, rt runtime.Runtime, instanceID, contai
 		}
 		r.bootAt = bootOf(&c)
 		r.syncBoot(r.bootAt)
+		r.latch().setSaveInterval(saveInterval(&c))
 		opts := runtime.LogOptions{Follow: true, Timestamps: true}
 		if r.bootAt.Equal(r.readBoot) {
 			// This boot's lines are already in the ring, so the stream only re-primes.
@@ -617,11 +723,15 @@ type StreamHooks struct {
 	OnPlayers func(instanceID string, obs PlayerObservation)
 	// OnIdentity records an account an instance's log named.
 	OnIdentity func(instanceID string, id PlayerIdentity)
-	// OnJoinCode announces an instance's crossplay join code, and "" for the sessions that
-	// no longer have one.
-	OnJoinCode func(instanceID, code string)
+	// OnJoinCode announces an instance's crossplay session, and the zero session once it has
+	// none.
+	OnJoinCode func(instanceID string, s JoinSession)
 	// OnEye announces a ValminEye event an instance's log carried.
 	OnEye func(instanceID string, ev EyeEvent)
+	// OnWorld records what an instance's log says about the world it plays: the first event of each
+	// kind in a boot, in the order logged. After a panel restart the boot is read again and its events
+	// come again, with the same time. No event at all means the world is not known.
+	OnWorld func(instanceID string, ev WorldEvent)
 }
 
 // NewStreams returns the registry of rt's instance logs, matched with patterns.
@@ -653,6 +763,25 @@ func (l *Streams) Sampler(instanceID string) *Sampler {
 	return l.samplers[instanceID]
 }
 
+// report has r tell h what it reads, as the log of instanceID.
+func (r *Reader) report(instanceID string, h *StreamHooks) {
+	if h.OnPlayers != nil {
+		r.onPlayers = func(obs PlayerObservation) { h.OnPlayers(instanceID, obs) }
+	}
+	if h.OnIdentity != nil {
+		r.onIdentity = func(id PlayerIdentity) { h.OnIdentity(instanceID, id) }
+	}
+	if h.OnJoinCode != nil {
+		r.onJoinCode = func(s JoinSession) { h.OnJoinCode(instanceID, s) }
+	}
+	if h.OnEye != nil {
+		r.onEye = func(ev EyeEvent) { h.OnEye(instanceID, ev) }
+	}
+	if h.OnWorld != nil {
+		r.onWorld = func(ev WorldEvent) { h.OnWorld(instanceID, ev) }
+	}
+}
+
 // Attach returns instanceID's reader and sampler, creating them if needed and starting
 // neither, so a subscriber can arrive before the container does. A console opened on a stopped
 // server holds the same objects a later Open attaches, and so does not miss the boot.
@@ -662,25 +791,13 @@ func (l *Streams) Attach(instanceID string) (*Reader, *Sampler) {
 	r := l.readers[instanceID]
 	if r == nil {
 		r = newReader(l.patterns)
-		h := l.hooks
-		if h.OnPlayers != nil {
-			r.onPlayers = func(obs PlayerObservation) { h.OnPlayers(instanceID, obs) }
-		}
-		if h.OnIdentity != nil {
-			r.onIdentity = func(id PlayerIdentity) { h.OnIdentity(instanceID, id) }
-		}
-		if h.OnJoinCode != nil {
-			r.onJoinCode = func(code string) { h.OnJoinCode(instanceID, code) }
-		}
-		if h.OnEye != nil {
-			r.onEye = func(ev EyeEvent) { h.OnEye(instanceID, ev) }
-		}
+		r.report(instanceID, &l.hooks)
 		l.readers[instanceID] = r
 	}
 	sampler := l.samplers[instanceID]
 	if sampler == nil {
 		sampler = newSampler()
-		sampler.players = r.Players
+		sampler.players, sampler.lastSaved, sampler.worldLoaded = r.Players, r.LastSaved, r.WorldLoaded
 		l.samplers[instanceID] = sampler
 	}
 	return r, sampler
@@ -803,7 +920,7 @@ func (r *Reader) halt() {
 	// A code names a live crossplay session, so one nobody is reading a log for is an
 	// invitation to nothing. Cleared here rather than at the next open: a stopped server
 	// would otherwise keep showing the code of the session it no longer runs (Q25).
-	r.setJoinCode("")
+	r.setJoinSession(JoinSession{})
 	r.loop.halt()
 }
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tarEntry is one member of a hand-built archive, so a test can write a name and a type the
@@ -66,6 +67,59 @@ func readFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// TestExtractKeepsFileDates asserts a restored file has the date it was archived with: the game picks
+// between two copies of a world by date.
+func TestExtractKeepsFileDates(t *testing.T) {
+	t.Parallel()
+	src := t.TempDir()
+	rel := filepath.Join("worlds_local", "Midgard", "_main.7.db2")
+	saved := time.Date(2026, 12, 17, 20, 15, 42, 0, time.UTC)
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(src, rel)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, rel), []byte("world"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(src, rel), saved, saved); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive.tar.gz")
+	if _, err := Archive(src, archive); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+
+	dest := filepath.Join(t.TempDir(), "staged")
+	if err := Extract(archive, "worlds_local", dest); err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(dest, "Midgard", "_main.7.db2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.ModTime().Equal(saved) {
+		t.Errorf("restored file is dated %s, want %s", fi.ModTime().UTC(), saved)
+	}
+}
+
+// TestExtractDatesAnUndatedEntryNow asserts an entry that carries no date is not dated 1970, which
+// would make it the oldest copy of its world.
+func TestExtractDatesAnUndatedEntryNow(t *testing.T) {
+	t.Parallel()
+	archive := buildArchive(t, []tarEntry{{name: "worlds_local/World.db", body: "world"}})
+	dest := filepath.Join(t.TempDir(), "staged")
+	started := time.Now().Add(-time.Minute)
+	if err := Extract(archive, "worlds_local", dest); err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	fi, err := os.Stat(filepath.Join(dest, "World.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.ModTime().Before(started) {
+		t.Errorf("an undated entry is dated %s, want the time it was extracted", fi.ModTime().UTC())
+	}
 }
 
 // Asserts Extract takes the prefixed subtree and only that subtree, with the prefix stripped.
@@ -203,6 +257,19 @@ func TestSwapPublishesWhenThereIsNoWorldToDisplace(t *testing.T) {
 	}
 	if got := marker(t, root); got != "worlds_local.new" {
 		t.Errorf("worlds_local holds %q, want the staged world", got)
+	}
+}
+
+// TestSwapPutsTheWorldBackWhenItCannotPublish asserts a swap with nothing to publish leaves the live tree
+// where it was.
+func TestSwapPutsTheWorldBackWhenItCannotPublish(t *testing.T) {
+	root := worldsWith(t, "worlds_local")
+
+	if err := Swap(filepath.Join(root, "worlds_local")); err == nil || errors.Is(err, ErrSupersededLeft) {
+		t.Fatalf("Swap = %v, want a failure to publish", err)
+	}
+	if got := marker(t, root); got != "worlds_local" {
+		t.Errorf("worlds_local holds %q, want the tree that was there", got)
 	}
 }
 
@@ -372,6 +439,26 @@ func TestRecoverSwapRefusesAStagingItCannotShowIsComplete(t *testing.T) {
 	}
 }
 
+// TestAStagingThatCannotBeFlushedIsNotMarkedComplete asserts a staged tree says it is complete, which lets
+// recovery publish it, only once its files are on the disk.
+func TestAStagingThatCannotBeFlushedIsNotMarkedComplete(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions, so the flush cannot be made to fail")
+	}
+	live := filepath.Join(worldsWith(t, "worlds_local.new"), "worlds_local")
+	if err := os.Chmod(live+StagedSuffix, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(live+StagedSuffix, 0o775) })
+
+	if err := MarkStaged(live); err == nil {
+		t.Error("MarkStaged of a tree that could not be flushed = nil, want an error")
+	}
+	if StagedIsComplete(live) {
+		t.Error("the staging says it is complete")
+	}
+}
+
 // The same directory shape, with the marker its stager writes once the tree holds a complete
 // world, is the one state in which publishing is right: the first rename landed, so the
 // operator's choice is already the only world there is.
@@ -426,5 +513,37 @@ func TestDiscardStagedDropsTheClaimBeforeTheTree(t *testing.T) {
 	}
 	if _, err := os.Stat(live + StagedSuffix); !os.IsNotExist(err) {
 		t.Error("the staged tree survived")
+	}
+}
+
+// TestFinishSwapNeedsACompleteStaging asserts a decided swap is finished only with a staged world marked complete,
+// and otherwise fails without touching either world.
+func TestFinishSwapNeedsACompleteStaging(t *testing.T) {
+	for _, complete := range []bool{true, false} {
+		live := filepath.Join(t.TempDir(), "worlds_local")
+		for dir, content := range map[string]string{live: "old", live + StagedSuffix: "new"} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "World.db"), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := "old"
+		if complete {
+			want = "new"
+			if err := MarkStaged(live); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := FinishSwap(live, nil); (err == nil) != complete {
+			t.Errorf("FinishSwap with complete %v = %v", complete, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(live, "World.db")); err != nil || string(got) != want {
+			t.Errorf("world with complete %v = %q, %v, want %q", complete, got, err, want)
+		}
+		if _, err := os.Stat(live + StagedSuffix); (err == nil) == complete {
+			t.Errorf("staged world with complete %v: %v", complete, err)
+		}
 	}
 }

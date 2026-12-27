@@ -26,7 +26,9 @@ export const errorCodes = [
 	'not_found',
 	'setup_required',
 	'stale_write',
-	'unauthenticated'
+	'unauthenticated',
+	'validation_failed',
+	'world_too_new'
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 

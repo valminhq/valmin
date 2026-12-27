@@ -190,19 +190,20 @@ func (b *Bot) testUpdates(ctx context.Context, in *interaction, s *server, opts 
 	what := stringOption(opts, "what")
 	game, mods := what != "mods", what != "game"
 	apply := boolOption(opts, "apply")
-	job, err := b.Updates.Submit(ctx, &control.UpdateTestSubmission{
+	sub := &control.UpdateTestSubmission{
 		Instance: s.inst, Game: game, Mods: mods, Apply: apply,
 		Audit: discordAudit(in, store.AuditInstancesUpdateTestStart, s.inst.ID, map[string]string{
 			"game": strconv.FormatBool(game), "mods": strconv.FormatBool(mods), "apply": strconv.FormatBool(apply),
 		}),
-	})
+	}
+	job, err := b.Updates.Submit(ctx, sub)
 	if err != nil {
 		return updateRefusal(ctx, err, s, "tested"), nil
 	}
 	tested := "game and mod"
-	if !mods {
+	if !sub.Mods {
 		tested = "game"
-	} else if !game {
+	} else if !sub.Game {
 		tested = "mod"
 	}
 	return reply{fmt.Sprintf("Testing %s updates for **%s** on a copy…", tested, s.name), false}, &followed{
@@ -228,14 +229,14 @@ func (b *Bot) testReport(ctx context.Context, s *server, apply bool) string {
 			return text + " The copy runs nothing newer than the server. `/update discard` removes it."
 		}
 	}
-	verdict, loaded := b.verdict(ctx, testCopy)
+	verdict, passed := b.verdict(ctx, testCopy)
 	text += " " + verdict
 	switch {
-	case apply && loaded:
+	case apply && passed:
 		return text + " The updates are being applied if nobody is playing; otherwise `/update apply` installs them later."
 	case apply:
 		return text + " The updates were not applied. `/update apply` installs them anyway, or `/update discard` removes the copy."
-	case loaded:
+	case passed:
 		return text + " `/update apply` installs them."
 	}
 	return text + " `/update apply` installs them anyway, or `/update discard` removes the copy."
@@ -253,17 +254,21 @@ func changeSummary(c *control.TestChanges) string {
 	return strings.Join(parts, " ")
 }
 
-// verdict describes how the mods loaded on testCopy, with each mod name in code so Discord
-// leaves it as written, and reports whether every one did. It never quotes an error, which can
-// name paths.
+// verdict describes how the test on testCopy came out, with each mod name in code so Discord
+// leaves it as written, and reports whether it passed. It never quotes an error, which can name
+// paths.
 func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bool) {
 	v, err := b.Updates.Verify(ctx, testCopy)
 	switch {
 	case err != nil:
 		return "Its mods could not be checked.", false
-	case v.NoMods:
-		return "Its world loaded; the server has no mods to check.", true
-	case len(v.Problems()) == 0:
+	case v.Result() == control.TestNeedsLook:
+		return "It needs a look: " + strings.Join(v.ProblemsNaming(codeList), "; ") + ".", false
+	case v.Doubt == control.DoubtNewWorld:
+		return "It failed: " + strings.Join(v.ProblemsNaming(codeList), "; ") + ".", false
+	case v.Result() == control.TestPassed && v.NoMods:
+		return "The copy started and reported ready; the server has no mods to check.", true
+	case v.Result() == control.TestPassed:
 		return "Every mod loaded.", true
 	case v.Load == nil:
 		return "No mod log was found, so no mod was checked.", false
@@ -278,6 +283,9 @@ func (b *Bot) verdict(ctx context.Context, testCopy *store.Instance) (string, bo
 	}
 	if len(failed) > 0 {
 		text += " Failed: " + codeList(failed) + "."
+	}
+	if crashed := v.CrashedNames(instance.CrashBeforeLoaded); len(crashed) > 0 {
+		text += " Newly crashed while loading: " + codeList(crashed) + "."
 	}
 	if v.Load.Complete && len(v.NotSeen) > 0 {
 		text += " Not mentioned in the mod log: " + codeList(v.NotSeen) + "."
@@ -294,23 +302,40 @@ func codeList(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// applyUpdates installs what the update test copy of s runs onto s and deletes the copy.
+// applyUpdates installs what the update test copy of s runs onto s and deletes the copy. The reply
+// says what the test found when it did not pass.
 func (b *Bot) applyUpdates(ctx context.Context, in *interaction, s *server) (reply, *followed) {
 	if r, refused := refuseState(jobs.KindUpdateApply, s, "updated"); refused {
 		return r, nil
 	}
+	// Read first, since the apply deletes the copy.
+	warning := b.testWarning(ctx, s)
 	job, err := b.Updates.SubmitApply(ctx, &control.UpdateApplySubmission{
 		Instance: s.inst, Audit: discordAudit(in, store.AuditInstancesUpdateTestApply, s.inst.ID, nil),
 	})
 	if err != nil {
 		return updateRefusal(ctx, err, s, "updated"), nil
 	}
-	return reply{fmt.Sprintf("Installing the tested updates on **%s**…", s.name), false}, &followed{
+	return reply{fmt.Sprintf("Installing the tested updates on **%s**…%s", s.name, warning), false}, &followed{
 		jobID:     job.ID,
 		done:      fmt.Sprintf("**%s** is updated.", s.name),
 		failed:    fmt.Sprintf("Updating **%s** failed.", s.name) + jobHistory,
 		cancelled: fmt.Sprintf("Updating **%s** was cancelled.", s.name),
 	}
+}
+
+// testWarning says, after a space, what the update test of s found when it did not pass, "" when it
+// passed or there is no copy to read.
+func (b *Bot) testWarning(ctx context.Context, s *server) string {
+	testCopy, err := b.DB.InstanceTestCopy(ctx, s.inst.ID)
+	if err != nil || testCopy == nil {
+		return ""
+	}
+	verdict, passed := b.verdict(ctx, testCopy)
+	if passed {
+		return ""
+	}
+	return " The test did not pass. " + verdict
 }
 
 // discardTest deletes the update test copy of s with its worlds, stopping it first when it runs.
@@ -412,7 +437,10 @@ func stateWords(state instance.State) string {
 func updateRefusal(ctx context.Context, err error, s *server, past string) reply {
 	var exists *control.UpdateTestExistsError
 	var lowMemory *control.LowMemoryError
+	var nothing *control.NothingToTestError
 	switch {
+	case errors.As(err, &nothing):
+		return reply{fmt.Sprintf("There is nothing to test on **%s**: %s.", s.name, nothing.Reason), true}
 	case errors.As(err, &exists):
 		return reply{fmt.Sprintf(
 			"**%s** already has an update test copy. Use `/update apply` or `/update discard` first.", s.name,

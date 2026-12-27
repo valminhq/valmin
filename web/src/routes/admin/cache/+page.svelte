@@ -10,6 +10,14 @@
 		type CacheKind,
 		type Leftover
 	} from '#lib/api/admin.js';
+	import {
+		heldUntil,
+		isOlderGame,
+		itemName,
+		keptFor,
+		status,
+		versionNames
+	} from '#lib/cache-entries.js';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -18,6 +26,7 @@
 	import DestructiveConfirm from '#lib/components/destructive-confirm.svelte';
 	import EmptyState from '#lib/components/empty-state.svelte';
 	import JobProgress from '#lib/components/job-progress.svelte';
+	import OlderGames from '#lib/components/older-games.svelte';
 	import Problem from '#lib/components/problem.svelte';
 	import Eraser from '@lucide/svelte/icons/eraser';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -48,7 +57,7 @@
 	// What a prune would free first, then the largest of the rest.
 	const rows = $derived(
 		(inventory?.items ?? [])
-			.filter((e) => !unusedOnly || !e.in_use)
+			.filter((e) => !isOlderGame(e) && (!unusedOnly || !e.in_use))
 			.sort((a, b) => b.reclaimable_bytes - a.reclaimable_bytes || b.size_bytes - a.size_bytes)
 	);
 
@@ -99,14 +108,14 @@
 		void load();
 	});
 
-	async function prune() {
+	/** Reads the cache again, so the confirmation names what goes now, and opens it when anything does. */
+	async function askToPrune() {
 		failure = null;
-		running = true;
 		try {
-			jobId = (await caches.prune()).job_id;
+			inventory = await caches.inventory();
+			confirming = anyPrunable;
 		} catch (err) {
 			failure = err;
-			running = false;
 		}
 	}
 
@@ -115,26 +124,57 @@
 		void load();
 	}
 
-	/** Who keeps an entry, or why an unused one is still here. */
-	function status(e: CacheEntry): string {
-		if (e.in_use) {
-			const users = e.servers.map((s) => s.name);
-			if (e.setups > 0) users.push(e.setups === 1 ? '1 saved setup' : `${e.setups} saved setups`);
-			return `Used by ${users.join(', ')}`;
+	/** The game builds a prune now deletes, each with the saved versions that lose it. */
+	const lostGames = $derived(
+		(inventory?.items ?? [])
+			.filter((e) => e.kind === 'game_build' && e.prunable)
+			.map((e) => ({ build: e.name, game: itemName(e), versions: versionNames(e) }))
+	);
+
+	/** The game versions no server runs, listed on a card of their own, newest build first. */
+	const olderGames = $derived(
+		(inventory?.items ?? []).filter(isOlderGame).sort((a, b) => Number(b.name) - Number(a.name))
+	);
+	/** The older game the open confirmation is about. */
+	let deletingGame = $state<CacheEntry | null>(null);
+	let deleteGameOpen = $state(false);
+
+	/** Reads the cache again, so the confirmation says who needs game now, and opens it if it can still go. */
+	async function askToDeleteGame(game: CacheEntry) {
+		failure = null;
+		try {
+			inventory = await caches.inventory();
+			deletingGame = olderGames.find((e) => e.name === game.name && !heldUntil(e)) ?? null;
+			deleteGameOpen = deletingGame !== null;
+		} catch (err) {
+			failure = err;
 		}
-		if (!e.prunable) {
-			return `Recently used, can go after ${formatInstant(e.prunable_at ?? '')}`;
-		}
-		if (e.reclaimable_bytes > 0) return `Unused, frees ${formatBytes(e.reclaimable_bytes)}`;
-		return 'Unused; its bytes are shared with another item and counted there';
 	}
+
+	/** Runs start, which answers with a prune job, and follows that job. */
+	async function run(start: () => Promise<{ job_id: string }>) {
+		failure = null;
+		running = true;
+		try {
+			jobId = (await start()).job_id;
+		} catch (err) {
+			failure = err;
+			running = false;
+		}
+	}
+	const prune = () => run(() => caches.prune());
+	const deleteGame = () => {
+		const game = deletingGame;
+		if (game) void run(() => caches.deleteBuilds([game.name]));
+	};
 </script>
 
 <main class={pageWide}>
 	<PageHeader title="Cache">
 		Mod archives, game builds and saved setup files the panel keeps on disk, and what deleted
-		servers left. Pruning removes what no server and no saved setup uses; it is downloaded again if
-		it is ever needed. What deleted servers left goes only when you delete it.
+		servers left. Pruning removes what nothing keeps. Mods are usually downloaded again when they
+		are needed; an old game version usually cannot be. What deleted servers left goes only when you
+		delete it.
 	</PageHeader>
 
 	<Problem error={failure} />
@@ -150,7 +190,7 @@
 						Pruning now removes unused items, but frees no space: their bytes are shared with items
 						still kept.
 					{:else}
-						Nothing to free: everything cached is in use or was used in the last {graceMinutes} minutes.
+						Nothing to free: everything cached is used, kept, or was used in the last {graceMinutes} minutes.
 					{/if}
 				</Card.Description>
 			</Card.Header>
@@ -184,7 +224,7 @@
 				<Button
 					class="justify-self-start"
 					variant="destructive"
-					onclick={() => (confirming = true)}
+					onclick={askToPrune}
 					disabled={running || !anyPrunable}
 				>
 					<Eraser /> Prune cache
@@ -197,12 +237,16 @@
 			</Card.Content>
 		</Card.Root>
 
+		{#if olderGames.length > 0}
+			<OlderGames games={olderGames} busy={running} ondelete={askToDeleteGame} />
+		{/if}
+
 		<Card.Root>
 			<Card.Header>
 				<Card.Title>Cached items</Card.Title>
 				<Card.Description>
-					A game build is in use while a server runs it; a mod archive while a server has the mod
-					installed or a saved setup holds that version.
+					A game build is kept while a server runs it. A mod archive is kept while a server has the
+					mod installed or a saved setup holds that version.
 				</Card.Description>
 			</Card.Header>
 			<Card.Content class="grid gap-4">
@@ -212,7 +256,13 @@
 				</div>
 				{#if rows.length === 0}
 					<EmptyState>
-						{unusedOnly ? 'Every cached item is in use.' : 'The cache is empty.'}
+						{#if unusedOnly}
+							{olderGames.length > 0
+								? 'Every other cached item is used.'
+								: 'Every cached item is used or kept.'}
+						{:else}
+							{olderGames.length > 0 ? 'Nothing else is cached.' : 'The cache is empty.'}
+						{/if}
 					</EmptyState>
 				{:else}
 					<Table.Root>
@@ -227,7 +277,7 @@
 							{#each rows as e (`${e.kind}/${e.registry ?? ''}/${e.name}`)}
 								<Table.Row class="align-top">
 									<Table.Cell>
-										<span class="font-medium break-all">{e.name}</span>
+										<span class="font-medium break-all">{itemName(e)}</span>
 										<span class="block text-xs text-muted-foreground">
 											{KIND_LABELS[e.kind]}{e.registry ? `, ${e.registry}` : ''}
 										</span>
@@ -320,10 +370,47 @@
 <DestructiveConfirm
 	bind:open={confirming}
 	title="Prune the cache?"
-	description={`This removes the mod archives, game builds and saved setup files nothing uses, freeing ${formatBytes(reclaimableBytes)}. A mod version its registry no longer lists cannot be downloaded again.`}
+	description={`This removes the mod archives, game builds and saved setup files nothing keeps, freeing ${formatBytes(reclaimableBytes)}. A mod version its registry no longer lists cannot be downloaded again.`}
 	confirmLabel="Prune cache"
 	onconfirm={prune}
-/>
+>
+	{#if lostGames.length > 0}
+		<div class="grid gap-1 text-sm">
+			<p class="font-medium">
+				These game versions go too. Steam offers only the current ones, so an older one cannot be
+				downloaded again:
+			</p>
+			<ul class="grid list-disc gap-1 pl-5">
+				{#each lostGames as lost (lost.build)}
+					<li class="wrap-anywhere">
+						{lost.game}{#if lost.versions}<span class="text-muted-foreground"
+								>, which these saved versions were made on: {lost.versions}</span
+							>{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+</DestructiveConfirm>
+
+{#if deletingGame}
+	<DestructiveConfirm
+		bind:open={deleteGameOpen}
+		title="Delete {itemName(deletingGame)}?"
+		description={`This frees ${formatBytes(deletingGame.size_bytes)}. Steam usually offers only the newest version, so an older one cannot be downloaded again.`}
+		confirmLabel="Delete"
+		onconfirm={deleteGame}
+	>
+		{#if keptFor(deletingGame)}
+			<p class="text-sm wrap-anywhere">{keptFor(deletingGame)}.</p>
+		{/if}
+		{#if deletingGame.versions.length > 0}
+			<p class="text-sm wrap-anywhere">
+				These saved versions stay but lose their game: {versionNames(deletingGame)}.
+			</p>
+		{/if}
+	</DestructiveConfirm>
+{/if}
 
 {#if removing}
 	<DestructiveConfirm

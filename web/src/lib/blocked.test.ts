@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { SetupPreview } from '#lib/api/setups.js';
 import {
 	backupBusy,
 	codeApplyBlocked,
 	importBlocked,
 	modChangeBlocked,
 	restoreBlocked,
-	rollbackBlocked,
-	rollbackDescription,
 	worldToolBlocked
 } from './blocked';
 import { capabilities } from '#lib/testing/daemon.js';
@@ -22,105 +19,6 @@ describe('importBlocked', () => {
 		const got = importBlocked({ state, busy });
 		if (want instanceof RegExp) expect(got).toMatch(want);
 		else expect(got).toBe(want);
-	});
-});
-
-describe('rollbackBlocked', () => {
-	const ready = { ready: true } as SetupPreview;
-	const unready = { ready: false } as SetupPreview;
-	it.each([
-		{
-			name: 'a stopped server',
-			busy: false,
-			state: 'stopped',
-			canStop: false,
-			preview: ready,
-			want: null
-		},
-		{
-			name: 'a running server the member may stop',
-			busy: false,
-			state: 'running',
-			canStop: true,
-			preview: ready,
-			want: null
-		},
-		{
-			name: 'another task',
-			busy: true,
-			state: 'stopped',
-			canStop: true,
-			preview: ready,
-			want: 'Wait for the current task to finish.'
-		},
-		{
-			name: 'a server in error',
-			busy: false,
-			state: 'error',
-			canStop: true,
-			preview: ready,
-			want: 'This server needs a check first; open its overview.'
-		},
-		{
-			name: 'a starting server',
-			busy: false,
-			state: 'starting',
-			canStop: true,
-			preview: ready,
-			want: 'Wait for this server to finish starting or stopping.'
-		},
-		{
-			name: 'a running server the member cannot stop',
-			busy: false,
-			state: 'running',
-			canStop: false,
-			preview: ready,
-			want: "You can't stop this server, so it can't be rolled back while it runs."
-		},
-		{
-			name: 'no preview',
-			busy: false,
-			state: 'stopped',
-			canStop: true,
-			preview: null,
-			want: 'Load a current preview before rolling back.'
-		},
-		{
-			name: 'an unready preview',
-			busy: false,
-			state: 'stopped',
-			canStop: true,
-			preview: unready,
-			want: 'Resolve the preview problems before rolling back.'
-		}
-	] as const)('$name', ({ name: _name, want, ...o }) => {
-		expect(rollbackBlocked(o)).toBe(want);
-	});
-});
-
-describe('rollbackDescription', () => {
-	it('names the settings, the world and the stop only when they apply', () => {
-		const plain = rollbackDescription({ modsOnly: true, world: null, running: false });
-		expect(plain).toContain('World files are unchanged.');
-		expect(plain).not.toContain('launch and backup settings');
-		expect(plain).not.toContain('stopped first');
-
-		const full = rollbackDescription({
-			modsOnly: false,
-			world: { at: 'noon', modsMatch: false },
-			running: true
-		});
-		expect(full).toContain(', and its launch and backup settings,');
-		expect(full).toContain('the backup taken noon');
-		expect(full).toContain('That world was played with other mods.');
-		expect(full).toContain('The server is stopped first.');
-
-		const sameMods = rollbackDescription({
-			modsOnly: true,
-			world: { at: 'noon', modsMatch: true },
-			running: false
-		});
-		expect(sameMods).not.toContain('other mods');
 	});
 });
 

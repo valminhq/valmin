@@ -22,10 +22,15 @@ type BackupSubmission struct {
 	// Trigger is why the archive is taken. Empty means scheduled for a schedule's backup and
 	// manual otherwise.
 	Trigger string
+	// Keep records the archive as one the operator keeps, which retention never removes.
+	Keep bool
+	// Within is the reservation of the job this backup is a step of, nil for none.
+	Within *instance.SpaceReservation
 }
 
 // Submit queues a backup with its state claim and durable resume intent. A stopped server with
-// no world on disk is refused with ErrNoWorld before any job exists.
+// no world on disk is refused with ErrNoWorld before any job exists, and a running one the backup
+// would stop for good with a WorldTooNewError.
 func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store.Job, error) {
 	if err := backupHasWorld(input.Instance); err != nil {
 		return nil, err
@@ -35,6 +40,11 @@ func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store
 	backupID := store.NewID()
 	dest := ArchivePath(b.DataRoot, input.Instance, backupID)
 	quiescing := input.Mode == BackupQuiesced && wasRunning
+	if quiescing {
+		if err := b.Starter.GameBuilds.CheckBackup(ctx, input.Instance); err != nil {
+			return nil, err
+		}
+	}
 	trigger := store.TriggerManual
 	if input.ScheduleID != "" {
 		trigger = store.TriggerScheduled
@@ -42,7 +52,12 @@ func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store
 	if input.Trigger != "" {
 		trigger = input.Trigger
 	}
+	space, err := b.Plan(input.Instance)
+	if err != nil {
+		return nil, err
+	}
 	job, err := b.Engine.Submit(ctx, &jobs.Spec{
+		Space: space.Within(input.Within), Admitted: input.Within != nil,
 		Kind: jobs.KindBackup, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: input.Instance.Name,
 		RequestedBy: input.RequestedBy, ScheduleID: input.ScheduleID,
@@ -63,7 +78,7 @@ func (b *Backupper) Submit(ctx context.Context, input *BackupSubmission) (*store
 		},
 	}, b.Run(&BackupRun{
 		Instance: input.Instance, ContainerID: input.ContainerID, Mode: input.Mode,
-		BackupID: backupID, Dest: dest, Trigger: trigger, WasRunning: wasRunning,
+		BackupID: backupID, Dest: dest, Trigger: trigger, WasRunning: wasRunning, Keep: input.Keep,
 	}))
 	if err != nil {
 		return nil, fmt.Errorf("submit backup for instance %s: %w", id, err)
@@ -83,8 +98,12 @@ type RestartSubmission struct {
 	Audit      *store.AuditEntry
 }
 
-// Submit queues a restart with its running-to-stopping claim.
+// Submit queues a restart with its running-to-stopping claim. A server whose game cannot read its world
+// is refused with a WorldTooNewError and keeps running: the restart could only stop it.
 func (r *Restarter) Submit(ctx context.Context, input *RestartSubmission) (*store.Job, error) {
+	if err := r.Starter.GameBuilds.CheckStart(ctx, input.Instance); err != nil {
+		return nil, err
+	}
 	id := input.Instance.ID
 	plan := r.Backupper.planArchive(input.Instance, true)
 	job, err := r.Engine.Submit(ctx, &jobs.Spec{
@@ -110,19 +129,38 @@ type GameUpdateSubmission struct {
 	// BuildID, when set, is the cached build the update installs instead of the branch's
 	// current one. The update fails if that build is no longer in the cache.
 	BuildID string
+	// AllowNewWorld installs a build that cannot read the server's world, which an administrator
+	// confirmed for this one update.
+	AllowNewWorld bool
+	// AllowSkipped installs a build the server skips, for an update a person asked for or one whose skips
+	// were just checked.
+	AllowSkipped bool
+	// SetupName names the automatic setup saved before the update, "" to name it after the game.
+	SetupName string
+	// Within is the reservation of the job this update is a step of, nil for none.
+	Within *instance.SpaceReservation
 }
 
-// Submit queues a game update after checking mod confirmation.
+// Submit queues a game update after checking mod confirmation and what Check refuses.
 func (g *GameUpdater) Submit(ctx context.Context, input *GameUpdateSubmission) (*store.Job, error) {
 	if err := ConfirmModded(input.Instance, input.Confirmed); err != nil {
 		return nil, err
 	}
+	if err := g.Check(input.Instance); err != nil {
+		return nil, err
+	}
+	need, err := g.space(ctx, input.Instance, input.BuildID)
+	if err != nil {
+		return nil, err
+	}
+	space := g.plan(input.Instance, need).Within(input.Within)
 	id := input.Instance.ID
 	payload := GameUpdatePayload{
 		ConfirmModded: input.Confirmed,
 		FromBuild:     instance.InstalledBuilds([]store.Instance{*input.Instance})[id],
 	}
 	job, err := g.Engine.Submit(ctx, &jobs.Spec{
+		Space: space, Admitted: input.Within != nil,
 		Kind: jobs.KindGameUpdate, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: input.Instance.Name,
 		RequestedBy: input.RequestedBy, ScheduleID: input.ScheduleID,
@@ -137,7 +175,7 @@ func (g *GameUpdater) Submit(ctx context.Context, input *GameUpdateSubmission) (
 			}
 			return nil
 		},
-	}, g.Run(input.Instance, input.BuildID))
+	}, g.runIn(input, need, space))
 	if err != nil {
 		return nil, fmt.Errorf("submit game update for instance %s: %w", id, err)
 	}
@@ -151,6 +189,9 @@ type StartSubmission struct {
 	RequestedBy string
 	ScheduleID  string
 	Audit       *store.AuditEntry
+	// AllowNewWorld starts a game that cannot read the server's world, which an administrator confirmed
+	// for this one start.
+	AllowNewWorld bool
 }
 
 // Submit claims stopped to starting and queues the start. The endpoint, a definition chain's
@@ -162,7 +203,7 @@ func (s *Starter) Submit(ctx context.Context, input *StartSubmission) (*store.Jo
 		InstanceID: &id, InstanceName: input.Instance.Name, RequestedBy: input.RequestedBy,
 		ScheduleID: input.ScheduleID, Payload: struct{}{}, Audit: input.Audit,
 		OnClaim: transitionClaim(jobs.KindStart, id, instance.StateStopped, instance.StateStarting),
-	}, s.Run(id, input.ContainerID))
+	}, s.Run(input))
 	if err != nil {
 		return nil, fmt.Errorf("submit start for instance %s: %w", id, err)
 	}
@@ -217,7 +258,7 @@ func (d *Deleter) Submit(ctx context.Context, input *DeleteSubmission) (*store.J
 	id, from := inst.ID, instance.State(inst.State)
 	job, err := d.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindDelete, LockKey: jobs.InstanceLockKey(id),
-		LockKeys:   []string{"remote_instance:" + id},
+		LockKeys:   []string{"remote_instance:" + id, jobs.ChainLockKey(id)},
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: input.RequestedBy,
 		Payload: DeletePayload{KeepWorlds: input.KeepWorlds},
 		Audit:   input.Audit,
@@ -251,7 +292,14 @@ func (d *Deleter) Submit(ctx context.Context, input *DeleteSubmission) (*store.J
 // instance and provisioning for a resumed run, which the claim accepts as a hold.
 func (p *Provisioner) Submit(ctx context.Context, run *ProvisionRun, from instance.State) (*store.Job, error) {
 	id := run.InstanceID
+	if run.space == nil {
+		if err := p.plan(ctx, run); err != nil {
+			return nil, err
+		}
+	}
 	job, err := p.Engine.Submit(ctx, &jobs.Spec{
+		// A resumed run was let past the floor before it was interrupted.
+		Space: run.space, Admitted: from == instance.StateProvisioning,
 		Kind: jobs.KindProvision, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: run.Name, RequestedBy: run.RequestedBy,
 		Payload: ProvisionPayload{StartAfterProvision: run.StartAfterProvision},
@@ -311,7 +359,13 @@ func (c *Cloner) Submit(ctx context.Context, run *CloneRun) (*store.Job, error) 
 		"destination_instance_id": destinationID,
 		"destination_name":        run.Destination.Name,
 	})
+	need, err := c.Space.clone(run.Source)
+	if err != nil {
+		return nil, err
+	}
+	run.need, run.space = need, c.plan(need).Within(run.Within)
 	job, err := c.Engine.Submit(ctx, &jobs.Spec{
+		Space: run.space, Admitted: run.Within != nil,
 		Kind: jobs.KindClone, LockKey: jobs.InstanceLockKey(destinationID),
 		LockKeys:   []string{jobs.InstanceLockKey(sourceID)},
 		InstanceID: &destinationID, InstanceName: run.Destination.Name,

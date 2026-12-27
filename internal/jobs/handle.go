@@ -14,10 +14,16 @@ import (
 type Handle struct {
 	engine *Engine
 	jobID  string
+	kind   Kind
+	// locks are the keys the job holds, and done is closed once it has also done what it owes after it let go of them.
+	locks []string
+	done  chan struct{}
 
-	mu          sync.Mutex
-	progress    int
-	message     string
+	mu       sync.Mutex
+	progress int
+	message  string
+	// cancellable is whether the job still takes a cancel, which it says in every event.
+	cancellable bool
 	lastWriteAt time.Time
 	lastWriteP  int
 	lastWriteM  string
@@ -30,8 +36,12 @@ type Handle struct {
 	cancelOnce sync.Once
 }
 
-func newHandle(e *Engine, jobID string) *Handle {
-	return &Handle{engine: e, jobID: jobID, log: newCappedLog(e.cfg.LogCap), cancelWake: make(chan struct{})}
+func newHandle(e *Engine, jobID string, kind Kind, locks []string) *Handle {
+	cancellable, _ := e.cancellableAt(kind, "")
+	return &Handle{
+		engine: e, jobID: jobID, kind: kind, cancellable: cancellable, locks: locks, done: make(chan struct{}),
+		log: newCappedLog(e.cfg.LogCap), cancelWake: make(chan struct{}),
+	}
 }
 
 // ID is the job's ID.
@@ -70,14 +80,43 @@ func (h *Handle) Progress(ctx context.Context, pct int, message string) {
 	if write {
 		h.lastWriteP, h.lastWriteM, h.lastWriteAt = pct, message, time.Now()
 	}
+	h.publish()
 	h.mu.Unlock()
 
-	h.engine.broker.publish(h.jobID, Event{JobID: h.jobID, Status: "running", Progress: pct, Message: message})
 	if !write {
 		return
 	}
 	if err := h.engine.db.UpdateJobProgress(ctx, h.jobID, pct, message); err != nil {
 		slog.WarnContext(ctx, "write job progress", slog.String("job_id", h.jobID), slog.Any("error", err))
+	}
+}
+
+// publish tells whoever watches the job where it is. The caller holds mu, so that events go out in the order of what
+// they say.
+func (h *Handle) publish() {
+	h.engine.broker.publish(h.jobID, Event{
+		Status: StatusRunning, Progress: h.progress, Message: h.message, Cancellable: h.cancellable,
+	})
+}
+
+// reached tells whoever watches the job when its checkpoint changes whether it can be cancelled.
+func (h *Handle) reached(checkpoint string) {
+	cancellable, _ := h.engine.cancellableAt(h.kind, checkpoint)
+	h.setCancellable(cancellable)
+}
+
+// setCancellable publishes a change of whether the job can be cancelled. Once it was asked to, it stays at no.
+func (h *Handle) setCancellable(cancellable bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	select {
+	case <-h.cancelWake:
+		cancellable = false
+	default:
+	}
+	if h.cancellable != cancellable {
+		h.cancellable = cancellable
+		h.publish()
 	}
 }
 
@@ -87,7 +126,7 @@ func (h *Handle) Log(line string) {
 	h.mu.Lock()
 	h.log.Append(line)
 	h.mu.Unlock()
-	h.engine.broker.publish(h.jobID, Event{JobID: h.jobID, LogLine: line})
+	h.engine.broker.publish(h.jobID, Event{LogLine: line})
 }
 
 // Checkpoint records a resume marker (12 §9.4). Never throttled: a run crosses only a
@@ -96,6 +135,17 @@ func (h *Handle) Checkpoint(ctx context.Context, checkpoint string) error {
 	if err := h.engine.db.UpdateJobCheckpoint(ctx, h.jobID, checkpoint); err != nil {
 		return fmt.Errorf("checkpoint job %s at %s: %w", h.jobID, checkpoint, err)
 	}
+	h.reached(checkpoint)
+	return nil
+}
+
+// CheckpointDurably is Checkpoint for a step that changes files a power cut must not leave ahead of the
+// database: once it returns, everything recorded so far is on the disk.
+func (h *Handle) CheckpointDurably(ctx context.Context, checkpoint string) error {
+	if err := h.engine.db.UpdateJobCheckpointDurably(ctx, h.jobID, checkpoint); err != nil {
+		return fmt.Errorf("checkpoint job %s at %s: %w", h.jobID, checkpoint, err)
+	}
+	h.reached(checkpoint)
 	return nil
 }
 

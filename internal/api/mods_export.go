@@ -23,13 +23,6 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
-// Side tags an export reads (04 §2's CHECK constraint). store.SideUnknown covers the fourth.
-const (
-	sideServerOnly     = "server_only"
-	sideClientRequired = "client_required"
-	sideClientOptional = "client_optional"
-)
-
 // Why a package is in the export. An exclusion carries its side tag as the reason instead, or
 // reasonDisabled for a mod the server does not load (Q37).
 const (
@@ -327,7 +320,7 @@ func (m *Mods) buildExport(ctx context.Context, name string, installed []store.I
 	for i := range installed {
 		mod := &installed[i]
 		// A disabled mod does not run on the server, so players do not need it (Q37).
-		if mod.Enabled && (mod.Side == sideClientRequired || mod.Side == sideClientOptional) {
+		if mod.Enabled && (mod.Side == store.SideClientRequired || mod.Side == store.SideClientOptional) {
 			included[mod.FullName] = exportEntry{
 				FullName: mod.FullName, Version: mod.Version, Source: mod.Source.String(),
 				Side: mod.Side, Reason: reasonTagged,
@@ -435,7 +428,7 @@ func addDependency(
 		// point of the export (03 §5.6). The dependency string only pins a floor.
 		version, side, src = mod.Version, mod.Side, mod.Source.String()
 	}
-	if side == sideServerOnly {
+	if side == store.SideServerOnly {
 		return &exportConflict{
 			FullName: fullName, Version: version, RequiredBy: parent, Side: side,
 		}, ""

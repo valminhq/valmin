@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -67,12 +68,17 @@ type UpdateTester struct {
 	CPUs int
 	// AvailableMemoryMB reads the host's available memory.
 	AvailableMemoryMB func() (int, error)
-	// ReadyTimeout is the longest a test waits for its copy's world to load before it reads the
-	// mod loader's log.
+	// ReadyTimeout is how long a server may take to report ready. A test gives its copy, which
+	// runs on half the CPU, twice as long.
 	ReadyTimeout time.Duration
+	// WorldWait is how long a copy that is ready may still take to log what became of its world.
+	WorldWait time.Duration
 	// Notify announces how a test ended. Nil announces nothing.
 	Notify func(context.Context, *UpdateTestResult)
 }
+
+// worldWait is the WorldWait of the panel.
+const worldWait = 15 * time.Second
 
 // UpdateTestPayload is what an update-test job records.
 type UpdateTestPayload struct {
@@ -83,7 +89,8 @@ type UpdateTestPayload struct {
 	Apply bool `json:"apply,omitempty"`
 }
 
-// UpdateTestSubmission carries the inputs recorded when an update test is queued.
+// UpdateTestSubmission carries the inputs recorded when an update test is queued. Game and Mods are the
+// updates asked for, which Submit narrows to the pending ones.
 type UpdateTestSubmission struct {
 	Instance    *store.Instance
 	Game, Mods  bool
@@ -115,8 +122,8 @@ func (r *UpdateTestResult) Unchanged() bool {
 	return r.Changes != nil && !r.Changes.GameNewer() && len(r.Changes.Mods) == 0
 }
 
-// Submit queues an update test of sub.Instance. It refuses a server that has a copy already, a
-// copy itself, and a host without the memory the copy may use.
+// Submit queues an update test of sub.Instance. It refuses a server that has a copy already, a copy itself, a
+// test with nothing pending with a NothingToTestError, and a host without the memory the copy may use.
 func (t *UpdateTester) Submit(ctx context.Context, sub *UpdateTestSubmission) (*store.Job, error) {
 	src := sub.Instance
 	if src.TestOf != nil {
@@ -129,7 +136,14 @@ func (t *UpdateTester) Submit(ctx context.Context, sub *UpdateTestSubmission) (*
 	if existing != nil {
 		return nil, &UpdateTestExistsError{CopyID: existing.ID}
 	}
+	if err := t.Narrow(ctx, sub); err != nil {
+		return nil, err
+	}
 	if err := t.checkMemory(ctx, src); err != nil {
+		return nil, err
+	}
+	space, err := t.plan(ctx, src, sub.Game)
+	if err != nil {
 		return nil, err
 	}
 
@@ -138,8 +152,10 @@ func (t *UpdateTester) Submit(ctx context.Context, sub *UpdateTestSubmission) (*
 	job, err := t.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindUpdateTest, LockKey: jobs.ChainLockKey(id),
 		InstanceID: &id, InstanceName: src.Name, RequestedBy: sub.RequestedBy,
-		ScheduleID: sub.ScheduleID, Payload: payload, Audit: sub.Audit,
-	}, t.runTest(src, &payload, StepOrigin{ScheduleID: sub.ScheduleID, RequestedBy: sub.RequestedBy}))
+		ScheduleID: sub.ScheduleID, Payload: payload, Audit: sub.Audit, Space: space,
+	}, t.runTest(src, &payload, StepOrigin{
+		ScheduleID: sub.ScheduleID, RequestedBy: sub.RequestedBy, Within: space,
+	}))
 	if err != nil {
 		return nil, fmt.Errorf("submit update test for instance %s: %w", id, err)
 	}
@@ -191,17 +207,17 @@ func (t *UpdateTester) test(
 ) jobs.Outcome {
 	copyInst, err := t.trial(ctx, jh, src, &trialSpec{
 		CopyID: p.CopyID, Game: p.Game, Mods: p.Mods,
-		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID,
+		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Unattended: p.Apply, Within: origin.Within,
 		Progress: func(pct int, msg string) { jh.Progress(ctx, pct, msg) },
 	})
 	if err != nil {
 		return phaseFailure(ctx, err)
 	}
-	jh.Progress(ctx, 100, t.bootReport(ctx, jh, copyInst.ID))
+	jh.Progress(ctx, 100, t.bootReport(ctx, jh, copyInst))
 	return jobs.Outcome{
 		Status: jobs.StatusSucceeded,
 		OnFinish: func(ctx context.Context, tx *sql.Tx) error {
-			return store.TxMarkTestPassed(ctx, tx, copyInst.ID)
+			return store.TxMarkTestPassed(ctx, tx, copyInst.ID, copyInst.TestDoubt)
 		},
 	}
 }
@@ -215,8 +231,13 @@ type trialSpec struct {
 	RequestedBy string
 	// ScheduleID is the schedule running the trial, "" for a person's; the copy records it.
 	ScheduleID string
+	// Unattended is a test whose updates may be applied with nobody looking, which stops a copy
+	// that came out clean to confirm that it saves its world.
+	Unattended bool
 	// Progress reports each phase as it begins. It must not be nil.
 	Progress func(pct int, msg string)
+	// Within is what the job running the trial has reserved, nil for none.
+	Within *instance.SpaceReservation
 }
 
 // phaseError is the phase of a trial or an apply that failed, worded as what it was doing.
@@ -243,9 +264,10 @@ func phaseFailure(ctx context.Context, err error) jobs.Outcome {
 	return trialFailure(ctx, err, "run the update")
 }
 
-// trial copies src, puts the updates spec names on the copy, starts it and waits for its world to
-// load, leaving the copy running. It runs inside the caller's job; a failed phase is returned as a
-// *phaseError. The copy is returned so the caller can read its verdict.
+// trial copies src, puts the updates spec names on the copy, starts it and waits until it is ready,
+// leaving it running, or stopped after an unattended test that came out clean. It runs inside the
+// caller's job; a failed phase is returned as a *phaseError. The copy is returned with TestDoubt set
+// to what the trial found, for the caller to record and to read its verdict.
 func (t *UpdateTester) trial(
 	ctx context.Context, jh *jobs.Handle, src *store.Instance, spec *trialSpec,
 ) (*store.Instance, error) {
@@ -263,91 +285,160 @@ func (t *UpdateTester) trial(
 		return fail("copy the server", err)
 	}
 	jh.Log(fmt.Sprintf("the copy is %q, limited to %s", copyInst.Name, limitsText(copyInst)))
+	got := copied{framework: modded}
+	if got.worldBytes, err = worldBytes(copyInst); err != nil {
+		return fail("measure the world of the copy", err)
+	}
+	if got.world, err = instance.HasWorldData(copyInst.DataDir, copyInst.WorldName); err != nil {
+		return fail("look for the world of the copy", err)
+	}
 
 	if spec.Game {
 		spec.Progress(30, "installing the new game build on the copy")
-		if err := t.updateGame(ctx, jh, copyInst.ID, "", spec.RequestedBy); err != nil {
+		if _, err := t.updateGame(
+			ctx,
+			jh,
+			copyInst.ID,
+			&GameUpdateSubmission{RequestedBy: spec.RequestedBy, Within: spec.Within},
+		); err != nil {
 			return fail("update the game on the copy", err)
 		}
 	}
 	if spec.Mods {
 		spec.Progress(55, "updating mods on the copy")
-		if err := t.updateMods(ctx, jh, copyInst.ID, nil, spec.RequestedBy); err != nil {
+		if err := t.updateMods(ctx, jh, copyInst.ID, &manager.InstallPayload{}, spec.RequestedBy); err != nil {
 			return fail("update the mods on the copy", err)
 		}
 	}
 
 	spec.Progress(70, "starting the copy")
 	chain := trialChain(copyInst, spec.RequestedBy)
-	if err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
+	if _, err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: StepStart}); err != nil {
 		return fail("start the copy", err)
 	}
-	spec.Progress(85, "waiting for the copy's world to load")
-	if failed := t.awaitCopy(ctx, jh, copyInst.ID, modded); failed != nil {
+	spec.Progress(85, "waiting for the copy to be ready")
+	doubt, failed := t.awaitCopy(ctx, jh, copyInst.ID, got)
+	if failed != nil {
 		return nil, failed
 	}
+	copyInst.TestDoubt = string(doubt)
+	if !spec.Unattended {
+		return copyInst, nil
+	}
+	if verdict, err := t.Verify(ctx, copyInst); err != nil || verdict.Result() != TestPassed {
+		// What is wrong is reported from the verdict; the copy is left running for a person.
+		return copyInst, nil //nolint:nilerr // a verdict that cannot be read is reported, not a failed trial
+	}
+	spec.Progress(95, "stopping the copy to check that it saves its world")
+	if doubt, err = t.confirmSave(ctx, jh, copyInst, got); err != nil {
+		return nil, &phaseError{what: "check the world the copy saved", err: err}
+	}
+	copyInst.TestDoubt = string(doubt)
 	return copyInst, nil
 }
 
-// awaitCopy waits for the started copy copyID to load its world, and fails it unless it is still
-// running. A copy of a modded server must still carry the mod framework, and its loader log is
-// judged afterwards, so a late ready line only warns. A copy of a server without mods has no
-// loader log, so its ready line is the whole test and a late one fails it.
-func (t *UpdateTester) awaitCopy(ctx context.Context, jh *jobs.Handle, copyID string, modded bool) *phaseError {
-	copyInst, err := t.Chainer.fresh(ctx, copyID)
-	if err != nil {
-		return &phaseError{what: "read the copy", err: err}
-	}
-	if modded {
-		// The mod loader finishes before the world loads, so its log is whole only after this.
-		if err := t.Chainer.runStep(ctx, jh, trialChain(copyInst, ""), &ChainStep{
-			Type: StepWaitFor, Condition: ConditionReady, Seconds: waitSeconds(t.ReadyTimeout),
-		}); err != nil && !errors.Is(err, errStepSkipped) {
-			return &phaseError{what: "wait for the copy to load", err: err, boot: true}
-		}
-	} else if err := t.awaitReady(ctx, jh, copyInst); err != nil {
-		return &phaseError{what: "wait for the copy's world to load", err: err, boot: true}
-	}
-	// A wait skips a copy that already stopped, which must fail the test, not pass it.
-	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
-		return &phaseError{what: "check the copy is still running", err: err, boot: true}
-	}
-	if !modded {
-		return nil
-	}
-	kept, err := instance.HasDoorstop(copyInst.DataDir)
-	switch {
-	case err != nil:
-		return &phaseError{what: "check the copy is still modded", err: err}
-	case !kept:
-		return &phaseError{
-			what: "check the copy is still modded",
-			err:  errors.New("the update removed the mod framework from the copy"),
-			boot: true,
-		}
-	}
-	return nil
+// copied is what a copy got from its server and has to keep through the update.
+type copied struct {
+	// framework is the mod framework, and world a world with saved data.
+	framework, world bool
+	// worldBytes is the size of all files of the world.
+	worldBytes int64
 }
 
-// awaitReady waits up to ReadyTimeout for copyInst to log that its world loaded, and fails when it
-// does not. A cancel request ends the wait.
-func (t *UpdateTester) awaitReady(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) error {
-	if copyInst.ContainerID == nil {
-		return errors.New("the copy has no container")
+// awaitCopy waits for the started copy copyID to report ready, and fails it unless it is still
+// running and still carries the mod framework it got. A copy that is only late, or that started a
+// new world, is doubted instead.
+func (t *UpdateTester) awaitCopy(
+	ctx context.Context, jh *jobs.Handle, copyID string, got copied,
+) (TestDoubt, *phaseError) {
+	copyInst, err := t.Chainer.fresh(ctx, copyID)
+	if err != nil {
+		return "", &phaseError{what: "read the copy", err: err}
+	}
+	ready, err := t.awaitReady(ctx, jh, copyInst)
+	if err != nil {
+		return "", &phaseError{what: "wait for the copy to be ready", err: err, boot: true}
+	}
+	if err := t.Chainer.requireState(ctx, copyID, instance.StateRunning); err != nil {
+		return "", &phaseError{what: "check the copy is still running", err: err, boot: true}
+	}
+	if got.framework {
+		kept, err := instance.HasDoorstop(copyInst.DataDir)
+		switch {
+		case err != nil:
+			return "", &phaseError{what: "check the copy is still modded", err: err}
+		case !kept:
+			return "", &phaseError{
+				what: "check the copy is still modded",
+				err:  errors.New("the update removed the mod framework from the copy"),
+				boot: true,
+			}
+		}
+	}
+	wait := t.WorldWait
+	if !ready {
+		wait = 0
+	}
+	switch isNew, err := t.startedNewWorld(ctx, jh, copyInst, got, wait); {
+	case err != nil:
+		return "", &phaseError{
+			what: "check which world the copy opened", err: err, boot: errors.Is(err, instance.ErrStoppedWaiting),
+		}
+	case isNew:
+		return DoubtNewWorld, nil
+	case !ready:
+		return DoubtNotReady, nil
+	}
+	return "", nil
+}
+
+// startedNewWorld reports whether copyInst logged that it found no data for the world it got,
+// waiting up to wait for its log to say. A log that never does proves nothing and is noted. A cancel
+// request ends the wait.
+func (t *UpdateTester) startedNewWorld(
+	ctx context.Context, jh *jobs.Handle, copyInst *store.Instance, got copied, wait time.Duration,
+) (bool, error) {
+	if !got.world || copyInst.ContainerID == nil {
+		return false, nil
 	}
 	waitCtx, release := cancelOnRequest(ctx, jh)
 	defer release()
-	ready, err := t.Streams.AwaitReady(waitCtx, *copyInst.ContainerID, t.ReadyTimeout)
+	loaded, err := t.Streams.AwaitWorld(waitCtx, *copyInst.ContainerID, wait)
 	switch {
 	case ctx.Err() == nil && waitCtx.Err() != nil:
-		return jobs.ErrCancelRequested
+		return false, jobs.ErrCancelRequested
 	case err != nil:
-		return err
-	case !ready:
-		return fmt.Errorf("it did not log that its world loaded within %s", t.ReadyTimeout)
+		return false, err
+	case loaded == nil:
+		jh.Log("the copy's log does not say whether its world loaded")
+		return false, nil
+	case !*loaded:
+		jh.Log("warning: " + DoubtNewWorld.Reason())
 	}
-	jh.Log("the copy's world loaded")
-	return nil
+	return !*loaded, nil
+}
+
+// awaitReady waits up to twice ReadyTimeout for copyInst to log that it is ready, and reports
+// whether it did. A copy that exits first is an error, and a cancel request ends the wait.
+func (t *UpdateTester) awaitReady(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) (bool, error) {
+	if copyInst.ContainerID == nil {
+		return false, errors.New("the copy has no container")
+	}
+	limit := 2 * t.ReadyTimeout
+	waitCtx, release := cancelOnRequest(ctx, jh)
+	defer release()
+	ready, err := t.Streams.AwaitReady(waitCtx, *copyInst.ContainerID, limit)
+	switch {
+	case ctx.Err() == nil && waitCtx.Err() != nil:
+		return false, jobs.ErrCancelRequested
+	case err != nil:
+		return false, err
+	case ready:
+		jh.Log("the copy is ready")
+	default:
+		jh.Log(fmt.Sprintf("warning: the copy did not report ready within %s", limit))
+	}
+	return ready, nil
 }
 
 // finishTest runs once an update test of the server srcID started by origin has finished, with
@@ -375,8 +466,8 @@ func (t *UpdateTester) finishTest(
 }
 
 // applyTested queues the apply of the server srcID's passed test, on behalf of origin, when
-// applyDecision allows it for the server as it is now, and records in res whether it did and
-// why not.
+// applyDecision allows it for the server as it is now and the server skips none of it, and records in res
+// whether it did and why not.
 func (t *UpdateTester) applyTested(ctx context.Context, srcID string, origin StepOrigin, res *UpdateTestResult) {
 	src, err := t.Chainer.fresh(ctx, srcID)
 	if err != nil {
@@ -386,6 +477,14 @@ func (t *UpdateTester) applyTested(ctx context.Context, srcID string, origin Ste
 	apply, why := applyDecision(res.Verdict, instance.State(src.State), t.players(src.ID))
 	if !apply {
 		res.NotApplied = why
+		return
+	}
+	skipped, err := skippedChange(ctx, t.DB, src.ID, res.Changes)
+	if err != nil {
+		skipped = "what the server skips could not be read: " + err.Error()
+	}
+	if skipped != "" {
+		res.NotApplied = skipped
 		return
 	}
 	if _, err := t.SubmitApply(ctx, &UpdateApplySubmission{
@@ -429,12 +528,9 @@ func (t *UpdateTester) players(id string) *int {
 }
 
 // applyDecision says whether a passed test's updates may be applied unattended to a server in
-// state with players on it, and why not when they may not: every mod must have loaded on the
-// copy, and the server must be stopped or running with nobody on it.
+// state with players on it, and why not when they may not: nothing may speak against the test, and
+// the server must be stopped or running with nobody on it.
 func applyDecision(verdict *TestVerdict, state instance.State, players *int) (apply bool, why string) {
-	if verdict == nil {
-		return false, "the copy's mods could not be checked"
-	}
 	if problems := verdict.Problems(); len(problems) > 0 {
 		return false, strings.Join(problems, "; ")
 	}
@@ -511,6 +607,7 @@ func (t *UpdateTester) cloneForTest(
 		ArchiveID: archiveID, RequestedBy: spec.RequestedBy, ScheduleID: spec.ScheduleID, UpdateTest: true,
 		ArchivePath: filepath.Join(instance.BackupsDir(t.DataRoot), copyID,
 			backup.Name(name, "clone", archiveID)),
+		Within: spec.Within,
 	}
 	fresh, err := t.Chainer.fresh(ctx, src.ID)
 	if err != nil {
@@ -545,37 +642,44 @@ func (t *UpdateTester) submitClone(ctx context.Context, run *CloneRun) (*store.J
 	}
 }
 
-// updateGame installs a game build on the stopped server id and waits for it. An empty buildID
-// installs the branch's current build.
-func (t *UpdateTester) updateGame(ctx context.Context, jh *jobs.Handle, id, buildID, requestedBy string) error {
+// updateGame runs the game update sub describes on the stopped server id, which it fills in, and
+// waits for it.
+func (t *UpdateTester) updateGame(
+	ctx context.Context, jh *jobs.Handle, id string, sub *GameUpdateSubmission,
+) (result string, err error) {
 	inst, err := t.Chainer.fresh(ctx, id)
 	if err != nil {
-		return err
+		return "", err
 	}
-	job, err := t.GameUpdater.Submit(ctx, &GameUpdateSubmission{
-		Instance: inst, Confirmed: true, RequestedBy: requestedBy, BuildID: buildID,
-	})
+	sub.Instance, sub.Confirmed = inst, true
+	job, err := t.GameUpdater.Submit(ctx, sub)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return t.Chainer.waitChild(ctx, jh, job)
+	row, err := t.Chainer.waitChildRow(ctx, jh, job)
+	if err != nil {
+		return "", err
+	}
+	result = deref(row.Message)
+	jh.Log(result)
+	return result, nil
 }
 
-// updateMods updates mods on the stopped server id and waits for it. Nil targets mean every
-// pending update. No targets to apply is not an error.
+// updateMods runs the mod updates payload names on the stopped server id and waits for them. Nil
+// updates mean every pending one. No updates to run is not an error.
 func (t *UpdateTester) updateMods(
-	ctx context.Context, jh *jobs.Handle, id string, targets []manager.UpdateTarget, requestedBy string,
+	ctx context.Context, jh *jobs.Handle, id string, payload *manager.InstallPayload, requestedBy string,
 ) error {
 	if t.Installer == nil {
 		return errors.New("this panel has no mod engine")
 	}
-	if targets == nil {
+	if payload.Updates == nil {
 		var err error
-		if targets, err = t.PendingMods(ctx, id); err != nil {
+		if payload.Updates, err = t.PendingMods(ctx, id); err != nil {
 			return err
 		}
 	}
-	if len(targets) == 0 {
+	if len(payload.Updates) == 0 {
 		jh.Log("no mod updates are pending")
 		return nil
 	}
@@ -583,9 +687,9 @@ func (t *UpdateTester) updateMods(
 	if err != nil {
 		return err
 	}
+	payload.Backup, payload.Unowned = true, installer.UnownedKeep
 	job, err := t.Installer.Submit(ctx, &manager.InstallSubmission{
-		Instance: inst, RequestedBy: requestedBy,
-		Payload: &manager.InstallPayload{Updates: targets, Backup: true, Unowned: installer.UnownedKeep},
+		Instance: inst, RequestedBy: requestedBy, Payload: payload, Admitted: true,
 	})
 	if err != nil {
 		return err
@@ -601,26 +705,34 @@ func waitSeconds(d time.Duration) int {
 // bootReport logs what the copy's loader said about each plugin and returns the job's result
 // line. A copy whose loader log says nothing, or had not finished, is reported as such rather
 // than as a success.
-func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyID string) string {
-	copyInst, err := t.Chainer.fresh(ctx, copyID)
-	if err != nil {
-		return "the copy started; its mods could not be checked: " + err.Error()
-	}
+func (t *UpdateTester) bootReport(ctx context.Context, jh *jobs.Handle, copyInst *store.Instance) string {
 	verdict, err := t.Verify(ctx, copyInst)
+	started := "the copy started; "
+	if verdict != nil && verdict.Doubt == DoubtNewWorld {
+		// The first problem says how it started.
+		started = ""
+	}
 	switch {
 	case err != nil:
-		return "the copy started; its mods could not be checked: " + err.Error()
-	case verdict.NoMods:
-		return "the copy started and its world loaded; it has no mods to check"
+		return started + "its mods could not be checked: " + err.Error()
+	case verdict.Result() == TestPassed && verdict.NoMods:
+		return "the copy started and reported ready; it has no mods to check"
 	case verdict.Load == nil:
-		return "the copy started; the mod loader wrote no log, so no mod was checked"
+		return started + strings.Join(verdict.Problems(), "; ")
 	}
 	for _, f := range verdict.Load.Failed {
 		jh.Log(fmt.Sprintf("%s %s did not load: %s", f.Name, f.Version, f.Reason))
 	}
-	loaded := fmt.Sprintf("the copy started; %d mods loaded", verdict.Load.LoadedCount())
+	for _, c := range verdict.Crashed {
+		jh.Log(fmt.Sprintf("%s %s crashed while loading: %s", c.Name, c.Version, c.Reason))
+	}
+	loaded := fmt.Sprintf("%s%d mods loaded", started, verdict.Load.LoadedCount())
 	if problems := verdict.Problems(); len(problems) > 0 {
 		return loaded + "; " + strings.Join(problems, "; ")
+	}
+	if names := verdict.CrashedNames(instance.CrashBeforeCrashed); len(names) > 0 {
+		return loaded + " and none newly failed; crashing while loading, as on the server: " +
+			strings.Join(names, ", ")
 	}
 	return loaded + " and none failed"
 }
@@ -636,6 +748,11 @@ type TestVerdict struct {
 	Failed []FailedMod
 	// NotSeen are the enabled plugin packages the loader did not name.
 	NotSeen []string
+	// Crashed are the plugins that threw while loading, each with what the server's own last start
+	// said about it. The loader counts them as loaded.
+	Crashed []instance.ComparedCrash
+	// Doubt is what the test itself gives cause to doubt, whatever the loader said.
+	Doubt TestDoubt
 }
 
 // FailedMod is an installed package the mod loader could not load, with the loader's line.
@@ -643,16 +760,48 @@ type FailedMod struct {
 	FullName, Reason string
 }
 
-// Problems lists, as phrases, everything that keeps the verdict from saying every mod loaded:
-// no loader log, a loader that had not finished, failed plugins, packages it never named and a
-// count it did not keep. An unfinished run reports only itself and its failures so far, since
-// the rest are still to come. Empty means every mod loaded.
+// Problems lists, as phrases, everything that keeps the test from passing: the test's own doubt,
+// then what loadProblems finds. Empty means the test passed. Nil is a verdict that could not be
+// read.
 func (v *TestVerdict) Problems() []string {
+	return v.ProblemsNaming(func(names []string) string { return strings.Join(names, ", ") })
+}
+
+// ProblemsNaming is Problems with each list of mod names written by list, for a reader that needs
+// them quoted.
+func (v *TestVerdict) ProblemsNaming(list func(names []string) string) []string {
+	if v == nil {
+		return []string{"the copy's mods could not be checked"}
+	}
+	problems := v.loadProblems(list)
+	if reason := v.Doubt.Reason(); reason != "" {
+		problems = append([]string{reason}, problems...)
+	}
+	return problems
+}
+
+// CrashedNames lists the plugins that crashed on the copy with the given history on the server, each
+// once.
+func (v *TestVerdict) CrashedNames(before instance.CrashBefore) []string {
+	var names []string
+	for _, c := range v.Crashed {
+		if c.Before == before && !slices.Contains(names, c.Name) {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+// loadProblems lists what keeps the loader's log from saying every mod loaded: no log, a loader
+// that had not finished, failed plugins, crashes the server's last start did not have, packages it
+// never named and a count it did not keep. An unfinished run leaves out the last two, since the
+// rest of its plugins are still to come.
+func (v *TestVerdict) loadProblems(list func(names []string) string) []string {
 	if v.NoMods {
 		return nil
 	}
 	if v.Load == nil {
-		return []string{"the mod loader wrote no log, so no mod was checked"}
+		return []string{"the mod loader left no log that could be read, so no mod was checked"}
 	}
 	var problems []string
 	if !v.Load.Complete {
@@ -663,13 +812,21 @@ func (v *TestVerdict) Problems() []string {
 		for _, f := range v.Load.Failed {
 			names = append(names, f.Name)
 		}
-		problems = append(problems, fmt.Sprintf("%d failed: %s", n, strings.Join(names, ", ")))
+		problems = append(problems, fmt.Sprintf("%d failed: %s", n, list(names)))
+	}
+	if names := v.CrashedNames(instance.CrashBeforeLoaded); len(names) > 0 {
+		problems = append(problems, fmt.Sprintf("%d newly crashed while loading: %s", len(names), list(names)))
+	}
+	if names := v.CrashedNames(instance.CrashBeforeUnknown); len(names) > 0 {
+		problems = append(problems, fmt.Sprintf(
+			"%d crashed while loading, and the server's last start does not say whether it did there: %s",
+			len(names), list(names)))
 	}
 	if !v.Load.Complete {
 		return problems
 	}
 	if len(v.NotSeen) > 0 {
-		problems = append(problems, "the loader said nothing about "+strings.Join(v.NotSeen, ", "))
+		problems = append(problems, "the loader said nothing about "+list(v.NotSeen))
 	}
 	if d := v.Load.Discrepancy(); d != "" {
 		problems = append(problems, d)
@@ -677,24 +834,42 @@ func (v *TestVerdict) Problems() []string {
 	return problems
 }
 
-// Verify reads what testCopy's mod loader said about each of its enabled mods. A copy without the
-// mod framework has nothing to read and gets a NoMods verdict.
+// Verify reads what testCopy's mod loader said about each of its enabled mods, with the doubt its
+// test left. A copy without the mod framework has no log to read and gets a NoMods verdict. A copy
+// that started a new world has failed whether or not that can be read.
 func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*TestVerdict, error) {
+	verdict, err := t.readVerdict(ctx, testCopy)
+	if err != nil && TestDoubt(testCopy.TestDoubt) == DoubtNewWorld {
+		slog.WarnContext(ctx, "the mods of a copy that started a new world could not be checked",
+			slog.String("instance_id", testCopy.ID), slog.Any("error", err))
+		return &TestVerdict{Doubt: DoubtNewWorld}, nil
+	}
+	return verdict, err
+}
+
+// readVerdict is Verify without its exception for a new world.
+func (t *UpdateTester) readVerdict(ctx context.Context, testCopy *store.Instance) (*TestVerdict, error) {
+	doubt := TestDoubt(testCopy.TestDoubt)
 	modded, err := instance.HasDoorstop(testCopy.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("check whether %s is modded: %w", testCopy.Name, err)
 	}
 	if !modded {
-		return &TestVerdict{NoMods: true}, nil
+		return &TestVerdict{NoMods: true, Doubt: doubt}, nil
 	}
 	load, err := instance.ReadPluginLoad(testCopy.DataDir, t.Streams.Patterns())
 	if err != nil {
 		return nil, fmt.Errorf("read the mod loader log of %s: %w", testCopy.Name, err)
 	}
-	verdict := &TestVerdict{Load: load}
+	verdict := &TestVerdict{Load: load, Doubt: doubt}
 	if load == nil {
 		return verdict, nil
 	}
+	before, err := instance.ReadKeptPluginLoad(testCopy.DataDir, t.Streams.Patterns())
+	if err != nil {
+		return nil, fmt.Errorf("read the mod loader log %s was copied with: %w", testCopy.Name, err)
+	}
+	verdict.Crashed = load.CompareCrashes(before)
 	mods, err := t.DB.InstanceMods(ctx, testCopy.ID)
 	if err != nil {
 		return nil, fmt.Errorf("read the mods of %s: %w", testCopy.Name, err)
@@ -711,7 +886,7 @@ func (t *UpdateTester) Verify(ctx context.Context, testCopy *store.Instance) (*T
 			verdict.Failed = append(verdict.Failed, FailedMod{FullName: mods[i].FullName, Reason: reason})
 		case instance.ModNotSeen:
 			verdict.NotSeen = append(verdict.NotSeen, mods[i].FullName)
-		case instance.ModLoaded:
+		case instance.ModLoaded, instance.ModCrashed:
 		}
 	}
 	return verdict, nil
@@ -873,46 +1048,69 @@ func (t *UpdateTester) runApply(srcID string, p *UpdateApplyPayload, requestedBy
 		if err != nil {
 			return trialFailure(ctx, err, "begin the apply")
 		}
-		wasRunning, err := t.applyCopy(ctx, jh, src, p, requestedBy,
+		applied, err := t.applyCopy(ctx, jh, src, p, trialChain(src, requestedBy),
 			func(pct int, msg string) { jh.Progress(ctx, pct, msg) })
 		if err != nil {
 			return phaseFailure(ctx, err)
 		}
-		jh.Progress(ctx, 100, applyReport(p, wasRunning))
+		jh.Progress(ctx, 100, applyReport(p, &applied))
 		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	}
 }
 
+// appliedUpdate is what an apply did.
+type appliedUpdate struct {
+	// running is whether the server was running before it, and so runs again.
+	running bool
+	// gameUpdate is the result line of the game update it ran, "" for none.
+	gameUpdate string
+}
+
 // applyCopy installs the game build and mod versions p records onto src and deletes the test copy
 // p names. src is stopped first only when it runs and something is to be installed, and started
-// again only then, so a stopped server stays stopped. It runs inside the caller's job and reports
-// whether src was running; a failed phase is returned as a *phaseError, and a copy that could not
-// be deleted after a successful install is only logged.
+// again only then, so a stopped server stays stopped. It runs inside the caller's job; a failed phase is
+// returned as a *phaseError, and a copy that could not be deleted after a successful install is only
+// logged. An update that GameUpdater.Check refuses, or that the disk has no room for, fails before src is
+// stopped. in is the caller's own chain, whose reservation, if any, was made for the update too.
 func (t *UpdateTester) applyCopy(
-	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, requestedBy string,
+	ctx context.Context, jh *jobs.Handle, src *store.Instance, p *UpdateApplyPayload, in *ChainSubmission,
 	progress func(pct int, msg string),
-) (wasRunning bool, err error) {
-	wasRunning = instance.State(src.State) == instance.StateRunning
-	stops := wasRunning && (p.BuildID != "" || len(p.Mods) > 0)
-	for i, step := range t.applySteps(src, p, requestedBy, stops) {
+) (applied appliedUpdate, err error) {
+	applied.running = instance.State(src.State) == instance.StateRunning
+	installs := p.BuildID != "" || len(p.Mods) > 0
+	stops := applied.running && installs
+	if installs && in.Space == nil {
+		if err := t.Engine.CheckDiskRoom(jobs.KindUpdateApply); err != nil {
+			return applied, &phaseError{what: "apply the update", err: err}
+		}
+	}
+	if p.BuildID != "" {
+		space, err := t.reserveUpdate(ctx, src, p.BuildID, in.Space)
+		if err != nil {
+			return applied, &phaseError{what: "update the game", err: err}
+		}
+		defer space.Release()
+		in = &ChainSubmission{Instance: src, RequestedBy: in.RequestedBy, Space: space}
+	}
+	for i, step := range t.applySteps(src, p, in, stops, &applied) {
 		progress(step.progress, step.message)
 		if err := step.run(ctx, jh); err != nil {
 			// The stop is the first step, so a later one failing means it succeeded.
 			if stops && i > 0 {
 				jh.Log("the server was stopped for the update and has not been started again")
 			}
-			return wasRunning, &phaseError{what: step.failure, err: err}
+			return applied, &phaseError{what: step.failure, err: err}
 		}
 	}
 
 	progress(90, "deleting the copy")
-	if err := t.deleteCopy(ctx, jh, p.CopyID, requestedBy); err != nil {
+	if err := t.deleteCopy(ctx, jh, p.CopyID, in.RequestedBy); err != nil {
 		if ctx.Err() != nil {
-			return wasRunning, &phaseError{what: "delete the copy", err: err}
+			return applied, &phaseError{what: "delete the copy", err: err}
 		}
 		jh.Log("the update is applied, but the copy was not deleted: " + err.Error())
 	}
-	return wasRunning, nil
+	return applied, nil
 }
 
 // beginApply reads the server and closes cancellation. A cancel requested before that is
@@ -940,26 +1138,49 @@ type trialStep struct {
 	run              func(context.Context, *jobs.Handle) error
 }
 
+// reserveUpdate checks that src can be updated to build and sets the space for it aside, out of within first.
+func (t *UpdateTester) reserveUpdate(
+	ctx context.Context, src *store.Instance, build string, within *instance.SpaceReservation,
+) (*instance.SpaceReservation, error) {
+	if err := t.GameUpdater.Check(src); err != nil {
+		return nil, err
+	}
+	space, err := t.GameUpdater.Plan(ctx, src, build)
+	if err != nil {
+		return nil, err
+	}
+	return space, space.Within(within).Reserve()
+}
+
 // applySteps is the work of an apply on src, in order: stop it if it runs, install the tested
-// game build and mod versions where they differ, and start it again if it was running.
+// game build and mod versions where they differ, and start it again if it was running. When both
+// differ, the game update saves the one setup that goes back before the apply. Its result line is
+// recorded in applied.
 func (t *UpdateTester) applySteps(
-	src *store.Instance, p *UpdateApplyPayload, requestedBy string, stops bool,
+	src *store.Instance, p *UpdateApplyPayload, in *ChainSubmission, stops bool, applied *appliedUpdate,
 ) []trialStep {
-	chain := trialChain(src, requestedBy)
+	chain := trialChain(src, in.RequestedBy)
+	requestedBy := in.RequestedBy
 	runChainStep := func(typ string) func(context.Context, *jobs.Handle) error {
 		return func(ctx context.Context, jh *jobs.Handle) error {
-			return t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+			_, err := t.Chainer.runStep(ctx, jh, chain, &ChainStep{Type: typ})
+			return err
 		}
 	}
 	var steps []trialStep
 	if stops {
 		steps = append(steps, trialStep{5, "stopping the server", "stop the server", runChainStep(StepStop)})
 	}
+	setupName := setupNameBefore(p)
 	if p.BuildID != "" {
 		steps = append(steps, trialStep{
 			20, "installing game build " + p.BuildID, "update the game",
-			func(ctx context.Context, jh *jobs.Handle) error {
-				return t.updateGame(ctx, jh, src.ID, p.BuildID, requestedBy)
+			func(ctx context.Context, jh *jobs.Handle) (err error) {
+				applied.gameUpdate, err = t.updateGame(ctx, jh, src.ID, &GameUpdateSubmission{
+					BuildID: p.BuildID, SetupName: setupName, RequestedBy: requestedBy, AllowSkipped: true,
+					Within: in.Space,
+				})
+				return err
 			},
 		})
 	}
@@ -967,7 +1188,9 @@ func (t *UpdateTester) applySteps(
 		steps = append(steps, trialStep{
 			50, "updating mods", "update the mods",
 			func(ctx context.Context, jh *jobs.Handle) error {
-				return t.updateMods(ctx, jh, src.ID, p.Mods, requestedBy)
+				return t.updateMods(ctx, jh, src.ID, &manager.InstallPayload{
+					Updates: p.Mods, SetupSaved: setupName != "",
+				}, requestedBy)
 			},
 		})
 	}
@@ -977,6 +1200,19 @@ func (t *UpdateTester) applySteps(
 	return steps
 }
 
+// setupNameBefore names the setup saved before an apply that changes both the game and the mods,
+// "" for one that changes only one of them, whose update names its own.
+func setupNameBefore(p *UpdateApplyPayload) string {
+	switch n := len(p.Mods); {
+	case p.BuildID == "" || n == 0:
+		return ""
+	case n == 1:
+		return "Before updating the game and " + p.Mods[0].FullName
+	default:
+		return fmt.Sprintf("Before updating the game and %d mods", n)
+	}
+}
+
 // deleteCopy stops the copy if it runs and deletes it with its world and backups.
 func (t *UpdateTester) deleteCopy(ctx context.Context, jh *jobs.Handle, copyID, requestedBy string) error {
 	testCopy, err := t.Chainer.fresh(ctx, copyID)
@@ -984,7 +1220,7 @@ func (t *UpdateTester) deleteCopy(ctx context.Context, jh *jobs.Handle, copyID, 
 		return err
 	}
 	if instance.State(testCopy.State) == instance.StateRunning {
-		if err := t.Chainer.runStep(
+		if _, err := t.Chainer.runStep(
 			ctx,
 			jh,
 			trialChain(testCopy, requestedBy),
@@ -1003,22 +1239,22 @@ func (t *UpdateTester) deleteCopy(ctx context.Context, jh *jobs.Handle, copyID, 
 	return t.Chainer.waitChild(ctx, jh, job)
 }
 
-// applyReport is the job's result line; running says whether the server runs afterwards.
-func applyReport(p *UpdateApplyPayload, running bool) string {
+// applyReport is the job's result line: what the apply changed and whether the server runs afterwards.
+func applyReport(p *UpdateApplyPayload, applied *appliedUpdate) string {
 	var parts []string
-	if p.BuildID != "" {
-		parts = append(parts, "game build "+p.BuildID)
+	if applied.gameUpdate != "" {
+		parts = append(parts, applied.gameUpdate)
 	}
-	if n := len(p.Mods); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d mod updates", n))
+	if n := len(p.Mods); n == 1 {
+		parts = append(parts, "1 mod updated.")
+	} else if n > 1 {
+		parts = append(parts, fmt.Sprintf("%d mods updated.", n))
 	}
-	what := "no changes were needed"
-	if len(parts) > 0 {
-		what = "applied " + strings.Join(parts, " and ")
+	if len(parts) == 0 {
+		parts = append(parts, "No changes were needed.")
 	}
-	state := "the server is stopped"
-	if running {
-		state = "the server is running"
+	if applied.running {
+		return strings.Join(append(parts, "The server is running."), " ")
 	}
-	return what + "; " + state
+	return strings.Join(append(parts, "The server is stopped."), " ")
 }

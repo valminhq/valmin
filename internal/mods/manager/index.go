@@ -41,6 +41,8 @@ type Index struct {
 	// pinned is the registry a batch of changes demands for each package it names. A pinned
 	// package comes from that registry and no other.
 	pinned map[string]source.Source
+	// skips is what the instance skips. It changes no plan: callers ask RaisesSkipped about one.
+	skips store.UpdateSkips
 	// err is the first read failure; every caller checks Err after resolving.
 	err error
 }
@@ -68,6 +70,7 @@ func NewIndex(
 		idx.have[rows[i].FullName] = rows[i]
 		idx.held[rows[i].FullName] = rows[i].Locked
 	}
+	idx.skips, idx.err = db.UpdateSkips(ctx, instanceID)
 	return idx
 }
 
@@ -138,6 +141,18 @@ func (idx *Index) Installed(fullName string) (string, bool) {
 }
 
 func (idx *Index) Held(fullName string) bool { return idx.held[fullName] }
+
+// RaisesSkipped reports whether moving the package fullName to version raises an installed one to a version
+// the instance skips.
+func (idx *Index) RaisesSkipped(fullName, version string) bool {
+	return raisesSkipped(idx.skips, fullName, idx.have[fullName].Version, version)
+}
+
+// raisesSkipped reports whether version is newer than the installed one and among skips. A package that is not
+// installed has no version to stay at.
+func raisesSkipped(skips store.UpdateSkips, fullName, installed, version string) bool {
+	return installed != "" && newer(version, installed) && skips.Mod(fullName, version)
+}
 
 // Row returns the installed package named fullName, if any.
 func (idx *Index) Row(fullName string) (store.CataloguedMod, bool) {

@@ -57,7 +57,7 @@ type Engine struct {
 
 // Announce registers a state publisher. The engine is one of the two writers of
 // instances.state, and calls every publisher only after a claim or finish transaction has
-// committed, never from inside one; AnnounceInstance calls them for a handler's committed write.
+// committed, never from inside one; AnnounceInstance calls them for a write committed outside a job.
 //
 // Two call sites here cover every job-driven flip, rather than one at each OnClaim and
 // OnFinish.
@@ -67,8 +67,8 @@ func (e *Engine) Announce(fn func(ctx context.Context, instanceID string)) {
 	e.announce = append(e.announce, fn)
 }
 
-// AnnounceInstance calls every registered publisher for instanceID, after a handler commits a
-// change outside a job.
+// AnnounceInstance calls every registered publisher for instanceID, after a change outside a job
+// was committed.
 func (e *Engine) AnnounceInstance(ctx context.Context, instanceID string) {
 	e.announced(ctx, &instanceID)
 }
@@ -120,14 +120,30 @@ type Spec struct {
 	// requires a side effect like an instance's transient state to land atomically with
 	// the job starting; the engine does not know that enum, so the caller supplies it.
 	OnClaim func(context.Context, *sql.Tx) error
+	// Space, when set, holds the disk space the job is going to use, from before the claim until the job
+	// has ended. A refusal refuses the job.
+	Space Space
+	// Admitted marks a step of a job that was let past the free-space floor itself. It is not held to the floor
+	// again, so what a sequence began by stopping the server is not cut short by what it wrote meanwhile.
+	Admitted bool
 	// Audit, when set, is written in the claim transaction with the job's id attached, so the
 	// trail records the request exactly when the job exists and never otherwise.
 	Audit *store.AuditEntry
 }
 
-// The terminal job statuses written to job_runs.status (12 §3.1). Untyped so they remain
+// Space is disk space set aside for one job. Release gives it back when the job has ended, and Cancel when it
+// never ran.
+type Space interface {
+	Reserve() error
+	Cancel()
+	Release()
+}
+
+// The job statuses written to job_runs.status, of which the last three are terminal. Untyped so they remain
 // assignable wherever the status crosses into the store and the wire.
 const (
+	StatusQueued    = "queued"
+	StatusRunning   = "running"
 	StatusSucceeded = "succeeded"
 	StatusFailed    = "failed"
 	StatusCancelled = "cancelled"
@@ -198,11 +214,14 @@ type LowDiskError struct {
 }
 
 func (e *LowDiskError) Error() string {
-	return fmt.Sprintf("the data root has %d bytes free, below the floor of %d", e.Free, e.Floor)
+	return fmt.Sprintf("the data root has %d MiB free, below the floor of %d MiB", e.Free>>20, e.Floor>>20)
 }
 
-// checkDiskRoom refuses a kind that needs room while the data root is below the floor.
-func (e *Engine) checkDiskRoom(k Kind) error {
+// Code is the code a job refused with e fails or is skipped under.
+func (e *LowDiskError) Code() errcode.Code { return errcode.InsufficientDisk }
+
+// CheckDiskRoom refuses a kind that needs room with *LowDiskError while the data root is below the floor.
+func (e *Engine) CheckDiskRoom(k Kind) error {
 	if e.cfg.FreeSpace == nil || !NeedsDiskRoom(k) {
 		return nil
 	}
@@ -230,11 +249,47 @@ func (e *ErrNotCancellable) Error() string {
 //
 // A collision comes back as *store.JobConflict, unwrapped with errors.As, carrying the active
 // job's id and kind for the caller's 409. A kind that needs disk room is refused with
-// *LowDiskError while the data root is below its floor.
+// *LowDiskError while the data root is below its floor, unless it is Admitted, and one whose Space is not free
+// with its error.
 func (e *Engine) Submit(ctx context.Context, spec *Spec, run Runner) (*store.Job, error) {
-	if err := e.checkDiskRoom(spec.Kind); err != nil {
-		return nil, err
+	if !spec.Admitted {
+		if err := e.CheckDiskRoom(spec.Kind); err != nil {
+			return nil, err
+		}
 	}
+	if spec.Space == nil {
+		return e.submit(ctx, spec, run)
+	}
+	if err := spec.Space.Reserve(); err != nil {
+		// The job that is in the way may be the one that holds the space.
+		if conflict := e.conflict(ctx, spec); conflict != nil {
+			return nil, conflict
+		}
+		return nil, fmt.Errorf("reserve disk space: %w", err)
+	}
+	job, err := e.submit(ctx, spec, run)
+	if err != nil {
+		spec.Space.Cancel()
+	}
+	return job, err
+}
+
+// conflict returns the job that holds a lock spec needs, nil when none does or it cannot be read.
+func (e *Engine) conflict(ctx context.Context, spec *Spec) *store.JobConflict {
+	for _, key := range append([]string{spec.LockKey}, spec.LockKeys...) {
+		id, held, err := e.db.LockHolder(ctx, key)
+		if err != nil || !held {
+			continue
+		}
+		if job, err := e.db.JobByID(ctx, id); err == nil && job != nil {
+			return &store.JobConflict{JobID: id, Kind: job.Kind}
+		}
+	}
+	return nil
+}
+
+// submit claims and dispatches spec's job. A job that was dispatched releases its space when it ends.
+func (e *Engine) submit(ctx context.Context, spec *Spec, run Runner) (*store.Job, error) {
 	payload, err := json.Marshal(spec.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode job payload: %w", err)
@@ -257,6 +312,7 @@ func (e *Engine) Submit(ctx context.Context, spec *Spec, run Runner) (*store.Job
 		Payload:      string(payload),
 		ResumeAfter:  spec.ResumeAfter,
 		RequestedBy:  requestedBy,
+		ParentID:     e.parentOf(ctx),
 	}
 	e.workersMu.Lock()
 	if e.draining {
@@ -282,7 +338,10 @@ func (e *Engine) Submit(ctx context.Context, spec *Spec, run Runner) (*store.Job
 	// The work outlives its HTTP request and is cancelled only by lease loss or daemon shutdown.
 	go func() {
 		defer e.workers.Done()
-		e.run(context.WithoutCancel(ctx), j.ID, spec.InstanceID, e.hooked(j.ID, spec, run))
+		if spec.Space != nil {
+			defer spec.Space.Release()
+		}
+		e.run(context.WithoutCancel(ctx), j, spec, e.hooked(j.ID, spec, run))
 	}()
 	return j, nil
 }
@@ -362,14 +421,33 @@ func (e *Engine) hooked(jobID string, spec *Spec, run Runner) Runner {
 	}
 }
 
+// rootKey is the context key of the id of the outermost job whose work runs.
+type rootKey struct{}
+
+// parentOf is the outermost job whose work submits a job with ctx, nil for none and for one that has ended: what it
+// set off may act long after it.
+func (e *Engine) parentOf(ctx context.Context) *string {
+	id, ok := ctx.Value(rootKey{}).(string)
+	if !ok {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.handles[id] == nil {
+		return nil
+	}
+	return &id
+}
+
 // run is the Work and Finish phases, entirely off the request goroutine.
-func (e *Engine) run(parent context.Context, jobID string, instanceID *string, run Runner) {
+func (e *Engine) run(parent context.Context, job *store.Job, spec *Spec, run Runner) {
+	jobID := job.ID
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stop := context.AfterFunc(e.ctx, cancel) //nolint:contextcheck // The job also inherits request values from parent.
 	defer stop()
 
-	h := newHandle(e, jobID)
+	h := newHandle(e, jobID, spec.Kind, append([]string{spec.LockKey}, spec.LockKeys...))
 	e.mu.Lock()
 	e.handles[jobID] = h
 	e.mu.Unlock()
@@ -377,11 +455,16 @@ func (e *Engine) run(parent context.Context, jobID string, instanceID *string, r
 		e.mu.Lock()
 		delete(e.handles, jobID)
 		e.mu.Unlock()
+		close(h.done)
 	}()
 	leaseLost := make(chan struct{})
 	go e.renewLease(ctx, jobID, cancel, leaseLost)
 
-	outcome := run(ctx, h)
+	root := jobID
+	if job.ParentID != nil {
+		root = *job.ParentID
+	}
+	outcome := run(context.WithValue(ctx, rootKey{}, root), h)
 
 	if e.ctx.Err() != nil {
 		slog.InfoContext(parent, "job interrupted by daemon shutdown",
@@ -426,8 +509,8 @@ func (e *Engine) run(parent context.Context, jobID string, instanceID *string, r
 		slog.ErrorContext(finishCtx, "finish job", slog.String("job_id", jobID), slog.Any("error", err))
 		return
 	}
-	e.broker.publish(jobID, Event{JobID: jobID, Status: outcome.Status, Progress: progress})
-	e.announced(finishCtx, instanceID)
+	e.broker.publish(jobID, Event{Status: outcome.Status, Progress: progress})
+	e.announced(finishCtx, spec.InstanceID)
 	h.finished(finishCtx)
 	if outcome.AfterFinish != nil {
 		outcome.AfterFinish(finishCtx)

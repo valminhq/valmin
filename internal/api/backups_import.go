@@ -253,7 +253,7 @@ func (h *Instances) importBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit := map[string]string{
-		"source_instance_id": req.SourceInstanceID, "backup_id": req.BackupID,
+		"source_instance_id": req.SourceInstanceID, auditBackup: req.BackupID,
 		"filename": req.Filename, "world": world,
 	}
 	job, err := h.submitWorldImport(r.Context(), inst, staging, instance.RefuseBackupVariants, u.ID,

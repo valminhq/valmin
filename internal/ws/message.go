@@ -36,6 +36,11 @@ type StatsMsg struct {
 	MemLimit uint64    `json:"mem_limit"`
 	MemPct   *float64  `json:"mem_pct"`
 	Players  *int      `json:"players"`
+	// LastSavedAt is when the server last finished saving its world since it started.
+	LastSavedAt *time.Time `json:"last_saved_at"`
+	// WorldLoaded is whether the server loaded its saved world since it started, false when it
+	// opened a new one.
+	WorldLoaded *bool `json:"world_loaded"`
 
 	RxBytesPerSecond *float64 `json:"rx_bytes_per_second"`
 	TxBytesPerSecond *float64 `json:"tx_bytes_per_second"`
@@ -60,6 +65,8 @@ type JoinCodeMsg struct {
 	Type     string  `json:"type"`
 	Instance string  `json:"instance"`
 	Code     *string `json:"code"`
+	// AddressMissing is true when the session was logged without an address.
+	AddressMissing bool `json:"address_missing"`
 }
 
 // MaintenanceMsg says a schedule of an instance started or stopped holding a due run. It is a
@@ -84,8 +91,10 @@ type JobMsg struct {
 	Status   string `json:"status"`
 	Progress int    `json:"progress"`
 	Message  string `json:"message"`
-	// Log is one line of the job's live log tail, empty on a pure progress event.
+	// Log is one line of the job's live log tail, empty on a progress event. A message with one has no status.
 	Log string `json:"log,omitempty"`
+	// Cancellable is true while the job can still be cancelled. A log line leaves it out.
+	Cancellable bool `json:"cancellable,omitempty"`
 }
 
 // subscribedMsg acknowledges one topic and hands over its current sequence number, which

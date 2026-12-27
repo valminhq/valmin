@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,7 +71,8 @@ func setupTestSave(t *testing.T, rt *Server, db *store.DB, admin *store.User, na
 	}
 	var accepted jobView
 	decodeInto(t, rec, &accepted)
-	if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
+	job := waitJob(t, rt, admin, accepted.JobID)
+	if job.Status != "succeeded" || job.Message == nil || *job.Message != "setup saved" {
 		t.Fatalf("save job = %+v, want succeeded", job)
 	}
 	rows, err := db.ListSetups(t.Context(), "inst-a")
@@ -85,7 +87,19 @@ func setupTestSave(t *testing.T, rt *Server, db *store.DB, admin *store.User, na
 
 func setupTestPreview(t *testing.T, rt *Server, admin *store.User, id string) setupPreviewView {
 	t.Helper()
-	rec := as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id+"/preview", http.NoBody))
+	return setupTestPreviewOf(t, rt, admin, id, "")
+}
+
+// previewRecorder is the answer to a preview of setup id with query.
+func previewRecorder(t *testing.T, rt *Server, u *store.User, id, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	return as(rt, u, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id+"/preview"+query, http.NoBody))
+}
+
+// setupTestPreviewOf is setupTestPreview with the query of what the restore covers.
+func setupTestPreviewOf(t *testing.T, rt *Server, admin *store.User, id, query string) setupPreviewView {
+	t.Helper()
+	rec := previewRecorder(t, rt, admin, id, query)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("preview = %d %s, want 200", rec.Code, rec.Body.String())
 	}
@@ -479,6 +493,19 @@ func TestInterruptedSetupRestoreRecoversOriginalFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A folder that cannot be emptied stands for a removal that is cut short.
+	locked := mkdirAllT(t, filepath.Join(staging, "target", "locked"))
+	if err := errors.Join(
+		os.WriteFile(filepath.Join(locked, "file"), nil, 0o644), os.Chmod(locked, 0o500),
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		left, _ := filepath.Glob(filepath.Join(filepath.Dir(staging), "*", "target", "locked"))
+		for _, dir := range left {
+			_ = os.Chmod(dir, 0o755)
+		}
+	})
 	jobID := seedStaleJob(t, db, "setup_restore", "applied", string(raw))
 	if _, err := rt.supervisor.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
@@ -632,15 +659,9 @@ func TestSetupRestoreRollsBackAfterFileWriteFailure(t *testing.T) {
 	}
 }
 
-// TestLegacySetupRestoreLeavesSubfolderConfigs asserts a setup saved before setups held the
-// whole config tree restores only its top-level .cfg files and leaves every other config file
-// as it is.
-func TestLegacySetupRestoreLeavesSubfolderConfigs(t *testing.T) {
-	t.Parallel()
-	rt, db, admin, _, dataDir := setupTestWorld(t)
-	writeServerFile(t, dataDir, "BepInEx/config/Mod.cfg", "saved config")
-	writeServerFile(t, dataDir, "BepInEx/config/EWD/a.yaml", "saved yaml")
-	saved := setupTestSave(t, rt, db, admin, "legacy")
+// makeSetupLegacy turns saved into a version from before setups held the whole config tree, with Mod.cfg as its config.
+func makeSetupLegacy(t *testing.T, db *store.DB, saved *store.SavedSetup) {
+	t.Helper()
 	var snap map[string]any
 	if err := json.Unmarshal([]byte(saved.SnapshotJSON), &snap); err != nil {
 		t.Fatal(err)
@@ -653,6 +674,18 @@ func TestLegacySetupRestoreLeavesSubfolderConfigs(t *testing.T) {
 	}
 	seed(t, db, `DELETE FROM saved_setup_configs WHERE setup_id = ?`, saved.ID)
 	seed(t, db, `UPDATE saved_setups SET snapshot_json = ? WHERE id = ?`, string(legacy), saved.ID)
+}
+
+// TestLegacySetupRestoreLeavesSubfolderConfigs asserts a setup saved before setups held the
+// whole config tree restores only its top-level .cfg files and leaves every other config file
+// as it is.
+func TestLegacySetupRestoreLeavesSubfolderConfigs(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, dataDir := setupTestWorld(t)
+	writeServerFile(t, dataDir, "BepInEx/config/Mod.cfg", "saved config")
+	writeServerFile(t, dataDir, "BepInEx/config/EWD/a.yaml", "saved yaml")
+	saved := setupTestSave(t, rt, db, admin, "legacy")
+	makeSetupLegacy(t, db, &saved)
 
 	writeServerFile(t, dataDir, "BepInEx/config/Mod.cfg", "changed config")
 	writeServerFile(t, dataDir, "BepInEx/config/EWD/a.yaml", "changed yaml")
@@ -956,12 +989,67 @@ func TestSetupSaveWithoutASavedWorldLinksNoBackup(t *testing.T) {
 	}
 	var accepted jobView
 	decodeInto(t, rec, &accepted)
-	if job := waitJob(t, rt, admin, accepted.JobID); job.Status != "succeeded" {
-		t.Fatalf("save job = %+v, want succeeded", job)
+	job := waitJob(t, rt, admin, accepted.JobID)
+	if job.Status != "succeeded" || job.Message == nil ||
+		*job.Message != "setup saved without a world backup: the world was never saved" {
+		t.Fatalf("save job = %+v, want succeeded and to say no backup was taken", job)
 	}
 	rows, err := db.ListSetups(t.Context(), "inst-a")
 	if err != nil || len(rows) != 1 || rows[0].BackupID != "" {
 		t.Errorf("setups = %+v, %v, want one with no backup", rows, err)
+	}
+}
+
+// TestSetupSaveBacksUpAWorldFolder asserts a save finds a world the game keeps as a folder, links
+// its backup, and fails rather than skipping one whose main files are gone.
+func TestSetupSaveBacksUpAWorldFolder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		files     map[string][]byte
+		status    string
+		errorCode string
+		linked    bool
+	}{
+		{"a whole world", oneZeroUpload("World"), "succeeded", "", true},
+		{"a world without its main files", map[string][]byte{
+			"World/00_00__0_0.chunk": []byte("chunk"),
+		}, "failed", "backup_unverifiable", false},
+		{"an empty folder", nil, "succeeded", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rt, db, admin, _, dataDir := setupTestWorld(t)
+			worlds := filepath.Join(instance.WorldsDir(dataDir), "worlds_local")
+			if err := os.MkdirAll(filepath.Join(worlds, "World"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range tt.files {
+				if err := os.WriteFile(filepath.Join(worlds, filepath.FromSlash(name)), body, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rec := as(rt, admin, httptest.NewRequest(http.MethodPost, setupsURL,
+				jsonBody(t, map[string]any{"name": "folder", "back_up_world": true})))
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("save = %d %s, want 202", rec.Code, rec.Body.String())
+			}
+			var accepted jobView
+			decodeInto(t, rec, &accepted)
+			job := waitJob(t, rt, admin, accepted.JobID)
+			code := ""
+			if job.ErrorCode != nil {
+				code = *job.ErrorCode
+			}
+			if job.Status != tt.status || code != tt.errorCode {
+				t.Fatalf("save job = %+v, want %s %q", job, tt.status, tt.errorCode)
+			}
+			rows, err := db.ListSetups(t.Context(), "inst-a")
+			if err != nil || len(rows) > 1 || (len(rows) == 1 && rows[0].BackupID != "") != tt.linked {
+				t.Errorf("setups = %+v, %v, want linked to a backup: %v", rows, err, tt.linked)
+			}
+		})
 	}
 }
 
@@ -994,5 +1082,128 @@ func TestSetupRestoreLinksTheWorldItBacksUp(t *testing.T) {
 	if setups[0].Name != "Before rolling back" || setups[0].BackupID != backups[0] {
 		t.Errorf("automatic setup = %q linked to %q, want \"Before rolling back\" linked to %q",
 			setups[0].Name, setups[0].BackupID, backups[0])
+	}
+}
+
+// TestKeepingASetup asserts a setup is kept and released by PATCH, listed as kept, refused deletion until it is
+// released, can be saved as kept, and that each change is in the audit log.
+func TestKeepingASetup(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, _ := setupTestWorld(t)
+	saved := setupTestSave(t, rt, db, admin, "Working setup")
+	send := func(method, id, body string) int {
+		t.Helper()
+		return as(rt, admin, httptest.NewRequest(method, setupsURL+"/"+id, strings.NewReader(body))).Code
+	}
+	kept := func(id string) bool {
+		t.Helper()
+		var view setupDetailView
+		decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+id, http.NoBody)), &view)
+		return view.Kept
+	}
+	for _, tt := range []struct {
+		id, body string
+		want     int
+	}{
+		{saved.ID, `{}`, 422},
+		{saved.ID, `{"kept":"yes"}`, 400},
+		{"missing", `{"kept":true}`, 404},
+		{saved.ID, `{"kept":true}`, 204},
+	} {
+		if got := send(http.MethodPatch, tt.id, tt.body); got != tt.want {
+			t.Fatalf("PATCH %s %s = %d, want %d", tt.id, tt.body, got, tt.want)
+		}
+	}
+	if !kept(saved.ID) {
+		t.Error("the setup does not read as kept")
+	}
+	if got := send(http.MethodDelete, saved.ID, ""); got != http.StatusConflict {
+		t.Fatalf("DELETE of a kept setup = %d, want 409", got)
+	}
+	if got := send(http.MethodPatch, saved.ID, `{"kept":false}`); got != http.StatusNoContent {
+		t.Fatalf("PATCH to stop keeping = %d, want 204", got)
+	}
+	if got := send(http.MethodDelete, saved.ID, ""); got != http.StatusAccepted {
+		t.Errorf("DELETE once released = %d, want 202", got)
+	}
+	if rows := auditRecordsFor(t, db, "instances.setups.keep"); len(rows) != 2 {
+		t.Errorf("audit rows = %d, want one for each change", len(rows))
+	}
+}
+
+// TestSetupsSayWhatBecameOfTheirGame asserts the list, a setup and its preview say whether the panel holds the
+// game a setup was saved on, and the list also which game the server runs now.
+func TestSetupsSayWhatBecameOfTheirGame(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, _ := setupTestWorld(t)
+	cached := func(build string) {
+		t.Helper()
+		dir := filepath.Join(instance.CacheDir(rt.instances.Cfg.Data.Root), build)
+		for rel, body := range map[string]string{
+			"steamapps/appmanifest_" + instance.AppID + ".acf": fmt.Sprintf(
+				`"AppState" { "appid" %q "buildid" %q }`, instance.AppID, build),
+			"valheim_server.x86_64": "game",
+		} {
+			path := filepath.Join(dir, rel)
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	seed(t, db, `UPDATE instances SET game_build_id = '100', game_builds_kept = 1`)
+	saved := setupTestSave(t, rt, db, admin, "On the old game")
+	seed(t, db, `UPDATE instances SET game_build_id = '200'`)
+	seed(t, db, `INSERT INTO instance_builds (instance_id, build_id, left_at) VALUES ('inst-a', '100', ?)`, store.Now())
+	cached("200")
+	check := func(want string) {
+		t.Helper()
+		var list setupListView
+		rec := as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL, http.NoBody))
+		if !strings.Contains(rec.Body.String(), `"current_game":{"build":"200"`) {
+			t.Errorf("list = %s, want current_game", rec.Body)
+		}
+		decodeInto(t, rec, &list)
+		if len(list.Items) != 1 {
+			t.Fatalf("setups = %d, want 1", len(list.Items))
+		}
+		var one setupDetailView
+		decodeInto(t, as(rt, admin, httptest.NewRequest(http.MethodGet, setupsURL+"/"+saved.ID, http.NoBody)), &one)
+		preview := setupTestPreview(t, rt, admin, saved.ID)
+		for route, got := range map[string]*string{
+			"list": list.Items[0].GameFiles, "setup": one.GameFiles, "preview": preview.Setup.GameFiles,
+		} {
+			if deref(got) != want {
+				t.Errorf("game files in the %s = %q, want %q", route, deref(got), want)
+			}
+		}
+		if now := list.CurrentGame; now.Build != "200" || deref(now.GameFiles) != "held" {
+			t.Errorf("current game = build %s, %q; want build 200, held", now.Build, deref(now.GameFiles))
+		}
+	}
+	check("missing")
+	cached("100")
+	check("held")
+	seed(t, db, `UPDATE instances SET game_builds_kept = 0`)
+	check("unheld")
+}
+
+// TestSavingAKeptSetup asserts a setup saved with kept set is kept from the start.
+func TestSavingAKeptSetup(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _, _ := setupTestWorld(t)
+	rec := as(rt, admin, httptest.NewRequest(http.MethodPost, setupsURL,
+		jsonBody(t, map[string]any{"name": "Before the big change", "kept": true})))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("save = %d %s, want 202", rec.Code, rec.Body)
+	}
+	var accepted jobView
+	decodeInto(t, rec, &accepted)
+	waitJob(t, rt, admin, accepted.JobID)
+	setups, err := db.ListSetups(t.Context(), "inst-a")
+	if err != nil || len(setups) != 1 || !setups[0].Kept {
+		t.Errorf("setups = %+v, %v; want one, kept", setups, err)
 	}
 }

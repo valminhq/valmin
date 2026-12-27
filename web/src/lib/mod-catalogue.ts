@@ -8,6 +8,7 @@ import {
 	type ModInstallTarget,
 	type ModSource,
 	type ModSummary,
+	type PackageVersion,
 	type QueuedMod,
 	type RegistryStatus
 } from '#lib/api/mods.js';
@@ -21,19 +22,23 @@ export function modOffer(mod: ModSummary, installed: InstalledMod | undefined) {
 	if (installed.source !== mod.source) return 'other-source';
 	// A sync between fetches can change the listing; hide the update until both reads
 	// agree on the version this row would install.
-	return installed.update_version && installed.update_version === mod.latest_version
-		? 'update'
-		: 'installed';
+	const newer = newerVersion(installed);
+	return newer && newer === mod.latest_version ? 'update' : 'installed';
 }
 
+/** The newer version a mod can be updated to by hand, skipped or not, or an empty string. */
+const newerVersion = (mod: InstalledMod) => mod.update_version || mod.skipped_version;
+
+/** The install that updates a mod by hand, null when it has no newer version. */
 export function installedUpdateTarget(mod: InstalledMod): ModInstallTarget | null {
-	if (!mod.update_version) return null;
+	const newer = newerVersion(mod);
+	if (!newer) return null;
 	return {
 		full_name: mod.full_name,
 		source: mod.source,
 		namespace: mod.namespace,
 		name: mod.name || mod.full_name,
-		latest_version: mod.update_version,
+		latest_version: newer,
 		is_deprecated: mod.is_deprecated
 	};
 }
@@ -87,28 +92,44 @@ export function explainModError(err: unknown): string | null {
 	return typeof missing === 'string' && missing ? `Not in the index: ${missing}.` : null;
 }
 
-/** Whether an installed mod needs a look: it failed or never showed up in the log, or its
- * registry deprecated or no longer lists it. */
-export const hasProblem = (m: InstalledMod) =>
-	m.load_status === 'failed' || m.load_status === 'not_seen' || m.is_deprecated || m.not_indexed;
+/** Whether an installed mod did not load whole: the loader refused it or never named it, or it
+ * crashed while loading. */
+export const loadedBadly = (m: InstalledMod) =>
+	m.load_status === 'failed' || m.load_status === 'not_seen' || m.load_status === 'crashed';
 
-/** What the installed list shows: every mod, those with a newer version, disabled ones, or
- * those that need a look. */
-export type InstalledFilter = 'all' | 'updates' | 'disabled' | 'problems';
+/** Whether an installed mod needs a look: it did not load whole, or its registry deprecated or
+ * no longer lists it. */
+export const hasProblem = (m: InstalledMod) => loadedBadly(m) || m.is_deprecated || m.not_indexed;
+
+/** Whether errors in the loader log name a mod. It may still work, so this is no problem yet. */
+export const hasLogErrors = (m: InstalledMod) => m.log_error_count > 0;
+
+/** Whether Update all may move a mod when a newer version comes: it is enabled, unlocked, and
+ * neither a modpack nor a mod following one. */
+export const followsUpdates = (m: InstalledMod) =>
+	m.enabled && !m.locked && !m.is_pack && !(m.pack && !m.pack_override);
+
+/** What the installed list shows: every mod, those with a newer version, those whose newer
+ * version is skipped, disabled ones, those that need a look, or those that errors in the loader
+ * log name. */
+export type InstalledFilter =
+	'all' | 'updates' | 'skipped' | 'disabled' | 'problems' | 'log_errors';
+
+/** The mods each filter lists. */
+const filters: Record<InstalledFilter, (m: InstalledMod) => boolean> = {
+	all: () => true,
+	updates: (m) => m.update_version !== '',
+	skipped: (m) => m.skipped_version !== '',
+	disabled: (m) => !m.enabled,
+	problems: hasProblem,
+	log_errors: hasLogErrors
+};
 
 /** Whether a mod passes filter and the query typed, matched against its name and package name,
  * which carries the author. */
 export function listedMod(m: InstalledMod, filter: InstalledFilter, query: string): boolean {
-	const passes =
-		filter === 'updates'
-			? Boolean(installedUpdateTarget(m))
-			: filter === 'disabled'
-				? !m.enabled
-				: filter === 'problems'
-					? hasProblem(m)
-					: true;
 	const q = query.trim().toLowerCase();
-	return passes && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
+	return filters[filter](m) && (!q || `${m.name} ${m.full_name}`.toLowerCase().includes(q));
 }
 
 const keptReasons: Record<KeptMember['reason'], string> = {
@@ -141,4 +162,21 @@ export function enabledAfterQueue(mod: InstalledMod, queue: readonly QueuedMod[]
 		(q) => q.full_name === mod.full_name && (q.action === 'enable' || q.action === 'disable')
 	);
 	return queued ? queued.action === 'enable' : mod.enabled;
+}
+
+/** How many of the versions a change lowers are named before only their number is given. */
+const namedVersions = 3;
+
+/** What Update all and schedules do about the mod versions a change moves away from, '' when there are none. */
+export function leftVersionsText(left: readonly PackageVersion[]): string {
+	if (left.length === 0) return '';
+	const names = left.map((mod) => `${mod.full_name} ${mod.version}`);
+	const last = names.pop();
+	const skipped =
+		left.length > namedVersions
+			? `the versions of ${left.length} mods this moves away from`
+			: names.length > 0
+				? `${names.join(', ')} and ${last}`
+				: last;
+	return `Update all and schedules will skip ${skipped}, but still install newer versions.`;
 }

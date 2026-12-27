@@ -109,7 +109,8 @@ describe('an alert rule draft', () => {
 		],
 		['job_stuck', { stuckMinutes: 90, crashCount: 4 }, { stuck_after_seconds: 5400 }],
 		['stale_backup', { staleFactor: 3, stuckMinutes: 9 }, { stale_factor: 3, timezone: 'UTC' }],
-		['server_stopped', { staleFactor: 3, crashCount: 4 }, { timezone: 'UTC' }]
+		['server_stopped', { staleFactor: 3, crashCount: 4 }, { timezone: 'UTC' }],
+		['save_overdue', { staleFactor: 3, crashCount: 4 }, { timezone: 'UTC' }]
 	])('sends only the thresholds of %s', (kind, change, params) => {
 		const e = eventOf(kind as AlertRule['condition_kind']);
 		expect(

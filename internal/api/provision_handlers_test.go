@@ -105,6 +105,45 @@ func TestCreateInstanceValidatesLaunchConfig(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceRefusesAWorldNameThatIsAPath asserts a world name that would put the world's files in
+// another folder is refused before a server exists, and one that only looks unusual is not.
+func TestCreateInstanceRefusesAWorldNameThatIsAPath(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := provisionWorld(t)
+	for i, tc := range []struct {
+		world string
+		want  int
+	}{
+		{"", http.StatusUnprocessableEntity},
+		{" ", http.StatusUnprocessableEntity},
+		{"a/b", http.StatusUnprocessableEntity},
+		{"../b", http.StatusUnprocessableEntity},
+		{"/b", http.StatusUnprocessableEntity},
+		{"b/", http.StatusUnprocessableEntity},
+		{`a\b`, http.StatusUnprocessableEntity},
+		{".", http.StatusUnprocessableEntity},
+		{"..", http.StatusUnprocessableEntity},
+		{"Old World v1.2", http.StatusAccepted},
+	} {
+		name := fmt.Sprintf("world-name-%d", i)
+		body := validCreateBody(name)
+		body["world_name"] = tc.world
+		rec := as(rt, admin, httptest.NewRequest(http.MethodPost, "/api/v1/instances", jsonBody(t, body)))
+		if rec.Code != tc.want {
+			t.Errorf("world name %q = %d %s, want %d", tc.world, rec.Code, rec.Body, tc.want)
+		}
+		if tc.want == http.StatusAccepted {
+			continue
+		}
+		if !strings.Contains(rec.Body.String(), `"field":"world_name"`) {
+			t.Errorf("world name %q: %s does not name the field", tc.world, rec.Body)
+		}
+		if n := countInstancesNamed(t, db, name); n != 0 {
+			t.Errorf("world name %q left a server behind", tc.world)
+		}
+	}
+}
+
 func TestCreateInstanceRejectsUnsafeLimits(t *testing.T) {
 	t.Parallel()
 	rt, _, admin, _ := provisionWorld(t)
@@ -157,6 +196,22 @@ func TestCreateInstanceTakesABackupPolicy(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "backup_keep_cold") {
 		t.Errorf("negative count: body %s does not name backup_keep_cold", rec.Body)
+	}
+}
+
+// TestCreateInstanceAlertsAboutAHungServer asserts a new server reports that it stopped
+// responding, without being restarted for it.
+func TestCreateInstanceAlertsAboutAHungServer(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := provisionWorld(t)
+
+	rec := as(rt, admin, httptest.NewRequest(
+		http.MethodPost, "/api/v1/instances", jsonBody(t, validCreateBody("watched"))))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (%s)", rec.Code, rec.Body)
+	}
+	if inst := instanceNamed(t, db, "watched"); inst.Watchdog != string(instance.WatchdogAlert) {
+		t.Errorf("watchdog = %q, want %q", inst.Watchdog, instance.WatchdogAlert)
 	}
 }
 
@@ -698,6 +753,7 @@ func hasJobOfKind(t *testing.T, db *store.DB, instanceID, kind string) bool {
 func TestConcurrentCreatesEachGetAPortRange(t *testing.T) {
 	t.Parallel()
 	rt, db, admin, _ := provisionWorld(t)
+	rt.instances.ctl.Space.Disk.Free = func(string) (uint64, error) { return 1 << 40, nil }
 
 	const creates = 15
 	codes := make([]int, creates)

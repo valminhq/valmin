@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +52,35 @@ func TestEventAlertsReachOnlyTheirRulesDestinations(t *testing.T) {
 		map[string]int{"server_started": 1, "power_cut_soon": 1})
 	assertDeliveries(t, db, "a rule for another server", other, map[string]int{})
 	assertDeliveries(t, db, "a destination no rule names", everyone, map[string]int{})
+}
+
+// TestServerStartedSendsAJoinCodeWithoutAnAddressAtOnce asserts the message does not wait for an
+// address and says that the code may not work.
+func TestServerStartedSendsAJoinCodeWithoutAnAddressAtOnce(t *testing.T) {
+	t.Parallel()
+	rt, db, _, _ := provisionWorld(t)
+	seed(t, db, `INSERT INTO instances (
+		id, name, state, data_dir, base_port, server_name, world_name, password, crossplay,
+		crossplay_instance_id, created_at, updated_at
+	) VALUES ('inst-a', 'inst-a', 'running', '/srv/inst-a', 2456, 'Server', 'World', 'env', 1, 'cp-a', ?, ?)`,
+		store.Now(), store.Now())
+	hook := seedWebhook(t, db, "hook")
+	seedRule(t, db, alerts.KindServerStarted, "", hook)
+	rt.notifier.Ready = nil
+	rt.notifier.JoinSession = func(string) instance.JoinSession {
+		return instance.JoinSession{Code: "793106", AddressMissing: true}
+	}
+
+	rt.notifier.NotifyServerStarted(t.Context(), "inst-a", time.Hour)
+
+	var payload string
+	if err := db.Reader.QueryRowContext(t.Context(),
+		`SELECT payload FROM webhook_deliveries WHERE webhook_id = ?`, hook).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload, "793106 (may not work") {
+		t.Errorf("payload = %s, want the join code with its note", payload)
+	}
 }
 
 // TestAnEventAlertIsNotSentInQuietHours asserts a rule inside its quiet window sends nothing.
@@ -176,6 +206,16 @@ func TestUpdateTestFinishedSaysItWasNotApplied(t *testing.T) {
 				Failed:  []instance.FailedPlugin{{LoadedPlugin: instance.LoadedPlugin{Name: "Broken"}}},
 			},
 			Failed: []control.FailedMod{{FullName: "Author-Broken", Reason: "Could not load"}},
+			Crashed: []instance.ComparedCrash{
+				{
+					CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Boom"}},
+					Before:        instance.CrashBeforeLoaded,
+				},
+				{
+					CrashedPlugin: instance.CrashedPlugin{LoadedPlugin: instance.LoadedPlugin{Name: "Old"}},
+					Before:        instance.CrashBeforeCrashed,
+				},
+			},
 		},
 		NotApplied: "1 failed: Broken",
 	}
@@ -200,10 +240,11 @@ func TestUpdateTestFinishedSaysItWasNotApplied(t *testing.T) {
 	if got := body.Detail["Mods updated"]; got != "Author-Mod 1.1.0" {
 		t.Errorf("mods = %q", got)
 	}
-	if got := body.Detail["Failed to load"]; got != "Author-Broken" {
+	if got := body.Detail["Failed to load"]; got != "Author-Broken, Boom (crashed)" {
 		t.Errorf("failed = %q", got)
 	}
-	if got, want := body.Detail["Result"], "Not every mod loaded: 1 failed: Broken. Not applied."; got != want {
+	if got, want := body.Detail["Result"], "Not every mod loaded: 1 failed: Broken; "+
+		"1 newly crashed while loading: Boom. Not applied."; got != want {
 		t.Errorf("result = %q, want %q", got, want)
 	}
 	if _, ok := body.Detail["Game build"]; ok {

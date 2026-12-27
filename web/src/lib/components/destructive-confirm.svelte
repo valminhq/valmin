@@ -41,9 +41,9 @@
 	is for anything that loses a world or a server. Without one it is a plain confirmation.
 -->
 <Dialog.Root bind:open>
-	<Dialog.Content>
+	<Dialog.Content class="max-h-[90dvh] overflow-y-auto">
 		<Dialog.Header>
-			<Dialog.Title>{title}</Dialog.Title>
+			<Dialog.Title class="pr-6 leading-snug wrap-anywhere">{title}</Dialog.Title>
 			<Dialog.Description>{description}</Dialog.Description>
 		</Dialog.Header>
 		{@render children?.()}

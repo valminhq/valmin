@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,6 +13,10 @@ import (
 
 // ErrCancelRequested is what a Handle's waits return once the job has been asked to cancel.
 var ErrCancelRequested = errors.New("job cancel requested")
+
+// ErrJobAbandoned ends a wait for a job that no worker runs any more although it is not recorded as ended. Only a
+// restart of the panel settles such a job.
+var ErrJobAbandoned = errors.New("a job ended without being recorded; restart the panel to settle it")
 
 // defaultWaitRecheck is how often a wait re-reads a row it expects an event for.
 const defaultWaitRecheck = 30 * time.Second
@@ -78,7 +83,7 @@ func (s *waitSignals) idle(
 
 // wait blocks until job id reaches a terminal status and returns its row. It wakes on the job's
 // finish event and re-reads the row periodically, so a job that recovery or a sweep ends without
-// an event is still noticed. It returns ErrCancelRequested when cancel is closed; a nil cancel
+// an event is still noticed. A job no worker runs any more ends it with ErrJobAbandoned. It returns ErrCancelRequested when cancel is closed; a nil cancel
 // never fires. relay, when set, receives the job's progress messages on the waiting goroutine,
 // never inside the broker's publish, starting with the one its row holds.
 func (e *Engine) wait(
@@ -105,6 +110,13 @@ func (e *Engine) wait(
 		if terminal(row.Status) {
 			return row, nil
 		}
+		if e.abandoned(row) {
+			// It may have ended since the row was read.
+			if row, err = e.Get(ctx, id); err != nil || row != nil && terminal(row.Status) {
+				return row, err
+			}
+			return nil, fmt.Errorf("wait for job %s: %w", id, ErrJobAbandoned)
+		}
 		// A message the job wrote before the subscription is relayed from its row.
 		if first && relay != nil && row.Message != nil && *row.Message != "" {
 			relay(*row.Message)
@@ -114,6 +126,13 @@ func (e *Engine) wait(
 			return nil, err
 		}
 	}
+}
+
+// abandoned reports whether the running job row has no worker in this process and its lease has run out.
+func (e *Engine) abandoned(row *store.Job) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.handles[row.ID] == nil && row.LeaseUntil != nil && time.Now().After(*row.LeaseUntil)
 }
 
 // WaitJob waits for a job this one started to reach a terminal status and returns its row. It returns ErrCancelRequested when this
@@ -142,6 +161,65 @@ func (h *Handle) WaitJob(ctx context.Context, id string) (*store.Job, error) {
 	return row, err
 }
 
+// WaitDone is WaitJob, and then waits for what job id does after it has let go of its locks, such as the start a
+// backup owes the server it stopped.
+func (h *Handle) WaitDone(ctx context.Context, id string) (*store.Job, error) {
+	row, err := h.WaitJob(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	h.engine.mu.Lock()
+	other := h.engine.handles[id]
+	h.engine.mu.Unlock()
+	if other == nil {
+		return row, nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for job %s: %w", id, ctx.Err())
+	case <-h.cancelWake:
+		return nil, ErrCancelRequested
+	case <-other.done:
+		return row, nil
+	}
+}
+
+// WaitUnlocked waits until no job holds the lock key and none that held it has anything left to do, naming in this
+// job's log each one it waits for. It reports whether there was any. Another job can take the lock as soon as it
+// returns.
+func (h *Handle) WaitUnlocked(ctx context.Context, key string) (waited bool, err error) {
+	for ; ; waited = true {
+		holder, err := h.engine.holder(ctx, key)
+		if err != nil || holder == nil {
+			return waited, err
+		}
+		h.Log("waiting for a " + holder.Kind + " job to finish")
+		if _, err := h.WaitDone(ctx, holder.ID); err != nil {
+			return true, err
+		}
+	}
+}
+
+// holder returns the job that holds the lock key, or held it and is not done, nil for none.
+func (e *Engine) holder(ctx context.Context, key string) (*store.Job, error) {
+	id := ""
+	e.mu.Lock()
+	for _, h := range e.handles {
+		if slices.Contains(h.locks, key) {
+			id = h.jobID
+		}
+	}
+	e.mu.Unlock()
+	if id == "" {
+		var held bool
+		var err error
+		if id, held, err = e.db.LockHolder(ctx, key); err != nil || !held {
+			return nil, err
+		}
+	}
+	return e.Get(ctx, id)
+}
+
 // Sleep waits d, returning ErrCancelRequested as soon as this job is asked to cancel.
 func (h *Handle) Sleep(ctx context.Context, d time.Duration) error {
 	if h.CancelRequested(ctx) {
@@ -159,12 +237,15 @@ func (h *Handle) Sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// wakeCancel tells a running job's waits that it was asked to cancel.
+// wakeCancel tells a running job's waits, and whoever watches it, that it was asked to cancel.
 func (e *Engine) wakeCancel(jobID string) {
 	e.mu.Lock()
 	h := e.handles[jobID]
 	e.mu.Unlock()
 	if h != nil {
-		h.cancelOnce.Do(func() { close(h.cancelWake) })
+		h.cancelOnce.Do(func() {
+			close(h.cancelWake)
+			h.setCancellable(false)
+		})
 	}
 }

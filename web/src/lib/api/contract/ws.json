@@ -52,7 +52,8 @@
       "status": "x",
       "progress": 1,
       "message": "x",
-      "log": "x"
+      "log": "x",
+      "cancellable": true
     },
     "zero": {
       "type": "",
@@ -67,12 +68,14 @@
     "full": {
       "type": "x",
       "instance": "x",
-      "code": "x"
+      "code": "x",
+      "address_missing": true
     },
     "zero": {
       "type": "",
       "instance": "",
-      "code": null
+      "code": null,
+      "address_missing": false
     }
   },
   "maintenance": {
@@ -129,6 +132,8 @@
       "mem_limit": 1,
       "mem_pct": 1.5,
       "players": 1,
+      "last_saved_at": "0001-01-01T00:00:00Z",
+      "world_loaded": true,
       "rx_bytes_per_second": 1.5,
       "tx_bytes_per_second": 1.5
     },
@@ -141,6 +146,8 @@
       "mem_limit": 0,
       "mem_pct": null,
       "players": null,
+      "last_saved_at": null,
+      "world_loaded": null,
       "rx_bytes_per_second": null,
       "tx_bytes_per_second": null
     }

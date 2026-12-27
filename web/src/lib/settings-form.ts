@@ -3,6 +3,7 @@ import {
 	AUTO_STOP_MIN,
 	GAME_BACKUPS_MAX,
 	GAME_BACKUPS_MIN,
+	GAME_BUILDS_KEPT_MAX,
 	keepCountError,
 	SETUP_KEPT_MAX,
 	SETUP_KEPT_MIN,
@@ -39,6 +40,8 @@ export interface SettingsDraft {
 	cpuLimit: number | undefined;
 	keepCold: number | undefined;
 	keepHot: number | undefined;
+	keepDaily: number | undefined;
+	keepWeekly: number | undefined;
 	onRestart: boolean;
 	remoteEnabled: boolean;
 	remoteCold: number | undefined;
@@ -48,6 +51,7 @@ export interface SettingsDraft {
 	setupPackages: boolean;
 	setupVersions: number | undefined;
 	setupWorlds: number | undefined;
+	gameBuilds: number | undefined;
 	autoStopOn: boolean;
 	autoStopMinutes: number | undefined;
 	watchdog: WatchdogMode;
@@ -79,6 +83,8 @@ export function fromRow(row: Instance): SettingsDraft {
 		cpuLimit: row.cpu_limit ?? undefined,
 		keepCold: row.backup_keep_cold,
 		keepHot: row.backup_keep_hot,
+		keepDaily: row.backup_keep_daily,
+		keepWeekly: row.backup_keep_weekly,
 		onRestart: row.backup_on_restart,
 		remoteEnabled: row.remote_backup_enabled,
 		remoteCold: row.remote_keep_cold,
@@ -88,6 +94,7 @@ export function fromRow(row: Instance): SettingsDraft {
 		setupPackages: row.setup_before_update !== 'light',
 		setupVersions: row.setup_versions_kept,
 		setupWorlds: row.setup_worlds_kept,
+		gameBuilds: row.game_builds_kept,
 		autoStopOn: row.auto_stop_minutes > 0,
 		autoStopMinutes: row.auto_stop_minutes > 0 ? row.auto_stop_minutes : DEFAULT_AUTO_STOP,
 		watchdog: row.watchdog,
@@ -118,6 +125,8 @@ function values(d: SettingsDraft): { [K in SettingsField]: PatchInstance[K] } {
 		cpu_limit: d.cpuLimit ?? null,
 		backup_keep_cold: d.keepCold,
 		backup_keep_hot: d.keepHot,
+		backup_keep_daily: d.keepDaily,
+		backup_keep_weekly: d.keepWeekly,
 		backup_on_restart: d.onRestart,
 		remote_backup_enabled: d.remoteEnabled,
 		remote_keep_cold: d.remoteCold,
@@ -126,6 +135,7 @@ function values(d: SettingsDraft): { [K in SettingsField]: PatchInstance[K] } {
 		setup_before_update: !d.setupEnabled ? 'off' : d.setupPackages ? 'full' : 'light',
 		setup_versions_kept: d.setupVersions,
 		setup_worlds_kept: d.setupWorlds,
+		game_builds_kept: d.gameBuilds,
 		auto_stop_minutes: d.autoStopOn ? d.autoStopMinutes : 0,
 		watchdog: d.watchdog,
 		game_branch: d.branch.trim()
@@ -196,6 +206,8 @@ export function settingsProblems(
 	const counts: [SettingsField, number | null | undefined][] = [
 		['backup_keep_cold', d.keepCold],
 		['backup_keep_hot', d.keepHot],
+		['backup_keep_daily', d.keepDaily],
+		['backup_keep_weekly', d.keepWeekly],
 		['remote_keep_cold', d.remoteCold],
 		['remote_keep_hot', d.remoteHot],
 		['remote_keep_snapshots', d.remoteSnapshots]
@@ -208,6 +220,9 @@ export function settingsProblems(
 	}
 	if (!within(d.setupWorlds, 0, SETUP_KEPT_MAX)) {
 		problems.setup_worlds_kept = `Enter a whole number from 0 to ${SETUP_KEPT_MAX}.`;
+	}
+	if (!within(d.gameBuilds, 0, GAME_BUILDS_KEPT_MAX)) {
+		problems.game_builds_kept = `Enter a whole number from 0 to ${GAME_BUILDS_KEPT_MAX}.`;
 	}
 	if (d.autoStopOn && !within(d.autoStopMinutes, AUTO_STOP_MIN, AUTO_STOP_MAX)) {
 		problems.auto_stop_minutes = `Enter a whole number from ${AUTO_STOP_MIN} to ${AUTO_STOP_MAX}.`;

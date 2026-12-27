@@ -50,6 +50,9 @@
 		"tailwind-variants": "^4.0.2"
 	},
 	"overrides": {
+		"@typescript-eslint/typescript-estree": {
+			"@typescript/native": "$@typescript/native"
+		},
 		"runed": {
 			"@sveltejs/kit": "$@sveltejs/kit"
 		}

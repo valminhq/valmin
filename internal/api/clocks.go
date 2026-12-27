@@ -172,9 +172,6 @@ func (s *Schedules) submitSchedule(
 	return chainer.SubmitStep(ctx, inst, &steps[0], origin)
 }
 
-// errNothingToTest is an update test with no game or mod update to try.
-var errNothingToTest = errors.New("no game or mod updates are pending")
-
 // updateNotDueError is a scheduled update with nothing to test now, and why.
 type updateNotDueError struct{ reason string }
 
@@ -189,15 +186,12 @@ func (s *Schedules) submitTestedUpdate(
 	ctx context.Context, sc *store.Schedule, inst *store.Instance, origin control.StepOrigin,
 ) (*store.Job, error) {
 	opts := readUpdateSchedule(sc)
-	status, err := observeUpdateStatus(ctx, s.DB, inst)
+	status, err := control.ObserveGame(ctx, s.DB, inst)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("compare the game with its branch: %w", err)
 	}
-	switch {
-	case status.UpdateAvailable == nil:
-		return nil, &updateNotDueError{"the newest build of this server's branch is not known yet"}
-	case !*status.UpdateAvailable:
-		return nil, &updateNotDueError{"the game is current"}
+	if reason := control.NoGameUpdate(&status); reason != "" {
+		return nil, &updateNotDueError{reason}
 	}
 	if err := s.requireModRelease(ctx, inst, opts.WaitForModRelease); err != nil {
 		return nil, err
@@ -220,51 +214,32 @@ func (s *Schedules) requireModRelease(ctx context.Context, inst *store.Instance,
 	if !gated {
 		return nil
 	}
-	ok, reason, err := control.ModReleasedSince(ctx, s.DB, inst)
+	ok, reason, err := s.Instances.ctl.UpdateTester.ModReleasedSince(ctx, inst)
 	if err != nil || ok {
 		return err
 	}
 	return &updateNotDueError{reason}
 }
 
-// pendingUpdates reports what an update test of inst could try: the game unless the last check
-// found it current, and the mods when any update is pending.
-func pendingUpdates(
-	ctx context.Context, db *store.DB, tester *control.UpdateTester, inst *store.Instance,
-) (game, mods bool, err error) {
-	status, err := observeUpdateStatus(ctx, db, inst)
-	if err != nil {
-		return false, false, err
-	}
-	pending, err := tester.PendingMods(ctx, inst.ID)
-	if err != nil {
-		return false, false, err
-	}
-	return status.UpdateAvailable == nil || *status.UpdateAvailable, len(pending) > 0, nil
-}
-
-// submitUpdateTest queues the update test schedule sc runs on inst: the game unless the last
-// check found it current, and the mods when any update is pending. With neither it refuses with
-// errNothingToTest, and held back by wait_for_mod_release with an *updateNotDueError.
+// submitUpdateTest queues the update test schedule sc runs on inst, of the game and the mods as far as an
+// update of them is pending. With neither it refuses with a *control.NothingToTestError, and held back by
+// wait_for_mod_release with an *updateNotDueError.
 func (s *Schedules) submitUpdateTest(
 	ctx context.Context, sc *store.Schedule, inst *store.Instance, origin control.StepOrigin,
 ) (*store.Job, error) {
 	tester := s.Instances.ctl.UpdateTester
-	game, mods, err := pendingUpdates(ctx, s.DB, tester, inst)
-	if err != nil {
+	opts := readUpdateSchedule(sc)
+	sub := &control.UpdateTestSubmission{
+		Instance: inst, Game: true, Mods: true, Apply: opts.Apply,
+		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Audit: origin.Audit,
+	}
+	if err := tester.Narrow(ctx, sub); err != nil {
 		return nil, err
 	}
-	if !game && !mods {
-		return nil, errNothingToTest
-	}
-	opts := readUpdateSchedule(sc)
 	if err := s.requireModRelease(ctx, inst, opts.WaitForModRelease); err != nil {
 		return nil, err
 	}
-	job, err := tester.Submit(ctx, &control.UpdateTestSubmission{
-		Instance: inst, Game: game, Mods: mods, Apply: opts.Apply,
-		RequestedBy: origin.RequestedBy, ScheduleID: origin.ScheduleID, Audit: origin.Audit,
-	})
+	job, err := tester.Submit(ctx, sub)
 	if err != nil {
 		return nil, fmt.Errorf("submit scheduled update test: %w", err)
 	}

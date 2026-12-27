@@ -38,35 +38,57 @@ func ParseSetupBeforeUpdate(s string) (SetupBeforeUpdate, bool) {
 }
 
 // Checkpoint is what a mod update saves before it moves any file: a pre-update archive of
-// inst's world and, unless inst turns it off, its current setup as an automatic setup named
-// name, linked to that archive and recorded as caused by requestedBy. It returns the finish step
+// inst's world and, unless inst turns it off or name is empty, its current setup as an automatic
+// setup named name, linked to that archive and recorded as caused by requestedBy. It returns the finish step
 // that records both, nil when there is nothing to record. The archive is required; a setup that
 // cannot be captured is logged on jh and left out. scratch is a directory the capture may use
 // and the caller removes.
 func (s *SetupJobs) Checkpoint(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, name, requestedBy, scratch string,
 ) (func(context.Context, *sql.Tx) error, error) {
-	world, err := s.Worlds.snapshotRow(ctx, inst, store.TriggerPreUpdate)
+	world, err := s.archiveWorld(ctx, jh, inst)
 	if err != nil {
 		return nil, err
 	}
-	var record, link func(context.Context, *sql.Tx) error
-	setup := automaticSetup{name: name, createdBy: requestedBy, staging: scratch, before: "update"}
-	if world == nil {
-		jh.Log("no world archive was taken: this server has no world yet")
-	} else {
-		record, setup.world = keepArchive(ctx, jh, s.DB, inst, world), world
-		link = s.linkPending(ctx, jh, inst, world)
-		setup.linked = link != nil
+	if name == "" {
+		return world.finish, nil
 	}
 	if inst.SetupBeforeUpdate != string(SetupBeforeUpdateOff) {
 		jh.Progress(ctx, 66, "saving the current setup")
 	}
-	return joinFinish(record, link, s.saveVersion(ctx, jh, inst, &setup)), nil
+	return joinFinish(world.finish, s.saveVersion(ctx, jh, inst, &automaticSetup{
+		name: name, createdBy: requestedBy, staging: scratch, before: "update",
+		world: world.row, linked: world.linked,
+	})), nil
+}
+
+// archivedWorld is a pre-update archive of a server's world.
+type archivedWorld struct {
+	// row is the archive's catalogue row, nil for a server with no world yet.
+	row *store.Backup
+	// linked reports that finish links row to the setups waiting for a world backup.
+	linked bool
+	// finish records row and links it, nil when there is nothing to record.
+	finish func(context.Context, *sql.Tx) error
+}
+
+// archiveWorld takes a pre-update archive of inst's world, to be linked to the setups waiting for
+// one when its finish step runs.
+func (s *SetupJobs) archiveWorld(ctx context.Context, jh *jobs.Handle, inst *store.Instance) (archivedWorld, error) {
+	row, err := s.Worlds.snapshotRow(ctx, inst, store.TriggerPreUpdate)
+	if err != nil {
+		return archivedWorld{}, err
+	}
+	if row == nil {
+		jh.Log("no world archive was taken: this server has no world yet")
+		return archivedWorld{}, nil
+	}
+	record, link := keepArchive(ctx, jh, s.DB, inst, row), s.linkPending(ctx, jh, inst, row)
+	return archivedWorld{row: row, linked: link != nil, finish: joinFinish(record, link)}, nil
 }
 
 // linkPending returns the finish step that links the world backup world, being taken before
-// inst's mods change, to each of inst's setups waiting for one, naming them on jh; nil when none
+// inst's mods or game change, to each of inst's setups waiting for one, naming them on jh; nil when none
 // waits. It links world's ID as the finish steps before it leave it.
 func (s *SetupJobs) linkPending(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, world *store.Backup,
@@ -116,7 +138,11 @@ func (s *SetupJobs) saveVersion(
 		return nil
 	}
 	snap.Light = mode == SetupBeforeUpdateLight
-	return s.saveAutomatic(ctx, jh, inst, &snap, a)
+	saved, err := s.saveAutomatic(ctx, jh, inst, &snap, a)
+	if err != nil {
+		a.warn(ctx, jh, inst, err)
+	}
+	return saved.finish
 }
 
 // automaticSetup is a setup the panel saves on its own before it changes a server.
@@ -131,10 +157,23 @@ type automaticSetup struct {
 	linked bool
 	// spare is an automatic setup pruning keeps whatever its age: the one being restored.
 	spare string
+	// prunesLater reports that the caller applies the server's setup retention itself, once it is known which
+	// build the server ends on.
+	prunesLater bool
 	// staging is a scratch directory for the capture.
 	staging string
 	// before names what is about to happen, for the job log: "restore", "update" or "change".
 	before string
+}
+
+// savedVersion is the setup that holds a server as it is before a change.
+type savedVersion struct {
+	// id and name are that setup's: the new one's, or the newest one's when it already holds the same.
+	id, name string
+	// mods are the server's mods with the hashes of their files as they are now.
+	mods []SetupMod
+	// finish publishes the new setup, nil when none is needed.
+	finish func(context.Context, *sql.Tx) error
 }
 
 // worldID is the ID of the world backup a links, "" for none.
@@ -153,67 +192,68 @@ func (a *automaticSetup) warn(ctx context.Context, jh *jobs.Handle, inst *store.
 }
 
 // saveAutomatic retains current's package and config files as the automatic setup a describes,
-// and returns the finish step that publishes it and applies inst's setup retention, sparing
-// a.spare. It returns nil when the capture fails, which is logged on jh, or when inst's newest
-// setup already holds the same setup and world.
+// and returns it with the finish step that publishes it and, unless a.prunesLater, applies inst's
+// setup retention, sparing a.spare. There is no finish step when inst's newest setup already holds
+// the same setup and world.
 func (s *SetupJobs) saveAutomatic(
 	ctx context.Context, jh *jobs.Handle, inst *store.Instance, current *SetupSnapshot, a *automaticSetup,
-) func(context.Context, *sql.Tx) error {
-	row, refs, err := s.captureAutomatic(ctx, inst, current, a)
+) (savedVersion, error) {
+	row, refs, mods, err := s.captureAutomatic(ctx, inst, current, a)
 	if err != nil {
-		a.warn(ctx, jh, inst, err)
-		return nil
+		return savedVersion{}, err
 	}
 	if same := s.coveredByNewest(ctx, row, a.linked); same != nil {
 		jh.Log(fmt.Sprintf("the setup before this %s is unchanged since setup %q; no new one was saved",
 			a.before, same.Name))
-		return nil
+		return savedVersion{id: same.ID, name: same.Name, mods: mods}, nil
 	}
-	return func(ctx context.Context, tx *sql.Tx) error {
+	return savedVersion{id: row.ID, name: row.Name, mods: mods, finish: func(ctx context.Context, tx *sql.Tx) error {
 		row.BackupID = a.worldID()
 		if err := store.TxSaveSetup(ctx, tx, row, refs); err != nil {
 			return err
 		}
-		keep := store.SetupRetention{Versions: inst.SetupVersionsKept, Worlds: inst.SetupWorldsKept}
-		return store.TxPruneAutomaticSetups(ctx, tx, inst.ID, keep, a.spare)
-	}
+		if a.prunesLater {
+			return nil
+		}
+		return store.TxPruneAutomaticSetups(ctx, tx, inst.ID, a.spare)
+	}}, nil
 }
 
 // captureAutomatic stores current's package and config bytes and builds the automatic setup row
-// a describes.
+// a describes. It returns that row's mods too, hashed as their files are now.
 func (s *SetupJobs) captureAutomatic(
 	ctx context.Context, inst *store.Instance, current *SetupSnapshot, a *automaticSetup,
-) (*store.SavedSetup, []store.SetupArtifactRef, error) {
+) (*store.SavedSetup, []store.SetupArtifactRef, []SetupMod, error) {
 	if err := os.MkdirAll(a.staging, 0o750); err != nil {
-		return nil, nil, fmt.Errorf("create staging for the automatic setup: %w", err)
+		return nil, nil, nil, fmt.Errorf("create staging for the automatic setup: %w", err)
 	}
 	snap := *current
 	snap.Mods = slices.Clone(current.Mods)
 	refs, err := s.retainSetup(ctx, inst, &snap, a.staging)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode the automatic setup: %w", err)
+		return nil, nil, nil, fmt.Errorf("encode the automatic setup: %w", err)
 	}
 	return &store.SavedSetup{
 		ID: store.NewID(), InstanceID: inst.ID, Name: setupName(a.name), CreatedBy: a.createdBy,
 		GameBuildID: deref(inst.GameBuildID), WorldName: inst.WorldName, SnapshotJSON: string(raw),
 		BackupID: a.worldID(), Automatic: true, Configs: snap.ConfigFiles,
 		ConfigsTruncated: snap.ConfigsTruncated, ModsFingerprint: ModsFingerprint(snap.Mods),
-	}, refs, nil
+	}, refs, snap.Mods, nil
 }
 
 // coveredByNewest returns the instance's newest setup when it holds what row holds and row links
-// no world backup, or linked reports the same finish links row's backup to the newest setup,
-// which waits for one; nil otherwise or when it cannot be read.
+// no world backup, the newest setup links the same one, or linked reports the same finish links it to the
+// newest setup, which waits for one; nil otherwise or when it cannot be read.
 func (s *SetupJobs) coveredByNewest(ctx context.Context, row *store.SavedSetup, linked bool) *store.SavedSetup {
 	newest, _, err := s.DB.NewestSetup(ctx, row.InstanceID)
 	if err != nil || newest == nil {
 		return nil
 	}
-	if row.BackupID != "" && (!linked || !newest.WorldPending) {
+	if row.BackupID != "" && row.BackupID != newest.BackupID && (!linked || !newest.WorldPending) {
 		return nil
 	}
 	if !sameSetup(row, newest) {
@@ -239,11 +279,23 @@ func sameSetup(a, b *store.SavedSetup) bool {
 	if errA != nil || errB != nil || !bytes.Equal(launchA, launchB) {
 		return false
 	}
+	return sameMods(snapA.Mods, snapB.Mods) && slices.Equal(snapA.ConfigFiles, snapB.ConfigFiles)
+}
+
+// sameMods reports whether a and b are the same mods with the same files and marks, in any order.
+func sameMods(a, b []SetupMod) bool {
 	byName := func(x, y SetupMod) int { return strings.Compare(x.FullName, y.FullName) }
-	modsA, modsB := slices.Clone(snapA.Mods), slices.Clone(snapB.Mods)
-	slices.SortFunc(modsA, byName)
-	slices.SortFunc(modsB, byName)
-	return slices.Equal(modsA, modsB) && slices.Equal(snapA.ConfigFiles, snapB.ConfigFiles)
+	return slices.Equal(slices.SortedFunc(slices.Values(a), byName), slices.SortedFunc(slices.Values(b), byName))
+}
+
+// sameSettings reports whether a and b are the same launch and backup settings. The name of the world, which a
+// restore leaves alone, does not count.
+func sameSettings(a, b *ManifestLaunch) bool {
+	x, y := *a, *b
+	x.WorldName, y.WorldName = "", ""
+	rawX, errX := json.Marshal(x)
+	rawY, errY := json.Marshal(y)
+	return errX == nil && errY == nil && bytes.Equal(rawX, rawY)
 }
 
 // setupName is name cut to MaxSetupNameBytes without splitting a character.

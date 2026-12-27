@@ -46,38 +46,76 @@ func ModUpdateVersion(mod *store.InstanceMod, pkg *store.ModPackage) string {
 	return ""
 }
 
+// OfferedUpdates is what the catalogue offers the installed mods of a server.
+type OfferedUpdates struct {
+	// Targets are the updates Update all installs.
+	Targets []UpdateTarget
+	// HeldBack maps a mod left out of Targets to the skipped version its update needs.
+	HeldBack map[string]PackageVersion
+}
+
+// PackageVersion names one version of a package.
+type PackageVersion struct {
+	FullName string `json:"full_name"`
+	Version  string `json:"version"`
+}
+
 // PendingUpdates selects packages that can move to a newer indexed version.
 func (p *Planner) PendingUpdates(ctx context.Context, instanceID string) ([]UpdateTarget, error) {
+	offered, err := p.OfferedUpdates(ctx, instanceID)
+	return offered.Targets, err
+}
+
+// OfferedUpdates selects packages that can move to a newer indexed version. It leaves out a version the server
+// skips, and an update that cannot be installed without one.
+func (p *Planner) OfferedUpdates(ctx context.Context, instanceID string) (OfferedUpdates, error) {
 	rows, err := p.DB.InstanceModsCatalogued(ctx, instanceID)
 	if err != nil {
-		return nil, fmt.Errorf("read installed mods: %w", err)
+		return OfferedUpdates{}, fmt.Errorf("read installed mods: %w", err)
 	}
 	completed, err := CompletedListings(ctx, p.DB)
 	if err != nil {
-		return nil, err
+		return OfferedUpdates{}, err
 	}
 	members, err := p.PackMembership(ctx, rows)
 	if err != nil {
-		return nil, err
+		return OfferedUpdates{}, err
 	}
-	out := []UpdateTarget{}
+	skips, err := p.DB.UpdateSkips(ctx, instanceID)
+	if err != nil {
+		return OfferedUpdates{}, fmt.Errorf("read the skipped mod versions: %w", err)
+	}
+	targets := []UpdateTarget{}
+	leftOut := map[string]PackageVersion{}
 	for i := range rows {
-		member, inPack := members[rows[i].FullName]
-		if !rows[i].Enabled || rows[i].Locked || IsPack(rows[i].Package) ||
-			inPack && FollowsPack(&rows[i].InstanceMod, member.Version) ||
-			!slices.Contains(p.Enabled, rows[i].Source) || Unlisted(&rows[i], completed) {
+		if !p.movable(&rows[i], members) || Unlisted(&rows[i], completed) {
 			continue
 		}
 		version := ModUpdateVersion(&rows[i].InstanceMod, rows[i].Package)
 		if version == "" {
 			continue
 		}
-		out = append(out, UpdateTarget{
+		if skips.Mod(rows[i].FullName, version) {
+			leftOut[rows[i].FullName] = PackageVersion{FullName: rows[i].FullName, Version: version}
+			continue
+		}
+		targets = append(targets, UpdateTarget{
 			FullName: rows[i].FullName, Source: rows[i].Source.String(),
 			FromVersion: rows[i].Version, Version: version,
 		})
 	}
-	return out, nil
+	if !skips.AnyMod() {
+		return OfferedUpdates{Targets: targets}, nil
+	}
+	return holdBack(targets, leftOut, NewIndex(ctx, p.DB, instanceID, source.Source{}, p.Enabled))
+}
+
+// movable reports whether Update all may move an installed mod: it is enabled, unlocked and from an enabled
+// registry, and neither a modpack nor a mod following one.
+func (p *Planner) movable(row *store.CataloguedMod, members map[string]PackMember) bool {
+	member, inPack := members[row.FullName]
+	return row.Enabled && !row.Locked && !IsPack(row.Package) &&
+		(!inPack || !FollowsPack(&row.InstanceMod, member.Version)) && slices.Contains(p.Enabled, row.Source)
 }
 
 // updateIssue describes one invalid confirmed update target.

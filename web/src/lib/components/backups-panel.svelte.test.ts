@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Backup, BackupRemoval } from '#lib/api/backups.js';
+import { worldTooNew } from '#lib/blocked.js';
 import { actions, type Instance, type WorldOnDisk } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
 import { click, flush, text } from '#lib/testing/interact.js';
-import { backup, instance, job, permissions } from '#lib/testing/daemon.js';
+import { backup, envelope, instance, job, permissions } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import BackupsPanel from './backups-panel.svelte';
 
@@ -83,6 +84,8 @@ function mockPreview() {
 			ready: true,
 			stop_required: false,
 			problems: [],
+			skips: [],
+			notices: [],
 			current: { build: '100', launch: {}, mods: [], configs: [] },
 			setup: {
 				id: 'setup-1',
@@ -102,10 +105,7 @@ function mockPreview() {
 async function expectRollbackWithWorld(archiveId: string) {
 	const panel = await screen.findByTestId('restore-with-mods');
 	await within(panel).findByTestId('rollback-preview');
-	const chosen = within(panel)
-		.getAllByRole<HTMLInputElement>('radio')
-		.find((radio) => radio.checked);
-	expect(chosen?.value).toBe(archiveId);
+	expect(within(panel).getByTestId<HTMLSelectElement>('rollback-worlds').value).toBe(archiveId);
 	return panel;
 }
 
@@ -328,6 +328,63 @@ describe('the backups panel', () => {
 		expect(note?.textContent).toContain('can be deleted once no version in Mod history keeps it');
 	});
 
+	it('keeps a backup, and offers to delete it only once it is no longer kept', async () => {
+		const archives = [backup()];
+		await open([actions.backupsList, actions.backupsRestore], { archives });
+		daemon.on('PATCH', '/instances/inst-a/backups/bk-1', ({ body }) => {
+			archives[0] = backup(body as Partial<Backup>);
+			return new Response(null, { status: 204 });
+		});
+		expect(screen.queryByText('Kept')).toBeNull();
+
+		await click(rowAction(/^Keep the backup from/)!);
+		expect(await screen.findByText('Kept')).toBeTruthy();
+		const del = rowAction(/^Delete /)!;
+		expect(disabled(del)).toBe(true);
+		const note = document.getElementById(del.getAttribute('aria-describedby') ?? '');
+		expect(note?.textContent).toContain('until you stop keeping it');
+
+		await click(rowAction(/^Stop keeping the backup from/)!);
+		await vi.waitFor(() => expect(screen.queryByText('Kept')).toBeNull());
+		expect(disabled(rowAction(/^Delete /)!)).toBe(false);
+		expect(
+			daemon.requests('PATCH', '/instances/inst-a/backups/bk-1').map((request) => request.body)
+		).toEqual([{ kept: true }, { kept: false }]);
+	});
+
+	it('keeps a backup on an older page without losing its row', async () => {
+		daemon.on('GET', list, ({ query }) =>
+			Response.json(
+				query.get('cursor')
+					? { items: [backup({ id: 'old', world_name: 'OldWorld' })], next_cursor: null }
+					: {
+							items: [backup({ id: 'new' })],
+							next_cursor: 'older',
+							removed_by_next_consistent: [],
+							removed_by_next_best_effort: []
+						}
+			)
+		);
+		daemon.on('GET', '/instances/inst-a/worlds', () =>
+			Response.json({ items: [], next_cursor: null })
+		);
+		daemon.on('PATCH', '/instances/inst-a/backups/old', () => new Response(null, { status: 204 }));
+		session.permissions = permissions('inst-a', [actions.backupsList, actions.backupsRestore]);
+		render(BackupsPanel, { instance: instance() });
+		await click(await screen.findByRole('button', { name: 'Load older backups' }));
+		await screen.findByText('OldWorld');
+
+		await click(screen.getAllByRole('button', { name: /^Keep the backup from/ })[1]);
+		expect(await screen.findByText('Kept')).toBeTruthy();
+		expect(screen.getByText('OldWorld')).toBeTruthy();
+	});
+
+	it('leaves keeping a backup to whoever may restore', async () => {
+		await open([actions.backupsList], { archives: [backup({ kept: true })] });
+		expect(screen.getByText('Kept')).toBeTruthy();
+		expect(rowAction(/^(Keep|Stop keeping) /)).toBeNull();
+	});
+
 	it('offers Upload now only once an off-host destination is set up and enabled', async () => {
 		const summary = { destination_id: null, enabled: false, pending: 0, failed: 0 };
 		daemon.on('GET', '/instances/inst-a/remote-copies', () =>
@@ -501,6 +558,24 @@ describe('the backups panel', () => {
 			await vi.waitFor(() => expect(points.textContent).toContain('5 hours ago'));
 		});
 
+		// The consistent one it recommends may be the one whose world needs a look.
+		it('says what the world check found on each recovery point', async () => {
+			await open([actions.backupsList], {
+				archives: [
+					backup({ id: 'hot', consistent: false }),
+					backup({
+						id: 'cold',
+						created_at: '2026-09-19T12:00:00Z',
+						world_attention: [{ code: 'chunk_missing', message: 'a chunk' }]
+					})
+				]
+			});
+
+			const points = screen.getByTestId('recovery-points');
+			expect(points.textContent).toContain('copied while running · Checked');
+			expect(points.textContent).toContain('Consistent · Needs a look');
+		});
+
 		// The first row says the same, so a summary would repeat it.
 		it('shows no summary when the newest backup is consistent', async () => {
 			await open([actions.backupsList], {
@@ -607,7 +682,7 @@ describe('the backups panel', () => {
 			() => new Response(null, { status: 204 })
 		);
 
-		expect(screen.getAllByText('Attention required')).toHaveLength(1);
+		expect(screen.getAllByText('Needs a look')).toHaveLength(1);
 		expect(screen.getByText(/under half of the 17\.2 MiB/)).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Open the console' }).getAttribute('href')).toContain(
 			'#console'
@@ -620,12 +695,66 @@ describe('the backups panel', () => {
 		);
 	});
 
+	it('says on each row whether the world was checked, and why not', async () => {
+		await open([actions.backupsList], {
+			archives: [
+				backup({ id: 'passed' }),
+				backup({ id: 'copy', world_check: 'unchecked', world_unchecked: 'safety copy' }),
+				backup({ id: 'flagged', world_attention: [{ code: 'chunk_missing', message: 'a chunk' }] })
+			]
+		});
+
+		expect(screen.getAllByTestId('world-check').map((el) => el.textContent)).toEqual([
+			'Checked',
+			'Not checked: safety copy'
+		]);
+		expect(screen.getAllByText('Needs a look')).toHaveLength(1);
+	});
+
+	it('says which game a backup was played on, on the rows that know', async () => {
+		await open([actions.backupsList], {
+			archives: [
+				backup({ id: 'known', game_version: '1.0.32', world_version: 42 }),
+				backup({ id: 'unknown' })
+			]
+		});
+
+		expect(screen.getAllByTestId('played-on').map((el) => el.textContent)).toEqual([
+			'Valheim 1.0.32 (world 42)'
+		]);
+	});
+
+	it('holds back a restore of a world the installed game cannot read', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=newer');
+		try {
+			await open([actions.backupsList, actions.backupsRestore], {
+				archives: [
+					backup({ id: 'newer', fits_game: false }),
+					backup({ id: 'fits', fits_game: true, created_at: '2026-09-19T12:00:00Z' }),
+					backup({ id: 'unknown', created_at: '2026-09-18T12:00:00Z' })
+				]
+			});
+
+			const restores = await screen.findAllByRole<HTMLButtonElement>('button', {
+				name: /^Restore the backup/
+			});
+			expect(restores.map((b) => b.disabled)).toEqual([true, false, false]);
+			const reason = document.getElementById(restores[0].getAttribute('aria-describedby') ?? '');
+			expect(reason?.textContent).toBe(worldTooNew);
+			// The link to it says the same instead of opening the restore.
+			expect(screen.getByRole('status').textContent).toBe(worldTooNew);
+			expect(screen.queryByRole('dialog')).toBeNull();
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
+	});
+
 	it('leaves acknowledging to whoever may restore', async () => {
 		await open([actions.backupsList], {
 			archives: [backup({ world_attention: [{ code: 'chunk_missing', message: 'a chunk' }] })]
 		});
 
-		expect(screen.getByText('Attention required')).toBeTruthy();
+		expect(screen.getByText('Needs a look')).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
 	});
 
@@ -643,6 +772,19 @@ describe('the backups panel', () => {
 			expect(dialog.textContent).toContain('Restore the backup from');
 			expect(nav.goto).toHaveBeenCalled();
 			expect(String(nav.goto.mock.calls[0][0])).not.toContain('restore=');
+		} finally {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		}
+	});
+
+	it('says why it opens no restore of a linked backup the game cannot read', async () => {
+		nav.url = new URL('http://localhost/instances/inst-a/backups?restore=newer');
+		try {
+			await open([actions.backupsList, actions.backupsRestore], {
+				archives: [backup({ id: 'newer', fits_game: false })]
+			});
+			expect((await screen.findByRole('status')).textContent).toBe(worldTooNew);
+			expect(screen.queryByRole('dialog')).toBeNull();
 		} finally {
 			nav.url = new URL('http://localhost/instances/inst-a/backups');
 		}
@@ -687,6 +829,231 @@ describe('the backups panel', () => {
 		} finally {
 			nav.url = new URL('http://localhost/instances/inst-a/backups');
 		}
+	});
+
+	/** Serves one archive a page, the cursor of page n being `p<n>`, and renders the panel at a link to
+	 * restore `wanted`. before runs ahead of each page's answer and may answer it instead. */
+	function openLink(
+		wanted: string,
+		ids: string[],
+		before: (page: number) => Promise<Response | void> | Response | void = () => {}
+	) {
+		nav.url = new URL(`http://localhost/instances/inst-a/backups?restore=${wanted}`);
+		daemon.on('GET', list, async ({ query }) => {
+			const page = Number(query.get('cursor')?.slice(1) ?? 0);
+			const answer = await before(page);
+			if (answer) return answer;
+			return Response.json({
+				items: [backup({ id: ids[page], world_name: `World-${ids[page]}` })],
+				next_cursor: page + 1 < ids.length ? `p${page + 1}` : null,
+				removed_by_next_consistent: [],
+				removed_by_next_best_effort: []
+			});
+		});
+		daemon.on('GET', '/instances/inst-a/worlds', () =>
+			Response.json({ items: [world()], next_cursor: null })
+		);
+		session.permissions = permissions('inst-a', [actions.backupsList, actions.backupsRestore]);
+		return render(BackupsPanel, { instance: instance() });
+	}
+	const cursors = () => daemon.requests('GET', list).map((r) => r.query.get('cursor'));
+	/** A page that answers once release is called. */
+	function held() {
+		let release = () => {};
+		const wait = new Promise<void>((resolve) => (release = resolve));
+		return { wait, release: () => release() };
+	}
+
+	describe('a link to a backup on an older page', () => {
+		afterEach(() => {
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+		});
+
+		it('reads on until the backup is listed, then opens its restore', async () => {
+			const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+			openLink('c', ['a', 'b', 'c', 'd']);
+
+			const dialog = await screen.findByRole('dialog');
+			expect(dialog.textContent).toContain('Restore the backup from');
+			expect(cursors()).toEqual([null, 'p1', 'p2']);
+			expect(screen.getByText('World-c')).toBeTruthy();
+			expect(screen.queryByText(/Looking for that backup/)).toBeNull();
+			expect(scroll).not.toHaveBeenCalled();
+			scroll.mockRestore();
+
+			daemon.on('POST', '/instances/inst-a/backups/c/restore', () =>
+				Response.json(job(), { status: 202 })
+			);
+			daemon.on('GET', '/jobs/job-1', () => Response.json(job()));
+			await confirmPlain('Restore backup');
+			await vi.waitFor(() =>
+				expect(daemon.requests('POST', '/instances/inst-a/backups/c/restore')).toHaveLength(1)
+			);
+		});
+
+		it('says it is looking, and that the backup is gone once every page is read', async () => {
+			const last = held();
+			openLink('pruned', ['a', 'b', 'c'], (page) => (page === 2 ? last.wait : undefined));
+
+			expect(await screen.findByText(/Looking for that backup/)).toBeTruthy();
+			expect(screen.queryByText(/no longer kept/)).toBeNull();
+			last.release();
+
+			expect(await screen.findByText(/That backup is no longer kept/)).toBeTruthy();
+			expect(screen.queryByText(/Looking for that backup/)).toBeNull();
+			expect(cursors()).toEqual([null, 'p1', 'p2']);
+			expect(screen.queryByRole('dialog')).toBeNull();
+		});
+
+		it('stops at a page that cannot be read and shows why', async () => {
+			openLink('c', ['a', 'b', 'c'], (page) =>
+				page === 1 ? envelope(500, 'internal', 'The catalogue cannot be read.') : undefined
+			);
+
+			expect(await screen.findByText(/The catalogue cannot be read/)).toBeTruthy();
+			expect(screen.getByRole('button', { name: 'Retry loading older backups' })).toBeTruthy();
+			expect(screen.getByText(/older backups could not be loaded/)).toBeTruthy();
+			expect(screen.queryByText(/no longer kept/)).toBeNull();
+			await flush();
+			expect(cursors()).toEqual([null, 'p1']);
+		});
+
+		it('stops when the panel goes away', async () => {
+			const second = held();
+			const { unmount } = openLink('c', ['a', 'b', 'c'], (page) =>
+				page === 1 ? second.wait : undefined
+			);
+			await vi.waitFor(() => expect(cursors()).toEqual([null, 'p1']));
+
+			unmount();
+			second.release();
+			await flush();
+			await flush();
+
+			expect(cursors()).toEqual([null, 'p1']);
+		});
+
+		it('stops when the address changes', async () => {
+			const second = held();
+			openLink('b', ['a', 'b', 'c'], (page) => (page === 1 ? second.wait : undefined));
+			await vi.waitFor(() => expect(cursors()).toEqual([null, 'p1']));
+
+			nav.url = new URL('http://localhost/instances/inst-a/backups');
+			second.release();
+			await screen.findByText('World-b');
+			await flush();
+
+			expect(screen.queryByRole('dialog')).toBeNull();
+			expect(cursors()).toEqual([null, 'p1']);
+		});
+
+		it('leaves a dialog opened meanwhile alone and says where the backup is', async () => {
+			const second = held();
+			openLink('b', ['a', 'b'], (page) => (page === 1 ? second.wait : undefined));
+			await click(await screen.findByRole('button', { name: /^Delete the backup from/ }));
+			await screen.findByRole('dialog');
+
+			second.release();
+
+			expect(await screen.findByText(/^The backup from .* is in the list below\.$/)).toBeTruthy();
+			expect(screen.getAllByRole('dialog')).toHaveLength(1);
+			expect(screen.getByRole('dialog').textContent).toContain('Delete this backup?');
+		});
+
+		it('opens nothing over a field being filled in', async () => {
+			const second = held();
+			const { rerender } = openLink('b', ['a', 'b'], (page) =>
+				page === 1 ? second.wait : undefined
+			);
+			await vi.waitFor(() => expect(cursors()).toEqual([null, 'p1']));
+			const field = document.body.appendChild(document.createElement('input'));
+			field.focus();
+			try {
+				second.release();
+				expect(await screen.findByText(/is in the list below/)).toBeTruthy();
+				expect(screen.queryByRole('dialog')).toBeNull();
+
+				// Reading the list again shows its first page alone, so the row pointed at is gone.
+				await rerender({ instance: instance() });
+				await vi.waitFor(() => expect(screen.queryByText('World-b')).toBeNull());
+				expect(screen.queryByText(/is in the list below/)).toBeNull();
+			} finally {
+				field.remove();
+			}
+		});
+
+		it('stops when the right to restore is taken away', async () => {
+			const second = held();
+			openLink('c', ['a', 'b', 'c'], (page) => (page === 1 ? second.wait : undefined));
+			await vi.waitFor(() => expect(cursors()).toEqual([null, 'p1']));
+
+			session.permissions = permissions('inst-a', [actions.backupsList]);
+			second.release();
+			await screen.findByText('World-b');
+			await flush();
+
+			expect(cursors()).toEqual([null, 'p1']);
+			expect(screen.queryByText(/that backup/i)).toBeNull();
+		});
+
+		it('goes on when the list is read again meanwhile', async () => {
+			const second = held();
+			let firstReads = 0;
+			const { rerender } = openLink('c', ['a', 'b', 'c'], (page) => {
+				if (page === 0) firstReads++;
+				// The list has changed by the second read, so the page after it is another one.
+				if (page === 0 && firstReads === 2)
+					return Response.json({
+						items: [backup({ id: 'new' })],
+						next_cursor: 'p2',
+						removed_by_next_consistent: [],
+						removed_by_next_best_effort: []
+					});
+				return page === 1 ? second.wait : undefined;
+			});
+			await vi.waitFor(() => expect(cursors()).toEqual([null, 'p1']));
+
+			await rerender({ instance: instance() });
+			await vi.waitFor(() => expect(firstReads).toBe(2));
+			await flush();
+			second.release();
+
+			expect(await screen.findByRole('dialog')).toBeTruthy();
+			expect(cursors()).toEqual([null, 'p1', null, 'p2']);
+			expect(screen.queryByText('World-b')).toBeNull();
+		});
+
+		it('waits for an older page already being read', async () => {
+			const second = held();
+			const { rerender } = openLink('a', ['a', 'b'], (page) =>
+				page === 1 ? second.wait : undefined
+			);
+			await click(
+				within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' })
+			);
+			await click(screen.getByRole('button', { name: 'Load older backups' }));
+
+			nav.url = new URL('http://localhost/instances/inst-a/backups?restore=b');
+			await rerender({ instance: instance() });
+			await screen.findByText(/Looking for that backup/);
+			second.release();
+
+			expect(await screen.findByRole('dialog')).toBeTruthy();
+			expect(cursors()).toEqual([null, 'p1', null]);
+		});
+
+		it('keeps the pages it read when one of their backups is kept', async () => {
+			openLink('b', ['a', 'b']);
+			await click(
+				within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' })
+			);
+			daemon.on('PATCH', '/instances/inst-a/backups/b', () => new Response(null, { status: 204 }));
+
+			await click(screen.getAllByRole('button', { name: /^Keep the backup from/ })[1]);
+
+			expect(await screen.findByText('Kept')).toBeTruthy();
+			expect(screen.getByText('World-b')).toBeTruthy();
+		});
 	});
 
 	it('says a linked backup is no longer kept instead of opening anything', async () => {
@@ -833,7 +1200,7 @@ describe('the backups panel', () => {
 
 		await rollBackFromRestore();
 		const panel = await expectRollbackWithWorld('older');
-		await click(within(panel).getByRole('button', { name: 'Roll back to this version' }));
+		await click(within(panel).getByRole('button', { name: 'Roll back' }));
 		await confirmTyping('inst-a', 'Roll back');
 
 		await vi.waitFor(() => expect(daemon.requests('GET', list)).toHaveLength(2));

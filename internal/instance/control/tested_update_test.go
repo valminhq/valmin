@@ -11,7 +11,9 @@ import (
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
+	"github.com/valminhq/valmin/internal/mods/manager"
 	"github.com/valminhq/valmin/internal/mods/source"
+	"github.com/valminhq/valmin/internal/mods/thunderstore"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -41,10 +43,11 @@ func observeBuild(t *testing.T, w *world, buildID string, live time.Time) {
 	}
 }
 
-// installDatedMod installs name 1.0.0 on the seeded instance and catalogues 2.0.0 as its latest
+// installDatedMod installs A-Mod 1.0.0 on the seeded instance and catalogues 2.0.0 as its latest
 // version, published at published.
-func installDatedMod(t *testing.T, w *world, name string, published time.Time) {
+func installDatedMod(t *testing.T, w *world, published time.Time) {
 	t.Helper()
+	const name = "A-Mod"
 	seed(t, w.db, `INSERT INTO instance_mods (
 		instance_id, full_name, source, version, installed_as, file_manifest, installed_at
 	) VALUES (?, ?, 'thunderstore', '1.0.0', 'explicit', '[]', ?)`, seededInstanceID, name, store.Now())
@@ -168,6 +171,7 @@ func TestScheduledUpdateTestFindsNothingToTry(t *testing.T) {
 		want  string
 	}{
 		{"game current", "100", nil, "the game is current"},
+		{"game skipped", "200", nil, "game build 200 is skipped for this server"},
 		{
 			"a person's copy", "200",
 			func(t *testing.T, w *world) { seedTestCopy(t, w, false, now) },
@@ -187,6 +191,9 @@ func TestScheduledUpdateTestFindsNothingToTry(t *testing.T) {
 			w, _ := chainWorld(t, instance.StateStopped)
 			seed(t, w.db, `UPDATE instances SET game_build_id = '100' WHERE id = ?`, seededInstanceID)
 			observeBuild(t, w, tt.head, now.Add(-24*time.Hour))
+			if tt.name == "game skipped" {
+				skipBuild(t, w, tt.head)
+			}
 			if tt.setup != nil {
 				tt.setup(t, w)
 			}
@@ -204,6 +211,60 @@ func TestScheduledUpdateTestFindsNothingToTry(t *testing.T) {
 				t.Errorf("test copy = %+v, %v; want the leftover copy kept and no new one", copyRow, err)
 			}
 		})
+	}
+}
+
+// TestASkipAfterAFailedTestLetsTheNextRunTryAgain asserts skipping an update made after a scheduled copy failed
+// is something new to test, and one made before it is not.
+func TestASkipAfterAFailedTestLetsTheNextRunTryAgain(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateStopped)
+	installDatedMod(t, w, time.Now().Add(-48*time.Hour))
+	skipMod(t, w, "A-Mod")
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		copied time.Time
+		want   bool
+	}{
+		"skipped since":  {time.Now().Add(-time.Hour), true},
+		"skipped before": {time.Now().Add(time.Hour), false},
+	} {
+		if got, err := w.c.Chainer.Tester.changedSince(t.Context(), inst, tt.copied); err != nil || got != tt.want {
+			t.Errorf("%s: changed = %v, %v; want %v", name, got, err, tt.want)
+		}
+	}
+}
+
+// TestAHeldBackUpdateIsNoModRelease asserts the release of a mod whose update needs a skipped version is not one
+// to wait for or to test again.
+func TestAHeldBackUpdateIsNoModRelease(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateStopped)
+	w.c.UpdateTester.Installer = &manager.Installer{
+		DB: w.db, Clients: map[source.Source]*thunderstore.Client{source.Thunderstore: nil},
+	}
+	released := time.Now().UTC().Truncate(time.Second)
+	installDatedMod(t, w, released)
+	seed(t, w.db, `UPDATE mod_versions SET dependencies = '["B-Lib-2.0.0"]' WHERE full_name = 'A-Mod'`)
+	seed(t, w.db, `INSERT INTO instance_mods (
+		instance_id, full_name, source, version, installed_as, file_manifest, installed_at
+	) VALUES (?, 'B-Lib', 'thunderstore', '1.0.0', 'explicit', '[]', ?)`, seededInstanceID, store.Now())
+	if err := w.db.UpsertModPackages(t.Context(), []store.ModPackage{{
+		FullName: "B-Lib", Source: source.Thunderstore, Namespace: "B", Name: "Lib",
+		LatestVersion: "2.0.0", CategoriesJSON: "[]",
+	}}, []store.ModVersion{{
+		FullName: "B-Lib", Source: source.Thunderstore, Version: "2.0.0", DependenciesJSON: "[]",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if at, ok, err := w.c.UpdateTester.latestModRelease(t.Context(), seededInstanceID); err != nil || !ok ||
+		!at.Equal(released) {
+		t.Fatalf("newest release = %v, %v, %v; want %v", at, ok, err, released)
+	}
+	skipMod(t, w, "B-Lib")
+	if at, ok, err := w.c.UpdateTester.latestModRelease(t.Context(), seededInstanceID); err != nil || ok {
+		t.Errorf("newest release with its need skipped = %v, %v, %v; want none", at, ok, err)
 	}
 }
 
@@ -312,7 +373,7 @@ func TestApplyTestedSkipsWhenItMayNot(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, _ := chainWorld(t, instance.StateStopped)
-			installDatedMod(t, w, "A-Mod", time.Now().UTC())
+			installDatedMod(t, w, time.Now().UTC())
 			test := &runTest{passed: true, copyID: seedTestCopy(t, w, true, time.Now().UTC())}
 			atClone, err := enabledMods(t.Context(), w.db, seededInstanceID)
 			if err != nil {
@@ -326,7 +387,12 @@ func TestApplyTestedSkipsWhenItMayNot(t *testing.T) {
 			}
 
 			err = inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-				return w.c.Chainer.applyTested(ctx, jh, &ChainSubmission{Instance: inst, ScheduleID: "x"}, test)
+				return w.c.Chainer.applyTested(
+					ctx,
+					jh,
+					&ChainSubmission{Instance: inst, ScheduleID: "x"},
+					&chainRun{test: test},
+				)
 			})
 
 			if !errors.Is(err, errStepSkipped) || !strings.Contains(err.Error(), tt.want) {

@@ -14,13 +14,20 @@ type BuildStatus struct {
 	Observed *PublicBuild
 	// Head is the observed build of the instance's branch, empty for a branch Steam does not list.
 	Head string
-	// Available is whether Head would replace Installed, nil when either is unknown.
+	// Available is whether Head would replace Installed, nil when either is unknown. A skipped Head is not
+	// available.
 	Available *bool
+	// Skipped is whether the server skips the update: Head would replace Installed and is a build it leaves
+	// alone or, when Head is unknown, it skips a build newer than Installed that Head may be.
+	Skipped bool
+	// Older is whether Head, skipped or not, would replace Installed with an older build, nil when either is
+	// unknown. An older build may not load the world the installed one saved.
+	Older *bool
 }
 
-// ObserveBuild compares the build inst runs with observed, the last successful update check,
-// or nil when there has been none.
-func ObserveBuild(inst *store.Instance, observed *PublicBuild) BuildStatus {
+// ObserveBuild compares the build inst runs with observed, the last successful update check, or nil when there
+// has been none, for a server that skips skips.
+func ObserveBuild(inst *store.Instance, observed *PublicBuild, skips store.UpdateSkips) BuildStatus {
 	var s BuildStatus
 	// The manifest under server/ is what the instance actually runs; the column is a cache of it
 	// that a recovered swap can leave stale, and legacy rows hold a cache alias rather than a
@@ -37,16 +44,21 @@ func ObserveBuild(inst *store.Instance, observed *PublicBuild) BuildStatus {
 			s.Installed = installed
 		}
 	}
-	if observed == nil || !KnownBuildID(observed.BuildID) || observed.ObservedAt.IsZero() {
-		return s
-	}
-	s.Observed = observed
-	if head := observed.BranchBuilds()[inst.GameBranch]; KnownBuildID(head) {
-		s.Head = head
-		if s.Installed != "" {
-			available := updateAvailable(s.Installed, head, sameBranch)
-			s.Available = &available
+	if observed != nil && KnownBuildID(observed.BuildID) && !observed.ObservedAt.IsZero() {
+		s.Observed = observed
+		if head := observed.BranchBuilds()[inst.GameBranch]; KnownBuildID(head) {
+			s.Head = head
 		}
+	}
+	switch {
+	case s.Head == "":
+		s.Skipped = skips.BuildAfter(s.Installed)
+	case s.Installed != "":
+		replaces := updateAvailable(s.Installed, s.Head, sameBranch)
+		older := replaces && BuildLess(s.Head, s.Installed)
+		s.Skipped = replaces && skips.Build(s.Head)
+		available := replaces && !s.Skipped
+		s.Available, s.Older = &available, &older
 	}
 	return s
 }
@@ -57,9 +69,15 @@ func updateAvailable(installed, head string, sameBranch bool) bool {
 	if !sameBranch {
 		return installed != head
 	}
-	i, _ := strconv.ParseUint(installed, 10, 64)
-	h, _ := strconv.ParseUint(head, 10, 64)
-	return i < h
+	return BuildLess(installed, head)
+}
+
+// BuildLess reports whether a is an older build than b. Steam's build ids are numbers that grow,
+// and both must be known ones.
+func BuildLess(a, b string) bool {
+	x, _ := strconv.ParseUint(a, 10, 64)
+	y, _ := strconv.ParseUint(b, 10, 64)
+	return x < y
 }
 
 // KnownBuildID reports whether id is a real Steam build id rather than a placeholder or alias.

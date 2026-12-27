@@ -109,6 +109,8 @@ describe('the settings form', () => {
 		['too little memory', { memLimitMB: 1024 }, { mem_limit_mb: 'Use at least 2048 MB.' }],
 		['too many game backups', { gameBackups: 1000 }, { game_backups: 'Keep 1 to 50 backups.' }],
 		['a blank keep count', { keepHot: undefined }, { backup_keep_hot: expect.any(String) }],
+		['a negative day count', { keepDaily: -1 }, { backup_keep_daily: expect.any(String) }],
+		['a blank week count', { keepWeekly: undefined }, { backup_keep_weekly: expect.any(String) }],
 		['an auto-stop delay out of range while off', { autoStopMinutes: 0 }, {}],
 		[
 			'an auto-stop delay out of range while on',

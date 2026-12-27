@@ -77,6 +77,11 @@ func (c *Chainer) waitChildRow(ctx context.Context, jh *jobs.Handle, job *store.
 	if err != nil {
 		return nil, err
 	}
+	return c.childResult(ctx, jh, row)
+}
+
+// childResult is what waitChildRow returns for the step's finished job row.
+func (c *Chainer) childResult(ctx context.Context, jh *jobs.Handle, row *store.Job) (*store.Job, error) {
 	if row.Status == jobs.StatusSucceeded {
 		if row.SnapshotBackupID != nil {
 			if err := c.DB.SetJobSnapshot(ctx, jh.ID(), *row.SnapshotBackupID); err != nil {
@@ -91,16 +96,20 @@ func (c *Chainer) waitChildRow(ctx context.Context, jh *jobs.Handle, job *store.
 	}
 }
 
+// settle is how long to wait for a server that is owed a start.
+func (c *Chainer) settle() time.Duration {
+	if c.Settle <= 0 {
+		return defaultChainSettle
+	}
+	return c.Settle
+}
+
 // awaitState waits for the instance to reach want, and fails once it is in error or the settle
 // time has passed.
 func (c *Chainer) awaitState(ctx context.Context, jh *jobs.Handle, id string, want instance.State) error {
-	settle := c.Settle
-	if settle <= 0 {
-		settle = defaultChainSettle
-	}
 	changed, stop := c.states.subscribe(id)
 	defer stop()
-	deadline := time.NewTimer(settle)
+	deadline := time.NewTimer(c.settle())
 	defer deadline.Stop()
 	recheck := time.NewTicker(stateRecheck)
 	defer recheck.Stop()

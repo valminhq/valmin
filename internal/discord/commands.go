@@ -378,6 +378,10 @@ func submitRefusal(ctx context.Context, err error, instanceID, subject, past str
 			true,
 		}
 	}
+	var tooNew *control.WorldTooNewError
+	if errors.As(err, &tooNew) {
+		return reply{fmt.Sprintf("%s could not be %s. %s", subject, past, tooNew.Error()), true}
+	}
 	slog.WarnContext(ctx, "discord job not submitted", slog.String("instance_id", instanceID), slog.Any("error", err))
 	return reply{fmt.Sprintf("%s could not be %s.", subject, past), true}
 }

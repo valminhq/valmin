@@ -1,15 +1,22 @@
 <script lang="ts">
 	import { canScheduleAny, stopsFirstFor } from '#lib/nav.js';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { formatInstant, formatBytes } from '#lib/format.js';
 	import { followWait } from '#lib/state/player-waits.svelte.js';
 	import { backups, type Backup, type BackupMode, type BackupRemoval } from '#lib/api/backups.js';
-	import { missingRestore, pickTwo, recoveryPoints, removalNote } from '#lib/backup-points.js';
-	import { backupBusy, restoreBlocked as whyNoRestore } from '#lib/blocked.js';
+	import {
+		pickTwo,
+		playedOn,
+		recoveryPoints,
+		removalNote,
+		worldCheckNote
+	} from '#lib/backup-points.js';
+	import { backupBusy, restoreBlocked as whyNoRestore, worldTooNew } from '#lib/blocked.js';
 	import { actions, type Instance } from '#lib/api/instances.js';
+	import { rollbackQuery } from '#lib/rollback-form.js';
 	import { session } from '#lib/state/session.svelte.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -31,17 +38,22 @@
 	import Upload from '@lucide/svelte/icons/upload';
 	import Download from '@lucide/svelte/icons/download';
 	import History from '@lucide/svelte/icons/history';
+	import Pin from '@lucide/svelte/icons/pin';
+	import PinOff from '@lucide/svelte/icons/pin-off';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import GitCompare from '@lucide/svelte/icons/git-compare';
 	import { latestCall } from '#lib/latest.js';
+	import { warningText } from '#lib/tone.js';
 	import { reveal } from '#lib/reveal.js';
 
 	let { instance, onchange }: { instance: Instance; onchange?: () => void } = $props();
 
 	let list = $state<Backup[]>([]);
-	/** The first archive of the last older page loaded, scrolled into view when it lands. */
+	/** The first archive of the last older page asked for, scrolled into view when it lands. */
 	let firstOlder = $state<string | null>(null);
+	/** Whether older pages follow the first one in the list. */
+	let olderListed = false;
 	let removedByConsistent = $state<BackupRemoval[]>([]);
 	let removedByBestEffort = $state<BackupRemoval[]>([]);
 	let cursor = $state<string | null>(null);
@@ -112,8 +124,18 @@
 		if (canList) void load(instance.id);
 	});
 
-	/** Why a backup a link named to restore was not opened, or null. */
-	let restoreMissing = $state<string | null>(null);
+	/** What became of a restore link that opened nothing yet, the address it came with and, when text
+	 * points at a row, the archive of that row. */
+	let linkNote = $state.raw<{ url: typeof page.url; text: string; row?: string } | null>(null);
+	/** The note's text while its address and its row are still there, or null. */
+	const linkText = $derived.by(() => {
+		if (linkNote?.url !== page.url) return null;
+		const { row, text } = linkNote;
+		return row === undefined || list.some((b) => b.id === row) ? text : null;
+	});
+
+	let destroyed = false;
+	onDestroy(() => (destroyed = true));
 
 	/** The address whose restore link was already acted on. Removing the link is a shallow
 	 * navigation, which leaves page.url as it was, so every later read of the list would
@@ -121,8 +143,7 @@
 	let handledUrl: typeof page.url | null = null;
 
 	// A link naming a backup to restore, as a job's Undo does, opens that restore once the first
-	// page of the list is in; the backup a job took first is usually among the newest. A restore
-	// the row could not start right now is not opened either; the row says why.
+	// page of the list is in.
 	$effect(() => {
 		const wanted = page.url.searchParams.get('restore');
 		if (!wanted || loading || !canRestore || page.url === handledUrl) return;
@@ -132,12 +153,50 @@
 			url.searchParams.delete('restore');
 			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			void goto(url, { shallow: true, replace: true });
-			if (loadFailure) return;
-			const archive = list.find((b) => b.id === wanted);
-			restoreMissing = archive ? null : missingRestore(cursor !== null);
-			if (archive && !restoreBlocked) askRestore(archive);
+			if (!loadFailure) void openLinked(wanted, page.url);
 		});
 	});
+
+	/** Opens the restore of backup id, which the link at url names, reading older pages until it is
+	 * listed. Stops when the panel goes away, the address changes or a page cannot be read. A restore
+	 * the row could not start, or one that would cover other work, is not opened. */
+	async function openLinked(id: string, url: typeof page.url) {
+		const say = (text: string, row?: string) => (linkNote = { url, text, row });
+		linkNote = null;
+		let archive = list.find((b) => b.id === id);
+		while (!archive && cursor) {
+			say('Looking for that backup among the older ones…');
+			await loadOlder();
+			if (destroyed || page.url !== url) return;
+			if (!canRestore) {
+				linkNote = null;
+				return;
+			}
+			archive = list.find((b) => b.id === id);
+			if (!archive && (moreFailure || loadFailure)) {
+				say('The older backups could not be loaded, so that backup was not found.');
+				return;
+			}
+		}
+		if (!archive) {
+			say('That backup is no longer kept, so it cannot be restored.');
+		} else if (archive.fits_game === false) {
+			say(worldTooNew, archive.id);
+		} else if (restoreBlocked || occupied()) {
+			say(`The backup from ${when(archive.created_at)} is in the list below.`, archive.id);
+		} else {
+			linkNote = null;
+			askRestore(archive);
+		}
+	}
+
+	/** Whether a dialog is open or a field is being filled in, anywhere on the page. */
+	function occupied(): boolean {
+		return (
+			document.querySelector('[role$="dialog"][data-state="open"]') !== null ||
+			(document.activeElement?.matches('input, textarea, select') ?? false)
+		);
+	}
 
 	/** The server whose archives are listed. */
 	let loadedFor = '';
@@ -159,6 +218,7 @@
 		loadFailure = null;
 		moreFailure = null;
 		firstOlder = null;
+		olderListed = false;
 		try {
 			const page = await backups.list(id);
 			if (!current()) return;
@@ -174,10 +234,26 @@
 		}
 	}
 
+	/** The read of an older page still out, shared by whoever asks for one meanwhile. */
+	let olderRead: Promise<string | null> | null = null;
+
+	/** Reads the next older page, or joins the read already out. */
+	function loadOlder(): Promise<string | null> {
+		olderRead ??= readOlder().finally(() => (olderRead = null));
+		return olderRead;
+	}
+
+	/** Loads the next older page and brings its first archive into view. */
+	async function showOlder() {
+		const first = await loadOlder();
+		if (first) firstOlder = first;
+	}
+
 	/** Appends the next page rather than replacing it, so reaching the oldest archive never
-	 * costs the operator the entries already on screen. */
-	async function loadMore() {
-		if (!cursor || loadingMore) return;
+	 * costs the operator the entries already on screen. Returns the first archive it added, null when
+	 * it added none. */
+	async function readOlder(): Promise<string | null> {
+		if (!cursor) return null;
 		const id = instance.id;
 		const from = cursor;
 		loadingMore = true;
@@ -185,12 +261,14 @@
 		try {
 			const page = await backups.list(id, from);
 			// The first page was read again meanwhile, so this one no longer follows it.
-			if (loadedFor !== id || cursor !== from) return;
+			if (loadedFor !== id || cursor !== from) return null;
 			list = [...list, ...page.items];
-			firstOlder = page.items[0]?.id ?? null;
+			olderListed = true;
 			cursor = page.next_cursor;
+			return page.items[0]?.id ?? null;
 		} catch (err) {
 			if (loadedFor === id && cursor === from) moreFailure = err;
+			return null;
 		} finally {
 			loadingMore = false;
 		}
@@ -261,6 +339,25 @@
 			failure = err;
 		} finally {
 			acknowledging = null;
+		}
+	}
+
+	let keeping = $state<string | null>(null);
+	/** Keeps an archive or stops keeping it, then re-reads the catalogue: the change moves what
+	 * retention removes next. With older pages open only the row changes, since a re-read shows the
+	 * first page alone and could drop it. */
+	async function keep(archive: Backup) {
+		keeping = archive.id;
+		failure = null;
+		try {
+			const kept = !archive.kept;
+			await backups.keep(instance.id, archive.id, kept);
+			if (!olderListed) await load(instance.id);
+			else list = list.map((b) => (b.id === archive.id ? { ...b, kept, prunes_next: false } : b));
+		} catch (err) {
+			failure = err;
+		} finally {
+			keeping = null;
 		}
 	}
 
@@ -377,8 +474,8 @@
 				{/if}
 
 				<Problem error={failure} />
-				{#if restoreMissing}
-					<p class="text-sm text-muted-foreground" role="status">{restoreMissing}</p>
+				{#if linkText}
+					<p class="text-sm text-muted-foreground" role="status">{linkText}</p>
 				{/if}
 
 				{#if jobId}
@@ -445,6 +542,12 @@
 							A backup kept with a version can be deleted once no version in Mod history keeps it.
 						</p>
 					{/if}
+					{#if canRestore && list.some((archive) => archive.kept)}
+						<p id="backups-pinned-note" class="text-sm text-muted-foreground">
+							A backup marked Kept stays on this host until you stop keeping it. Then it can be
+							deleted. Remote copies follow their own limits.
+						</p>
+					{/if}
 					<!-- Scrolls inside a capped height, with the column headers kept in view. -->
 					<div
 						class="grid gap-2 md:max-h-[36rem] md:grid-cols-[minmax(0,1.3fr)_8.5rem_minmax(0,1.6fr)_5.5rem] md:gap-0 md:overflow-y-auto lg:grid-cols-[11rem_8.5rem_minmax(8rem,1fr)_5.5rem_auto]"
@@ -485,6 +588,16 @@
 												>{archive.world_name}</span
 											>
 										{/if}
+										{#if playedOn(archive)}
+											<span class="text-xs text-muted-foreground" data-testid="played-on"
+												>{playedOn(archive)}</span
+											>
+										{/if}
+										{#if archive.fits_game === false}
+											<span id="too-new-{archive.id}" class={['text-xs', warningText]}
+												>{worldTooNew}</span
+											>
+										{/if}
 									</div>
 									<div class="grid justify-items-start gap-0.5">
 										<span class="text-xs text-muted-foreground md:hidden">Consistency</span>
@@ -497,6 +610,12 @@
 										{:else}
 											<Badge variant="outline">Consistent</Badge>
 										{/if}
+										<!-- Findings have a box of their own below the row. -->
+										{#if archive.world_check !== 'attention'}
+											<span class="text-xs text-muted-foreground" data-testid="world-check"
+												>{worldCheckNote(archive)}</span
+											>
+										{/if}
 									</div>
 									<div class="grid justify-items-start gap-0.5">
 										<span class="text-xs text-muted-foreground md:hidden">Reason</span>
@@ -506,6 +625,9 @@
 											     something is the wrong shape for world data. -->
 											<Badge variant="destructive">Pending deletion</Badge>
 											<span class="text-xs text-muted-foreground">removed at the next prune</span>
+										{/if}
+										{#if archive.kept}
+											<Badge variant="outline">Kept</Badge>
 										{/if}
 										{#if archive.kept_for_setup}
 											{@const linked = archive.linked_setups ?? []}
@@ -567,8 +689,11 @@
 											<Button
 												variant="ghost"
 												size="sm"
-												disabled={restoreBlocked !== null}
+												disabled={restoreBlocked !== null || archive.fits_game === false}
 												aria-label="{stopsFirst ? 'Stop and restore' : 'Restore'} {name}"
+												aria-describedby={archive.fits_game === false
+													? `too-new-${archive.id}`
+													: undefined}
 												onclick={() => askRestore(archive)}
 											>
 												<History />
@@ -606,9 +731,23 @@
 											<Button
 												variant="ghost"
 												size="icon-sm"
+												disabled={keeping !== null}
+												aria-label="{archive.kept ? 'Stop keeping' : 'Keep'} {name}"
+												title={archive.kept ? 'Stop keeping' : 'Keep'}
+												onclick={() => keep(archive)}
+											>
+												{#if archive.kept}<PinOff />{:else}<Pin />{/if}
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
 												class="hover:text-destructive focus-visible:text-destructive"
-												disabled={jobRunning || rolling || archive.kept_for_setup}
-												aria-describedby={archive.kept_for_setup ? 'backups-kept-note' : undefined}
+												disabled={jobRunning || rolling || archive.kept || archive.kept_for_setup}
+												aria-describedby={archive.kept_for_setup
+													? 'backups-kept-note'
+													: archive.kept
+														? 'backups-pinned-note'
+														: undefined}
 												aria-label="Delete {name}"
 												title="Delete"
 												onclick={() => askDelete(archive)}
@@ -632,16 +771,15 @@
 													class="text-muted-foreground underline"
 													href="{resolve('/instances/[id]/setups', {
 														id: instance.id
-													})}?setup={encodeURIComponent(setup.id)}&world={encodeURIComponent(
-														archive.id
-													)}">Compare first</a
+													})}?{rollbackQuery(setup.id, { worldBackupId: archive.id })}"
+													>Compare first</a
 												>
 											</p>
 											{#key setup.id}
 												<SetupRollback
 													{instance}
 													setupId={setup.id}
-													world={archive.id}
+													opensWith={{ worldBackupId: archive.id }}
 													busy={jobRunning}
 													bind:rolling
 													onfinish={finished}
@@ -666,7 +804,7 @@
 							variant="outline"
 							class="justify-self-start"
 							disabled={loadingMore}
-							onclick={loadMore}
+							onclick={showOlder}
 						>
 							{loadingMore
 								? 'Loading…'

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
+	"github.com/valminhq/valmin/internal/ws"
 )
 
 // seedJob inserts a job_runs row directly, mirroring seed()'s pattern elsewhere in this
@@ -328,6 +330,62 @@ func TestJobViewsNameTheirRequester(t *testing.T) {
 	decodeInto(t, rec, &one)
 	if one.RequestedByName == nil || *one.RequestedByName != "ada" {
 		t.Errorf("GET /jobs/j-user requested_by_name = %v, want ada", one.RequestedByName)
+	}
+}
+
+// TestAJobIsCancellableOnlyWhileItIs asserts GET /jobs/{id} says that a job can be cancelled until its point of no
+// return, and says nothing after it.
+func TestAJobIsCancellableOnlyWhileItIs(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	for id, tt := range map[string]struct {
+		status, checkpoint string
+		want               any
+	}{
+		"j-prepares": {jobs.StatusRunning, "", true},
+		"j-stopped":  {jobs.StatusRunning, "prepared", nil},
+		"j-done":     {jobs.StatusSucceeded, "", nil},
+	} {
+		seed(t, db, `
+			INSERT INTO job_runs (id, kind, status, lock_key, instance_name, checkpoint, payload, created_at)
+			VALUES (?, 'setup_rollback', ?, ?, '', NULLIF(?, ''), '{}', ?)`,
+			id, tt.status, "lock-"+id, tt.checkpoint, store.Now())
+		rec := as(rt, admin, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/"+id, http.NoBody))
+		var got map[string]any
+		decodeInto(t, rec, &got)
+		if rec.Code != http.StatusOK || got["cancellable"] != tt.want {
+			t.Errorf("%s = %d, cancellable %v, want %v", id, rec.Code, got["cancellable"], tt.want)
+		}
+	}
+}
+
+// TestTheLiveMessageSaysWhetherAJobIsCancellable asserts a rollback's messages carry it until its point of no return.
+func TestTheLiveMessageSaysWhetherAJobIsCancellable(t *testing.T) {
+	t.Parallel()
+	rt, _, _, _ := world(t)
+	engine, watched, done := rt.instances.Engine, make(chan struct{}), make(chan struct{})
+	job, err := engine.Submit(t.Context(), &jobs.Spec{Kind: jobs.KindSetupRollback, LockKey: "x"},
+		func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+			defer close(done)
+			<-watched
+			jh.Progress(ctx, 10, "copying the game")
+			if err := jh.Checkpoint(ctx, "prepared"); err != nil {
+				t.Error(err)
+			}
+			return jobs.Outcome{Status: jobs.StatusSucceeded}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := make(chan ws.JobMsg, 10)
+	_, stop := (&sockets{engine: engine}).job(job.ID, func(m ws.Message) { messages <- m.Payload.(ws.JobMsg) })
+	defer stop()
+	close(watched)
+	<-done
+	for _, want := range []bool{true, false} {
+		if m := <-messages; m.ID != job.ID || m.Cancellable != want || m.Message != "copying the game" {
+			t.Errorf("message = %+v, want cancellable %t", m, want)
+		}
 	}
 }
 

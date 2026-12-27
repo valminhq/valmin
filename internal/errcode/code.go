@@ -81,10 +81,17 @@ var (
 	InsufficientDisk      = Code{"insufficient_disk", 409, "There is not enough free disk space."}
 	InsufficientMemory    = Code{"insufficient_memory", 409, "There is not enough free memory on this host."}
 	Unsupported           = Code{"unsupported", 409, "This server build does not support that."}
-	WorldPairIncomplete   = Code{"world_pair_incomplete", 422, "A world needs both its .db and .fwl file."}
-	DependencyUnresolved  = Code{"dependency_unresolved", 409, "A required mod dependency is missing."}
-	PackageInvalid        = Code{"package_invalid", 422, "That mod package cannot be installed."}
-	ModConflict           = Code{"mod_conflict", 409, "That conflicts with a mod already installed."}
+	// WorldTooNew refuses to put a game build on a world a newer one saved, which it would replace with
+	// an empty one.
+	WorldTooNew = Code{
+		"world_too_new",
+		409,
+		"This world was saved by a newer game than this server runs. Install a newer game version, or restore an older backup.",
+	}
+	WorldPairIncomplete  = Code{"world_pair_incomplete", 422, "A world needs both its .db and .fwl file."}
+	DependencyUnresolved = Code{"dependency_unresolved", 409, "A required mod dependency is missing."}
+	PackageInvalid       = Code{"package_invalid", 422, "That mod package cannot be installed."}
+	ModConflict          = Code{"mod_conflict", 409, "That conflicts with a mod already installed."}
 	// ModUnownedFiles is job-only: an install would overwrite files no installed mod owns, and
 	// the request didn't say whether to keep or replace them.
 	ModUnownedFiles = Code{

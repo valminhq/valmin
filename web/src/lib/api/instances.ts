@@ -1,6 +1,7 @@
 import { api, apiUrl } from './client';
+import { ApiError } from './errors';
 import type { ModSource } from './mods';
-import type { AroundStop, Job, Page, PlayerWait } from './types';
+import type { AroundStop, Job, JobEntry, Page, PlayerWait } from './types';
 
 /** One line of `GET /instances/{id}/logs`. No `seq`: these come from Docker, while sequence
  * numbers belong to the panel's ring buffer, so the two cannot be spliced together. */
@@ -23,12 +24,32 @@ export interface Finding {
 	related?: string[];
 	/** Where the fix happens. */
 	target?: 'mods' | 'settings';
+	/** The installed mod at fault, by its full name, when one is known. */
+	mod?: string;
+}
+
+/** What changed on a server before the start its findings are about, newest first. */
+export interface StartChanges {
+	/** Mod changes, game updates and setup restores that succeeded. */
+	jobs: Job[];
+	/** Config files saved in the panel; empty for a user who may not read them. */
+	configs: { file: string; saved_at: string; saved_by: string }[];
+	/** How many changes both lists leave out. */
+	more: number;
+	/** Whether the server had already started once with these changes. */
+	started_since: boolean;
+	/** Whether something changed after the start, so the findings may no longer hold. */
+	changed_after: boolean;
+	/** The version saved before the changes; null when there is none to roll back to. */
+	undo: { setup_id: string; name: string; partial: boolean } | null;
 }
 
 /** `GET /instances/{id}/diagnosis`: why the current start failed, most actionable first. */
 export interface Diagnosis {
 	findings: Finding[];
 	checked_at: string;
+	/** Null without findings, or when no change is on record. */
+	changes: StartChanges | null;
 }
 
 /** `GET /instances/{id}/stats`, the one-shot read behind subscribe-then-fetch for a graph.
@@ -43,6 +64,11 @@ export interface StatsReading {
 	mem_pct: number | null;
 	/** Players connected, or null when the panel cannot say. Render "unknown", never 0. */
 	players: number | null;
+	/** When the server last finished saving its world since it started, null when no save was seen. */
+	last_saved_at: string | null;
+	/** Whether the server loaded its saved world since it started: false when it opened a new one, null
+	 * when its log has shown neither. */
+	world_loaded: boolean | null;
 	/** Network traffic since the previous sample; null until there is one, and after a restart. */
 	rx_bytes_per_second: number | null;
 	tx_bytes_per_second: number | null;
@@ -126,6 +152,8 @@ export interface Instance {
 	/** This boot's crossplay join code, read from the server's log. Null until the session
 	 * logs one, and null again after a restart until the new session does. */
 	crossplay_join_code: string | null;
+	/** The server logged that code without an address, so players may not be able to join. */
+	crossplay_address_missing: boolean;
 	preset?: string;
 	modifiers?: string;
 	extra_args?: string;
@@ -144,6 +172,9 @@ export interface Instance {
 	/** Retention, counted per class (`02 §4.4` step 7). Zero keeps everything in that class. */
 	backup_keep_cold: number;
 	backup_keep_hot: number;
+	/** For how many earlier days and weeks one consistent backup is also kept; 0 is off. */
+	backup_keep_daily: number;
+	backup_keep_weekly: number;
 	backup_on_restart: boolean;
 	/** Minutes with no players after which the running server is stopped; 0 is off. */
 	auto_stop_minutes: number;
@@ -155,6 +186,8 @@ export interface Instance {
 	setup_versions_kept: number;
 	/** How many of those, newest first, keep their world backup. */
 	setup_worlds_kept: number;
+	/** How many game builds the server ran before this one stay, with the versions saved on them last. */
+	game_builds_kept: number;
 	remote_backup_enabled: boolean;
 	remote_keep_cold: number;
 	remote_keep_hot: number;
@@ -180,6 +213,8 @@ export interface Instance {
 	steam_join_url: string | null;
 	/** The server this one is an update-test copy of. Absent on an ordinary server. */
 	test_of?: string;
+	/** When the server opened a new world although it had a saved one, null once that is dealt with. */
+	world_not_loaded_at: string | null;
 	created_at: string;
 	updated_at: string;
 }
@@ -314,6 +349,8 @@ export interface PatchInstance {
 	 * Zero keeps everything in that class. */
 	backup_keep_cold?: number;
 	backup_keep_hot?: number;
+	backup_keep_daily?: number;
+	backup_keep_weekly?: number;
 	/** Take a quiesced archive whenever this server restarts. Off by default: it makes every
 	 * restart wait for the archive. */
 	backup_on_restart?: boolean;
@@ -341,6 +378,8 @@ export interface PatchInstance {
 	setup_versions_kept?: number;
 	/** 0 to `SETUP_KEPT_MAX`; needs the right to manage saved setups. */
 	setup_worlds_kept?: number;
+	/** 0 to `GAME_BUILDS_KEPT_MAX`; needs the right to manage saved setups. */
+	game_builds_kept?: number;
 	/** The branch the next game update installs. Sent with the password for a password branch;
 	 * a branch sent without one clears the stored password. */
 	game_branch?: string;
@@ -361,6 +400,8 @@ export type SetupBeforeUpdate = 'full' | 'light' | 'off';
 /** The range of automatic setups a server may keep. */
 export const SETUP_KEPT_MIN = 1;
 export const SETUP_KEPT_MAX = 100;
+/** The most older game versions a server may keep. */
+export const GAME_BUILDS_KEPT_MAX = 10;
 
 /** The range of idle minutes auto-stop accepts when it is on. */
 export const AUTO_STOP_MIN = 5;
@@ -368,6 +409,27 @@ export const AUTO_STOP_MAX = 1440;
 
 /** The longest notice or connection guidance the daemon accepts, in characters. */
 export const STATUS_TEXT_MAX = 500;
+
+/** What a group of files added to a server looks like, guessed from their names. */
+export type AddedFilesKind = 'loader' | 'mod' | 'mod_files' | 'other';
+
+/** Files added to a server that look like one thing. `files` names the first few of `file_count`. */
+export interface AddedFilesGroup {
+	kind: AddedFilesKind;
+	/** The mod, package, folder or file; empty for the loader and for groups past the limit. */
+	name: string;
+	file_count: number;
+	files: string[];
+}
+
+/** `GET /instances/{id}/update-preview` — what a game update does with the files that neither the
+ * game nor an installed mod placed. */
+export interface UpdatePreview {
+	kept: AddedFilesGroup[];
+	removed: AddedFilesGroup[];
+	/** False when added files outside BepInEx cannot be told from the game's own. */
+	removed_known: boolean;
+}
 
 /** `GET /instances/{id}/update-status` — the last successful observation of the instance's
  * branch, against what it has installed. The build fields are nullable: nothing has been
@@ -380,6 +442,58 @@ export interface UpdateStatus {
 	branch_build_id: string | null;
 	observed_at: string | null;
 	update_available: boolean | null;
+	/** The server skips the update: only a person installs it. While the branch's build is not known, it
+	 * skips a newer build that may be it. */
+	update_skipped: boolean;
+	/** Updating would install an older build, which may not load the world. Null when either
+	 * build is unknown. */
+	older_build: boolean | null;
+	/** The game versions of the installed build and the branch's, null for one the panel has not
+	 * read. */
+	installed_version: string | null;
+	branch_version: string | null;
+	/** Whether each of the two builds reads the server's world. One that does not starts a new, empty
+	 * world, so the daemon refuses it. Null when that is not known. */
+	world_fits_installed: boolean | null;
+	world_fits_branch: boolean | null;
+}
+
+/** Why a start is refused when the installed game cannot read the server's world. Save versions
+ * count up with the game; a game reads worlds up to its own. */
+export interface WorldTooNew {
+	/** The save version of the server's world. */
+	world_version: number;
+	/** The newest save version the installed game reads. */
+	reads_up_to: number;
+	/** The version of the installed game, null when it is not known. */
+	game_version: string | null;
+	/** The version of the game the world was last played with, null when it is not known. */
+	world_game_version: string | null;
+	/** The newest backup the installed game can read, null when there is none. */
+	backup: { id: string; created_at: string } | null;
+}
+
+/** The refusal of a start whose game cannot read the server's world, null for any other failure. */
+export function worldTooNewRefusal(err: unknown): WorldTooNew | null {
+	if (!(err instanceof ApiError) || err.code !== 'world_too_new') return null;
+	const { world_version, reads_up_to, game_version, world_game_version, backup } = err.details;
+	if (typeof world_version !== 'number' || typeof reads_up_to !== 'number') return null;
+	return {
+		world_version,
+		reads_up_to,
+		game_version: typeof game_version === 'string' ? game_version : null,
+		world_game_version: typeof world_game_version === 'string' ? world_game_version : null,
+		backup: readableBackup(backup)
+	};
+}
+
+/** The backup a refusal names, null when it names none. */
+function readableBackup(value: unknown): WorldTooNew['backup'] {
+	if (typeof value !== 'object' || value === null || !('id' in value) || !('created_at' in value)) {
+		return null;
+	}
+	const { id, created_at } = value;
+	return typeof id === 'string' && typeof created_at === 'string' ? { id, created_at } : null;
 }
 
 /** One of the game's recent patch posts, `GET /game/patch-notes`. `text` is plain lines. */
@@ -408,6 +522,19 @@ export interface UpdateTestFailure {
 	load_error: string;
 }
 
+/** A plugin that threw while loading on the copy, with the exception. `before` is what the
+ * server's own last start said about it: loaded without this crash, crashed the same way, or
+ * unknown. */
+export interface UpdateTestCrash {
+	name: string;
+	version: string;
+	load_error: string;
+	before: 'loaded' | 'crashed' | 'unknown';
+}
+
+/** `needs_look` is a test that found nothing broken but could not confirm the update works. */
+export type UpdateTestResult = 'passed' | 'needs_look' | 'failed';
+
 /** What `GET /instances/{id}/update-test` reports about the copy. Build ids are empty and the
  * lists empty while the copy is still being created. */
 export interface UpdateTest {
@@ -426,9 +553,18 @@ export interface UpdateTest {
 	applicable: boolean;
 	/** Why the copy cannot be applied, null when it can. */
 	apply_blocker: string | null;
+	/** How the test came out, null while it runs and for one a person started that did not run to
+	 * the end. Only a passed test is ever applied on its own. */
+	result: UpdateTestResult | null;
+	/** What speaks against the test, as phrases; empty for one that passed. */
+	problems: string[];
+	/** The test failed because the copy started a new world instead of loading the server's. */
+	new_world: boolean;
 	mod_changes: UpdateTestModChange[];
 	failed: UpdateTestFailure[];
 	not_seen: string[];
+	/** The plugins that crashed while loading, which the loader counts as loaded. */
+	crashed: UpdateTestCrash[];
 	/** Null until the copy's loader has written a log. */
 	plugin_load: {
 		observed_at: string;
@@ -531,17 +667,19 @@ export const instances = {
 			.get<Page<Job>>(`/instances/${id}/jobs?limit=${limit}${scheduled ? '&scheduled=true' : ''}`)
 			.then((p) => p.items),
 	/** One page of this instance's job history with the cursor for the next, newest first.
-	 * `window` keeps jobs that finished from `since` (inclusive) to `until` (exclusive), or
-	 * were created then while unfinished. */
+	 * `since` (inclusive) and `until` (exclusive) keep the jobs that finished then, or were
+	 * created then while unfinished. `nested` puts the steps of a job inside it. */
 	jobPage: (
 		id: string,
 		limit: number,
 		cursor?: string | null,
-		window?: { since: string; until: string }
+		filter: { since?: string; until?: string; nested?: boolean } = {}
 	) => {
+		const { nested, ...window } = filter;
 		const params = new URLSearchParams({ limit: String(limit), ...window });
+		if (nested) params.set('nested', 'true');
 		if (cursor) params.set('cursor', cursor);
-		return api.get<Page<Job>>(`/instances/${id}/jobs?${params}`);
+		return api.get<Page<JobEntry>>(`/instances/${id}/jobs?${params}`);
 	},
 
 	// Every one of these returns a job, never the resource (ADR-028, `11 §3`). The job holds its
@@ -567,12 +705,24 @@ export const instances = {
 			form
 		);
 	},
+	updatePreview: (id: string) => api.get<UpdatePreview>(`/instances/${id}/update-preview`),
 	updateStatus: (id: string) => api.get<UpdateStatus>(`/instances/${id}/update-status`),
 	/** `confirm_modded` is the operator answering for a modded server, which the daemon
 	 * refuses without (`03 §8`). Replaying mods onto a new build is what makes the update
 	 * risky, so the question is asked rather than inferred. */
-	updateGame: (id: string, confirmModded: boolean, around?: AroundStop) =>
-		api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded, ...around }),
+	updateGame: (
+		id: string,
+		confirmModded: boolean,
+		choice?: AroundStop & {
+			/** Installs a build that cannot read the server's world, once confirmed. */
+			allow_new_world?: true;
+		}
+	) => api.post<Job>(`/instances/${id}/update`, { confirm_modded: confirmModded, ...choice }),
+	/** Leaves one game build alone: nothing offers or installs it unless a person asks. */
+	skipUpdate: (id: string, buildId: string) =>
+		api.put<void>(`/instances/${id}/update-skip`, { build_id: buildId }),
+	/** Ends every game skip of the server. */
+	allowUpdate: (id: string) => api.del<void>(`/instances/${id}/update-skip`),
 	patchNotes: () => api.get<{ notes: PatchNote[] }>('/game/patch-notes'),
 	/** The server's update-test copy, or null when it has none. */
 	updateTest: async (id: string) =>
@@ -585,6 +735,13 @@ export const instances = {
 	 * running and deletes the copy. */
 	applyUpdateTest: (id: string) => api.post<Job>(`/instances/${id}/update-test/apply`),
 	start: (id: string) => api.post<Job>(`/instances/${id}/start`),
+	/** Starts the server once although its game cannot read its world, which takes an administrator.
+	 * With a backup first, the server is started only when that succeeds. */
+	startAnyway: (id: string, backUpFirst: boolean) =>
+		api.post<Job>(`/instances/${id}/start`, {
+			allow_new_world: true,
+			back_up_first: backUpFirst
+		}),
 	stop: (id: string, wait?: PlayerWait) => api.post<Job>(`/instances/${id}/stop`, wait),
 	restart: (id: string, wait?: PlayerWait) => api.post<Job>(`/instances/${id}/restart`, wait),
 	clone: (id: string, name: string, around?: AroundStop) =>
@@ -594,6 +751,8 @@ export const instances = {
 	 * rolling saves, in practice. The daemon snapshots what it replaces before it swaps. */
 	restoreWorldOnDisk: (id: string, name: string, around?: AroundStop) =>
 		api.post<Job>(`/instances/${id}/worlds/${encodeURIComponent(name)}/restore`, around),
+	/** Goes on with the new world a server opened instead of its saved one. Ends the alert, touches no file. */
+	keepWorld: (id: string) => api.post<Instance>(`/instances/${id}/worlds/keep`),
 	/** Delete one world from the server's savedir. The daemon archives the savedir first, so
 	 * deleting the loaded world resets the server and is still undoable. */
 	deleteWorldOnDisk: (id: string, name: string) =>

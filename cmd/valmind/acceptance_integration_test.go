@@ -312,17 +312,36 @@ func (p *panel) awaitHealthy() error {
 }
 
 // kill is AT1's instrument and the crash-recovery tests': SIGKILL, no shutdown path, no
-// lease release.
+// lease release. The processes the panel started die too, as they do with its container.
 func (p *panel) kill() {
 	p.t.Helper()
 	if p.cmd == nil {
 		return
 	}
+	children := childProcesses(p.cmd.Process.Pid)
 	if err := p.cmd.Process.Signal(syscall.SIGKILL); err != nil {
 		p.t.Fatalf("SIGKILL the panel: %v", err)
 	}
+	for _, pid := range children {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
 	<-p.wait
 	p.cmd = nil
+}
+
+// childProcesses lists the processes that pid has started and that still run.
+func childProcesses(pid int) []int {
+	lists, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", pid))
+	var children []int
+	for _, list := range lists {
+		raw, _ := os.ReadFile(list)
+		for _, field := range strings.Fields(string(raw)) {
+			if child, err := strconv.Atoi(field); err == nil {
+				children = append(children, child)
+			}
+		}
+	}
+	return children
 }
 
 // stop ends the process however it can, for cleanup rather than for a test's assertion.

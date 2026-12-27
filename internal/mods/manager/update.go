@@ -15,7 +15,7 @@ import (
 // Checkpoint saves an instance's world and setup before an update moves any mod files, naming
 // the saved setup name, recording it as caused by requestedBy and using scratch as a work
 // directory, and returns the finish-transaction step that records what it saved, nil when
-// nothing was.
+// nothing was. An empty name saves only the world.
 type Checkpoint func(
 	ctx context.Context, h *jobs.Handle, inst *store.Instance, name, requestedBy, scratch string,
 ) (func(context.Context, *sql.Tx) error, error)
@@ -26,16 +26,17 @@ type Version func(
 	ctx context.Context, h *jobs.Handle, inst *store.Instance, name, requestedBy, scratch string,
 ) func(context.Context, *sql.Tx) error
 
-// checkpointBeforeUpdate saves the world and setup before an update moves any mod files.
+// checkpointBeforeUpdate saves the world and setup before an update moves any mod files, naming
+// the setup name, "" to save only the world.
 func checkpointBeforeUpdate(
 	ctx context.Context, h *jobs.Handle, inst *store.Instance, checkpoint Checkpoint,
-	pkgs []*stagedPackage, requestedBy, stagingDir string,
+	name, requestedBy, stagingDir string,
 ) (func(context.Context, *sql.Tx) error, error) {
 	if checkpoint == nil {
 		return nil, errors.New("this panel cannot archive worlds, so it will not update mods without a backup")
 	}
 	h.Progress(ctx, 64, "backing up the world")
-	record, err := checkpoint(ctx, h, inst, checkpointName(pkgs), requestedBy, filepath.Join(stagingDir, "checkpoint"))
+	record, err := checkpoint(ctx, h, inst, name, requestedBy, filepath.Join(stagingDir, "checkpoint"))
 	if err != nil {
 		return nil, fmt.Errorf("back up the world before updating mods: %w", err)
 	}

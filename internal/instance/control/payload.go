@@ -48,14 +48,18 @@ type (
 		Name       string `json:"name,omitempty"`
 		BackupID   string `json:"world_backup_id,omitempty"`
 		Light      bool   `json:"light,omitempty"`
+		// Kept marks the setup kept from the start.
+		Kept bool `json:"kept,omitempty"`
 		// BackUpWorld takes a world backup during the save, to the archive ArchivePlan names,
 		// and links it to the setup.
 		BackUpWorld bool `json:"back_up_world,omitempty"`
 		// LinkNextWorld saves the setup waiting for the world backup the next mod change takes.
 		LinkNextWorld bool `json:"link_next_world_backup,omitempty"`
-		// ModsOnly restores a setup's mods and config files and keeps the current launch and
-		// backup settings.
+		// ModsOnly restores a setup and keeps the current launch and backup settings.
 		ModsOnly bool `json:"mods_only,omitempty"`
+		// KeepMods and KeepConfigs say that the restore leaves the installed mods or config files as they are.
+		KeepMods    bool `json:"keep_mods,omitempty"`
+		KeepConfigs bool `json:"keep_configs,omitempty"`
 		ArchivePlan
 	}
 	ConfigApplyPayload struct {

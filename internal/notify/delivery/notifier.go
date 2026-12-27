@@ -26,8 +26,9 @@ type Notifier struct {
 	// ExternalURL is the panel's own address, which a notification links back to. Empty sends
 	// no link.
 	ExternalURL string
-	// JoinCode is a running instance's crossplay join code, "" while unknown. Nil never knows one.
-	JoinCode func(instanceID string) string
+	// JoinSession is a running instance's crossplay session, zero while unknown. Nil never knows
+	// one.
+	JoinSession func(instanceID string) instance.JoinSession
 	// Ready reports whether a running instance's log says its world has loaded. Nil counts every
 	// running instance as loaded.
 	Ready func(ctx context.Context, inst *store.Instance) bool

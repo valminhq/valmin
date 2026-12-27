@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { job } from '#lib/testing/daemon.js';
+import { envelope, job } from '#lib/testing/daemon.js';
+import { click, flush } from '#lib/testing/interact.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { socket } from '#lib/testing/socket.js';
 import JobProgress from './job-progress.svelte';
@@ -30,7 +31,8 @@ describe('job progress', () => {
 		await vi.waitFor(() => expect(onfinish).toHaveBeenCalledTimes(1));
 		socket.push(done);
 		socket.push({ ...done, message: 'Done again' });
-		await screen.findByText(/Done again/);
+		await vi.waitFor(() => expect(daemon.requests('GET', '/jobs/job-1')).toHaveLength(3));
+		await flush();
 		expect(onfinish).toHaveBeenCalledTimes(1);
 	});
 
@@ -55,6 +57,60 @@ describe('job progress', () => {
 		socket.push(done);
 		await screen.findByText('Done');
 		expect(screen.queryByRole('progressbar')).toBeNull();
+	});
+
+	const live = { ...done, status: 'running', progress: 30, message: 'Copying the game' };
+	const button = (name: string) => screen.queryByRole('button', { name });
+
+	it('offers Cancel only when asked to, and only while the job can be cancelled', async () => {
+		const row = job({ status: 'running', message: 'Copying', cancellable: true });
+		daemon.on('GET', '/jobs/job-1', () => Response.json(row));
+		const view = render(JobProgress, { jobId: 'job-1' });
+		await screen.findByText(/Copying/);
+		expect(button('Cancel')).toBeNull();
+		view.unmount();
+
+		render(JobProgress, { jobId: 'job-1', cancel: true });
+		await screen.findByRole('button', { name: 'Cancel' });
+		socket.push({ ...live, message: 'Stopping the server' });
+		await screen.findByText(/Stopping the server/);
+		expect(button('Cancel')).toBeNull();
+		socket.push({ ...live, cancellable: true });
+		await screen.findByRole('button', { name: 'Cancel' });
+	});
+
+	it('says that it is cancelling until the job has ended', async () => {
+		let row = job({ status: 'running', message: 'Copying', cancellable: true });
+		daemon.on('GET', '/jobs/job-1', () => Response.json(row));
+		daemon.on('POST', '/jobs/job-1/cancel', () => new Response(null, { status: 204 }));
+		render(JobProgress, { jobId: 'job-1', cancel: true });
+
+		await click(await screen.findByRole('button', { name: 'Cancel' }));
+		await vi.waitFor(() => expect(daemon.requests('POST', '/jobs/job-1/cancel')).toHaveLength(1));
+		socket.push(live);
+		await screen.findByText(/Copying the game/);
+		expect(button('Cancelling…')?.hasAttribute('disabled')).toBe(true);
+
+		row = job({ status: 'cancelled', message: 'cancelled; nothing was changed' });
+		socket.push({ ...done, status: 'cancelled' });
+		await screen.findByText(/nothing was changed/i);
+		expect(button('Cancelling…')).toBeNull();
+	});
+
+	it('shows why a cancel was refused, and offers it no more once the job says so', async () => {
+		daemon.on('GET', '/jobs/job-1', () =>
+			Response.json(job({ status: 'running', message: 'Copying', cancellable: true }))
+		);
+		daemon.on('POST', '/jobs/job-1/cancel', () =>
+			envelope(409, 'job_not_cancellable', 'This job is past the point where it can be cancelled.')
+		);
+		render(JobProgress, { jobId: 'job-1', cancel: true });
+		await click(await screen.findByRole('button', { name: 'Cancel' }));
+		await screen.findByText(/past the point where it can be cancelled/);
+		expect(button('Cancel')).toBeTruthy();
+		socket.push(live);
+		await screen.findByText(/Copying the game/);
+		expect(button('Cancel')).toBeNull();
 	});
 
 	// The backup a job took first is the way back, offered only to a caller who may restore it.

@@ -26,12 +26,24 @@ type Backup struct {
 	CreatedAt  time.Time `json:"created_at"`
 	// WorldBytes is the size of the world inside the archive, nil when it was never measured.
 	WorldBytes *int64 `json:"world_bytes"`
+	// WorldVersion is the highest version the archived world's files state, 0 when they state none and
+	// nil when they were never read for it.
+	WorldVersion *int `json:"world_version"`
 	// WorldAttention is what the world check asked the operator to look at. Empty when the world
 	// passed, was acknowledged, or was never checked.
 	WorldAttention []backup.Attention `json:"world_attention"`
+	// WorldUnchecked says in a few words why the world check did not read the archive's world files,
+	// empty when it did. A new row with no WorldBytes is given a reason when it names none.
+	WorldUnchecked string `json:"world_unchecked"`
 	// ModsFingerprint hashes the managed mods the archived world was last played with. Empty when
 	// they were never recorded. Read back only: a new row takes its instance's world mods.
 	ModsFingerprint string `json:"-"`
+	// GameBuild is the game build the archived world was last played with, empty when it was never
+	// recorded. Read back only, like ModsFingerprint.
+	GameBuild string `json:"-"`
+	// Kept is whether the operator keeps the archive, which holds it out of retention and refuses
+	// deleting it.
+	Kept bool `json:"kept"`
 	// ContentsSHA256 hashes the name and bytes of every entry the archive holds. Empty for an
 	// archive taken before it was recorded, which no later archive is matched against.
 	ContentsSHA256 string `json:"-"`
@@ -47,6 +59,11 @@ func (b *Backup) FreshAt() time.Time {
 		return *b.ConfirmedAt
 	}
 	return b.CreatedAt
+}
+
+// WorldCheck is what the world check says about the archive.
+func (b *Backup) WorldCheck() backup.CheckResult {
+	return backup.ResultOf(len(b.WorldAttention) > 0, b.WorldUnchecked != "")
 }
 
 // freshness is FreshAt in SQL, over a backups row in scope unqualified.
@@ -75,12 +92,14 @@ const snapshotTriggers = `('pre_update','pre_restore','pre_import')`
 
 const insertBackup = `
 	INSERT INTO backups (id, instance_id, path, size_bytes, sha256, world_name, trigger, consistent,
-		world_bytes, world_attention, contents_sha256, mods_fingerprint, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		(SELECT world_mods_fingerprint FROM instances WHERE id = ?), ?)`
+		world_bytes, world_attention, world_unchecked, contents_sha256, world_version,
+		kept, mods_fingerprint, game_build, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		(SELECT world_mods_fingerprint FROM instances WHERE id = ?),
+		(SELECT world_game_build FROM instances WHERE id = ?), ?)`
 
-// CreateBackup records a finished archive, with the mods its instance's world was last played
-// with. A snapshot also restarts its instance's world comparison.
+// CreateBackup records a finished archive, with the mods and game build its instance's world was
+// last played with. A snapshot also restarts its instance's world comparison.
 func (db *DB) CreateBackup(ctx context.Context, b *Backup) error {
 	tx, err := db.Writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -111,7 +130,8 @@ func createBackup(ctx context.Context, ex execer, b *Backup) error {
 	now := Now()
 	if _, err := ex.ExecContext(ctx, insertBackup,
 		b.ID, b.InstanceID, b.Path, b.SizeBytes, b.SHA256, b.WorldName, b.Trigger, b.Consistent,
-		b.WorldBytes, attention, nullIfEmpty(b.ContentsSHA256), b.InstanceID, now,
+		b.WorldBytes, attention, nullIfEmpty(uncheckedReason(b)), nullIfEmpty(b.ContentsSHA256),
+		b.WorldVersion, b.Kept, b.InstanceID, b.InstanceID, now,
 	); err != nil {
 		return fmt.Errorf("record backup for instance %s: %w", b.InstanceID, err)
 	}
@@ -119,6 +139,18 @@ func createBackup(ctx context.Context, ex execer, b *Backup) error {
 		return err
 	}
 	return enqueueRemoteCopy(ctx, ex, b.InstanceID, b.ID, true)
+}
+
+// uncheckedReason is why nothing read b's world files, empty when something did. A row nothing
+// measured was never checked, whether or not its caller says so.
+func uncheckedReason(b *Backup) string {
+	switch {
+	case b.WorldUnchecked != "" || b.WorldBytes != nil:
+		return b.WorldUnchecked
+	case SnapshotTrigger(b.Trigger):
+		return "safety copy"
+	}
+	return "made without a check"
 }
 
 // markSnapshot records now as when b's instance last archived its world before changing it on
@@ -163,18 +195,22 @@ func (db *DB) BackupHoldingWorld(ctx context.Context, b *Backup) (*Backup, error
 
 // TxRecordArchive records a finished archive inside a caller's transaction, or keeps heldID, the
 // backup BackupHoldingWorld found holding the same files, when that is given and still
-// catalogued. A kept backup is marked current now, takes the world's mods when it recorded none,
-// is queued for upload to any destination that never had it, and has a failed upload tried again
-// when its instance uploads automatically. Either way a snapshot restarts the instance's world
-// comparison. It returns the ID of the backup that holds the world, b.ID when b was recorded; the
-// caller removes b's file when it was not.
+// catalogued. The backup kept that way is marked current now, is marked Kept when b is, takes the
+// world's mods and game build and b's world version where it recorded none, takes b's world check
+// when b was checked and it was not, is queued for upload to any destination that never had it, and
+// has a failed upload tried again when its instance uploads automatically. Either way a snapshot restarts the instance's world comparison. It
+// returns the ID of the backup that holds the world, b.ID when b was recorded; the caller removes b's
+// file when it was not.
 func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) (string, error) {
 	now := Now()
 	kept := false
 	if heldID != "" {
 		res, err := tx.ExecContext(ctx, `UPDATE backups SET confirmed_at = ?,
-			mods_fingerprint = COALESCE(mods_fingerprint, (SELECT world_mods_fingerprint FROM instances WHERE id = ?))
-			WHERE id = ? AND instance_id = ?`, now, b.InstanceID, heldID, b.InstanceID)
+			mods_fingerprint = COALESCE(mods_fingerprint, (SELECT world_mods_fingerprint FROM instances WHERE id = ?)),
+			game_build = COALESCE(game_build, (SELECT world_game_build FROM instances WHERE id = ?)),
+			world_version = COALESCE(world_version, ?), kept = kept OR ?
+			WHERE id = ? AND instance_id = ?`,
+			now, b.InstanceID, b.InstanceID, b.WorldVersion, b.Kept, heldID, b.InstanceID)
 		if err != nil {
 			return "", fmt.Errorf("keep backup %s for instance %s: %w", heldID, b.InstanceID, err)
 		}
@@ -190,6 +226,9 @@ func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) 
 		}
 		return b.ID, nil
 	}
+	if err := adoptCheck(ctx, tx, b, heldID); err != nil {
+		return "", err
+	}
 	if err := markSnapshot(ctx, tx, b, now); err != nil {
 		return "", err
 	}
@@ -202,16 +241,50 @@ func TxRecordArchive(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) 
 	return heldID, nil
 }
 
+// adoptCheck gives heldID, a backup holding the same files as b, and its remote copies the result
+// of b's world check, when b was checked and heldID was not. A finding heldID already carries stays
+// when b has none, and a backup already checked keeps its result, so a finding the operator
+// acknowledged does not return.
+func adoptCheck(ctx context.Context, tx *sql.Tx, b *Backup, heldID string) error {
+	if uncheckedReason(b) != "" {
+		return nil
+	}
+	attention, err := encodeAttention(b.WorldAttention)
+	if err != nil {
+		return fmt.Errorf("give backup %s its world check: %w", heldID, err)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE backups SET world_unchecked = NULL,
+		world_attention = COALESCE(?, world_attention)
+		WHERE id = ? AND instance_id = ? AND world_unchecked IS NOT NULL`, attention, heldID, b.InstanceID)
+	if err != nil {
+		return fmt.Errorf("give backup %s its world check: %w", heldID, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("give backup %s its world check: %w", heldID, err)
+	}
+	if n == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE remote_copies SET world_unchecked = FALSE,
+		world_flagged = (SELECT world_attention IS NOT NULL FROM backups WHERE id = ?)
+		WHERE backup_id = ? AND instance_id = ?`, heldID, heldID, b.InstanceID); err != nil {
+		return fmt.Errorf("give the remote copies of backup %s its world check: %w", heldID, err)
+	}
+	return nil
+}
+
 // TxPruneBackup removes one catalogue row retention selected, inside a caller's transaction,
-// unless a remote copy protects it or its confirmed_at no longer reads confirmed, the value
-// retention saw ("" for none): a later archive found it still holding its server's world since.
+// unless a remote copy protects it, the operator has kept it since, or its confirmed_at no longer
+// reads confirmed, the value retention saw ("" for none): a later archive found it still holding
+// its server's world since.
 // The caller unlinks the archive after the commit, and only once the row is gone.
 func TxPruneBackup(ctx context.Context, tx *sql.Tx, instanceID, id, confirmed string) error {
 	if err := TxCheckRemoteProtection(ctx, tx, instanceID, id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM backups WHERE id = ? AND instance_id = ?
-		AND confirmed_at IS ?`, id, instanceID, nullIfEmpty(confirmed)); err != nil {
+		AND confirmed_at IS ? AND NOT kept`, id, instanceID, nullIfEmpty(confirmed)); err != nil {
 		return fmt.Errorf("prune backup %s: %w", id, err)
 	}
 	return nil
@@ -220,20 +293,21 @@ func TxPruneBackup(ctx context.Context, tx *sql.Tx, instanceID, id, confirmed st
 // backupColumns is the row, in the order scanBackup reads it.
 const backupColumns = `id, instance_id, path, size_bytes, sha256, world_name, trigger,
 	consistent, created_at, world_bytes, world_attention, mods_fingerprint, contents_sha256,
-	confirmed_at`
+	confirmed_at, world_unchecked, game_build, kept, world_version`
 
 // scanBackup reads one row in backupColumns order.
 func scanBackup(s scanner) (Backup, error) {
 	var b Backup
 	var createdAt string
 	var worldBytes sql.NullInt64
-	var attention, fingerprint, contents, confirmedAt sql.NullString
+	var attention, fingerprint, contents, confirmedAt, unchecked, build sql.NullString
 	if err := s.Scan(&b.ID, &b.InstanceID, &b.Path, &b.SizeBytes, &b.SHA256,
 		&b.WorldName, &b.Trigger, &b.Consistent, &createdAt, &worldBytes, &attention,
-		&fingerprint, &contents, &confirmedAt); err != nil {
+		&fingerprint, &contents, &confirmedAt, &unchecked, &build, &b.Kept, &b.WorldVersion); err != nil {
 		return Backup{}, fmt.Errorf("scan backup row: %w", err)
 	}
 	b.ModsFingerprint, b.ContentsSHA256 = fingerprint.String, contents.String
+	b.WorldUnchecked, b.GameBuild = unchecked.String, build.String
 	var err error
 	if b.CreatedAt, err = ParseTime(createdAt); err != nil {
 		return Backup{}, fmt.Errorf("backup created_at: %w", err)
@@ -268,24 +342,31 @@ func encodeAttention(found []backup.Attention) (any, error) {
 	return string(raw), nil
 }
 
-// WorldModsFingerprint is the fingerprint of the mods instanceID's world was last played with,
-// empty when unknown.
-func (db *DB) WorldModsFingerprint(ctx context.Context, instanceID string) (string, error) {
-	var fingerprint sql.NullString
-	err := db.Reader.QueryRowContext(ctx,
-		`SELECT world_mods_fingerprint FROM instances WHERE id = ?`, instanceID).Scan(&fingerprint)
-	if err != nil {
-		return "", fmt.Errorf("read the world mods of instance %s: %w", instanceID, err)
-	}
-	return fingerprint.String, nil
+// WorldPlayed is what a world was last played with: the fingerprint of its managed mods and the
+// Steam build of its game. Either is empty when unknown.
+type WorldPlayed struct {
+	ModsFingerprint string
+	GameBuild       string
 }
 
-// TxSetWorldMods records fingerprint as the mods instanceID's world was last played with; empty
-// records them as unknown.
-func TxSetWorldMods(ctx context.Context, tx *sql.Tx, instanceID, fingerprint string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE instances SET world_mods_fingerprint = ? WHERE id = ?`,
-		nullIfEmpty(fingerprint), instanceID); err != nil {
-		return fmt.Errorf("record the world mods of instance %s: %w", instanceID, err)
+// WorldPlayed is what instanceID's world was last played with.
+func (db *DB) WorldPlayed(ctx context.Context, instanceID string) (WorldPlayed, error) {
+	var fingerprint, build sql.NullString
+	err := db.Reader.QueryRowContext(ctx,
+		`SELECT world_mods_fingerprint, world_game_build FROM instances WHERE id = ?`, instanceID,
+	).Scan(&fingerprint, &build)
+	if err != nil {
+		return WorldPlayed{}, fmt.Errorf("read what the world of instance %s was played with: %w", instanceID, err)
+	}
+	return WorldPlayed{ModsFingerprint: fingerprint.String, GameBuild: build.String}, nil
+}
+
+// TxSetWorldPlayed records played as what instanceID's world was last played with.
+func TxSetWorldPlayed(ctx context.Context, tx *sql.Tx, instanceID string, played WorldPlayed) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE instances SET world_mods_fingerprint = ?, world_game_build = ? WHERE id = ?`,
+		nullIfEmpty(played.ModsFingerprint), nullIfEmpty(played.GameBuild), instanceID); err != nil {
+		return fmt.Errorf("record what the world of instance %s was played with: %w", instanceID, err)
 	}
 	return nil
 }
@@ -398,16 +479,19 @@ func (db *DB) AcknowledgeWorld(ctx context.Context, instanceID, id string, audit
 	return true, nil
 }
 
-// FlaggedLatest is, for each instance whose freshest archive other than a snapshot was flagged
-// by the world check, that archive. An instance whose freshest archive passed is absent.
+// FlaggedLatest is, for each instance, the freshest archive other than a snapshot that the world
+// check flagged and no fresher one clears. An unflagged archive clears it, unless that one went
+// unchecked and the flagged one did not. An instance with none is absent.
 func (db *DB) FlaggedLatest(ctx context.Context) (map[string]Backup, error) {
 	rows, err := db.Reader.QueryContext(ctx, fmt.Sprintf(`SELECT %s FROM backups b
 		WHERE world_attention IS NOT NULL AND trigger NOT IN %s
 		AND NOT EXISTS (SELECT 1 FROM backups n WHERE n.instance_id = b.instance_id
-			AND n.trigger NOT IN %s
+			AND n.trigger NOT IN %s AND n.world_attention IS NULL
+			AND (n.world_unchecked IS NULL OR b.world_unchecked IS NOT NULL)
 			AND (COALESCE(n.confirmed_at, n.created_at) > COALESCE(b.confirmed_at, b.created_at)
 				OR (COALESCE(n.confirmed_at, n.created_at) = COALESCE(b.confirmed_at, b.created_at)
-					AND n.id > b.id)))`,
+					AND n.id > b.id)))
+		ORDER BY `+freshness+`, id`,
 		backupColumns, snapshotTriggers, snapshotTriggers))
 	if err != nil {
 		return nil, fmt.Errorf("read flagged backups: %w", err)
@@ -443,6 +527,79 @@ func (db *DB) BackupByID(ctx context.Context, instanceID, id string) (*Backup, e
 	return &b, nil
 }
 
+// NewestReadableBackup returns the freshest backup of an instance's world that a game reading worlds
+// up to version highest can open, or nil when there is none. The backup is consistent, needs no look
+// and states its world's version.
+func (db *DB) NewestReadableBackup(
+	ctx context.Context, instanceID, worldName string, highest int,
+) (*Backup, error) {
+	b, err := scanBackup(db.Reader.QueryRowContext(ctx, `SELECT `+backupColumns+` FROM backups
+		WHERE instance_id = ? AND world_name = ? AND consistent AND world_attention IS NULL
+		AND world_version BETWEEN 1 AND ?
+		ORDER BY `+freshness+` DESC, id DESC LIMIT 1`, instanceID, worldName, highest))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up a backup of instance %s with a world up to version %d: %w",
+			instanceID, highest, err)
+	}
+	return &b, nil
+}
+
+// BackupsWithoutWorldVersion returns every backup whose world version was never read, newest first.
+func (db *DB) BackupsWithoutWorldVersion(ctx context.Context) ([]Backup, error) {
+	rows, err := db.Reader.QueryContext(ctx, `SELECT `+backupColumns+` FROM backups
+		WHERE world_version IS NULL ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list backups without a world version: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Backup
+	for rows.Next() {
+		b, err := scanBackup(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list backups without a world version: %w", err)
+	}
+	return out, nil
+}
+
+// SetBackupWorldVersion records the version of the world in a backup unless it has one.
+func (db *DB) SetBackupWorldVersion(ctx context.Context, id string, version int) error {
+	if _, err := db.Writer.ExecContext(ctx,
+		`UPDATE backups SET world_version = ? WHERE id = ? AND world_version IS NULL`, version, id); err != nil {
+		return fmt.Errorf("record the world version of backup %s: %w", id, err)
+	}
+	return nil
+}
+
+// SetBackupKept sets whether the operator keeps one archive and records audit with it. It reports
+// whether the archive exists.
+func (db *DB) SetBackupKept(ctx context.Context, instanceID, id string, kept bool, audit *AuditEntry) (bool, error) {
+	found := false
+	err := db.inTx(ctx, "keep backup", func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE backups SET kept = ? WHERE id = ? AND instance_id = ?`,
+			kept, id, instanceID)
+		if err != nil {
+			return fmt.Errorf("set whether backup %s is kept: %w", id, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("set whether backup %s is kept: %w", id, err)
+		}
+		if found = n > 0; !found {
+			return nil
+		}
+		return writeAuditLog(ctx, tx, audit, time.Now().UTC())
+	})
+	return found && err == nil, err
+}
+
 const deleteBackup = `DELETE FROM backups WHERE id = ? AND instance_id = ?`
 
 // DeleteBackup removes one catalogue row. Unlinking the archive is the caller's: this
@@ -462,9 +619,9 @@ func (db *DB) DeleteBackup(ctx context.Context, instanceID, id string) error {
 	return nil
 }
 
-// TxDeleteBackup removes one catalogue row inside a caller's transaction, so a job's prune
-// commits with the rest of its Finish. The caller unlinks the archive after the commit, and
-// only once the row is gone.
+// TxDeleteBackup removes one catalogue row inside a caller's transaction, whoever keeps it: checking
+// that is the caller's. The caller unlinks the archive after the commit, and only once the row is
+// gone.
 func TxDeleteBackup(ctx context.Context, tx *sql.Tx, instanceID, id string) error {
 	if err := TxCheckRemoteProtection(ctx, tx, instanceID, id); err != nil {
 		return err

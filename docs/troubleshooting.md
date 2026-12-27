@@ -429,18 +429,51 @@ tools and setup saves, restores and rollbacks are refused with `insufficient_dis
 room again. Starting and stopping servers, editing configs and deleting backups, worlds,
 setups and servers still work, so delete what you no longer need from the panel.
 [Prune the cache](operations.md#reclaim-cache-space) too: old game builds and mod archives
-nothing uses are often the largest thing on the disk. The refusal lifts as soon as enough
+nothing uses are often the largest thing on the disk. A game version a server still keeps can be
+deleted there too, under [Older game versions](operations.md#older-game-versions). The refusal lifts as soon as enough
 space is free, without a restart.
 
-## A backup says attention required
+**There is not enough free disk space: this needs about …** means that one job would not fit, even
+above that floor. A game update, for example, needs room for the download, a second copy of the
+game, the mods and a world backup until it is done. The message also says how much other running
+tasks still need: when they finish, try again. A request refused this way stopped and changed
+nothing.
+
+## A rollback could not be finished
+
+A server that shows **This server needs a check** after a rollback has files that could not be
+moved, and the message gives the reason. The server cannot be started until they are. Fix the
+reason, then choose **Check this server**: it finishes the rollback when the version was already
+recorded, and puts the old files back otherwise. A restart of the panel does the same.
+
+- `the server is running although this instance is recorded as stopped`: the game was started
+  outside Valmin. Files are not replaced under a running game, so run the `docker stop` command
+  from the message on the host. It lets the game save first, as a stop in the panel does. When the
+  rollback also restores a world, **Check this server** then puts that world in place, and
+  everything played since the rollback is lost. To keep it, copy the server's
+  `worlds/worlds_local` folder elsewhere before you check.
+- `no space left on device`: free some space, as under
+  [The data disk is full](#the-data-disk-is-full).
+- `permission denied`: something changed the owner or the rights of the server's folder. The panel
+  needs uid 10000 to own it.
+- `a job of this server is still running`: wait until that job ends.
+
+A job that says `a job ended without being recorded; restart the panel to settle it` waited for one
+whose end could not be written, for example because the disk was full. Free some space, then restart
+the panel. It then finishes or undoes what that job left.
+
+Do not delete the server's `.rollback` folder: it holds the only copy of the replaced files.
+
+## A backup needs a look
 
 The [world check](operations.md#world-check) found something in the world when the backup was
 made. The backup is kept either way. Read what the box on **Backups** lists, then open the
 server's console and look at the log around the time of the backup:
 
 - A crash, an out-of-memory kill or a disk-full warning near the last save means the world
-  was probably written short. Stop the server and restore the newest backup without the
-  warning, which retention has kept for you.
+  was probably written short. Stop the server and restore the newest backup without a warning
+  from before the warnings began. A later one without a warning may be an unchecked safety copy
+  of the damaged world.
 - A mod or console command that deleted or reset zones, or a world swapped by hand, explains a
   smaller world. Choose **Acknowledge** on the backup so later backups compare against it.
 
@@ -458,17 +491,24 @@ removed, it keeps its UDP ports.
 
 ## A game server does not start or mods do not load
 
-When a start fails, or a running server's mods did not load, the server's **Console** card
-explains what the panel observed above the log. Each explanation quotes the log line it rests on,
+When a start fails, or a running server's mods did not load or crashed while loading, the top of
+the server's **Overview** explains what the panel observed, for users who can read the console. The first
+cause is open and the others fold under it. Each explanation quotes the log line it rests on,
 lists what to do, and links to the screen where you fix it. It covers:
 
 - The kernel stopped the server for running out of memory.
 - A mod failed to load. Mods skipped because of it are listed under it, not as separate failures.
+- A mod crashed while loading. The loader counts it as loaded, but it may work only in part. The
+  error that stopped it is quoted.
 - The server exited before it was ready. The first error the mod loader recorded is quoted,
   otherwise the last line the server printed.
 - The start timed out while the server was still running. The first start after a game update
   may still be converting the world.
 - A modded server started without its mod loader running.
+
+Below the explanation, the overview lists
+[what changed before the start](usage.md#find-out-what-changed-before-a-failed-start) and offers
+to undo it, or to disable the mod at fault.
 
 Anything else shows up only in the console itself. The same explanation is available from
 `GET /api/v1/instances/{id}/diagnosis`. For the full story, **Download log** on the console
@@ -480,6 +520,99 @@ program holds. When choosing ports for a new server, the panel skips ports its o
 and running containers use. It cannot see a program on the host outside Docker, or a stopped
 container that publishes the port once started. Stop that program, then start the server
 again.
+
+## The world was saved by a newer game
+
+"This world was saved by a newer Valheim" means the installed game is older than the one that last
+saved the world. An older game does not say that it cannot open such a world. It starts a new, empty
+one in its place, and what is played there can be deleted at a later start. Valmin compares the two
+before anything changes:
+
+- **Start** is refused and the server stays stopped. An administrator can
+  [start it anyway](#start-a-server-on-a-world-its-game-cannot-read).
+- **Restart**, by hand or on a schedule, is refused and the server keeps running. A scheduled run is
+  listed as skipped, with the reason.
+- **Stop and back up** and a scheduled backup of a running server are refused, because it could not start
+  again afterwards. **Back up without stopping** still works, and so does any backup once the server is
+  stopped. Cloning a running server and starting it again is refused too, and so is a **Stop** step in a
+  scheduled sequence that starts the server again later.
+- **Update the game** to an older build is refused and the server keeps the build it has, unless an
+  administrator confirms it. A scheduled update and an update test are never confirmed.
+- **Restoring a backup**, rolling back with its world, and **importing a world** are refused, and the
+  current world stays.
+
+It usually follows a switch to an older Steam branch, or a world brought from a server or a computer
+with a newer game. There are three ways out:
+
+- Install a game that reads the world: choose the newer branch under **Settings**, **Game version**,
+  then **Update the game** on the overview.
+- Keep the older game and [restore a backup](operations.md#restore-a-backup) it can read. **Backups**
+  shows the game each world was last played on, and does not offer **Restore** for one that is too new.
+- Start the server on it anyway, for example to play a new world on the older game.
+
+A world folder that was only left beside the older game's `.db` and `.fwl` files counts too, because
+the game picks between the two by file date. Move the one you do not want out of `worlds_local`, or
+into a folder of its own there.
+
+A game that does not state which worlds it opens is never refused. When the server has a world, the
+start's job log then says that it was not checked.
+
+### Start a server on a world its game cannot read
+
+When **Start** is refused, a dialog names both games and, for someone who may restore backups, the newest
+consistent backup without a warning that the installed game can read. **Backups** may list others. An administrator can also choose **Start anyway** there, after typing
+the server's name.
+
+- **Back up the world first** is on. Valmin takes a backup, keeps it until you delete it, and starts the
+  server only if the backup succeeded.
+- The game then starts a new, empty world. What is played in it can be lost at the next start.
+- The confirmation counts for this one start. **Restart**, a scheduled start and every later start are
+  refused again, and a backup of the running server has to use **Back up without stopping**. Docker
+  restarts a server that crashed by itself, and Valmin cannot ask before that.
+
+To go back, stop the server, install the newer game and, before you start it, restore the backup taken
+before the first **Start anyway**. A later one can hold both worlds, which its **Needs a look** box says,
+and the game opens the one with the newer file date: the world made on the older game.
+
+## The server started a new world
+
+The **World not loaded** alert means the game found no data for the saved world and started a new, empty one.
+Stop the server first: another start can delete what was played since. Then do one of these:
+
+- [Restore a backup](operations.md#restore-a-backup) from before the time the alert names.
+- Bring back the copy the game itself moved aside, if there is one. It lies in the server's
+  `worlds/worlds_local` folder as `<world>_backup_<date>-<time>`, and **Backups** lists it under
+  [**Worlds on disk**](usage.md#worlds-on-disk), **Game backups**.
+- Go on with the new world: press **Keep this world** on the server's overview.
+
+If the world's files were deleted or moved on the host, or its disk was not mounted, the game also finds
+nothing and the same alert opens.
+
+### A world from before Valheim 1.0
+
+Valheim 1.0 can move a good world aside while it upgrades it, or at the start after that. In our tests with
+1.0.32 and a small world, that happened when other files of the same world lay beside it:
+
+| Start                              | Beside the world                                         | Result                                     |
+| ---------------------------------- | -------------------------------------------------------- | ------------------------------------------ |
+| First start on 1.0                 | Nothing                                                  | The world loaded                           |
+| First start on 1.0                 | A `.fwl.old` file or one of the game's automatic backups | Sometimes loaded, more often moved aside   |
+| Second start, after a good upgrade | The `<world>_backup_…` files the upgrade leaves          | Moved aside each time                      |
+| Second start, after a good upgrade | Nothing                                                  | The world loaded                           |
+
+So restoring the same backup again may not help. With the server stopped, before its first start on 1.0 and
+again before the second:
+
+1. Back up the server from **Backups**.
+2. In `worlds/worlds_local`, make a folder such as `kept`.
+3. Move every `<world>_backup_…` file and folder into it, and every `<world>.db.old` and `<world>.fwl.old`.
+   Leave the world itself: the `<world>.db` and `<world>.fwl` files before the upgrade, the `<world>` folder
+   after it.
+4. Start the server, and check that no **World not loaded** alert appears.
+
+If the world was already moved aside, first bring it back: on **Backups**, under
+[**Worlds on disk**](usage.md#worlds-on-disk), open **Game backups** and choose **Restore** beside the newest copy
+that has the size of your world. Then do the steps above before you start the server.
 
 ## A game install or update fails on a branch
 

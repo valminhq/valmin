@@ -47,14 +47,18 @@ type CodeRow struct {
 	Source    string `json:"source"`
 	Change    string `json:"change,omitempty"`
 	Skip      string `json:"skip,omitempty"`
+	// Skipped is whether the change raises the package to a version the server skips. It can still be chosen.
+	Skipped bool `json:"skipped"`
 }
 
 // Actionable reports whether the row changes the server when applied.
 func (r *CodeRow) Actionable() bool { return r.Change != "" && r.Skip == "" }
 
 // DefaultCodeSelection is the rows applied unless the operator chooses otherwise: installs and
-// raised versions, never a lowered one.
-func DefaultCodeSelection(r *CodeRow) bool { return r.Actionable() && r.Change != ChangeDowngrade }
+// raised versions, never a lowered one or one the server skips.
+func DefaultCodeSelection(r *CodeRow) bool {
+	return r.Actionable() && r.Change != ChangeDowngrade && !r.Skipped
+}
 
 // CodeTargets is the update targets of the rows chosen by selected.
 func CodeTargets(rows []CodeRow, selected func(*CodeRow) bool) []UpdateTarget {
@@ -87,6 +91,10 @@ func (p *Planner) ClassifyCode(
 	if err != nil {
 		return nil, 0, err
 	}
+	skips, err := p.DB.UpdateSkips(ctx, instanceID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("read the skipped mod versions: %w", err)
+	}
 	have := make(map[string]*store.CataloguedMod, len(installed))
 	for i := range installed {
 		have[installed[i].FullName] = &installed[i]
@@ -105,6 +113,7 @@ func (p *Planner) ClassifyCode(
 			matching++
 			continue
 		}
+		row.Skipped = row.Actionable() && raisesSkipped(skips, row.FullName, row.Installed, row.Version)
 		rows = append(rows, row)
 	}
 	return rows, matching, nil

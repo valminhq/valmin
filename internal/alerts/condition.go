@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/valminhq/valmin/internal/store"
 )
 
 // Kind is a condition kind, the same closed registry jobs.Kind and authz.Action use. The wire
@@ -46,8 +48,8 @@ var (
 	// KindJobStuck is a job running longer than its threshold. It reports only; the lease is
 	// the engine's business (12 §6).
 	KindJobStuck = Kind{"job_stuck"}
-	// KindBackupAttention is a server whose newest archive the world check flagged. It clears
-	// once a newer archive passes or the operator acknowledges the flagged one.
+	// KindBackupAttention is a server with an archive the world check flagged and no later one
+	// cleared, as store.FlaggedLatest decides. Acknowledging or deleting that archive clears it too.
 	KindBackupAttention = Kind{"backup_attention"}
 	// KindModsFailed is a server whose latest boot could not load some of its mods. It clears on
 	// the next boot that loads them all.
@@ -55,6 +57,13 @@ var (
 	// KindModUpdates is a server with newer versions of its mods in the catalogue. It is only
 	// evaluated for servers a rule of its kind covers.
 	KindModUpdates = Kind{"mod_updates"}
+	// KindSaveOverdue is a running server that has stopped finishing world saves. It clears on the
+	// next finished save, or once the server stops or starts again.
+	KindSaveOverdue = Kind{"save_overdue"}
+	// KindWorldNotLoaded is a server that started a new world although it had a saved one. It clears once
+	// another world takes that one's place or someone keeps the new one, not on the next start, which loads
+	// the new world without trouble. It is not reported for a copy made to test an update.
+	KindWorldNotLoaded = Kind{store.ConditionWorldNotLoaded}
 )
 
 // Event kinds are one-off events a rule can route rather than conditions a scan evaluates. They
@@ -98,7 +107,7 @@ var (
 var all = []Kind{
 	KindJobFailed, KindLowDisk, KindStaleBackup, KindUncleanStop, KindRestartRequired,
 	KindUpdateAvailable, KindInstanceError, KindCrashLoop, KindJobStuck, KindBackupAttention,
-	KindModsFailed, KindModUpdates,
+	KindModsFailed, KindModUpdates, KindSaveOverdue, KindWorldNotLoaded,
 }
 
 var gameEvents = []Kind{
@@ -162,6 +171,8 @@ const (
 	DetailMods      = "Mods"
 	DetailCount     = "Count"
 	DetailMemLimit  = "MemLimitMB"
+	DetailStarted   = "Started"
+	DetailSince     = "Since"
 )
 
 // Params are a kind's thresholds. Zero fields read as the defaults, so a rule written before a

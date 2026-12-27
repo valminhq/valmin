@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Backup } from '#lib/api/backups.js';
-import type { AuditEntry, DiscordSettings, PlannedShutdown } from '#lib/api/admin.js';
+import type { AuditEntry, CacheEntry, DiscordSettings, PlannedShutdown } from '#lib/api/admin.js';
 import type { ConfigFile, ConfigRevision } from '#lib/api/configs.js';
 import type { Grant } from '#lib/api/grants.js';
 import type { InboxItem } from '#lib/api/inbox.js';
@@ -9,21 +9,24 @@ import type { AlertRule, Delivery, Webhook } from '#lib/api/notifications.js';
 import type { Operation } from '#lib/api/operations.js';
 import type { SeenPlayer } from '#lib/api/players.js';
 import { globalScheduleKinds, scheduleKinds, type Schedule } from '#lib/api/schedules.js';
-import type { SetupDetail } from '#lib/api/setups.js';
+import type { SetupDetail, SetupGame } from '#lib/api/setups.js';
 import {
 	actions,
 	instanceStates,
 	type CommandCapabilities,
+	type Diagnosis,
 	type Instance,
+	type StartChanges,
 	type UpdateTest,
-	type WorldOnDisk
+	type WorldOnDisk,
+	type StatsReading
 } from '#lib/api/instances.js';
 import { errorCodes } from '#lib/api/errors.js';
 import { LABELS, NOTIFY_OPERATIONS, PANEL_OPERATIONS } from '#lib/audit.js';
 import { KIND_NAMES, nextActions } from '#lib/job-history.js';
 import { LAYOUTS } from '#lib/message.js';
 import { NOTIFY_EVENTS } from '#lib/notification-events.js';
-import type { Job, MyPermissions, Page, User } from '#lib/api/types.js';
+import type { Job, JobEntry, MyPermissions, Page, User } from '#lib/api/types.js';
 import type {
 	ConsoleMessage,
 	ErrorMessage,
@@ -94,7 +97,12 @@ const v = api.views;
 /** Each daemon view and the SPA type it is checked against; a view missing here does not compile. */
 const _views = {
 	instance: [v.instance.full, v.instance.zero, {}] satisfies Checked<Instance, typeof v.instance>,
+	stats: [v.stats.full, v.stats.zero, {}] satisfies Checked<StatsReading, typeof v.stats>,
 	job: [v.job.full, v.job.zero, {}] satisfies Checked<Job, typeof v.job>,
+	job_entry: [v.job_entry.full, v.job_entry.zero, {}] satisfies Checked<
+		JobEntry,
+		typeof v.job_entry
+	>,
 	user: [v.user.full, v.user.zero, {}] satisfies Checked<User, typeof v.user>,
 	permissions: [v.permissions.full, v.permissions.zero, {}] satisfies Checked<
 		MyPermissions,
@@ -127,6 +135,10 @@ const _views = {
 		SetupDetail,
 		typeof v.setup_detail
 	>,
+	setup_game: [v.setup_game.full, v.setup_game.zero, {}] satisfies Checked<
+		SetupGame,
+		typeof v.setup_game
+	>,
 	world: [v.world.full, v.world.zero, {}] satisfies Checked<WorldOnDisk, typeof v.world>,
 	mod_summary: [v.mod_summary.full, v.mod_summary.zero, {}] satisfies Checked<
 		ModSummary,
@@ -148,6 +160,14 @@ const _views = {
 		UpdateTest,
 		typeof v.update_test
 	>,
+	diagnosis: [v.diagnosis.full, v.diagnosis.zero, {}] satisfies Checked<
+		Diagnosis,
+		typeof v.diagnosis
+	>,
+	start_changes: [v.start_changes.full, v.start_changes.zero, {}] satisfies Checked<
+		StartChanges,
+		typeof v.start_changes
+	>,
 	config_revision: [v.config_revision.full, v.config_revision.zero, {}] satisfies Checked<
 		ConfigRevision,
 		typeof v.config_revision
@@ -159,6 +179,10 @@ const _views = {
 	shutdown: [v.shutdown.full, v.shutdown.zero, {}] satisfies Checked<
 		PlannedShutdown,
 		typeof v.shutdown
+	>,
+	cache_entry: [v.cache_entry.full, v.cache_entry.zero, {}] satisfies Checked<
+		CacheEntry,
+		typeof v.cache_entry
 	>
 } satisfies Record<keyof typeof v, unknown>;
 

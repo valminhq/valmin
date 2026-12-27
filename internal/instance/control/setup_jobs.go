@@ -39,6 +39,15 @@ type SetupJobs struct {
 	Backups *Backupper
 	// Apply replaces ApplySetupPaths, so a test can fail a restore after it placed files.
 	Apply func(inst *store.Instance, staging string, current, target SetupFiles) error
+	// Reached, unless nil, is called at each step a restore gets to, so a test can stop the panel there.
+	Reached func(step string)
+	// Flush replaces fsutil.SyncFS, so a test can see when a restore flushes the disk.
+	Flush func(dir string) error
+	// Space is where a restore reserves the disk space it is going to use.
+	Space *JobSpace
+	// GameBuilds knows what each game build reads, and GameOwner is the user the copy of a game must belong to.
+	GameBuilds *GameBuilds
+	GameOwner  int
 	// Engine runs the restores SubmitRestore queues.
 	Engine *jobs.Engine
 }
@@ -50,62 +59,73 @@ type SetupRestoreSubmission struct {
 	Setup    *store.SavedSetup
 	Refs     []store.SetupArtifactRef
 	ETag     string
-	// ModsOnly restores mods and config files and keeps the current launch and backup settings.
-	ModsOnly    bool
+	// Keep is what the restore leaves as the server has it. Without the mods, Refs is empty.
+	Keep KeptParts
+	// World is the backup whose world replaces the server's, nil to keep that.
+	World *store.Backup
+	// Game is the game build that replaces the server's, "" to keep that. Only a rollback has one.
+	Game string
+	// KeepWorld backs up the world whatever the restore changes, as a backup that the operator keeps.
+	KeepWorld bool
+	// Check refuses the stopped server for what the caller knows of this restore. It runs once the restore has the
+	// server for itself, and nil checks nothing more.
+	Check func(context.Context, *store.Instance) error
+	// Rollback is the job this restore is a step of, which holds the server's chain lock and has staged the
+	// version. It is empty for a restore on its own.
+	Rollback    string
 	RequestedBy string
 	// Audit is the request's entry, nil for a restore another job runs.
 	Audit *store.AuditEntry
 }
 
-// SubmitRestore queues the restore of sub's setup onto its stopped instance, in a staging
-// directory of its own.
+// SubmitRestore queues the restore of sub's setup onto its stopped instance. A restore on its own takes the
+// chain lock too, since a rollback works in the same folder.
 func (s *SetupJobs) SubmitRestore(ctx context.Context, sub *SetupRestoreSubmission) (*store.Job, error) {
-	staging, err := NewSetupStaging(s.DataRoot)
-	if err != nil {
-		return nil, err
-	}
-	submitted := false
-	defer func() {
-		if !submitted {
-			_ = os.RemoveAll(staging)
-		}
-	}()
 	id := sub.Instance.ID
-	payload := SetupJobPayload{SetupID: sub.Setup.ID, StagingDir: staging, ETag: sub.ETag, ModsOnly: sub.ModsOnly}
-	job, err := s.Engine.Submit(ctx, &jobs.Spec{
-		Kind: jobs.KindSetupRestore, LockKey: jobs.InstanceLockKey(id),
-		LockKeys:   []string{SetupArtifactLock},
-		InstanceID: &id, InstanceName: sub.Instance.Name, RequestedBy: sub.RequestedBy,
-		Payload: payload, Audit: sub.Audit,
-		OnClaim: SetupClaim(id, instance.StateStopped),
-	}, s.RunRestore(sub.Instance, sub.Setup, sub.Refs, &payload, sub.RequestedBy))
-	if err != nil {
-		return nil, err
+	payload := SetupJobPayload{
+		SetupID: sub.Setup.ID, ETag: sub.ETag, ModsOnly: sub.Keep.Settings,
+		KeepMods: sub.Keep.Mods, KeepConfigs: sub.Keep.Configs,
+		ArchivePlan: planArchive(s.DataRoot, sub.Instance),
 	}
-	submitted = true
-	return job, nil
+	if sub.World != nil {
+		payload.BackupID = sub.World.ID
+	}
+	locks := []string{SetupArtifactLock}
+	if sub.Rollback == "" {
+		locks = append(locks, jobs.ChainLockKey(id))
+	}
+	return s.Engine.Submit(ctx, &jobs.Spec{
+		Kind: jobs.KindSetupRestore, LockKey: jobs.InstanceLockKey(id), LockKeys: locks,
+		InstanceID: &id, InstanceName: sub.Instance.Name, RequestedBy: sub.RequestedBy,
+		Payload: payload, Audit: sub.Audit, Admitted: sub.Rollback != "",
+		OnClaim: SetupClaim(id, instance.StateStopped),
+	}, s.RunRestore(sub, &payload))
 }
 
-// SubmitSetupDelete removes a saved setup in the job finish transaction.
-func SubmitSetupDelete(
-	ctx context.Context,
-	engine *jobs.Engine,
-	inst *store.Instance,
-	row *store.SavedSetup,
-	requestedBy string,
-	audit *store.AuditEntry,
+// errSetupKept refuses to delete a setup the operator keeps.
+var errSetupKept = errors.New("this version is marked to be kept; stop keeping it before deleting it")
+
+// SubmitDelete queues the deletion of row, a setup of inst. A setup kept since row was read fails the job and
+// stays; one that is already gone counts as deleted.
+func (s *SetupJobs) SubmitDelete(
+	ctx context.Context, inst *store.Instance, row *store.SavedSetup, requestedBy string, audit *store.AuditEntry,
 ) (*store.Job, error) {
 	id := inst.ID
-	return engine.Submit(ctx, &jobs.Spec{
+	return s.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindSetupDelete, LockKey: jobs.InstanceLockKey(id),
 		LockKeys:   []string{SetupArtifactLock},
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: requestedBy,
 		Payload: SetupJobPayload{SetupID: row.ID}, Audit: audit,
 	}, func(ctx context.Context, jh *jobs.Handle) jobs.Outcome {
+		err := s.DB.DeleteSetup(ctx, id, row.ID)
+		if errors.Is(err, store.ErrSetupKept) {
+			return jobs.Failed(errcode.InvalidState, errSetupKept)
+		}
+		if err != nil && !errors.Is(err, store.ErrSetupNotFound) {
+			return jobs.Failed(errcode.Internal, err)
+		}
 		jh.Progress(ctx, 100, "setup deleted")
-		return jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: func(ctx context.Context, tx *sql.Tx) error {
-			return store.TxDeleteSetup(ctx, tx, id, row.ID)
-		}}
+		return jobs.Outcome{Status: jobs.StatusSucceeded}
 	})
 }
 
@@ -237,14 +257,24 @@ func (s *SetupJobs) RunSave(inst *store.Instance, payload *SetupJobPayload, requ
 			WorldName: inst.WorldName, SnapshotJSON: string(raw), BackupID: backupID,
 			Configs: snap.ConfigFiles, ConfigsTruncated: snap.ConfigsTruncated,
 			WorldPending: payload.LinkNextWorld, ModsFingerprint: ModsFingerprint(snap.Mods),
+			Kept: payload.Kept,
 		}
-		jh.Progress(ctx, 100, "setup saved")
+		jh.Progress(ctx, 100, savedMessage(payload, world))
 		out := jobs.Outcome{Status: jobs.StatusSucceeded, OnFinish: func(ctx context.Context, tx *sql.Tx) error {
 			row.BackupID = keptID(world, row.BackupID)
 			return store.TxSaveSetup(ctx, tx, row, refs)
 		}}
 		return out.PrependFinish(archived)
 	}
+}
+
+// savedMessage is a finished save's message, which says when the world backup payload asks for was
+// not taken.
+func savedMessage(payload *SetupJobPayload, world *store.Backup) string {
+	if payload.BackUpWorld && world == nil {
+		return "setup saved without a world backup: the world was never saved"
+	}
+	return "setup saved"
 }
 
 // setupWorldBackup returns the backup a setup save links: the one payload names, or with
@@ -265,7 +295,7 @@ func (s *SetupJobs) setupWorldBackup(
 		jh.Log("warning: the server has no saved world yet, so no world backup was linked")
 		return "", nil, nil
 	}
-	if reason := s.Backups.noRoom(); reason != "" {
+	if reason := s.Backups.noRoom(inst); reason != "" {
 		return "", nil, fmt.Errorf("no world backup was taken: %s", reason)
 	}
 	jh.Progress(ctx, 80, "backing up the world")
@@ -285,9 +315,10 @@ func keptID(world *store.Backup, id string) string {
 	return world.ID
 }
 
-// hasSavedWorld reports whether inst's selected world has a file in worlds_local, its .db or its
-// .fwl. A server can hold other files under worlds/, such as player lists, before the game first
-// saves the world.
+// hasSavedWorld reports whether inst's selected world has a file in worlds_local: its .db, its
+// .fwl, or any file in the folder named after it. A damaged world counts, so its backup fails
+// instead of being skipped. A server can hold other files under worlds/, such as player lists,
+// before the game first saves the world.
 func hasSavedWorld(inst *store.Instance) (bool, error) {
 	for _, ext := range []string{".db", ".fwl"} {
 		p, err := instance.WorldPath(inst.DataDir, filepath.Join(instance.WorldsLocalDir, inst.WorldName+ext))
@@ -302,7 +333,38 @@ func hasSavedWorld(inst *store.Instance) (bool, error) {
 			return false, fmt.Errorf("inspect the world of %s: %w", inst.ID, err)
 		}
 	}
-	return false, nil
+	folder, err := instance.WorldPath(inst.DataDir, filepath.Join(instance.WorldsLocalDir, inst.WorldName))
+	if err != nil {
+		return false, err
+	}
+	found, err := holdsFile(folder)
+	if err != nil {
+		return false, fmt.Errorf("inspect the world of %s: %w", inst.ID, err)
+	}
+	return found, nil
+}
+
+// holdsFile reports whether the folder dir, or one inside it, holds a regular file. A folder that
+// does not exist holds none.
+func holdsFile(dir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("list %s: %w", dir, err)
+	}
+	return found, nil
 }
 
 // verifiedWorldBackup archives inst's stopped world to plan's archive and checks it as a manual

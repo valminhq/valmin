@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/valminhq/valmin/internal/backup"
 	"github.com/valminhq/valmin/internal/backup/remote"
 	"github.com/valminhq/valmin/internal/jobs"
 	"github.com/valminhq/valmin/internal/store"
@@ -159,9 +160,9 @@ func keepLimit(inst *store.Instance, class retentionClass) int {
 	return inst.RemoteKeepCold
 }
 
-// markInstanceRetention marks inst's copies past their class's limit for cleanup. The newest
-// unflagged copy of each class is kept past the limit, so a world that broke and keeps being
-// uploaded cannot push out the last copy worth restoring.
+// markInstanceRetention marks inst's copies past their class's limit for cleanup. The
+// backup.LastGood copies of each class are kept past the limit, so a world that broke and keeps
+// being uploaded cannot push out the last copy worth restoring.
 func (w *Worker) markInstanceRetention(ctx context.Context, inst *store.Instance, destinationID string) error {
 	if err := w.DB.MarkAbandonedRemoteUploads(ctx, inst.ID, destinationID); err != nil {
 		return fmt.Errorf("remote operation: %w", err)
@@ -171,15 +172,12 @@ func (w *Worker) markInstanceRetention(ctx context.Context, inst *store.Instance
 		return fmt.Errorf("remote operation: %w", err)
 	}
 	counts := map[retentionClass]int{}
-	sawUnflagged := map[retentionClass]bool{}
+	good := map[retentionClass]*backup.LastGood{classCold: {}, classHot: {}}
 	for j := range copies {
 		c := &copies[j]
 		class := classOf(c.Trigger, c.Consistent)
 		counts[class]++
-		lastGood := class != classSnapshot && !c.WorldFlagged && !sawUnflagged[class]
-		if lastGood {
-			sawUnflagged[class] = true
-		}
+		lastGood := class != classSnapshot && good[class].Keeps(c.WorldCheck())
 		limit := keepLimit(inst, class)
 		switch {
 		case limit > 0 && counts[class] > limit && !lastGood:
@@ -196,8 +194,8 @@ func (w *Worker) markInstanceRetention(ctx context.Context, inst *store.Instance
 
 // PrunedOnArrival reports whether a copy of b would be removed by retention as soon as it
 // arrived, because the destination already keeps as many newer copies of its class as the
-// instance allows. A copy that would be its class's newest unflagged one is kept past the
-// count, so it is never pruned on arrival.
+// instance allows. One of its class's backup.LastGood copies is kept past the count, so it is
+// never pruned on arrival.
 func PrunedOnArrival(ctx context.Context, db *store.DB, inst *store.Instance, b *store.Backup) (bool, error) {
 	class := classOf(b.Trigger, b.Consistent)
 	limit := keepLimit(inst, class)
@@ -215,19 +213,18 @@ func PrunedOnArrival(ctx context.Context, db *store.DB, inst *store.Instance, b 
 	if err != nil {
 		return false, fmt.Errorf("read remote copies: %w", err)
 	}
-	newer, newerUnflagged := 0, 0
+	newer := 0
+	var good backup.LastGood
 	created := store.FormatTime(b.CreatedAt)
 	for j := range copies {
 		c := &copies[j]
 		if c.BackupID != b.ID && !c.CleanupPending && classOf(c.Trigger, c.Consistent) == class &&
 			c.ArchiveCreatedAt > created {
 			newer++
-			if !c.WorldFlagged {
-				newerUnflagged++
-			}
+			good.Keeps(c.WorldCheck())
 		}
 	}
-	if class != classSnapshot && len(b.WorldAttention) == 0 && newerUnflagged == 0 {
+	if class != classSnapshot && good.Keeps(b.WorldCheck()) {
 		return false, nil
 	}
 	return newer >= limit, nil

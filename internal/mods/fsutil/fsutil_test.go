@@ -144,3 +144,42 @@ func TestReadRegularInRefusesAnythingButARegularFile(t *testing.T) {
 		})
 	}
 }
+
+// TestDiscardNeverLeavesPartOfADirectoryUnderItsName asserts a removal that cannot finish frees the name, and
+// that calling Discard again removes what is left.
+func TestDiscardNeverLeavesPartOfADirectoryUnderItsName(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions, so the removal cannot be made to fail")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "job-1")
+	locked := filepath.Join(dir, "locked")
+	if err := errors.Join(
+		os.MkdirAll(locked, 0o755), os.WriteFile(filepath.Join(dir, "copy"), nil, 0o644),
+		os.WriteFile(filepath.Join(locked, "copy"), nil, 0o644), os.Chmod(locked, 0o500),
+	); err != nil {
+		t.Fatal(err)
+	}
+	unlock := func() { _ = os.Chmod(filepath.Join(dir+discardSuffix, "locked"), 0o755) }
+	t.Cleanup(unlock)
+
+	if err := Discard(dir); err == nil {
+		t.Error("Discard of a directory it cannot empty = nil, want an error")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("part of the directory is still under its name: %v", err)
+	}
+	unlock()
+	if err := Discard(dir); err != nil {
+		t.Errorf("second Discard: %v", err)
+	}
+	if left, err := os.ReadDir(root); err != nil || len(left) != 0 {
+		t.Errorf("left %v (%v), want nothing", left, err)
+	}
+}
+
+func TestDiscardOfNothingIsNoError(t *testing.T) {
+	if err := Discard(filepath.Join(t.TempDir(), "absent")); err != nil {
+		t.Errorf("Discard of an absent directory: %v", err)
+	}
+}

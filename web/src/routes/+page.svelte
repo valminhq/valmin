@@ -21,7 +21,9 @@
 	import ConditionChips from '#lib/components/condition-chips.svelte';
 	import ConditionDetails from '#lib/components/condition-details.svelte';
 	import HostConditions from '#lib/components/host-conditions.svelte';
+	import ReleaseNotice from '#lib/components/release-notice.svelte';
 	import StateBadge from '#lib/components/state-badge.svelte';
+	import JoinAddressWarning from '#lib/components/join-address-warning.svelte';
 	import JoinCode from '#lib/components/join-code.svelte';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -72,6 +74,7 @@
 	// checks every request regardless.
 	const canCreate = $derived(session.allowedGlobally().includes(actions.create));
 	const canAdopt = $derived(session.allowedGlobally().includes(actions.adopt));
+	const canUpgrade = $derived(session.allowedGlobally().includes(actions.panelSettings));
 	const empty = $derived(
 		!instanceList.loading && !instanceList.error && instanceList.items.length === 0
 	);
@@ -207,6 +210,10 @@
 			</div>
 		{/if}
 
+		{#if canUpgrade}
+			<ReleaseNotice />
+		{/if}
+
 		<HostConditions items={hostItems} />
 
 		{#if orphaned.length > 0}
@@ -329,6 +336,7 @@
 											<JoinCode code={instance.crossplay_join_code} />
 										{/if}
 									</span>
+									<JoinAddressWarning {instance} />
 									{#if need}
 										<span class="text-sm text-muted-foreground">{need}</span>
 									{/if}

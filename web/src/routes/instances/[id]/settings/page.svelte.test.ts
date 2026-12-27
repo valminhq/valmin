@@ -438,7 +438,8 @@ describe('settings gathered from other tabs', () => {
 	it('leaves backup counts to whoever may delete backups', async () => {
 		await open([actions.settings, actions.backupsList]);
 
-		expect(field('Consistent backups to keep').disabled).toBe(true);
+		for (const label of ['Consistent backups to keep', 'Days to keep', 'Weeks to keep'])
+			expect(field(label).disabled, label).toBe(true);
 		expect(
 			(
 				screen.getByRole('switch', {
@@ -452,6 +453,19 @@ describe('settings gathered from other tabs', () => {
 		await open([actions.settings]);
 		expect(screen.queryByLabelText('Consistent backups to keep')).toBeNull();
 		expect(field('Game backups kept').disabled).toBe(false);
+	});
+
+	it('sends the days and weeks to keep a backup of', async () => {
+		remote(false);
+		await open([actions.settings, actions.backupsList, actions.backupsRestore]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+
+		await type('Days to keep', '14');
+		await type('Weeks to keep', '0');
+		await click(saveButton());
+
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({ backup_keep_daily: 14, backup_keep_weekly: 0 });
 	});
 
 	it('will not save a negative backup count', async () => {
@@ -526,6 +540,20 @@ describe('settings gathered from other tabs', () => {
 		expect(patches()[0].body).toEqual({ setup_before_update: 'light', setup_versions_kept: 5 });
 	});
 
+	it('saves how many older game versions are kept, none included', async () => {
+		await open([actions.settings, actions.setupsManage]);
+		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
+
+		await type('Older game versions to keep', '11');
+		expect(screen.getByText('Enter a whole number from 0 to 10.')).toBeTruthy();
+		expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+
+		await type('Older game versions to keep', '0');
+		await click(saveButton());
+		await vi.waitFor(() => expect(patches()).toHaveLength(1));
+		expect(patches()[0].body).toEqual({ game_builds_kept: 0 });
+	});
+
 	it('turns off saving a setup before mod changes', async () => {
 		await open([actions.settings, actions.setupsManage]);
 		daemon.on('PATCH', '/instances/inst-a', () => Response.json(instance()));
@@ -540,6 +568,7 @@ describe('settings gathered from other tabs', () => {
 	it('shows saved setup settings only to a member who manages setups', async () => {
 		await open([actions.settings]);
 		expect(screen.queryByLabelText('Automatic versions to keep')).toBeNull();
+		expect(screen.queryByLabelText('Older game versions to keep')).toBeNull();
 	});
 
 	it('saves a game branch Steam lists, and offers the update that switches to it', async () => {

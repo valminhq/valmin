@@ -75,10 +75,15 @@ type Components struct {
 	UpdateChecker *UpdateChecker
 	SetupJobs     *SetupJobs
 	SetupRollback *SetupRollback
+	Recovery      *Recovery
 	SetupState    *SetupState
+	GameBuilds    *GameBuilds
+	WorldVersions *WorldVersions
 	Worlds        *Worlds
 	Operations    *Operations
 	Supervisor    *Supervisor
+	// Space is the account of the disk space every job reserves from.
+	Space *JobSpace
 }
 
 // New builds the components from cfg and d. It refuses missing dependencies and a stop
@@ -97,14 +102,15 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	logs := instance.NewContainerLogs(d.Runtime, d.Streams.Patterns())
 	states := &stateWatch{}
 	d.Engine.Announce(func(_ context.Context, instanceID string) { states.notify(instanceID) })
-	builds := instance.NewBuildCache()
-	c := &Components{Worlds: d.Worlds, CachePruner: newCachePruner(d, dataRoot, builds)}
-	sandbox := instance.SandboxOf(cfg)
+	builds, sandbox := instance.NewBuildCache(), instance.SandboxOf(cfg)
+	space := newJobSpace(dataRoot)
+	c := &Components{Worlds: d.Worlds, CachePruner: newCachePruner(d, dataRoot, builds), Space: space}
+	c.GameBuilds, c.WorldVersions = NewGameBuilds(d.DB, dataRoot), &WorldVersions{DB: d.DB}
 	c.Starter = &Starter{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Streams: d.Streams, Keeper: d.Keeper,
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,
 		StopTimeout: stopTimeout, ReadySettle: cfg.Jobs.ReadySettle.Std(), ReadyTimeout: readyTimeout,
-		PluginLoadWindow: defaultPluginLoadWindow,
+		PluginLoadWindow: defaultPluginLoadWindow, GameBuilds: c.GameBuilds,
 	}
 	c.Stopper = &Stopper{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Streams: d.Streams, Logs: logs,
@@ -114,33 +120,31 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	c.Backupper = &Backupper{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, DataRoot: dataRoot,
 		Stopper: c.Stopper, Starter: c.Starter,
-		FreeSpace:      func() (uint64, error) { return instance.FreeSpace(dataRoot) },
-		FreeSpaceFloor: uint64(max(cfg.Data.FreeSpaceFloorBytes, 0)),
+		FreeSpace:      func() (uint64, error) { return space.Disk.Unreserved(dataRoot) },
+		FreeSpaceFloor: uint64(max(cfg.Data.FreeSpaceFloorBytes, 0)), Space: space,
 	}
 	c.Stopper.Backupper = c.Backupper
 	c.Restarter = &Restarter{Engine: d.Engine, Starter: c.Starter, Stopper: c.Stopper, Backupper: c.Backupper}
-	c.Operations = &Operations{DB: d.DB, Engine: d.Engine, Starter: c.Starter, Keeper: d.Keeper}
-	if d.Installer != nil {
-		c.Operations.Mods = d.Installer
-	}
+	c.Operations = newOperations(d, c.Starter)
 	c.Ports = instance.NewAllocator(d.DB, d.Runtime, cfg.Ports.Base, cfg.Ports.Stride)
 	c.Provisioner = &Provisioner{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Builds: builds,
 		DataRoot: dataRoot, HostRoot: hostRoot, SteamCMDImage: cfg.Game.SteamCMDImage,
 		Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox, StopTimeout: stopTimeout,
-		AdvanceChain: c.Operations.Advance,
+		AdvanceChain: c.Operations.Advance, GameBuilds: c.GameBuilds, Space: space,
 	}
 	c.Operations.Provisioner = c.Provisioner
-	c.Deleter = &Deleter{Engine: d.Engine, Runtime: d.Runtime, DataRoot: dataRoot, StopTimeout: stopTimeout}
+	c.Recovery, c.Deleter = newDeleter(d, dataRoot, stopTimeout)
 	c.Cloner = &Cloner{
 		DB: d.DB, Engine: d.Engine, Keeper: d.Keeper, Runtime: d.Runtime, Worlds: d.Worlds,
 		HostRoot: hostRoot, Image: cfg.Game.Image, Network: cfg.Game.Network, Sandbox: sandbox,
-		StopTimeout: stopTimeout, ReadMods: d.ReadMods,
+		StopTimeout: stopTimeout, ReadMods: d.ReadMods, Space: space,
 	}
-	c.Restorer = &Restorer{Worlds: d.Worlds, Engine: d.Engine}
+	c.Restorer = &Restorer{Worlds: d.Worlds, Engine: d.Engine, GameBuilds: c.GameBuilds, Space: space}
+	c.SetupJobs = newSetupJobs(d, dataRoot, c.Backupper)
 	c.GameUpdater = &GameUpdater{
 		DB: d.DB, Keeper: d.Keeper, Engine: d.Engine, Runtime: d.Runtime, Builds: builds, Config: cfg,
-		Worlds: d.Worlds, Installer: d.Installer,
+		Setups: c.SetupJobs, Installer: d.Installer, GameBuilds: c.GameBuilds, Space: space,
 	}
 	c.Chainer = &Chainer{
 		DB: d.DB, Engine: d.Engine, Commands: d.Commands, Backupper: c.Backupper, Stopper: c.Stopper,
@@ -154,7 +158,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		Ports:   c.Ports,
 		Streams: d.Streams, ReadMods: d.ReadMods, DataRoot: dataRoot,
 		CPUs: goruntime.NumCPU(), AvailableMemoryMB: instance.AvailableMemoryMB,
-		ReadyTimeout: readyTimeout,
+		ReadyTimeout: readyTimeout, WorldWait: worldWait,
 	}
 	if d.Notifier != nil {
 		c.UpdateTester.Notify = d.Notifier.NotifyUpdateTest
@@ -163,7 +167,6 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	c.UpdateChecker = &UpdateChecker{
 		DB: d.DB, Engine: d.Engine, Runtime: d.Runtime, Config: cfg, Notifier: d.Notifier,
 	}
-	c.SetupJobs = newSetupJobs(d, dataRoot, c.Backupper)
 	c.SetupRollback = &SetupRollback{Engine: d.Engine, Chainer: c.Chainer, Setups: c.SetupJobs, Restorer: c.Restorer}
 	c.SetupState = &SetupState{DB: d.DB}
 	c.Supervisor = &Supervisor{
@@ -173,7 +176,7 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 		Starter: c.Starter, Stopper: c.Stopper, Restarter: c.Restarter, Provisioner: c.Provisioner,
 		Deleter: c.Deleter, UpdateChecker: c.UpdateChecker, GameUpdater: c.GameUpdater,
 		crash: instance.NewCrashLoop(), owedStops: make(map[string]string), idle: idleClock{},
-		recovery:    &Recovery{DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot},
+		recovery:    c.Recovery,
 		modRecovery: &manager.Recovery{DB: d.DB, DataRoot: dataRoot},
 	}
 	if d.Installer != nil {
@@ -186,12 +189,30 @@ func New(cfg *config.Config, d *Deps) (*Components, error) {
 	return c, nil
 }
 
+// newOperations builds the server definitions over d, with d's installer when it has one.
+func newOperations(d *Deps, starter *Starter) *Operations {
+	o := &Operations{DB: d.DB, Engine: d.Engine, Starter: starter, Keeper: d.Keeper}
+	if d.Installer != nil {
+		o.Mods = d.Installer
+	}
+	return o
+}
+
+// newDeleter builds the deleter over d, with the recovery it settles a server's files through.
+func newDeleter(d *Deps, dataRoot string, stopTimeout time.Duration) (*Recovery, *Deleter) {
+	recovery := &Recovery{DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot}
+	return recovery, &Deleter{
+		Engine: d.Engine, Runtime: d.Runtime, DataRoot: dataRoot, StopTimeout: stopTimeout, Recovery: recovery,
+	}
+}
+
 // newSetupJobs builds the setup jobs over d, taking world backups through backups and fetching
 // light setups' packages through d's installer when it has one.
 func newSetupJobs(d *Deps, dataRoot string, backups *Backupper) *SetupJobs {
 	s := &SetupJobs{
 		DB: d.DB, Runtime: d.Runtime, DataRoot: dataRoot, Keeper: d.Keeper, Worlds: d.Worlds, Backups: backups,
-		Engine: d.Engine,
+		Engine: d.Engine, Space: backups.Space, GameBuilds: NewGameBuilds(d.DB, dataRoot),
+		GameOwner: instance.WantCloneUID,
 	}
 	if d.Installer != nil {
 		s.Archives = d.Installer

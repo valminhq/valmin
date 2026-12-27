@@ -87,6 +87,8 @@ type InstallSubmission struct {
 	Audit *store.AuditEntry
 	// AfterFinish runs once the install succeeded. It may be nil.
 	AfterFinish func(context.Context)
+	// Admitted is set for a step of a job that checked the free disk space itself.
+	Admitted bool
 }
 
 // Submit stages a directory and submits one mod_install job for the submission's payload,
@@ -118,7 +120,7 @@ func (i *Installer) Submit(ctx context.Context, sub *InstallSubmission) (*store.
 	job, err := i.Engine.Submit(ctx, &jobs.Spec{
 		Kind: jobs.KindModInstall, LockKey: jobs.InstanceLockKey(id),
 		InstanceID: &id, InstanceName: inst.Name, RequestedBy: sub.RequestedBy, Payload: *payload,
-		Audit: sub.Audit,
+		Audit: sub.Audit, Admitted: sub.Admitted,
 		OnClaim: func(ctx context.Context, tx *sql.Tx) error {
 			// A stopped→stopped compare-and-swap: the kind holds the lock without moving
 			// the state, and the CAS makes "still stopped" atomic with taking the lock.
@@ -173,6 +175,8 @@ type stagedPackage struct {
 	src        source.Source
 	version    string
 	transitive bool
+	// requested is whether the change names this package, rather than moving it along with one it names.
+	requested bool
 	// remove is a package the change uninstalls: nothing is downloaded or placed, its row goes
 	// in the job's Finish transaction, and its files come off as an update's stale files do.
 	remove      bool
@@ -217,7 +221,7 @@ func writePrevRows(stagingDir string, pkgs []*stagedPackage) error {
 // moved.
 func (i *Installer) runModInstall(inst *store.Instance, payload *InstallPayload, requestedBy string) jobs.Runner {
 	return func(ctx context.Context, h *jobs.Handle) jobs.Outcome {
-		defer func() { _ = os.RemoveAll(payload.StagingDir) }()
+		defer func() { _ = fsutil.Discard(payload.StagingDir) }()
 
 		if len(payload.Updates) > 0 {
 			h.Log(updateSummary(payload.Updates))
@@ -239,8 +243,12 @@ func (i *Installer) runModInstall(inst *store.Instance, payload *InstallPayload,
 		var archived, version func(context.Context, *sql.Tx) error
 		switch {
 		case payload.Backup || replacesInstalled(pkgs):
+			name := checkpointName(pkgs)
+			if payload.SetupSaved {
+				name = ""
+			}
 			var err error
-			archived, err = checkpointBeforeUpdate(ctx, h, inst, i.Checkpoint, pkgs, requestedBy, payload.StagingDir)
+			archived, err = checkpointBeforeUpdate(ctx, h, inst, i.Checkpoint, name, requestedBy, payload.StagingDir)
 			if err != nil {
 				return jobs.Failed(i.failureCode(err), err)
 			}

@@ -685,13 +685,16 @@ func (h *Instances) recordConfigDelete(ctx context.Context, u *store.User, id, n
 
 // removeConfig records raw, the file's bytes, in its history, then removes the file and every
 // copy the panel keeps beside it. A file too large to keep is removed without it. The live file
-// goes first, so a failure leaves its copies.
+// goes first, so a failure leaves its copies. The last rollback can no longer be undone from then on.
 func (h *Instances) removeConfig(ctx context.Context, instanceID string, dir *os.Root, name string, raw []byte) error {
 	err := instance.TrackConfigBefore(ctx, h.DB, dir, instanceID, name, raw)
 	if errors.Is(err, store.ErrConfigTooLarge) {
 		slog.WarnContext(ctx, "config file too large to keep in its history; deleted without it",
 			slog.String("instance_id", instanceID), slog.String("file", name))
 	} else if err != nil {
+		return err
+	}
+	if err := h.DB.ForgetLastRollback(ctx, instanceID); err != nil {
 		return err
 	}
 	for _, suffix := range append([]string{""}, modconfig.CopySuffixes()...) {
@@ -900,6 +903,10 @@ func (h *Instances) saveConfig(
 		return false
 	}
 	if err := markPending(dir, name, next, running); err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return false
+	}
+	if err := h.DB.ForgetLastRollback(r.Context(), inst.ID); err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return false
 	}

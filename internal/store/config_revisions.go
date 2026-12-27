@@ -143,10 +143,31 @@ const configRevisionsFrom = ` FROM config_revisions r LEFT JOIN users u ON u.id 
 
 // ConfigRevisions lists a file's revisions, newest first, without their content.
 func (db *DB) ConfigRevisions(ctx context.Context, instanceID, file string) ([]ConfigRevision, error) {
+	return db.listConfigRevisions(ctx, "list revisions of "+file,
+		`r.file = ? ORDER BY r.created_at DESC, r.id DESC`, instanceID, file)
+}
+
+// ConfigEditsSince lists the newest limit versions of an instance's config files saved from the
+// panel's editor since a time, newest first, without their content. One with no user on record is
+// left out: it is a copy an earlier release kept, or its account is gone.
+func (db *DB) ConfigEditsSince(
+	ctx context.Context, instanceID string, since time.Time, limit int,
+) ([]ConfigRevision, error) {
+	return db.listConfigRevisions(ctx, "list config edits",
+		`r.source = ? AND r.user_id IS NOT NULL AND r.created_at >= ? ORDER BY r.created_at DESC, r.id DESC LIMIT ?`,
+		instanceID, string(ConfigEdit), FormatTime(since), limit)
+}
+
+// listConfigRevisions reads the revisions of an instance that match where, whose arguments follow
+// instanceID, without their content. what names the read in an error.
+func (db *DB) listConfigRevisions(
+	ctx context.Context, what, where, instanceID string, args ...any,
+) ([]ConfigRevision, error) {
+	//nolint:gosec // Callers supply fixed SQL clauses; all external values are bound parameters.
 	rows, err := db.Reader.QueryContext(ctx, `SELECT `+configRevisionColumns+configRevisionsFrom+`
-		WHERE r.instance_id = ? AND r.file = ? ORDER BY r.created_at DESC, r.id DESC`, instanceID, file)
+		WHERE r.instance_id = ? AND `+where, append([]any{instanceID}, args...)...)
 	if err != nil {
-		return nil, fmt.Errorf("list revisions of %s: %w", file, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []ConfigRevision
@@ -158,7 +179,7 @@ func (db *DB) ConfigRevisions(ctx context.Context, instanceID, file string) ([]C
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list revisions of %s: %w", file, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	return out, nil
 }

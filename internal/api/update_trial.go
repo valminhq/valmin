@@ -65,15 +65,6 @@ func (h *Instances) startUpdateTest(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, r, "game", apierr.FieldRequired, "Choose the game, the mods or both.")
 		return
 	}
-	game, mods, err := pendingUpdates(r.Context(), h.DB, h.ctl.UpdateTester, inst)
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	if (!body.Game || !game) && (!body.Mods || !mods) {
-		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg(nothingToTest(body.Game, body.Mods)))
-		return
-	}
 	job, err := h.ctl.UpdateTester.Submit(r.Context(), &control.UpdateTestSubmission{
 		Instance: inst, Game: body.Game, Mods: body.Mods, RequestedBy: u.ID,
 		Audit: jobAudit(r.Context(), u.ID, inst.ID, store.AuditInstancesUpdateTestStart, body),
@@ -116,30 +107,18 @@ func (h *Instances) applyUpdateTest(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
-// nothingToTest says that the parts of an update test the caller chose have nothing pending.
-func nothingToTest(game, mods bool) string {
-	switch {
-	case game && mods:
-		return "No game or mod updates are pending, so there is nothing to test."
-	case game:
-		return "This server already has the newest game build, so there is nothing to test."
-	default:
-		return "No mod updates are pending, so there is nothing to test."
-	}
-}
-
 // writeUpdateTestError answers the refusals of an update test or its apply, and any other job
 // submission error as writeJobSubmitError does.
 func writeUpdateTestError(w http.ResponseWriter, r *http.Request, err error) {
 	var exists *control.UpdateTestExistsError
 	var lowMemory *control.LowMemoryError
 	var notDue *updateNotDueError
+	var nothing *control.NothingToTestError
 	switch {
 	case errors.As(err, &notDue):
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg("Nothing to update now: "+notDue.reason+"."))
-	case errors.Is(err, errNothingToTest):
-		apierr.Write(w, r, apierr.New(errcode.InvalidState).
-			Msg("No game or mod updates are pending, so there is nothing to test."))
+	case errors.As(err, &nothing):
+		apierr.Write(w, r, apierr.New(errcode.InvalidState).Msg("There is nothing to test: "+nothing.Reason+"."))
 	case errors.As(err, &exists):
 		apierr.Write(w, r, apierr.New(errcode.InvalidState).With("test_copy_id", exists.CopyID).
 			Msg("This server already has an update test copy. Apply it or discard it first."))
@@ -175,6 +154,15 @@ type failedModView struct {
 	LoadError string `json:"load_error"`
 }
 
+// crashedModView is a plugin that threw while loading on the copy. Before is what the server's own
+// last start said about it: loaded without this crash, crashed the same way, or unknown.
+type crashedModView struct {
+	Name      string               `json:"name"`
+	Version   string               `json:"version"`
+	LoadError string               `json:"load_error"`
+	Before    instance.CrashBefore `json:"before"`
+}
+
 // updateTestView is what a server's update-test copy runs and how it booted.
 type updateTestView struct {
 	CopyID        string   `json:"copy_id"`
@@ -194,6 +182,14 @@ type updateTestView struct {
 	Applicable bool `json:"applicable"`
 	// ApplyBlocker says why the copy cannot be applied, null when it can.
 	ApplyBlocker *string `json:"apply_blocker"`
+	// Result is how the test came out: passed, needs_look or failed, null while it runs and for a
+	// person's test that did not run to the end.
+	Result *control.TestResult `json:"result"`
+	// Problems say, as phrases, what speaks against the test, empty for one that passed.
+	Problems []string `json:"problems"`
+	// NewWorld is whether the test failed because the copy started a new world instead of loading
+	// the server's.
+	NewWorld bool `json:"new_world"`
 	// ModChanges are the packages the copy runs at a newer version than the server.
 	ModChanges []testModChange `json:"mod_changes"`
 	// Modded is whether the server runs the mod framework. A copy of a server without it has no
@@ -202,9 +198,11 @@ type updateTestView struct {
 	// MadeBySchedule is whether a schedule made the copy, so a later scheduled run may replace it.
 	MadeBySchedule bool `json:"made_by_schedule"`
 	// Failed and NotSeen are the copy's load verification, empty until it has booted.
-	Failed     []failedModView `json:"failed"`
-	NotSeen    []string        `json:"not_seen"`
-	PluginLoad *pluginLoadView `json:"plugin_load"`
+	Failed  []failedModView `json:"failed"`
+	NotSeen []string        `json:"not_seen"`
+	// Crashed are the plugins that threw while loading, which the loader counts as loaded.
+	Crashed    []crashedModView `json:"crashed"`
+	PluginLoad *pluginLoadView  `json:"plugin_load"`
 }
 
 // updateTestReport is GET /instances/{id}/update-test: {"test": ...} for the server's update-test
@@ -244,8 +242,8 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	view := &updateTestView{
 		CopyID: testCopy.ID, CopyName: testCopy.Name, CopyState: testCopy.State, CopyPort: testCopy.BasePort,
 		CopyMemLimit: testCopy.MemLimitMB, CopyCPULimit: testCopy.CPULimit, Branch: inst.GameBranch,
-		ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
-		MadeBySchedule: testCopy.TestScheduled,
+		Problems: []string{}, ModChanges: []testModChange{}, Failed: []failedModView{}, NotSeen: []string{},
+		Crashed: []crashedModView{}, MadeBySchedule: testCopy.TestScheduled,
 	}
 	if modded, err := instance.HasDoorstop(inst.DataDir); err == nil {
 		view.Modded = modded
@@ -258,6 +256,10 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	if blocker != nil {
 		reason := blocker.Error()
 		view.ApplyBlocker = &reason
+	}
+	if testCopy.TestFailed {
+		failed := control.TestFailed
+		view.Result = &failed
 	}
 	if instance.State(testCopy.State) == instance.StateProvisioning {
 		return view
@@ -279,6 +281,11 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 		)
 	}
 	verdict, err := h.ctl.UpdateTester.Verify(r.Context(), testCopy)
+	if testCopy.TestPassed {
+		result := verdict.Result()
+		view.Result, view.Problems = &result, append(view.Problems, verdict.Problems()...)
+		view.NewWorld = control.TestDoubt(testCopy.TestDoubt) == control.DoubtNewWorld
+	}
 	if err != nil {
 		slog.WarnContext(r.Context(), "could not read the update test copy's mod load",
 			slog.String("instance_id", testCopy.ID), slog.Any("error", err))
@@ -287,6 +294,11 @@ func (h *Instances) updateTestView(r *http.Request, inst, testCopy *store.Instan
 	view.PluginLoad = toPluginLoadView(verdict.Load)
 	for _, f := range verdict.Failed {
 		view.Failed = append(view.Failed, failedModView{FullName: f.FullName, LoadError: f.Reason})
+	}
+	for _, c := range verdict.Crashed {
+		view.Crashed = append(view.Crashed, crashedModView{
+			Name: c.Name, Version: c.Version, LoadError: c.Reason, Before: c.Before,
+		})
 	}
 	view.NotSeen = append(view.NotSeen, verdict.NotSeen...)
 	return view

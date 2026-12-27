@@ -26,6 +26,9 @@ type InstallPayload struct {
 	Updates    []UpdateTarget `json:"updates,omitempty"`
 	Backup     bool           `json:"backup,omitempty"`
 	Minimum    bool           `json:"minimum,omitempty"`
+	// SetupSaved says the setup before this update was already saved, by the game update it was
+	// tested with, so the update saves only the world.
+	SetupSaved bool `json:"setup_saved,omitempty"`
 	// Unowned is the operator's answer for files no installed mod owns that the install would
 	// overwrite. Empty refuses the install and lists them.
 	Unowned installer.Unowned `json:"unowned,omitempty"`

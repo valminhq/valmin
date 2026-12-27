@@ -147,6 +147,10 @@ func assertProvisionSucceeded(
 	if inst.ContainerID == nil {
 		t.Fatal("instance has no container_id after a succeeded provision")
 	}
+	build, err := rt.instances.DB.GameBuild(t.Context(), deref(inst.GameBuildID))
+	if err != nil || build.WorldVersion != 42 || !build.Downloaded {
+		t.Errorf("the downloaded build = %+v, %v, want world 42 recorded from the download", build, err)
+	}
 	t.Cleanup(func() { _ = d.ForceRemove(context.Background(), *inst.ContainerID) })
 
 	c, err := d.Inspect(t.Context(), *inst.ContainerID)

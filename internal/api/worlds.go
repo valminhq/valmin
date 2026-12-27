@@ -256,6 +256,41 @@ func (h *Instances) importWorld(w http.ResponseWriter, r *http.Request) {
 	Accepted(w, r, job.ID, toJobView(job))
 }
 
+// keepWorld is POST /instances/{id}/worlds/keep: someone goes on with the new world a server opened instead of its
+// saved one. It ends the alert and touches no file, so the server may be running, and without such an alert it
+// changes nothing.
+func (h *Instances) keepWorld(w http.ResponseWriter, r *http.Request) {
+	u, ok := caller(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if !h.Authz.Can(r.Context(), u, authz.InstanceView, id) {
+		apierr.Write(w, r, apierr.New(errcode.NotFound))
+		return
+	}
+	if !h.Authz.Can(r.Context(), u, authz.WorldImport, id) {
+		apierr.Write(w, r, apierr.New(errcode.Forbidden))
+		return
+	}
+	kept, err := h.DB.KeepNewWorld(r.Context(), id, &store.AuditEntry{
+		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesWorldsKeep,
+		Detail: store.AuditDetail(struct{}{}), IP: clientIP(r.Context()),
+	})
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	if kept {
+		h.Engine.AnnounceInstance(context.WithoutCancel(r.Context()), id)
+	}
+	inst, ok := h.mustLoadInstance(w, r, id)
+	if !ok {
+		return
+	}
+	JSON(w, r, http.StatusOK, h.view(inst))
+}
+
 // submitWorldImport submits the job that validates the world staged in staging and publishes
 // it as inst's world. It holds the instance lock without changing its state, and the claim
 // fails if the instance stopped being stopped since the handler looked. The job owns staging
@@ -304,7 +339,7 @@ func (h *Instances) reserveUpload(
 		apierr.Write(w, r, apierr.New(errcode.JobInProgress))
 		return 0, nil, false
 	}
-	free, err := instance.FreeSpace(h.Cfg.Data.Root)
+	free, err := h.ctl.Space.Disk.Unreserved(h.Cfg.Data.Root)
 	if err != nil {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return 0, nil, false
@@ -384,8 +419,13 @@ func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request)
 	if around {
 		// Checked now so a name that is not there is a 404, not a server stopped for nothing.
 		local := filepath.Join(instance.WorldsDir(inst.DataDir), instance.WorldsLocalDir)
-		if _, err := completeWorld(local, name); err != nil {
-			apierr.Write(w, r, err)
+		world, missing := completeWorld(local, name)
+		if missing != nil {
+			apierr.Write(w, r, missing)
+			return
+		}
+		if err := h.checkDiskWorld(r.Context(), inst, name, world); err != nil {
+			writeJobSubmitError(w, r, err)
 			return
 		}
 		job, err = h.submitAroundStop(r.Context(), inst, &aroundStopJob{
@@ -410,6 +450,22 @@ func (h *Instances) restoreWorldFromDisk(w http.ResponseWriter, r *http.Request)
 	default:
 		Accepted(w, r, job.ID, toJobView(job))
 	}
+}
+
+// checkDiskWorld returns a WorldTooNewError when inst's game cannot read world, the one called name in its
+// save folder, and an InTheWayError when a folder rules out its import. One whose version cannot be read
+// passes: the import reads it again.
+func (h *Instances) checkDiskWorld(
+	ctx context.Context, inst *store.Instance, name string, world *backup.WorldFiles,
+) error {
+	if err := control.CheckNothingInTheWay(inst, world.Directory); err != nil {
+		return err
+	}
+	version, err := backup.SavedWorldVersion(instance.WorldsDir(inst.DataDir), name)
+	if err != nil {
+		return nil //nolint:nilerr // the import reads the world again and says what is wrong with it
+	}
+	return h.ctl.GameBuilds.CheckImport(ctx, inst, version)
 }
 
 // loadWorldFromDisk stages the world name from inst's save folder and submits the import that

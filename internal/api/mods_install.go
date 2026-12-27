@@ -120,18 +120,27 @@ type installedModView struct {
 	// The package's author and its own name, carried separately so a screen can render
 	// "Warfare, by Therzie" rather than the ident. Read from the catalogue and never split out of
 	// FullName, whose halves may each contain a hyphen; empty when the catalogue holds no row.
-	Namespace     string `json:"namespace"`
-	Name          string `json:"name"`
-	Version       string `json:"version"`
-	UpdateVersion string `json:"update_version"`
-	IsDeprecated  bool   `json:"is_deprecated"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	// UpdateVersion is the newer version the registry offers, empty while the server skips it: SkippedVersion
+	// names it then.
+	UpdateVersion  string `json:"update_version"`
+	SkippedVersion string `json:"skipped_version"`
+	// HeldBackBy is the skipped version of another mod that this update needs, which leaves it out of Update
+	// all, null when it needs none. Only the installed list reports it.
+	HeldBackBy   *manager.PackageVersion `json:"held_back_by"`
+	IsDeprecated bool                    `json:"is_deprecated"`
 	// NotIndexed is a package its own registry's last complete listing did not carry. Nothing
 	// about it can be read any more, which is not the same as an author saying nothing, so it is
 	// reported rather than left to look like a healthy row (Q39).
 	NotIndexed  bool   `json:"not_indexed"`
 	InstalledAs string `json:"installed_as"`
 	Side        string `json:"side"`
-	Enabled     bool   `json:"enabled"`
+	// SuggestedSide is the label the package's registry tags point to, "" once the mod is
+	// labelled or when they say nothing.
+	SuggestedSide string `json:"suggested_side"`
+	Enabled       bool   `json:"enabled"`
 	// Locked holds the mod at Version: Update all skips it and no install moves it.
 	Locked bool `json:"locked"`
 	// IsPack is a modpack: a package whose dependencies are the mods it bundles.
@@ -158,8 +167,8 @@ type installedModView struct {
 	// against — no BepInEx log yet, or a package that places no plugin — and is distinct
 	// from LoadNotSeen, which is an observation.
 	LoadStatus *string `json:"load_status"`
-	// LoadError is the loader's own line naming the failure when LoadStatus is LoadFailed, and
-	// null otherwise.
+	// LoadError is the loader's own line naming the failure when LoadStatus is LoadFailed, the
+	// exception that ended the load when it is LoadCrashed, and null otherwise.
 	LoadError *string `json:"load_error"`
 	// LogErrors are the first maxModLogErrors distinct errors in the loader log's last run that
 	// name this mod, matched by name, so a likely link rather than a certain one. LogErrorCount
@@ -182,12 +191,13 @@ type loaderErrorView struct {
 const maxModLogErrors = 5
 
 // Load statuses on installedModView. "failed" is a plugin the chainloader said it could not
-// load (Q38); "not_seen" is a plugin it said nothing about, which stays the superset for a failure
-// no failure line describes.
+// load; "crashed" is one that threw while loading, which the chainloader does not notice; "not_seen"
+// is a plugin it said nothing about, which stays the superset for a failure no failure line describes.
 const (
 	LoadLoaded  = string(instance.ModLoaded)
 	LoadNotSeen = string(instance.ModNotSeen)
 	LoadFailed  = string(instance.ModFailed)
+	LoadCrashed = string(instance.ModCrashed)
 )
 
 // pluginLoadView is the boot-level half of load verification: what BepInEx said it would
@@ -231,16 +241,6 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
-	completed, err := manager.CompletedListings(r.Context(), m.DB)
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
-	members, err := m.plan.PackMembership(r.Context(), mods)
-	if err != nil {
-		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-		return
-	}
 
 	// A log the panel cannot read costs the load statuses and nothing else — the installed
 	// list comes from the database. Failing the page here would hide the screen an admin
@@ -251,11 +251,36 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 			slog.String("instance_id", id), slog.Any("error", err))
 	}
 
+	views, err := m.installedViews(r.Context(), inst, mods, load)
+	if err != nil {
+		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
+		return
+	}
+	JSON(w, r, http.StatusOK, map[string]any{"mods": views, "plugin_load": toPluginLoadView(load)})
+}
+
+// installedViews describes the mods installed on inst, in order, load being what the loader last reported.
+func (m *Mods) installedViews(
+	ctx context.Context, inst *store.Instance, mods []store.CataloguedMod, load *instance.PluginLoad,
+) ([]installedModView, error) {
+	completed, err := manager.CompletedListings(ctx, m.DB)
+	if err != nil {
+		return nil, err
+	}
+	members, err := m.plan.PackMembership(ctx, mods)
+	if err != nil {
+		return nil, err
+	}
+	left, err := m.leftOut(ctx, inst.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	manifests := make(map[string][]string, len(mods))
 	for i := range mods {
 		manifests[mods[i].FullName] = instance.ManifestPaths(mods[i].FileManifest)
 	}
-	leftovers := leftoverConfigs(r.Context(), inst, manifests)
+	leftovers := leftoverConfigs(ctx, inst, manifests)
 	logErrors := load.ErrorsByMod(manifests)
 
 	views := make([]installedModView, 0, len(mods))
@@ -266,26 +291,28 @@ func (m *Mods) listInstalledMods(w http.ResponseWriter, r *http.Request) {
 		// not an error — see installedModView.Namespace.
 		pkg := mods[i].Package
 		if pkg == nil {
-			if pkg, err = m.indexedPackage(r.Context(), mods[i].FullName, mods[i].Source, nil); err != nil {
-				apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
-				return
+			if pkg, err = m.indexedPackage(ctx, mods[i].FullName, mods[i].Source, nil); err != nil {
+				return nil, err
 			}
 		}
 		view := toInstalledModView(&mods[i].InstanceMod, pkg, load)
 		withPack(&view, &mods[i].InstanceMod, members)
 		view.LeftoverConfigs = leftovers[mods[i].FullName]
 		withLogErrors(&view, logErrors[mods[i].FullName])
-		if _, enabled := m.Clients[mods[i].Source]; !enabled {
-			view.UpdateVersion = ""
-		}
-		if manager.Unlisted(&mods[i], completed) {
-			// The row's latest version is what the registry offered before it pulled the
-			// package, so it is not an update anyone can install.
-			view.NotIndexed, view.UpdateVersion = true, ""
-		}
+		m.withListing(&view, &mods[i], completed)
+		left.mark(&view)
 		views = append(views, view)
 	}
-	JSON(w, r, http.StatusOK, map[string]any{"mods": views, "plugin_load": toPluginLoadView(load)})
+	return views, nil
+}
+
+// withListing drops the update of a mod whose registry is off or no longer lists it, and reports the latter: its
+// latest version is what the registry offered before it pulled the package, so nobody can install it.
+func (m *Mods) withListing(view *installedModView, row *store.CataloguedMod, completed map[source.Source]bool) {
+	view.NotIndexed = manager.Unlisted(row, completed)
+	if _, enabled := m.Clients[row.Source]; !enabled || view.NotIndexed {
+		view.UpdateVersion = ""
+	}
 }
 
 // leftoverConfigs maps each installed package to the config files that belong to it alone. Like
@@ -305,10 +332,13 @@ func toInstalledModView(m *store.InstanceMod, pkg *store.ModPackage, load *insta
 	// still listed: a mod the user can see and uninstall beats a 500 on the whole page.
 	_ = json.Unmarshal([]byte(m.FileManifest), &manifest)
 	var namespace, name string
-	deprecated := false
+	deprecated, suggested := false, ""
 	if pkg != nil {
 		namespace, name = pkg.Namespace, pkg.Name
 		deprecated = pkg.Source == m.Source && pkg.IsDeprecated
+	}
+	if m.Side == store.SideUnknown {
+		suggested = manager.SuggestedSide(pkg)
 	}
 	// A disabled mod is not meant to load, so there is nothing to verify (Q37).
 	var status, loadErr *string
@@ -329,12 +359,26 @@ func toInstalledModView(m *store.InstanceMod, pkg *store.ModPackage, load *insta
 	}
 	slices.Sort(configFiles)
 	return installedModView{
-		Source: m.Source.String(), IsDeprecated: deprecated,
-		FullName: m.FullName, Namespace: namespace, Name: name,
-		Version: m.Version, UpdateVersion: manager.ModUpdateVersion(m, pkg), InstalledAs: m.InstalledAs,
-		Side: m.Side, Enabled: m.Enabled, Locked: m.Locked, IsPack: manager.IsPack(pkg), InstalledAt: m.InstalledAt,
-		FileCount: len(manifest), ConfigFileCount: configs, ConfigFiles: configFiles,
-		LoadStatus: status, LoadError: loadErr, LogErrors: []loaderErrorView{},
+		Source:          m.Source.String(),
+		IsDeprecated:    deprecated,
+		FullName:        m.FullName,
+		Namespace:       namespace,
+		Name:            name,
+		Version:         m.Version,
+		UpdateVersion:   manager.ModUpdateVersion(m, pkg),
+		InstalledAs:     m.InstalledAs,
+		Side:            m.Side,
+		SuggestedSide:   suggested,
+		Enabled:         m.Enabled,
+		Locked:          m.Locked,
+		IsPack:          manager.IsPack(pkg),
+		InstalledAt:     m.InstalledAt,
+		FileCount:       len(manifest),
+		ConfigFileCount: configs,
+		ConfigFiles:     configFiles,
+		LoadStatus:      status,
+		LoadError:       loadErr,
+		LogErrors:       []loaderErrorView{},
 	}
 }
 
@@ -350,6 +394,37 @@ func withLogErrors(view *installedModView, errs []instance.LoaderError) {
 	}
 }
 
+// leftOutUpdates is what a server skips, and the mods whose update needs a skipped version of another one.
+type leftOutUpdates struct {
+	skips    store.UpdateSkips
+	heldBack map[string]manager.PackageVersion
+}
+
+// leftOut reads which updates Update all leaves out of the server id.
+func (m *Mods) leftOut(ctx context.Context, id string) (leftOutUpdates, error) {
+	skips, err := m.DB.UpdateSkips(ctx, id)
+	if err != nil || !skips.AnyMod() {
+		return leftOutUpdates{skips: skips}, err
+	}
+	offered, err := m.plan.OfferedUpdates(ctx, id)
+	return leftOutUpdates{skips: skips, heldBack: offered.HeldBack}, err
+}
+
+// mark sets on a mod's view whether its update is skipped or held back.
+func (l leftOutUpdates) mark(view *installedModView) {
+	withSkips(view, l.skips)
+	if needs, ok := l.heldBack[view.FullName]; ok {
+		view.HeldBackBy = &needs
+	}
+}
+
+// withSkips moves an update the server skips from the view's update version to its skipped one.
+func withSkips(view *installedModView, skips store.UpdateSkips) {
+	if skips.Mod(view.FullName, view.UpdateVersion) {
+		view.SkippedVersion, view.UpdateVersion = view.UpdateVersion, ""
+	}
+}
+
 // withPack fills a view's modpack fields from the installed modpacks' membership.
 func withPack(view *installedModView, row *store.InstanceMod, members map[string]manager.PackMember) {
 	member, ok := members[row.FullName]
@@ -360,7 +435,7 @@ func withPack(view *installedModView, row *store.InstanceMod, members map[string
 	view.PackOverride = !manager.FollowsPack(row, member.Version)
 }
 
-// loadStatus reports whether one mod loaded, and the loader's line when it said it could not.
+// loadStatus reports whether one mod loaded, and the log line that says why when it failed or crashed.
 // Null means no answer: the package places no plugin, or there is no chainloader run to read
 // yet. A plugin installed after the last run is "pending", since that run could not load it.
 func loadStatus(
@@ -377,7 +452,7 @@ func loadStatus(
 		return nil, nil
 	}
 	s := string(st)
-	if st == instance.ModFailed {
+	if st == instance.ModFailed || st == instance.ModCrashed {
 		return &s, &why
 	}
 	return &s, nil

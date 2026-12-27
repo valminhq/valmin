@@ -35,6 +35,24 @@ describe('summaries of recorded actions', () => {
 	const cases: [name: string, action: string, detail: unknown, expected: string][] = [
 		['start', 'instances.start', {}, 'Alex started Viking World'],
 		[
+			'start anyway',
+			'instances.start',
+			{ allow_new_world: true },
+			'Alex started Viking World with a world its game cannot read, without a backup'
+		],
+		[
+			'start anyway after a backup',
+			'instances.start',
+			{ allow_new_world: true, back_up_first: true },
+			'Alex started Viking World with a world its game cannot read, after a backup'
+		],
+		[
+			'update to a build that cannot read the world',
+			'instances.game.update',
+			{ allow_new_world: true },
+			'Alex updated the game on Viking World to a build that cannot read its world'
+		],
+		[
 			'a ban list edit',
 			'instances.players.bannedlist.txt.write',
 			{ entries: 3 },
@@ -103,6 +121,12 @@ describe('summaries of recorded actions', () => {
 		['deep checks', 'panel.settings', { operation: 'deep_checks' }, 'Alex ran the deep checks'],
 		['cache prune', 'panel.settings', { operation: 'cache_prune' }, 'Alex pruned the unused cache'],
 		[
+			'game deletion',
+			'panel.settings',
+			{ operation: 'cache_prune', builds: ['100', '200'] },
+			'Alex deleted cached game builds 100, 200'
+		],
+		[
 			'create from scratch',
 			'instances.create',
 			{ name: 'Fresh', source: 'new' },
@@ -115,6 +139,18 @@ describe('summaries of recorded actions', () => {
 			'Alex created Fresh from a template'
 		],
 		['game update', 'instances.game.update', {}, 'Alex updated the game on Viking World'],
+		[
+			'game skip',
+			'instances.game.skip',
+			{ build_id: '22110001' },
+			'Alex skipped game build 22110001 on Viking World'
+		],
+		[
+			'game skips ended',
+			'instances.game.allow',
+			{},
+			'Alex allowed every game build again on Viking World'
+		],
 		['backup create', 'instances.backups.create', {}, 'Alex created a backup on Viking World'],
 		[
 			'backup restore',
@@ -147,10 +183,40 @@ describe('summaries of recorded actions', () => {
 			'Alex rolled back to setup Working before update and its world on Viking World'
 		],
 		[
+			'setup rollback with the game',
+			'instances.setups.rollback',
+			{ name: 'Old', world: true, game: true, mods_only: true },
+			'Alex rolled back to setup Old and its game and world on Viking World'
+		],
+		[
+			'setup rollback of the mods',
+			'instances.setups.rollback',
+			{ name: 'Old', configs: false, mods_only: true },
+			'Alex rolled back only the mods to setup Old on Viking World'
+		],
+		[
+			'setup rollback of the game alone',
+			'instances.setups.rollback',
+			{ name: 'Old', mods: false, configs: false, game: true, allow_new_world: true },
+			'Alex rolled back only the settings and game to setup Old, accepting that a new world may start on Viking World'
+		],
+		[
 			'setup delete',
 			'instances.setups.delete',
 			{ name: 'Working before update' },
 			'Alex deleted setup Working before update on Viking World'
+		],
+		[
+			'setup keep',
+			'instances.setups.keep',
+			{ name: 'Working before update', kept: true },
+			'Alex marked setup Working before update on Viking World to be kept'
+		],
+		[
+			'setup release',
+			'instances.setups.keep',
+			{ name: 'Working before update', kept: false },
+			'Alex stopped keeping setup Working before update on Viking World'
 		],
 		[
 			'world import',
@@ -170,6 +236,7 @@ describe('summaries of recorded actions', () => {
 			{ world: 'Midgard' },
 			'Alex deleted world Midgard on Viking World'
 		],
+		['new world kept', 'instances.worlds.keep', {}, 'Alex kept the new world on Viking World'],
 		[
 			'resume',
 			'instances.operation.resume',
@@ -259,6 +326,24 @@ describe('summaries of recorded actions', () => {
 			'instances.mods.unlock',
 			{ full_name: 'ExampleMod', version: '2.3.1' },
 			'Alex unlocked ExampleMod on Viking World'
+		],
+		[
+			'mod skip',
+			'instances.mods.skip',
+			{ full_name: 'ExampleMod', version: '2.3.1' },
+			'Alex skipped ExampleMod 2.3.1 on Viking World'
+		],
+		[
+			'mod skip ended',
+			'instances.mods.allow',
+			{ full_name: 'ExampleMod' },
+			'Alex allowed ExampleMod updates again on Viking World'
+		],
+		[
+			'every mod skip ended',
+			'instances.mods.allow',
+			{},
+			'Alex allowed every mod update again on Viking World'
 		],
 		[
 			'one setting',

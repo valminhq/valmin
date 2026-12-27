@@ -10,14 +10,18 @@
 		catalogueStatus,
 		enabledAfterQueue,
 		explainModError,
+		followsUpdates,
+		hasLogErrors,
 		hasProblem,
 		installedUpdateTarget,
 		listedMod,
+		loadedBadly,
 		mainSource as mainSourceOf,
 		modOffer,
 		type InstalledFilter
 	} from '#lib/mod-catalogue.js';
 	import { codeApplyBlocked, modChangeBlocked } from '#lib/blocked.js';
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -26,6 +30,7 @@
 	import { actions, instances, type Instance } from '#lib/api/instances.js';
 	import {
 		modSides,
+		sideLabel,
 		modSources,
 		mods,
 		sourceLabel,
@@ -60,6 +65,7 @@
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import CodeDialog from './code-dialog.svelte';
+	import LabelReview from './label-review.svelte';
 	import PlayerModpack from './player-modpack.svelte';
 	import InstallDialog from './install-dialog.svelte';
 	import RemoveDialog from './remove-dialog.svelte';
@@ -81,6 +87,7 @@
 	import PowerOff from '@lucide/svelte/icons/power-off';
 	import Search from '@lucide/svelte/icons/search';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import SkipForward from '@lucide/svelte/icons/skip-forward';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 
@@ -159,8 +166,11 @@
 	let removeConfigs = $state(false);
 	let taggingName = $state<string | null>(null);
 	let togglingName = $state<string | null>(null);
+	let allowingAll = $state(false);
+	let filterButtons = $state<HTMLElement>();
 
 	let modpack = $state<PlayerModpack>();
+	let labelReview = $state<LabelReview>();
 
 	const allowed = $derived(session.allowed(id));
 	const canManage = $derived(allowed.includes(actions.modsManage));
@@ -200,11 +210,14 @@
 	/** A side label is recorded and read by nothing on disk, so it is not what `blocked`
 	 * describes: the operator learns which mods their players need while the server is up,
 	 * and tagging waits only on a mod change that is already in flight. */
-	const canTag = $derived(canManage && instance !== null && !jobRunning && taggingName === null);
+	const canTag = $derived(
+		canManage && instance !== null && !jobRunning && taggingName === null && !allowingAll
+	);
 	const rowActions = $derived(canManage || canReadConfig);
 	// The registry most installed mods come from; only the others are marked, and the column
 	// is left out when every mod comes from the same one.
 	const mainSource = $derived(mainSourceOf(installed));
+	const canSkip = (m: InstalledMod) => m.update_version !== '' && followsUpdates(m);
 	/** Which row icons appear on some row, so the legend names only those. */
 	const shownIcons = $derived({
 		configure: canReadConfig && installed.some((m) => m.config_files.length),
@@ -213,7 +226,8 @@
 		version: canManage && installed.some((m) => m.enabled && !m.locked && m.namespace),
 		disable: canManage && installed.some((m) => enabledAfterQueue(m, queuedMods)),
 		enable: canManage && installed.some((m) => !enabledAfterQueue(m, queuedMods)),
-		remove: canManage
+		remove: canManage,
+		skip: canManage && installed.some(canSkip)
 	});
 	const mixedSources = $derived(installed.some((m) => m.source !== mainSource));
 	const installedColumns = $derived(4 + (mixedSources ? 1 : 0) + (rowActions ? 1 : 0));
@@ -224,6 +238,11 @@
 	// three things and got fourteen, and the three are what they came to manage.
 	const chosen = $derived(installed.filter((m) => m.installed_as !== 'dependency'));
 	const dependencies = $derived(installed.filter((m) => m.installed_as === 'dependency'));
+	/** The unlabelled mods whose registry tags point to a label. */
+	const suggested = $derived(installed.filter((m) => m.suggested_side !== ''));
+	const withLogErrors = $derived(installed.filter(hasLogErrors));
+	/** The mods whose newer version this server skips. */
+	const skipped = $derived(installed.filter((m) => m.skipped_version));
 	let installedFilter = $state<InstalledFilter>('all');
 	let installedQuery = $state('');
 	const installedFilters = $derived<{ value: InstalledFilter; label: string; count: number }[]>([
@@ -231,10 +250,12 @@
 		{
 			value: 'updates',
 			label: 'Updates',
-			count: installed.filter((m) => installedUpdateTarget(m)).length
+			count: installed.filter((m) => m.update_version).length
 		},
+		{ value: 'skipped', label: 'Skipped', count: skipped.length },
 		{ value: 'disabled', label: 'Disabled', count: installed.filter((m) => !m.enabled).length },
-		{ value: 'problems', label: 'Problems', count: installed.filter(hasProblem).length }
+		{ value: 'problems', label: 'Problems', count: installed.filter(hasProblem).length },
+		{ value: 'log_errors', label: 'Log errors', count: withLogErrors.length }
 	]);
 	const listedNow = (m: InstalledMod) => listedMod(m, installedFilter, installedQuery);
 	const filtering = $derived(installedFilter !== 'all' || installedQuery.trim() !== '');
@@ -242,22 +263,16 @@
 	const shownDependencies = $derived(dependencies.filter(listedNow));
 	let dependenciesOpen = $state<boolean | null>(null);
 	const showDependencies = $derived(
-		filtering ||
-			(dependenciesOpen ??
-				dependencies.some((m) => m.load_status === 'not_seen' || m.load_status === 'failed'))
+		filtering || (dependenciesOpen ?? dependencies.some(loadedBadly))
 	);
 	const notLoading = $derived(installed.filter((m) => m.load_status === 'not_seen'));
 	const failedToLoad = $derived(installed.filter((m) => m.load_status === 'failed'));
+	const crashed = $derived(installed.filter((m) => m.load_status === 'crashed'));
+	const onlyLogErrors = $derived(withLogErrors.filter((m) => m.load_status !== 'crashed'));
 	const installedByName = $derived(new Map(installed.map((m) => [m.full_name, m])));
-	/** Mods Update all would move: a newer version known, enabled, unlocked, and neither a
-	 * modpack nor a mod following one. The dialog's own list comes from the daemon's resolve,
-	 * which adds the dependencies those updates pull in. */
-	const updatable = $derived(
-		installed.filter(
-			(m) =>
-				m.update_version && m.enabled && !m.locked && !m.is_pack && !(m.pack && !m.pack_override)
-		)
-	);
+	/** Mods Update all would move. The dialog's own list comes from the daemon's resolve, which
+	 * adds the dependencies those updates pull in. */
+	const updatable = $derived(installed.filter((m) => canSkip(m) && !m.held_back_by));
 
 	const beginRefresh = latestCall();
 
@@ -615,7 +630,47 @@
 		}
 	}
 
-	function packName(fullName: string): string {
+	/** Moves focus lost with a removed button to the one that took its place on the mod's row, or to
+	 * the pressed filter when there is none. */
+	async function restoreFocus(fullName = '') {
+		await tick();
+		if (document.activeElement !== document.body) return;
+		const next =
+			document.getElementById(`skip-${fullName}`) ??
+			filterButtons?.querySelector<HTMLElement>('[aria-pressed="true"]');
+		next?.focus();
+	}
+
+	/** Skips version of a mod, or allows its updates again when version is empty. */
+	async function setSkip(mod: InstalledMod, version: string) {
+		failure = null;
+		taggingName = mod.full_name;
+		try {
+			await mods.setSkip(id, mod.full_name, version);
+			await refresh();
+		} catch (err) {
+			failure = err;
+		} finally {
+			taggingName = null;
+		}
+		await restoreFocus(mod.full_name);
+	}
+
+	async function allowAll() {
+		failure = null;
+		allowingAll = true;
+		try {
+			await mods.allowAll(id);
+			await refresh();
+		} catch (err) {
+			failure = err;
+		} finally {
+			allowingAll = false;
+		}
+		await restoreFocus();
+	}
+
+	function displayName(fullName: string): string {
 		return installedByName.get(fullName)?.name || fullName;
 	}
 
@@ -643,10 +698,6 @@
 		return q
 			? resolve(`/instances/[id]/configs?q=${encodeURIComponent(q)}`, { id })
 			: resolve('/instances/[id]/configs', { id });
-	}
-
-	function sideLabel(side: ModSide): string {
-		return modSides.find((option) => option.value === side)?.label ?? side;
 	}
 
 	const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
@@ -702,6 +753,9 @@
 						{notLoading.map((m) => m.full_name).join(', ')}
 					</span>
 				{/if}
+				{#if crashed.length > 0}
+					<span>Crashed while loading: {crashed.map((m) => m.full_name).join(', ')}</span>
+				{/if}
 				{#if boot?.discrepancy}
 					<span>{boot.discrepancy}.</span>
 				{/if}
@@ -714,13 +768,35 @@
 		</Alert.Root>
 	{:else if boot}
 		<div class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4">
-			<CircleCheck class="size-5 text-muted-foreground" />
+			{#if crashed.length > 0 || withLogErrors.length > 0}
+				<TriangleAlert class={['size-5', warningText]} />
+			{:else}
+				<CircleCheck class="size-5 text-muted-foreground" />
+			{/if}
 			<div class="grid gap-0.5">
 				<!-- No count in the headline. `boot.loaded` counts the plugin lines the loader
 				     printed, which is not the number of installed packages — one package can
 				     place several, and a framework or config-only package places none. The
 				     number is reported as what it is, beside the claim rather than inside it. -->
-				<span class="font-medium">Everything loaded</span>
+				{#if crashed.length > 0}
+					<span class={['font-medium', warningText]}>
+						{crashed.length}
+						{crashed.length === 1 ? 'mod' : 'mods'} crashed while loading
+					</span>
+					<span class="text-sm wrap-anywhere">{crashed.map((m) => m.full_name).join(', ')}</span>
+					{#if onlyLogErrors.length > 0}
+						<span class={['text-sm', warningText]}>
+							{onlyLogErrors.length} more reported errors
+						</span>
+					{/if}
+				{:else if withLogErrors.length > 0}
+					<span class={['font-medium', warningText]}>
+						{withLogErrors.length}
+						{withLogErrors.length === 1 ? 'mod' : 'mods'} reported errors
+					</span>
+				{:else}
+					<span class="font-medium">Everything loaded</span>
+				{/if}
 				<span class="text-xs text-muted-foreground">
 					{boot.loaded}
 					{boot.loaded === 1 ? 'plugin' : 'plugins'} loaded when this server last started, {when(
@@ -858,13 +934,42 @@
 				{#if canManage && instance && instance.id === id}
 					<LastModChange {instance} {installed} busy={jobRunning} onchange={() => void refresh()} />
 				{/if}
+				{#if canManage && suggested.length > 0}
+					<div
+						class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border p-3"
+					>
+						<p class="text-sm">
+							<span class="font-medium"
+								>{suggested.length}
+								{suggested.length === 1 ? 'mod has' : 'mods have'} a suggested label</span
+							>
+							<span class="block text-muted-foreground">
+								Labels tell your players which mods they need.
+							</span>
+						</p>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={!canTag}
+							onclick={() => labelReview?.review(suggested)}>Review</Button
+						>
+					</div>
+				{/if}
+				{#if canManage && skipped.length > 1}
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+						<p>{skipped.length} updates are skipped. Update all and schedules leave them out.</p>
+						<Button variant="outline" size="sm" disabled={!canTag} onclick={() => void allowAll()}>
+							Allow all again
+						</Button>
+					</div>
+				{/if}
 				{#if Object.values(shownIcons).some(Boolean)}
 					<!-- The row actions are icons in one column, so what each means is said here once. -->
 					<p
 						class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
 						data-testid="row-action-legend"
 					>
-						{#each [{ on: shownIcons.configure, icon: SlidersHorizontal, label: 'Configure' }, { on: shownIcons.lock, icon: Lock, label: 'Lock version' }, { on: shownIcons.unlock, icon: LockOpen, label: 'Unlock version' }, { on: shownIcons.version, icon: Tag, label: 'Change version' }, { on: shownIcons.disable, icon: PowerOff, label: 'Disable: its files leave the server, its settings stay' }, { on: shownIcons.enable, icon: Power, label: 'Enable' }, { on: shownIcons.remove, icon: Trash2, label: 'Remove' }].filter((entry) => entry.on) as entry (entry.label)}
+						{#each [{ on: shownIcons.configure, icon: SlidersHorizontal, label: 'Configure' }, { on: shownIcons.lock, icon: Lock, label: 'Lock version' }, { on: shownIcons.unlock, icon: LockOpen, label: 'Unlock version' }, { on: shownIcons.skip, icon: SkipForward, label: 'Skip this update' }, { on: shownIcons.version, icon: Tag, label: 'Change version' }, { on: shownIcons.disable, icon: PowerOff, label: 'Disable: its files leave the server, its settings stay' }, { on: shownIcons.enable, icon: Power, label: 'Enable' }, { on: shownIcons.remove, icon: Trash2, label: 'Remove' }].filter((entry) => entry.on) as entry (entry.label)}
 							<span class="inline-flex items-center gap-1"
 								><entry.icon class="size-3.5" /> {entry.label}</span
 							>
@@ -883,7 +988,12 @@
 					</EmptyState>
 				{:else}
 					<div class="flex flex-wrap items-center gap-2">
-						<div class="flex flex-wrap gap-1" role="group" aria-label="Show">
+						<div
+							class="flex flex-wrap gap-1"
+							role="group"
+							aria-label="Show"
+							bind:this={filterButtons}
+						>
 							{#each installedFilters as f (f.value)}
 								{#if f.value === 'all' || f.count > 0 || f.value === installedFilter}
 									<Button
@@ -898,7 +1008,9 @@
 												'tabular-nums',
 												f.count > 0 && f.value === 'problems'
 													? 'text-destructive'
-													: 'text-muted-foreground'
+													: f.count > 0 && f.value === 'log_errors'
+														? warningText
+														: 'text-muted-foreground'
 											]}>{f.count}</span
 										>
 									</Button>
@@ -1148,7 +1260,12 @@
 			</section>
 		</Tabs.Content>
 		<Tabs.Content value="players" class="grid gap-3 data-[state=inactive]:hidden">
-			<PlayerModpack bind:this={modpack} instanceId={id} />
+			<PlayerModpack
+				bind:this={modpack}
+				instanceId={id}
+				suggested={canTag ? suggested.length : 0}
+				onreview={() => labelReview?.review(suggested)}
+			/>
 		</Tabs.Content>
 	</Tabs.Root>
 </div>
@@ -1212,10 +1329,7 @@
 {#snippet installedRow(mod: InstalledMod, dependency = false)}
 	{@const newer = installedUpdateTarget(mod)}
 	{@const notes =
-		(mod.load_status === 'failed' && mod.load_error) ||
-		mod.log_error_count > 0 ||
-		mod.not_indexed ||
-		mod.pack}
+		mod.load_error || mod.log_error_count > 0 || mod.not_indexed || mod.pack || mod.held_back_by}
 	<Table.Row class={dependency ? 'bg-muted/30' : ''}>
 		<Table.Cell class="min-w-48">
 			<div class="flex flex-wrap items-baseline gap-x-2">
@@ -1246,7 +1360,7 @@
 				{/if}
 				{#if newer}
 					<span class="text-xs text-muted-foreground tabular-nums"
-						>{newer.latest_version} available</span
+						>{newer.latest_version} {mod.skipped_version ? 'skipped' : 'available'}</span
 					>
 					{#if canManage && mod.enabled && !mod.locked}
 						<Button
@@ -1257,6 +1371,30 @@
 						>
 							<ArrowUpCircle />
 							{resolvingName === newer.full_name ? 'Checking…' : 'Update'}
+						</Button>
+					{/if}
+					{#if canManage && mod.skipped_version}
+						<Button
+							id="skip-{mod.full_name}"
+							size="xs"
+							variant="ghost"
+							disabled={!canTag}
+							aria-label="Allow again {mod.full_name}"
+							onclick={() => void setSkip(mod, '')}
+						>
+							Allow again
+						</Button>
+					{:else if canManage && canSkip(mod)}
+						<Button
+							id="skip-{mod.full_name}"
+							size="icon-xs"
+							variant="ghost"
+							disabled={!canTag}
+							aria-label="Skip this update of {mod.full_name}"
+							title="Skip this update"
+							onclick={() => void setSkip(mod, newer.latest_version)}
+						>
+							<SkipForward />
 						</Button>
 					{/if}
 				{/if}
@@ -1280,6 +1418,8 @@
 				{/if}
 				{#if mod.load_status === 'failed'}
 					<Badge variant="destructive">failed to load</Badge>
+				{:else if mod.load_status === 'crashed'}
+					<Badge variant="destructive">crashed while loading</Badge>
 				{:else if mod.load_status === 'not_seen'}
 					<Badge variant="destructive">not loading</Badge>
 				{:else if mod.load_status === 'pending'}
@@ -1409,8 +1549,8 @@
 	{#if notes}
 		<Table.Detail colspan={installedColumns} class={dependency ? 'bg-muted/30' : undefined}>
 			<div class="grid gap-1">
-				{#if mod.load_status === 'failed' && mod.load_error}
-					<!-- The loader's own line, verbatim: it names the missing dependency or the
+				{#if mod.load_error}
+					<!-- The log's own line, verbatim: it names the missing dependency or the
 					     exception, which is the next thing the operator has to go and look up. -->
 					<p class="text-sm wrap-anywhere text-destructive">{mod.load_error}</p>
 				{/if}
@@ -1423,9 +1563,17 @@
 						deprecation to read for it.
 					</p>
 				{/if}
+				{#if mod.held_back_by}
+					<p class="text-sm text-muted-foreground">
+						Left out of Update all: {mod.update_version} needs {displayName(
+							mod.held_back_by.full_name
+						)}
+						{mod.held_back_by.version}, which is skipped.
+					</p>
+				{/if}
 				{#if mod.pack}
 					<p class="text-sm text-muted-foreground">
-						Part of the {packName(mod.pack)} modpack{!mod.pack_override
+						Part of the {displayName(mod.pack)} modpack{!mod.pack_override
 							? '.'
 							: !mod.locked && mod.installed_as !== 'explicit'
 								? `, which has ${mod.pack_version}.`
@@ -1450,6 +1598,7 @@
 	installedVersion={confirming
 		? installedByName.get(confirming.target.full_name)?.version
 		: undefined}
+	isPack={confirming !== null && installedByName.get(confirming.target.full_name)?.is_pack === true}
 	{versions}
 	resolving={resolvingName !== null}
 	failure={confirmFailure}
@@ -1459,6 +1608,8 @@
 	onversion={(version) => void chooseVersion(version)}
 	onconfirm={installConfirmed}
 />
+
+<LabelReview bind:this={labelReview} instanceId={id} onlabelled={() => void refresh()} />
 
 <CodeDialog
 	{id}

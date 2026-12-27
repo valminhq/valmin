@@ -25,8 +25,8 @@ type Snapshot struct {
 	BackupSchedules []BackupSchedule
 	// LastBackups is each instance's newest consistent archive.
 	LastBackups map[string]time.Time
-	// FlaggedBackups is each instance's newest archive, other than a snapshot, when the world
-	// check flagged it.
+	// FlaggedBackups is each instance's flagged archive that no later one clears, as
+	// store.FlaggedLatest finds it.
 	FlaggedBackups map[string]store.Backup
 	// Incidents is each instance's observed stops on its own, newest first.
 	Incidents map[string][]store.Incident
@@ -34,11 +34,15 @@ type Snapshot struct {
 	FailedMods map[string]FailedMods
 	// ModUpdates is, per instance, the mod updates the catalogue offers, one line each.
 	ModUpdates map[string][]string
+	// OverdueSaves is, per running instance whose world saves are overdue, what its log shows.
+	OverdueSaves map[string]OverdueSaves
 	// InstalledBuilds is the build each instance actually runs, by instance id.
 	InstalledBuilds map[string]string
 	// BranchBuilds is the last observed build of each listed Steam branch, by branch name.
 	BranchBuilds map[string]string
-	FreeBytes    uint64
+	// Skips is what each server skips, by instance id.
+	Skips     map[string]store.UpdateSkips
+	FreeBytes uint64
 	// AlarmBytes is the floor below which free space is low. Zero disables the check.
 	AlarmBytes uint64
 	Now        time.Time
@@ -49,6 +53,12 @@ type Snapshot struct {
 type FailedMods struct {
 	Names  []string
 	Reason string
+}
+
+// OverdueSaves is a server that stopped saving its world: when this boot last finished a save, zero
+// when it never did, and when the boot began.
+type OverdueSaves struct {
+	Last, Started time.Time
 }
 
 // BackupSchedule is one instance's backup cadence.
@@ -79,6 +89,7 @@ func Evaluate(s *Snapshot, resolve Resolver) []Condition {
 	out = append(out, flaggedBackups(s)...)
 	out = append(out, modsFailed(s)...)
 	out = append(out, modUpdates(s)...)
+	out = append(out, savesOverdue(s)...)
 	out = append(out, stuckJobs(s, params)...)
 	return out
 }
@@ -109,6 +120,11 @@ func perInstance(s *Snapshot, params func(Kind, string) Params) []Condition {
 			}
 			out = append(out, c)
 		}
+		if at := inst.WorldNotLoadedAt; at != nil && inst.TestOf == nil {
+			out = append(out, Condition{Kind: KindWorldNotLoaded, InstanceID: inst.ID, Detail: map[string]string{
+				DetailSince: at.UTC().Format(time.RFC3339),
+			}})
+		}
 		if c, ok := updateAvailable(s, inst); ok {
 			out = append(out, c)
 		}
@@ -119,9 +135,14 @@ func perInstance(s *Snapshot, params func(Kind, string) Params) []Condition {
 	return out
 }
 
+// updateAvailable is the condition of a server whose branch has a newer build than it runs. An
+// older one, after a change of branch, is a choice to make on the server's page and not an update, and one
+// the server skips is left alone.
 func updateAvailable(s *Snapshot, inst *store.Instance) (Condition, bool) {
 	installed, available := s.InstalledBuilds[inst.ID], s.BranchBuilds[inst.GameBranch]
-	if !knownBuild(installed) || !knownBuild(available) || installed == available {
+	from, okFrom := buildNumber(installed)
+	to, okTo := buildNumber(available)
+	if !okFrom || !okTo || to <= from || s.Skips[inst.ID].Build(available) {
 		return Condition{}, false
 	}
 	return Condition{Kind: KindUpdateAvailable, InstanceID: inst.ID, Detail: map[string]string{
@@ -208,7 +229,7 @@ func staleBackups(s *Snapshot, params func(Kind, string) Params) []Condition {
 	return out
 }
 
-// flaggedBackups reports each server whose newest archive needs a look, with what was found.
+// flaggedBackups reports each server with a backup that needs a look, with what was found.
 func flaggedBackups(s *Snapshot) []Condition {
 	out := make([]Condition, 0, len(s.FlaggedBackups))
 	for instanceID := range s.FlaggedBackups {
@@ -272,6 +293,19 @@ func modUpdates(s *Snapshot) []Condition {
 	return out
 }
 
+// savesOverdue reports each running server that has stopped saving its world.
+func savesOverdue(s *Snapshot) []Condition {
+	out := make([]Condition, 0, len(s.OverdueSaves))
+	for instanceID, o := range s.OverdueSaves {
+		detail := map[string]string{DetailStarted: o.Started.UTC().Format(time.RFC3339)}
+		if !o.Last.IsZero() {
+			detail[DetailLast] = o.Last.UTC().Format(time.RFC3339)
+		}
+		out = append(out, Condition{Kind: KindSaveOverdue, InstanceID: instanceID, Detail: detail})
+	}
+	return out
+}
+
 func stuckJobs(s *Snapshot, params func(Kind, string) Params) []Condition {
 	out := make([]Condition, 0, len(s.RunningJobs))
 	for i := range s.RunningJobs {
@@ -296,12 +330,11 @@ func stuckJobs(s *Snapshot, params func(Kind, string) Params) []Condition {
 // evaluator depends on no package that talks to Docker.
 const stateError = "error"
 
-// knownBuild reports whether a build id is a real Steam build number. Legacy rows carry a cache
-// alias rather than a version, and comparing one of those against a build id would report an
-// update that does not exist.
-func knownBuild(id string) bool {
+// buildNumber reads a build id as Steam's growing build number. It is not known for a legacy row,
+// which carries a cache alias instead.
+func buildNumber(id string) (n uint64, known bool) {
 	n, err := strconv.ParseUint(id, 10, 64)
-	return err == nil && n > 0
+	return n, err == nil && n > 0
 }
 
 func deref(s *string) string {

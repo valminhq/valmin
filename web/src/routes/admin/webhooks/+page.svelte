@@ -167,7 +167,8 @@
 					<div class="flex flex-wrap items-center gap-3">
 						<p class="flex-1 text-sm text-muted-foreground">
 							No rules yet. Add one to choose what gets posted, or start with unexpected stops,
-							failed backups and new game builds.
+							failed or doubtful backups, mods that fail to load, low disk space and new game
+							builds.
 						</p>
 						<Button variant="outline" size="sm" disabled={busy} onclick={addStarterRules}>
 							Add starter rules

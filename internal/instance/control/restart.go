@@ -42,6 +42,9 @@ func (r *Restarter) Run(input *RestartSubmission, plan ArchivePlan) jobs.Runner 
 		if out := stopFailure(jh, instanceID, killed, err); out != nil {
 			return *out
 		}
+		if err := jh.Checkpoint(ctx, instance.RestartStopped); err != nil {
+			jh.Log(fmt.Sprintf("warning: this restart is not marked as past its stop: %v", err))
+		}
 		var archived func(context.Context, *sql.Tx) error
 		var pruneCleanup func(context.Context)
 		if r.Backupper != nil {
@@ -89,6 +92,9 @@ func (r *Restarter) stopForQueue(
 	archived func(context.Context, *sql.Tx) error, pruneCleanup func(context.Context),
 ) jobs.Outcome {
 	settleConfigs(ctx, r.Starter.DB, jh, instanceID)
+	if err := jh.Checkpoint(ctx, instance.RestartStoppedForMods); err != nil {
+		jh.Log(fmt.Sprintf("warning: this restart is not marked as stopped for mod changes: %v", err))
+	}
 	changes := "1 queued mod change"
 	if queued != 1 {
 		changes = fmt.Sprintf("%d queued mod changes", queued)

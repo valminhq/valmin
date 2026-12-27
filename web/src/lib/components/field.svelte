@@ -54,7 +54,7 @@
 <!-- An inline field with a hint stacks on a phone, where the hint would be squeezed beside the control. -->
 <div
 	class={!inline
-		? 'grid gap-2'
+		? 'grid content-start gap-2'
 		: hint
 			? 'grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center'
 			: 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1'}

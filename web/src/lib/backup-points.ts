@@ -1,4 +1,4 @@
-import type { Backup, BackupRemoval } from '#lib/api/backups.js';
+import type { Backup, BackupRemoval, WorldCheck } from '#lib/api/backups.js';
 import { formatInstant } from '#lib/format.js';
 
 /** The archives an operator would recover from. Either is null when the list holds none. */
@@ -28,6 +28,27 @@ export function recoveryPoints(list: Backup[]): RecoveryPoints {
 		}
 	}
 	return { newest, newestConsistent };
+}
+
+const CHECK_LABEL: Record<WorldCheck, string> = {
+	passed: 'Checked',
+	attention: 'Needs a look',
+	unchecked: 'Not checked'
+};
+
+/** What the world check says about an archive, with why when nobody read its world. */
+export function worldCheckNote(archive: Pick<Backup, 'world_check' | 'world_unchecked'>): string {
+	const label = CHECK_LABEL[archive.world_check];
+	return archive.world_check === 'unchecked' && archive.world_unchecked
+		? `${label}: ${archive.world_unchecked}`
+		: label;
+}
+
+/** The game an archived world was last played with and its save version, as much as is known, or ''. */
+export function playedOn(archive: Pick<Backup, 'game_version' | 'world_version'>): string {
+	const { game_version: game, world_version: world } = archive;
+	if (game === null) return world === null ? '' : `World version ${world}`;
+	return world === null ? `Valheim ${game}` : `Valheim ${game} (world ${world})`;
 }
 
 const units: [unit: Intl.RelativeTimeFormatUnit, seconds: number][] = [
@@ -60,11 +81,4 @@ export function removalNote(removals: BackupRemoval[]): string {
 export function pickTwo(picks: string[], change: { id: string; on: boolean }): string[] {
 	const rest = picks.filter((id) => id !== change.id);
 	return change.on ? [...rest, change.id].slice(-2) : rest;
-}
-
-/** Why a backup a restore link named is not shown: older than the pages loaded, or gone. */
-export function missingRestore(more: boolean): string {
-	return more
-		? 'That backup is older than the ones shown. Load more to find it.'
-		: 'That backup is no longer kept, so it cannot be restored.';
 }

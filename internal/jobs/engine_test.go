@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -407,6 +408,43 @@ func TestCancelPastPointOfNoReturn(t *testing.T) {
 	}
 }
 
+// TestACancelThatComesTooLateIsRefused asserts a job that passes its point of no return while a cancel is being
+// decided is not marked as cancelled.
+func TestACancelThatComesTooLateIsRefused(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	started, release := make(chan *Handle, 1), make(chan struct{})
+	var h *Handle
+	e.RegisterCancelPolicy(KindProvision, func(checkpoint string) (bool, string) {
+		if checkpoint == "" && h != nil {
+			if err := h.Checkpoint(t.Context(), "past"); err != nil {
+				t.Error(err)
+			}
+			return true, ""
+		}
+		return checkpoint == "", "the end"
+	})
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:late"},
+		func(_ context.Context, jh *Handle) Outcome {
+			started <- jh
+			<-release
+			return Outcome{Status: StatusSucceeded}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = <-started
+	var refused *ErrNotCancellable
+	if err := e.Cancel(t.Context(), j.ID); !errors.As(err, &refused) || refused.Phase != "the end" {
+		t.Errorf("cancel = %v, want it refused", err)
+	}
+	if h.CancelRequested(t.Context()) {
+		t.Error("the job is asked to cancel all the same")
+	}
+	close(release)
+	e.Shutdown(t.Context())
+}
+
 // TestCancelBeforePointOfNoReturn is the same policy's other branch.
 func TestCancelBeforePointOfNoReturn(t *testing.T) {
 	db := testDB(t)
@@ -435,6 +473,135 @@ func TestCancelBeforePointOfNoReturn(t *testing.T) {
 	}
 	if got.CancelRequestedAt == nil {
 		t.Error("cancel_requested_at not set")
+	}
+}
+
+// TestAJobSaysWhetherItCanBeCancelled asserts the row and the live events of a job agree on whether a cancel is still
+// taken: until its point of no return, again once it is past it, and never after one was asked for or at the end.
+func TestAJobSaysWhetherItCanBeCancelled(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	e.RegisterCancelPolicy(
+		KindProvision,
+		func(checkpoint string) (bool, string) { return checkpoint != "past", "the end" },
+	)
+	var mu sync.Mutex
+	var live []bool
+	last := func() (cancellable bool, events int) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(live) == 0 {
+			return false, 0
+		}
+		return live[len(live)-1], len(live)
+	}
+	var id string
+	check := func(when string, want bool) {
+		t.Helper()
+		row, err := e.Get(t.Context(), id)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if got := e.Cancellable(row); got != want {
+			t.Errorf("%s: the row says %t, want %t", when, got, want)
+		}
+		if got, _ := last(); got != want {
+			t.Errorf("%s: the last event says %t, want %t", when, got, want)
+		}
+	}
+	started, checked := make(chan struct{}), make(chan struct{})
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:tells"},
+		func(ctx context.Context, h *Handle) Outcome {
+			<-started
+			h.Progress(ctx, 10, "preparing")
+			check("at first", true)
+			for _, step := range []struct {
+				checkpoint string
+				write      func(context.Context, string) error
+				want       bool
+			}{{"past", h.Checkpoint, false}, {"", h.Checkpoint, true}, {"past", h.CheckpointDurably, false}, {"", h.Checkpoint, true}} {
+				if err := step.write(ctx, step.checkpoint); err != nil {
+					t.Error(err)
+				}
+				check("at checkpoint "+step.checkpoint, step.want)
+			}
+			_, before := last()
+			if err := h.Checkpoint(ctx, "before"); err != nil {
+				t.Error(err)
+			}
+			if _, now := last(); now != before {
+				t.Error("a checkpoint that changes nothing for a cancel sent an event")
+			}
+			if err := e.Cancel(ctx, h.ID()); err != nil {
+				t.Error(err)
+			}
+			check("once cancelled", false)
+			h.Progress(ctx, 20, "stopping")
+			check("while it stops", false)
+			if err := h.Checkpoint(ctx, "after"); err != nil {
+				t.Error(err)
+			}
+			check("at a later checkpoint", false)
+			close(checked)
+			return Outcome{Status: StatusCancelled}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = j.ID
+	t.Cleanup(e.Subscribe(id, func(ev Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		if ev.LogLine == "" {
+			live = append(live, ev.Cancellable)
+		}
+	}))
+	close(started)
+	<-checked
+	waitForTerminal(t, db, id)
+	check("at the end", false)
+}
+
+// TestTheEndOfAJobTakesNoCancel asserts the event that ends a job says no, for a job that took a cancel until then.
+func TestTheEndOfAJobTakesNoCancel(t *testing.T) {
+	e := New(testDB(t), "panel:boot-a", testConfig())
+	e.RegisterCancelPolicy(KindProvision, func(string) (bool, string) { return true, "" })
+	release, events := make(chan struct{}), make(chan Event, 10)
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindProvision, LockKey: "instance:ends"},
+		func(ctx context.Context, h *Handle) Outcome {
+			<-release
+			h.Progress(ctx, 50, "working")
+			return Outcome{Status: StatusSucceeded}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.Subscribe(j.ID, func(ev Event) { events <- ev }))
+	close(release)
+	for _, want := range []Event{
+		{Status: StatusRunning, Progress: 50, Message: "working", Cancellable: true},
+		{Status: StatusSucceeded, Progress: 50},
+	} {
+		select {
+		case got := <-events:
+			if got != want {
+				t.Errorf("event = %+v, want %+v", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no event %+v", want)
+		}
+	}
+}
+
+// TestOnlyAKindWithAPolicyCanBeCancelled asserts the row of a running job without one says no, and a queued job of
+// any kind says yes, as Cancel does.
+func TestOnlyAKindWithAPolicyCanBeCancelled(t *testing.T) {
+	e := New(testDB(t), "panel:boot-a", testConfig())
+	for status, want := range map[string]bool{StatusQueued: true, StatusRunning: false, StatusFailed: false} {
+		if got := e.Cancellable(&store.Job{Kind: KindStart.String(), Status: status}); got != want {
+			t.Errorf("a %s job without a policy: %t, want %t", status, got, want)
+		}
 	}
 }
 
@@ -994,6 +1161,66 @@ func TestSubmitRefusesDiskWorkBelowTheFloor(t *testing.T) {
 	}
 }
 
+// fakeSpace is disk space that is refused with full, and counts what happens to it.
+type fakeSpace struct {
+	full                          error
+	reserved, released, cancelled atomic.Int32
+}
+
+func (s *fakeSpace) Reserve() error { s.reserved.Add(1); return s.full }
+func (s *fakeSpace) Release()       { s.released.Add(1) }
+func (s *fakeSpace) Cancel()        { s.cancelled.Add(1) }
+
+// TestAJobHoldsItsSpaceUntilItEnds asserts space is reserved before a job exists, refuses the job when it is not
+// free, and is given back when the job ends or could not be claimed.
+func TestAJobHoldsItsSpaceUntilItEnds(t *testing.T) {
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	errFull := errors.New("full")
+	if _, err := e.Submit(t.Context(), &Spec{
+		Kind: KindBackup, LockKey: "instance:a", Space: &fakeSpace{full: errFull},
+	}, noop); !errors.Is(err, errFull) {
+		t.Fatalf("Submit without space = %v, want %v", err, errFull)
+	}
+	if held, err := db.HeldLockKeys(t.Context()); err != nil || len(held) != 0 {
+		t.Fatalf("locks of a refused job = %v, %v", held, err)
+	}
+
+	space, run := &fakeSpace{}, make(chan struct{})
+	j, err := e.Submit(t.Context(), &Spec{Kind: KindBackup, LockKey: "instance:a", Space: space},
+		func(context.Context, *Handle) Outcome { <-run; return Outcome{Status: StatusSucceeded} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := &fakeSpace{}
+	var conflict *store.JobConflict
+	if _, err := e.Submit(t.Context(), &Spec{
+		Kind: KindBackup, LockKey: "instance:a", Space: second,
+	}, noop); !errors.As(err, &conflict) {
+		t.Fatalf("Submit on a held lock = %v, want a conflict", err)
+	}
+	if second.reserved.Load() != 1 || second.cancelled.Load() != 1 {
+		t.Errorf("a job that lost its claim reserved %d times and cancelled %d, want 1 and 1",
+			second.reserved.Load(), second.cancelled.Load())
+	}
+	if _, err := e.Submit(t.Context(), &Spec{
+		Kind: KindBackup, LockKey: "instance:b", LockKeys: []string{"instance:a"}, Space: &fakeSpace{full: errFull},
+	}, noop); !errors.As(err, &conflict) || conflict.JobID != j.ID {
+		t.Errorf("Submit without space beside the job in its way = %v, want a conflict with that job", err)
+	}
+	if space.reserved.Load() != 1 || space.released.Load() != 0 {
+		t.Errorf("a running job reserved %d times and released %d, want 1 and 0",
+			space.reserved.Load(), space.released.Load())
+	}
+	close(run)
+	waitForTerminal(t, db, j.ID)
+	for deadline := time.Now().Add(5 * time.Second); space.released.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a finished job still holds its space")
+		}
+	}
+}
+
 // TestEveryKindDeclaresItsDiskUse asserts no kind is missing from the disk-room table.
 func TestEveryKindDeclaresItsDiskUse(t *testing.T) {
 	for _, k := range Kinds() {
@@ -1025,5 +1252,79 @@ func TestPrependFinishRunsBeforeOutcomeFinish(t *testing.T) {
 	}
 	if out := (Outcome{Status: StatusSucceeded}).PrependFinish(nil); out.OnFinish != nil {
 		t.Error("a nil finish still installed a hook")
+	}
+}
+
+// TestAJobKnowsWhichOneItIsAStepOf asserts a job submitted by the work of another is recorded as a step of the
+// outermost one, and one submitted after that has ended, by what it set off, as a job of its own.
+func TestAJobKnowsWhichOneItIsAStepOf(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	e := New(db, "panel:boot-a", testConfig())
+	t.Cleanup(func() { e.Shutdown(context.Background()) })
+	submit := func(ctx context.Context, name string, run Runner) string {
+		t.Helper()
+		j, err := e.Submit(ctx, &Spec{Kind: KindStart, LockKey: "instance:" + name}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	var left context.Context
+	ids, done := make(chan string, 3), make(chan struct{})
+	outer := submit(t.Context(), "outer", func(ctx context.Context, h *Handle) Outcome {
+		left = ctx
+		step := submit(ctx, "step", func(ctx context.Context, _ *Handle) Outcome {
+			ids <- submit(ctx, "inner", noop)
+			close(done)
+			return Outcome{Status: StatusSucceeded}
+		})
+		ids <- step
+		<-done
+		return Outcome{Status: StatusSucceeded, AfterFinish: func(ctx context.Context) {
+			ids <- submit(ctx, "after", noop)
+		}}
+	})
+	parents := map[string]string{}
+	names := map[string]string{}
+	for range 3 {
+		id := <-ids
+		job, err := db.JobByID(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[job.LockKey] = id
+		if job.ParentID != nil {
+			parents[job.LockKey] = *job.ParentID
+		}
+	}
+	want := map[string]string{"instance:step": outer, "instance:inner": outer}
+	if len(names) != 3 || !maps.Equal(parents, want) {
+		t.Errorf("parents = %v of %v, want %v and none for the one after it", parents, names, want)
+	}
+
+	// Something the job set off that acts once it has ended.
+	for ended := false; !ended; time.Sleep(time.Millisecond) {
+		e.mu.Lock()
+		ended = e.handles[outer] == nil
+		e.mu.Unlock()
+	}
+	late := make(chan string, 1)
+	own := submit(context.WithoutCancel(left), "late", func(ctx context.Context, _ *Handle) Outcome {
+		late <- submit(ctx, "late-step", noop)
+		return Outcome{Status: StatusSucceeded}
+	})
+	for id, want := range map[string]string{own: "", <-late: own} {
+		job, err := db.JobByID(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if job.ParentID != nil {
+			got = *job.ParentID
+		}
+		if got != want {
+			t.Errorf("parent of %s = %q, want %q", job.LockKey, got, want)
+		}
 	}
 }

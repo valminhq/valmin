@@ -24,12 +24,20 @@ archive that retention will remove at the next prune is marked **Pending deletio
 mod history version keeps is marked **Kept with a version**; for those who may see the mod
 history it links to the version, or to Mod history when several keep it. Which mods the world
 was played with is told when you restore it.
+Below the time is the game the world was last played with and the version of its save format, such
+as **Valheim 1.0.32 (world 42)**. A game opens worlds up to its own world version; an older game
+starts a new, empty world instead, so **Restore** is not available for a backup whose world the
+installed game cannot open, and the row says so. A row shows only what Valmin knows: for a backup made by an
+earlier release, Valmin reads the world version from the archive in the background after it starts.
 Below the archive size is the size of the world inside it, and an archive whose world needs
-a look carries an **Attention required** box (see [World check](#world-check)). Each row has
+a look carries a **Needs a look** box. Under **Consistent** or **Best-effort**, every other row
+says **Checked** or **Not checked** with the reason (see [World check](#world-check)). Each row has
 **Restore**, then icon buttons for the rest, each named on hover and to a screen reader.
 **Download** saves an archive to your computer, and **Delete** (the bin) removes it after you
 type the server's name; a backup a mod history version keeps says so on its row, and its
-**Delete** stays unavailable while any version keeps it. While an
+**Delete** stays unavailable while any version keeps it. A backup a job took before changing the server
+cannot be deleted until that job has ended. The pin, **Keep**, holds on to a backup
+you choose ([backup settings](#backup-settings)). While an
 [off-host destination](remote-backups.md) is configured and enabled, **Upload now** sends an
 existing archive to it. Downloading needs operator access; deleting needs
 `backups.restore`.
@@ -43,8 +51,8 @@ a scheduled backup of a stopped server, a backup after a stop that already backe
 snapshot before a mod update with no play since the last backup, or a second restore without
 playing in between usually find. Only a consistent backup is kept in place of a new one, and
 only by a consistent one: **Back up without stopping** always records its own copy. The
-buttons above, schedules and stops keep only an earlier backup whose world was checked the
-same way, never a snapshot; a snapshot may keep any consistent backup. The earlier backup's
+buttons above, schedules and stops keep only an earlier backup made by one of them, never a
+snapshot; a snapshot may keep any consistent backup. The earlier backup's
 archive is read first, and if it is missing or no longer matches what was recorded, the new
 archive is recorded instead. The kept backup
 records the mods its world was saved with; when they differ from the server's, restoring it,
@@ -53,7 +61,7 @@ are never matched.
 
 When the freshest backup, counting one found still holding the world, is consistent and heads
 the history, its row says everything. Otherwise **Newest backup** and **Newest consistent
-backup** above the buttons give the time and age of each, so you can see what you could rely on. A backup found still holding the world counts from that moment and
+backup** above the buttons give the time, age and world check of each, so you can see what you could rely on. A backup found still holding the world counts from that moment and
 says when. When none of the loaded backups is consistent, an amber warning says so. While older
 backups remain unloaded it reads **None among the backups loaded so far**, so use **Load older
 backups** to look further.
@@ -69,12 +77,29 @@ keeps 7 consistent backups and backs up on restarts and automatic stops; one cre
 it keeps 2, and a server made from a template keeps the template's counts unless the form
 changed them. The two counts are separate, so a run of
 best-effort copies never pushes out your consistent ones. A count of `0` keeps all
-backups of that type. Snapshots taken before a restore, import, or update have their own
+backups of that type.
+
+Besides those counts, retention keeps one consistent backup for each of the last **7** days and
+each of the last **4** weeks that have one, on every server unless you change **Days to keep** and
+**Weeks to keep**; `0` turns either off. The newest backup of a day or a week stands for it, days
+and weeks are counted in UTC, and a week starts on Monday. The current day and week do not use up
+one of the numbers. A backup that needs a look never stands for a day or a week, so a damaged
+world cannot push out the good backups of the days before it. With the default settings this
+reaches back three to four weeks and holds 11 to 16 consistent backups, depending on how often you
+back up, so allow for their size on the disk.
+
+To keep one backup for as long as you like, choose the pin (**Keep**) on its row; this needs
+`backups.restore`. A backup marked **Kept** is outside every count, retention never removes it,
+and it cannot be deleted until you choose **Stop keeping**. Only the archive on this host is
+kept: [off-host copies](remote-backups.md) follow their own counts.
+
+Snapshots taken before a restore, import, or update have their own
 limit, equal to the consistent count. A snapshot an automatic setup links (see
 [Recover a saved setup](#recover-a-saved-setup)) is kept outside these counts until the setup
 is removed. Older backups are deleted after the next backup that writes a new archive, or the
 scheduled cleanup; the backup's progress line says how many retention removed, and its log
-names them. Retention counts a backup kept in place of a new one as made when it was last
+names them. The scheduled cleanup skips a server that has a job running, until its next run.
+Retention counts a backup kept in place of a new one as made when it was last
 found still holding the world. Before you take a backup by hand, the page says what retention
 would remove if the world has changed, and **Stop and back up** repeats it in its
 confirmation. A restore, import or reset
@@ -86,8 +111,8 @@ including the stop step of a schedule's chain. A restart waits for the backup be
 and the start, so large worlds add a few minutes of downtime; an automatic stop finishes once the
 backup is written, so its notification arrives after the backup. A stop you make by hand, a
 planned power cut and the stops of an update test never back up. If the stop did not confirm the
-world save, or the data root is below the [free-space floor](configuration.md#daemon-settings), no archive is
-taken and the operation says so; the stop itself always goes ahead, and so does one whose finished
+world save, the data root is below the [free-space floor](configuration.md#daemon-settings), or the world does not fit
+beside what other tasks still write, no archive is taken and the operation says so; the stop itself always goes ahead, and so does one whose finished
 backup cannot be added to the backup list, which removes the file. If Valmin is killed while one
 of these backups is being written, the unfinished file, or a finished one that never reached the
 backup list, is removed when Valmin next starts. A schedule that stops the server and
@@ -102,9 +127,18 @@ another machine.
 
 A world is usually lost when the server dies or the disk fills while it is saving, and the
 world is left cut short. A schedule then keeps archiving the broken world, and retention would
-push the good archives out. To catch this, every backup is checked when it is made. A check
-never refuses or deletes a backup: it marks it **Attention required**, lists what it found,
-writes the same to the job log, and raises the **Backup needs a look** alert
+push the good archives out. To catch this, Valmin opens every backup it makes, apart from
+safety copies, and checks the world inside. The result shows on the backup's row:
+
+| Result | Meaning |
+|---|---|
+| **Checked** | The world's files were read and nothing looked wrong, or you acknowledged the warning. |
+| **Needs a look** | Something looked wrong; the box says what. |
+| **Not checked** | The world's files were not read, for the reason given: a safety copy, a backup made without a check (a clone's first one, or one older than the check), or a world version this Valmin does not know. |
+
+**Checked** is not a promise that nothing is missing: a check cannot tell that one house is gone.
+A check never refuses or deletes a backup. When it finds something it marks the backup, writes
+the same to the job log, and raises the **Backup needs a look** alert
 ([notifications](usage.md#get-notified)). Check the server log around that time, then decide.
 
 What the check looks for:
@@ -118,8 +152,17 @@ What the check looks for:
 - For Valheim 1.0 worlds: the newest save is missing one of its `_main.<n>` files, those files
   disagree on the world version, a chunk the save's index lists is missing, empty or not the
   one indexed, or the compressed world data in `_main.<n>.db2` is cut short or corrupt. These
-  checks run for the world versions whose layout has been measured, 41 and 42; for any other
-  version the job log says the files were not checked.
+  checks run for the world versions whose layout has been measured, 41 and 42. A game update that
+  brings another version leaves new backups **Not checked** until you run a Valmin that knows it;
+  their size is still compared. Backups made before that stay **Not checked**, unless a later
+  backup finds the world unchanged and keeps one of them, which then takes the new result.
+  A backup made before this result was shown reads **Checked** unless nothing was measured, so
+  one of a newer version made back then reads so too.
+- **The world is there twice**, as the folder of Valheim 1.0 and later and as the `.db` and `.fwl`
+  files of an older game. This happens when an older game was started on a newer world: it does not
+  see the folder and starts an empty world beside it. A restore puts both back, and the game opens
+  the one with the newer file date, so check which of the two you want. A backup that an earlier
+  release already checked keeps its result, even when a later backup finds the same world.
 
 Restoring, importing, updating mods and running a world tool each take a snapshot first, and
 the size comparison starts again after a snapshot, even one that kept an earlier backup of the
@@ -127,15 +170,23 @@ same world in its place, so these deliberate changes are not flagged. Snapshots 
 not checked. An earlier backup a later one found still holding the world counts as the newest
 for the comparison and for the alert, from that moment.
 
-While archives are flagged, retention keeps the newest **consistent** and the newest
-**best-effort** backup that passed the check, even past the counts, so a broken world archived
-every day cannot push out the last backup worth restoring. The same applies to
-[off-host copies](remote-backups.md).
+For each kind, **consistent** and **best-effort**, retention keeps the newest backup without a
+warning and the newest that is **Checked**, even past the counts. They are usually the same one.
+So neither a broken world archived every day nor a run of backups nothing could check can push
+out the last backup worth restoring. The same applies to [off-host copies](remote-backups.md).
 
-If the world is damaged, restore the newest backup without the warning. If the change was
-intended, choose **Acknowledge** on the flagged backup (needs `backups.restore`): its warning
-clears, later backups are compared against it, and the older backup is no longer kept past the
-count.
+If the world is damaged, restore the newest backup without a warning from before the warnings
+began. A later one without a warning may hold the same damage: every mod update takes a safety
+copy, and those are not checked.
+
+If the change was intended, choose **Acknowledge** on the flagged backup (needs
+`backups.restore`): its warning clears and later backups are compared against it. If it then reads **Checked**, the older backup
+is no longer kept past the count.
+
+The alert closes when a later backup without a warning is made, when you acknowledge the flagged
+one, or when that one is deleted. A backup that is **Not checked** does not close it for one that
+was checked, so the alert can name a backup that is no longer the newest. Retention can still
+remove the flagged backup after enough newer ones, which closes the alert too.
 
 ### Compare two backups
 
@@ -154,9 +205,10 @@ built, explored or destroyed.
   kept for 30 days, so for an older period this section says it is not covered.
 - **Operations**: every job that finished on the server in the period, or started and is
   still running, such as starts, stops, restarts, mod changes, game updates and restores,
-  with who started it and how it ended. A restore, import or game update records the
-  snapshot it took first only as it finishes, so that job is listed in the period that ends
-  at its snapshot, not the one that starts there.
+  with who started it and how it ended. An operation that ran others, such as a rollback, holds all
+  of them as its steps, also one that ran before the period. A restore, import, world deletion or game update
+  records the snapshot it took first before it changes anything, so that job is listed in the
+  period that starts at its snapshot, not the one that ends there.
   Finished jobs are kept for 30 days by default (`jobs.retention_days`) and at most the
   newest 500 of each kind per server, so an old period, or a long one on a busy server, may
   be incomplete.
@@ -168,10 +220,23 @@ built, explored or destroyed.
 
 To restore, stop the server, select an archive, and confirm. Restore
 replaces the server's entire `worlds_local` directory and leaves the server stopped.
-Start it after checking the job result.
+Restored files keep the dates they had in the backup. Start the server after checking the job
+result.
+
+If the replaced files cannot be deleted, the restore still succeeds and its result names the folder to
+delete. While `worlds_local.old` is beside `worlds_local`, a restore is refused before the server is
+stopped, because it would delete that folder: rename a copy you keep there. If the panel is stopped during a restore, it finishes or undoes
+the restore when it starts again and leaves the server in the error state for you to check.
+
+A restore and an import put the backup of the world they replace in the list before they replace
+it, and deleting a world does so before it removes anything. The backup is there even if the panel
+stops or the power fails in between.
 
 The confirmation is a single click, because the world being replaced is backed up first. Once
 the restore finishes, its result offers **Undo**, which opens the restore of that backup.
+When the backup is not among the newest, the page loads older ones until it finds it, or says that
+the backup is no longer kept. If you have opened a dialog or are filling in a field by then, it only
+says that the backup is in the list.
 Undo is offered only when the server's own world was there to back up: a save folder holding
 only player lists or other worlds is still archived, but that archive cannot be restored.
 Importing a world, loading another world, deleting or resetting a world, and running a world
@@ -248,28 +313,31 @@ updates follow the mod again.
 Before it changes anything, a restore saves the server's current setup as an
 **Automatic** one named **Before rolling back**, linked to the pre-update
 snapshot the restore takes of the world when it changes mods. Restore that setup to undo the
-restore.
+restore. The restore also [skips the mod versions](usage.md#undo-a-mod-update) it lowers, so no schedule installs
+them again.
 
-Every mod change saves one the same way, named after the change and the person who made it.
-An install or a removal saves the setup alone. An update first takes its pre-update snapshot of
-the world and links the setup to it (see [Undo a mod update](usage.md#undo-a-mod-update)). An
-update keeps both even when it fails. Disabling or enabling a mod saves nothing, and neither do
-the installs that create a server.
-The **Saved setups** section of the server's **Settings** turns this off, or saves light setups; the
-`setup_before_update` instance field holds the choice (`full`, `light` or `off`). Copies made
+Every mod change saves one the same way, named after the change and the person who made it. An
+install or a removal saves the setup alone. An update first takes its pre-update snapshot of the
+world and links the setup to it (see [Undo a mod update](usage.md#undo-a-mod-update)). An update
+keeps both even when it fails. Disabling or enabling a mod saves nothing, and neither do the
+installs that create a server. The **Mod history** section of the server's **Settings** turns
+this off, or saves light setups; the `setup_before_update` instance field holds the choice
+(`full`, `light` or `off`). A game update always saves one, also when this is off. Copies made
 to test an update never save one. No automatic setup is saved when the server's newest setup
 already holds the same game build, settings, mod files and configuration files, and is not light
 where the automatic one would be full, as long as the change takes no world snapshot or the
-newest setup is waiting for one and is linked to it. A capture reuses the package copy of the
+newest setup is waiting for one and is linked to it, or already links the same one. A capture reuses the package copy of the
 newest setup for every mod whose files are unchanged since, as long as that copy still verifies.
 
 Each server keeps its newest ten automatic setups, from restores and changes together, and the
-newest three of those that link a world snapshot keep it. Both numbers are set under **Before
-mod changes** (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). Lowering one
-applies when saved. Delete an automatic setup like any other setup. A pruned automatic setup, or
-one past the world count, releases its snapshot to normal retention. If the current setup cannot
-be saved, for example because an installed mod's files are missing, the restore or change goes
-ahead and its job log says so.
+newest three of those that link a world snapshot keep it. Both numbers are set under **Mod
+history** on the **Settings** page (`setup_versions_kept`, 1 to 100, and `setup_worlds_kept`, 0 to 100). On top of
+them, on each older game version the server keeps, the last setup stays, and the last one with a
+world snapshot keeps it (see [Older game versions](#older-game-versions)). Lowering one applies
+when saved. A [kept setup](usage.md#keep-a-version) is outside both counts. Delete an automatic
+setup like any other setup. A pruned automatic setup, or one past the world count, releases its
+snapshot to normal retention. If the current setup cannot be saved, for example because an
+installed mod's files are missing, the restore or change goes ahead and its job log says so.
 
 Every backup records the managed mods its world was last played with: each mod's name, version
 and enabled state, as installed when the server last started, or as recorded by the backup a
@@ -284,8 +352,8 @@ choosing it warns that the world would start with mods it was not played with. O
 backup is outside retention; the others are removed by retention like any other, so set
 retention to keep as far back as you may want to go.
 
-A setup saved with **The backup the next mod update takes**, the default, waits for the
-pre-update snapshot the next mod update or setup restore takes, and is linked to it. That
+A setup saved with **The backup the next mod or game update takes**, the default, waits for the
+pre-update snapshot the next mod update, game update or setup restore takes, and is linked to it. That
 snapshot is the world just before the change, with exactly the setup's mods installed. A change
 to the installed mods that takes no snapshot first (installing a new mod, removing one, or
 disabling or enabling one, even back to the same set) ends the wait, and so does an update on a
@@ -294,32 +362,51 @@ files leaves it waiting. The update's job log names each setup it links.
 
 You can also link a consistent backup from the same server, or, on a stopped server, choose
 **Back up the world now** to take one while the setup is saved and link it. That backup is consistent, since the server is
-stopped, and is checked like **Stop and back up**: its world size and any **Attention required**
-findings show on **Backups**. If the archive fails its check, or the data root is below its
+stopped, and is checked like **Stop and back up**: its world size and what the check found
+show on **Backups**. If the archive fails its check, or the data root is below its
 free-space floor, the save fails and keeps nothing; save again without the backup if you need
-the setup anyway. A server whose world was never saved gets no backup, and the save job's log
-says so. Linked backups do not count toward retention and cannot be
+the setup anyway. A server whose world was never saved gets no backup, and the save job
+says so when it finishes. Linked backups do not count toward retention and cannot be
 deleted until all setups that link to them are deleted, so each one adds to disk use; the setup
 shows its size. A linked backup is a reference to a world archive, not a second copy of it.
 
 Before rolling back, compare the setup with the current server and review the preview. A
-rollback is one job, `setup_rollback`, that runs each of these as its own job: stop the server
-if it runs, restore the setup, restore the setup's linked world if asked, and start the server
-if asked. Each step runs only after the one before succeeded, and a stop that was done stays
-done, so a failed setup restore leaves the server stopped with its files as they were. A failed
-world restore leaves the setup restored and the server in `error`, showing **This server needs a
-check**. A step that finds another job holding a lock it needs, such as a setup being saved on
-another server, waits for it. A rollback on a stopped server checks the preview's fingerprint, which expires when the
-server state changes; reload it before retrying. Valmin verifies the saved packages before
-changing files and rolls back the setup if installation fails.
+rollback is one job, `setup_rollback`. It first checks that everything is there and that
+the disk has room, then unpacks the setup and checks the world backup while the server
+keeps running. Then it stops the server, restores the setup and the chosen world as one
+change, and starts the server again if asked. The stop, the restore and the start also
+appear as jobs of their own.
 
-A member who may manage mods can roll back too, restoring mods and config files only, and an
-administrator can do the same by turning off **Also restore launch and backup settings**. A
-setup restore does not change the game build, selected world, or server password. The world
-changes only if the rollback restores the linked archive, following the
-[world restore procedure](#back-up-or-restore-a-world). Its pre-restore snapshot finds the
-world already archived by the snapshot taken before the mods change and keeps that one, so a
-rollback with its world adds at most one archive.
+A rollback either happens completely or not at all. If anything fails before the
+restored version is recorded, the server has its old game, mods, configs, settings and world,
+and the message starts with **Nothing was changed**. A server that was already stopped
+for the rollback then stays stopped, so start it yourself. The same holds when the panel
+is killed or the power fails: the next start of the panel puts the old files back, or
+finishes the rollback when the version was already recorded, and never starts the
+server. If files cannot be moved, for example because the disk reports an error, the
+server shows **This server needs a check**, and **Check this server** tries again. See
+[A rollback could not be finished](troubleshooting.md#a-rollback-could-not-be-finished).
+
+A stopped server that someone starts while the version is unpacked is not stopped again: the
+rollback fails and changes nothing. A server that stops by itself in that time, for example
+because a mod crashes it, is rolled back all the same and left stopped.
+
+A rollback waits for other jobs of the server. A scheduled backup that has stopped the server first
+finishes and starts it again, and a restart with queued mod changes first applies them and starts
+the server. Then the rollback stops it. It also waits for work that all servers share, such as a
+setup being saved on another server. Mod changes queued for the next stop wait until the rollback
+has ended. A rollback on a stopped server checks the preview's fingerprint, which expires when the
+server state changes; reload it before retrying.
+
+Any mix of mods, config files, settings, game and world can go back as one rollback; what is not
+ticked stays. A member who may manage mods can roll back mods and config files. The game comes
+from Valmin's own copy of that build and needs the right to update the game. When it cannot read
+the server's world, the rollback runs only once you choose a world backup that fits or agree that a new,
+empty world may start; the world is then backed up first, and that backup is kept. A rollback never changes
+the name of the selected world or the server password. The world
+changes only if the rollback restores a backup, following the
+[world restore procedure](#back-up-or-restore-a-world). The current world is
+backed up once before it, so a rollback adds at most one archive.
 
 ## Schedule maintenance
 
@@ -441,24 +528,26 @@ them hold, and otherwise is skipped with the reason in the job log:
 - **The update test passed**: the sequence's **Test the update on a copy** step, earlier in
   the same run, came out clean.
 - **A mod has a release newer than the game build**: the server has no mods, or one of its
-  enabled, unlocked mods has a release in the catalogue published after the server's game
-  build went live on Steam. The catalogue is refreshed every 6 hours, so a release can take
+  enabled, unlocked mods has a release in the catalogue, not a skipped one or one that needs a skipped version, published after the
+  server's game build went live on Steam. The catalogue is refreshed every 6 hours, so a release can take
   that long to count.
 
-Each step runs as the job it normally is and appears in the job history. The next step
-starts when the previous one has finished, and the sequence stops at the first step that
-fails; the sequence then shows as **Failed**, and the server stays as that step left it.
-Stopping a stopped server, or starting a running one, counts as done. A step the server
-cannot take, such as a command or a wait on a stopped server, is skipped, and so is a backup of
-a stopped server whose save folder holds nothing but its player lists, as before its first start.
-On a scheduled run, including **Run now**, a restart is skipped too when the server was stopped
-as the sequence began and is still stopped; a sequence that began with the server running fails
-at a restart its own steps left stopped. The job's last line
-then says how many steps were skipped, and its log says which and why. Backing up a
-running server stops it for the backup and starts it again before the next step. On a
-scheduled run, a start that follows a stop step, whether the stop ran or was skipped, is
-skipped when the server was stopped as the sequence began and still is, so a server stopped on
-purpose or by a power cut stays stopped.
+Each step runs as the job it normally is and appears in the job history. The next step starts
+when the previous one has finished, and the sequence stops at the first step that fails; the
+sequence then shows as **Failed**, and the server stays as that step left it. Stopping a stopped
+server, or starting a running one, counts as done. A step the server cannot take, such as a
+command or a wait on a stopped server, is skipped, and so is a backup of a stopped server whose
+save folder holds nothing but its player lists, as before its first start. On a scheduled run,
+including **Run now**, a restart is skipped too when the server was stopped as the sequence
+began and is still stopped; a sequence that began with the server running fails at a restart its
+own steps left stopped. The job's last line then says how many steps were skipped, and its log
+says which and why. After a game update that line also says what changed and which version was
+saved first. Backing up a running server stops it for the backup and starts it again before the
+next step. On a scheduled run, a start that follows a stop step, whether the stop ran or was
+skipped, is skipped when the server was stopped as the sequence began and still is, so a server
+stopped on purpose or by a power cut stays stopped. On a scheduled run a stop step that comes
+before a backup, an update test or a game update fails, and the server keeps running, when the disk has no room for
+all of them, the copy that tests the update included. The backup the stop itself takes does not count.
 
 #### Test an update before it is applied
 
@@ -479,9 +568,12 @@ warning and a wait before it.
 
 The test is skipped, with nothing copied, when the server's branch has no newer build the
 panel knows of, when the server has a copy a person made, which a schedule never touches, or
-when the host has too little memory for the copy. A copy an earlier scheduled run made is
-replaced, unless the copy did not boot or its mods did not load and no newer game build or mod
-release has come out since; then the run waits and the copy stays for you to look at. A test
+when the host has too little memory or free disk space for the copy. A copy an earlier scheduled run made is
+replaced, unless the copy did not boot, started a new world, or its mods did not load or newly crashed while loading, and
+since then no newer game build or mod release has come out and you have not [skipped](usage.md#skip-a-mod-version)
+an update; then the run waits and the copy stays for you to look at. A test that
+only [needs a look](usage.md#test-an-update-on-a-copy), because the copy was slow to load, did
+not confirm its save, or ran a mod that crashed with no earlier start to compare it with, applies nothing and is tried again on the next run. A test
 that fails for another reason, such as a download error, deletes its copy, so the next run
 tries again. A copy that runs nothing newer than the server is deleted. A run whose test ran sends one **Update test finished**
 notification when it ends, saying whether the update was applied and, if not, why.
@@ -508,8 +600,8 @@ the whole sequence until the server is empty.
 
 **Update the game** works the same on servers with and without mods, stopped or running.
 Each run first checks whether the server's branch has a newer build than the server runs; if
-not, or if the panel's update check has not seen the branch yet, the run is skipped and
-nothing is copied, warned or stopped. Otherwise it tests the update on a copy, as described
+not, if the server [skips that build](usage.md#skip-a-game-version), or if the panel's update check has
+not seen the branch yet, the run is skipped and nothing is copied, warned or stopped. Otherwise it tests the update on a copy, as described
 in [Test an update before it is applied](#test-an-update-before-it-is-applied), and applies
 it only if the copy came out clean: a running server is stopped, updated and started again,
 and a stopped server is updated and stays stopped.
@@ -524,7 +616,7 @@ waiting for players. Game update schedules made before this had waiting turned o
 their wait capped at an hour.
 
 Turn on **Also update mods** to put the pending mod updates on the copy and apply them with
-the game; locked mods keep their version. Turn on **Wait for a mod release** to skip runs
+the game; locked mods and [skipped versions](usage.md#skip-a-mod-version) are left out. Turn on **Wait for a mod release** to skip runs
 until one of the server's mods has a release newer than the game build, so a new game
 version is tried once mod authors have caught up. A server without mods never waits for it.
 
@@ -534,26 +626,27 @@ Choose **Test updates on a copy**, which administrators can schedule, to try pen
 mod updates without applying them unless you choose to. Each run does what [Test an update on a copy](usage.md#test-an-update-on-a-copy) does by hand: it
 copies the server, installs the new game build and the pending mod updates on the copy,
 starts it and reads what the mod loader said. The game is tried unless the panel's hourly
-update check found the server current, and the mods when any update is pending. A run with
+update check found the server current or the server [skips the build](usage.md#skip-a-game-version), and the mods when any update is pending that
+is not [skipped](usage.md#skip-a-mod-version). A run with
 no game or mod update to try is skipped, and so is one while the server still has a copy
 from an earlier test: apply or discard that copy first. **Wait for a mod release** works as
 for a game update schedule.
 
 Turn on **Apply when every mod loads and nobody is on** to finish the job unattended. When the
 test ends, the updates are applied as **Apply to the server** applies them, but only if the
-copy's mod loader finished, named every enabled mod and reported no failure, and the server is
-stopped or running with nobody on it. A server whose player count is unknown counts as
+copy reported ready, started no new world, its mod loader finished, named every enabled mod and reported no failure,
+the copy confirmed that it saved its world when it was stopped, and the server is stopped or running with nobody on it. A server whose player count is unknown counts as
 occupied. Otherwise the copy is kept for you to look at, apply or discard. A copy that runs
 nothing newer than the server is only removed: the server is not stopped. The apply shows in
 the job history as part of the schedule.
 
 Add an alert rule for **Update test finished** to hear how each test went: whether every mod
-loaded, which ones failed, and whether the updates are being applied or why not. An apply
+loaded, which ones failed or why the test needs a look, and whether the updates are being applied or why not. An apply
 that updates the server also sends **Server updated**.
 
 **Skipped and failed runs** lists the scheduled runs, among the last 50, that did not
-complete. A run is **Skipped** when the server is busy with another task or is in a state
-the task cannot run from. A scheduled game update is skipped when the game is current, when
+complete. A run is **Skipped** when the server is busy with another task, is in a state
+the task cannot run from, or the disk has no room for it. The next run is the next one on the schedule. A scheduled game update is skipped when the game is current, when the server skips the new build, when
 the update check has not seen its branch yet, or while it waits for a mod release. A
 scheduled backup of a stopped server whose
 save folder holds nothing but its player lists, as before its first start, is skipped with **the
@@ -589,8 +682,9 @@ A mod can leave the game process alive while its main loop is stuck. Docker stil
 server as running, and players cannot join. To be told, or to have Valmin restart it, open
 **Settings** and choose under **Power**, **When the server stops responding**:
 
-- **Do nothing**, the default.
-- **Alert me** sends one **Server stopped unexpectedly** notification, to the channels of a
+- **Do nothing** leaves it alone. A server made by an older release, or recovered from a
+  container, has this until you change it.
+- **Alert me**, the choice of every new server, sends one **Server stopped unexpectedly** notification, to the channels of a
   [Stopped unexpectedly rule](usage.md#add-a-rule), when the server stops responding, and
   leaves it running.
 - **Alert me and restart the server** sends the same notification and restarts the server. It
@@ -625,6 +719,70 @@ restart appears in the job history as requested by **Panel** and in the audit lo
 Valmin does not use a query to the game's port for this. In a test, a server answered it only
 while public listing was on and crossplay was off, and it kept answering with the game's main
 loop stopped for several minutes, so it cannot tell a stuck game from a healthy one.
+
+## Notice a world that is not saved
+
+A running server saves its world every 30 minutes by default. If the saves stop, for example
+because the disk is full, everything since the last one may be lost at the next stop. The
+overview's **Resources** card shows **Last saved**, and the **Save overdue** alert
+([notifications](usage.md#get-notified)) opens after about two missed saves.
+
+Valmin counts the status lines the game writes to its log every 10 minutes. With the default
+interval, seven of them without a finished save open the alert, so 60 to 75 minutes after the
+last one. A `-saveinterval` among the server's **Extra arguments** moves that point. Counting the
+game's own lines means a suspended host raises no false alarm. Just after Valmin starts it needs
+about a minute to read the log; an alert that is open stays open meanwhile.
+
+When it opens, do not stop the server first: that may lose everything since the last save. Check
+the free disk space and the console. The alert clears on the next finished save, and also when the
+server stops or starts again.
+
+What it cannot tell:
+
+- A mod that makes the game save less often can raise it on a healthy server.
+- A game update that rewords the save line, or a mod that hides it, raises it on every such server.
+  Set the new line under [log patterns](configuration.md#override-log-patterns).
+- Only the default interval was measured with a real server, not a custom `-saveinterval`.
+- It does not open for a hung server, or for one whose log never shows the status line, for
+  example because a mod filters the log. The [watchdog](#restart-a-hung-server) covers a hung
+  server.
+- It reads **Resolved** after a crash too, though the progress since the last save is lost.
+- Docker keeps only the last 10 to 20 MB of a server's log. If a mod fills that before Valmin
+  restarts, Valmin counts from what is left: an open alert can clear and open again later, and
+  **Last saved** can read **No save since it started**.
+
+## Notice a world that was not loaded
+
+A Valheim server that cannot use its saved world does not stop. It starts a new, empty one under the same
+name and looks healthy. Valmin [refuses the starts](troubleshooting.md#the-world-was-saved-by-a-newer-game)
+it knows would end that way. At every other start it reads in the server's log what the game did, also when
+Docker restarts a crashed server by itself.
+
+The **World not loaded** alert ([notifications](usage.md#get-notified)) opens when the game finds no data for
+a world that was saved before that start. That is when the game opens its world, about a minute after the
+start. The alert is marked as critical on the server's card, and the server's overview shows it with the ways
+on. Valmin does not stop the server: that is for you to decide.
+
+1. Stop the server, so nobody plays in the new world. Another start can delete what was played in it.
+2. [Restore](#restore-a-backup) the newest backup from before the time the alert names.
+3. If the world was from before Valheim 1.0, or was upgraded from there, first read
+   [why the game may do it again](troubleshooting.md#a-world-from-before-valheim-10).
+
+The alert stays until another world is in place: after a restore, an import, a rollback that brings back a
+world, or once you delete the new one. The next start does not end it, because it loads the new world without
+trouble while the saved one is still missing.
+
+To go on with the world the server has now, press **Keep this world** on the overview. That needs the right to
+replace the world, ends the alert and changes no file. It is also the way to end the alert when the saved world
+is back without a restore, for example once the right game version is installed again.
+
+- A server's first start, a chosen seed, a world deleted in Valmin and
+  [**Start anyway**](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read) raise nothing: a new
+  world is expected there. Neither does a [copy made to test updates](usage.md#test-an-update-on-a-copy): its
+  test fails instead. **Start anyway** does not end an alert that is already open.
+- If the log shows neither that the world loaded nor that it is missing, Valmin says nothing. A mod that
+  filters the log can cause that, and so can a game update that rewords the lines: set the new ones under
+  [log patterns](configuration.md#override-log-patterns).
 
 ## Reset or upgrade the world with mods
 
@@ -733,9 +891,10 @@ and how much a prune would free, then select **Prune cache**.
 A prune removes:
 
 - a mod archive no server has installed and no saved setup holds, light or not, in any version;
-- a game build no server runs, has recorded, or was installing when an update was
-  interrupted. A build that only saved setups name is removed, since restoring a setup never
-  reinstalls a build;
+- a game build no server runs, has recorded, was installing when an update was interrupted, or keeps
+  as one of its [older game versions](#older-game-versions), and no [kept version](usage.md#keep-a-version)
+  was saved on. A build that only other saved setups name is removed. The confirmation names every game build that goes, with up to three of the setups saved on
+  it;
 - a saved setup file no saved setup holds any more, such as one left by a deleted setup;
 - an unfinished download.
 
@@ -748,13 +907,45 @@ the next prune.
 
 A saved setup that keeps package files shares the disk space of the cached mod archive, so
 removing one of the two frees nothing while the other remains; **Cache** counts such
-bytes once. On btrfs or XFS, a server's game files share blocks with the build they were
+bytes once. On btrfs or most XFS disks, a server's game files share blocks with the build they were
 copied from, so freeing a build can free less than its listed size.
 
-A pruned item is downloaded again when it is needed, which costs bandwidth and, for a game
-build, a few minutes. A mod version its registry no longer lists cannot be downloaded again
-once its archive is gone: save a setup that keeps package files for any server you may need
-to rebuild offline.
+A pruned mod is downloaded again when it is needed. An old game build usually cannot be: Steam
+serves only the current build of each branch, so a build no branch points to any more is gone
+for good. A mod version its registry no longer lists cannot be downloaded again once its archive
+is gone: save a setup that keeps package files for any server you may need to rebuild offline.
+
+### Older game versions
+
+After a game update, the server's previous game build stays in the cache, because Steam rarely
+offers it again. Each server keeps the last two builds it ran before the one it runs now, in the
+order it ran them and not by their numbers. Set **Older game versions to keep** under **Mod
+history** on the server's **Settings** page (`game_builds_kept`, 0 to 10) to change that; it
+needs the right to manage setups.
+
+On each of those builds, the last setup stays, and the last one with a world snapshot keeps it,
+even when the counts for automatic setups would remove them. To go back to one, [roll
+back](usage.md#save-and-restore-a-setup) to a setup saved on it with **Game** ticked.
+
+A build takes about 2 GB, once for all servers that keep it. Builds beyond that number stay on
+disk until someone prunes the cache, so lower the number and prune to free space; one that a
+kept version was saved on stays. To hold on to one game version for longer, [keep a
+version](usage.md#keep-a-version) saved on it. With 0, a server keeps no older build, and a copy
+made to test an update never does. When you delete a server, its older builds are no longer kept
+for it.
+
+**Cache** lists the game versions no server runs under **Older game versions**, with their size,
+who keeps each and the saved versions made on it. **Delete** removes one of them alone, also one
+that a server or a kept version still needs; the confirmation names both. The saved versions
+stay, without their game. A version used in the last hour cannot be deleted yet, and one a
+server runs is not listed there. Like a prune, it is refused while a job runs on a server. A
+newer build that no server runs yet, such as one left from a discarded update test, is listed
+there too; deleting it only means downloading it again.
+
+When you upgrade from a release without this setting, Valmin finds the builds a server ran
+before in its setups, its backups and its past game updates. It cannot know every one: a release
+up to v1.12 did not record the build with a backup. Before the first prune after such an
+upgrade, read which game builds the confirmation names.
 
 ### Delete what a deleted server left
 
@@ -778,9 +969,9 @@ Until you delete them, another server can still
 
 ## Move to a new host
 
-An installation export is one archive with everything the new host cannot download again.
-The installer turns it into a new installation, and the panel downloads the rest when it
-starts.
+An installation export is one archive with everything the new host cannot download again, except
+the [older game versions](#older-game-versions) this host keeps. The installer turns it into a
+new installation, and the panel downloads the rest when it starts.
 
 1. On the old host, stop the game servers. An export of a running server copies its world
    as it is at that moment, and the job log warns about it.
@@ -788,9 +979,10 @@ starts.
    **Export**. While the export is written, the panel refuses every job on a stopped server,
    scheduled ones and a power cut's stops included; cancel the export from its job if one is
    due. A running server keeps being watched, and its jobs still run. A new export replaces the
-   previous one in `exports/` under the data root once it is complete. If the data root falls
-   below its [free-space floor](configuration.md#deployment-variables) while the export is written, the export
-   stops and is removed.
+   previous one in `exports/` under the data root once it is complete. An export does not start while
+   the data root is below its [free-space floor](configuration.md#deployment-variables). If it falls below
+   while the export is written, the export stops and is removed. Space that other running tasks
+   have reserved does not count as free.
 3. Select **Download**, and copy the archive to the new host.
 4. On the new host, install with `--restore` and the usual install options:
 
@@ -826,10 +1018,10 @@ What each mode keeps:
 | Local world backups                                             | no    | yes  |
 | Package files of saved setups                                   | no    | yes  |
 
-Neither mode includes the game logs, the downloaded caches the servers do not use, or
-Caddy's certificates. The new host gets new certificates, and with `--local` every device
-has to trust its new local CA. Neither mode includes `deploy/.env` either: the installer
-writes a new one from its options.
+Neither mode includes the game logs, the downloaded caches the servers do not use, the [older
+game versions](#older-game-versions) a server or a kept setup keeps, or Caddy's certificates.
+The new host gets new certificates, and with `--local` every device has to trust its new local
+CA. Neither mode includes `deploy/.env` either: the installer writes a new one from its options.
 
 A light export is usually tens of megabytes. Restoring it needs Steam and the mod
 registries, and has these limits:
@@ -840,11 +1032,12 @@ registries, and has these limits:
 - A mod version that the registry no longer lists cannot be downloaded. The update of that
   server fails and names the package; the server keeps its world and configs.
 - The local backups are not carried, and the panel forgets them. Copies on a
-  [remote backup destination](remote-backups.md) stay listed and can be restored.
+  [remote backup destination](remote-backups.md) stay listed, but cannot be restored in place:
+  download one, then [import the world](usage.md#import-a-world) from the file.
 - Saved setups keep their settings and configs, but rolling back to one fails, since the
   package files it restores from are not carried.
 
-A full export adds about 1 GB per game build in use, plus the mods, backups and saved-setup
+A full export adds about 2 GB per game build in use, plus the mods, backups and saved-setup
 files. The servers come back on the exact build they ran, even one Steam no longer serves.
 
 The archive holds the database and the master key, so anyone who has it can read every
@@ -854,6 +1047,10 @@ fails or is interrupted, the panel does not start on the half-restored data; run
 installer again with the same options and it starts the restore over.
 
 ## Update the panel or game
+
+The server list tells administrators when a newer Valmin is out, with links to its release notes
+and to this section. The panel never upgrades itself. To turn the check off, see
+[check for a newer Valmin](configuration.md#check-for-a-newer-valmin).
 
 Before a panel upgrade, [take a full backup](#back-up-the-whole-installation).
 

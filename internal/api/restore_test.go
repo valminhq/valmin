@@ -4,13 +4,17 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/valminhq/valmin/internal/backup"
+	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/store"
 )
 
@@ -204,7 +208,7 @@ func TestRestoringAgainKeepsTheBackupHoldingTheWorld(t *testing.T) {
 	if snaps := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore); len(snaps) != 0 {
 		t.Errorf("catalogue holds %d pre_restore archives, want none", len(snaps))
 	}
-	if files := archiveFiles(t, rt); len(files) != 1 {
+	if files := settledArchiveFiles(t, rt, 1); len(files) != 1 {
 		t.Errorf("backups/ holds %v, want the restored archive only", files)
 	}
 	if b, err := db.BackupByID(
@@ -535,7 +539,8 @@ func seedInterruptedSwap(t *testing.T, db *store.DB, present ...string) string {
 }
 
 // Asserts a restore the panel was killed in the middle of is resolved to one world on the next
-// boot, and that the instance is parked in `error` rather than started (B7, 12 §9.4).
+// boot, that the instance is parked in `error` rather than started, and that the world is recorded as
+// played on what its own backup says exactly when it is the restored one.
 func TestRecoverResolvesAnInterruptedRestoreSwap(t *testing.T) {
 	t.Parallel()
 	// staged marks the `.new` tree the way the restore job does once it has verified it, which
@@ -545,11 +550,13 @@ func TestRecoverResolvesAnInterruptedRestoreSwap(t *testing.T) {
 		present []string
 		staged  bool
 		want    string
+		build   string
 	}{
-		{"between the two renames", []string{"worlds_local.old", "worlds_local.new"}, true, "worlds_local.new"},
-		{"before either rename", []string{"worlds_local", "worlds_local.new"}, true, "worlds_local"},
-		{"after the second rename", []string{"worlds_local", "worlds_local.old"}, false, "worlds_local"},
-		{"staging cut in half", []string{"worlds_local.old", "worlds_local.new"}, false, "worlds_local.old"},
+		{"between the two renames", []string{"worlds_local.old", "worlds_local.new"}, true, "worlds_local.new", "90"},
+		{"before either rename", []string{"worlds_local", "worlds_local.new"}, true, "worlds_local", "100"},
+		{"after the second rename", []string{"worlds_local", "worlds_local.old"}, false, "worlds_local", "90"},
+		{"staging cut in half", []string{"worlds_local.old", "worlds_local.new"}, false, "worlds_local.old", "100"},
+		{"into a server with no world", []string{"worlds_local.new"}, true, "worlds_local.new", "90"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -562,10 +569,12 @@ func TestRecoverResolvesAnInterruptedRestoreSwap(t *testing.T) {
 				}
 			}
 			seedStaleJob(t, db, "restore", "staged", `{"backup_id":"b-1"}`)
+			seedPlayedBackup(t, db)
 
 			if err := rt.supervisor.Recover(t.Context()); err != nil {
 				t.Fatalf("Recover: %v", err)
 			}
+			wantPlayedOn(t, db, tt.build)
 
 			data, err := os.ReadFile(filepath.Join(root, "worlds_local", "marker"))
 			if err != nil {
@@ -692,5 +701,232 @@ func TestRestoreRefusesAWorldThatIsRunningInDocker(t *testing.T) {
 	}
 	if got := backupsWithTrigger(t, rt, admin, store.TriggerPreRestore); len(got) != 0 {
 		t.Errorf("catalogued %d pre_restore archives of a live world, want none", len(got))
+	}
+}
+
+// seedPlayedBackup records backup b-1 of inst-a, of a world played on build 90, on an instance whose own
+// world was last played on build 100.
+func seedPlayedBackup(t *testing.T, db *store.DB) {
+	t.Helper()
+	if err := db.CreateBackup(t.Context(), &store.Backup{
+		ID: "b-1", InstanceID: "inst-a", Path: filepath.Join(t.TempDir(), "b-1.tar.gz"), SHA256: "b-1",
+		WorldName: "World", Trigger: store.TriggerManual, Consistent: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, db, `UPDATE backups SET game_build = '90', mods_fingerprint = 'mods on 90' WHERE id = 'b-1'`)
+	seed(t, db, `UPDATE instances SET world_game_build = '100', world_mods_fingerprint = 'mods on 100'
+		WHERE id = 'inst-a'`)
+}
+
+// wantPlayedOn fails unless inst-a's world is recorded as last played on build, with the mods seedPlayedBackup
+// gave that build.
+func wantPlayedOn(t *testing.T, db *store.DB, build string) {
+	t.Helper()
+	got, err := db.WorldPlayed(t.Context(), "inst-a")
+	if want := (store.WorldPlayed{ModsFingerprint: "mods on " + build, GameBuild: build}); err != nil || got != want {
+		t.Errorf("the world is recorded as played with %+v, %v, want %+v", got, err, want)
+	}
+}
+
+// TestRecoveryForgetsTheOldWorldWhenTheBackupIsGone asserts a restored world whose backup is no longer listed
+// is not recorded as played with what the replaced one was.
+func TestRecoveryForgetsTheOldWorldWhenTheBackupIsGone(t *testing.T) {
+	t.Parallel()
+	rt, db, fake := supervisorWorld(t)
+	seedInstance(t, rt, db, fake, "restoring")
+	seedInterruptedSwap(t, db, "worlds_local", "worlds_local.old")
+	seedStaleJob(t, db, "restore", "staged", `{"backup_id":"gone"}`)
+	seedPlayedBackup(t, db)
+
+	if err := rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	if got, err := db.WorldPlayed(t.Context(), "inst-a"); err != nil || got.GameBuild != "" ||
+		got.ModsFingerprint == "mods on 100" {
+		t.Errorf("the world is recorded as played with %+v, %v, want nothing of the replaced one", got, err)
+	}
+}
+
+// TestRecoveryLeavesFoldersARestoreDidNotMake asserts a restore stopped before its first checkpoint, which
+// had moved nothing, does not cost a copy somebody keeps beside the worlds folder.
+func TestRecoveryLeavesFoldersARestoreDidNotMake(t *testing.T) {
+	t.Parallel()
+	rt, db, fake := supervisorWorld(t)
+	seedInstance(t, rt, db, fake, "restoring")
+	root := seedInterruptedSwap(t, db, "worlds_local", "worlds_local.old")
+	seedStaleJob(t, db, "restore", "", `{"backup_id":"b-1"}`)
+	seedPlayedBackup(t, db)
+
+	if err := rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	if got, want := namesIn(t, root), []string{"worlds_local", "worlds_local.old"}; !slices.Equal(got, want) {
+		t.Errorf("worlds holds %v, want %v", got, want)
+	}
+	wantPlayedOn(t, db, "100")
+}
+
+// TestRecoverySaysWhereAWorldStaysSetAside asserts the job of a restore whose worlds folder recovery could
+// not put back names the folder to rename.
+func TestRecoverySaysWhereAWorldStaysSetAside(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	rt, db, fake := supervisorWorld(t)
+	seedInstance(t, rt, db, fake, "restoring")
+	root := seedInterruptedSwap(t, db, "worlds_local.old")
+	jobID := seedStaleJob(t, db, "restore", "staged", `{"backup_id":"b-1"}`)
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o775) })
+
+	if err := rt.supervisor.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	var reason string
+	if err := db.Reader.QueryRowContext(t.Context(), `SELECT error FROM job_runs WHERE id = ?`, jobID).
+		Scan(&reason); err != nil || !strings.Contains(reason, "worlds_local.old") {
+		t.Errorf("the job's error = %q, %v, want it to name the folder", reason, err)
+	}
+	if got := stateOf(t, db); got != "error" {
+		t.Errorf("state = %q, want error", got)
+	}
+}
+
+// TestRestoreRecordsItsBackupAndItsWorldAtOnce asserts the backup of the replaced world is listed by the
+// restore's first checkpoint, and what the restored world was played with by the end of the job, before the
+// job's own finish step: a panel stopped in between keeps both.
+func TestRestoreRecordsItsBackupAndItsWorldAtOnce(t *testing.T) {
+	t.Parallel()
+	w := newBackupWorld(t, "stopped")
+	backupID := takeBackup(t, w.rt, w.admin)
+	corruptTheWorld(t, w.db)
+	seed(t, w.db, `UPDATE backups SET game_build = '90' WHERE id = ?`, backupID)
+	seed(t, w.db, `UPDATE instances SET world_game_build = '100' WHERE id = 'inst-a'`)
+	seed(t, w.db, `CREATE TABLE seen (line TEXT)`)
+	seed(t, w.db, `CREATE TRIGGER backed_up AFTER UPDATE OF checkpoint ON job_runs
+		WHEN NEW.kind = 'restore' AND NEW.checkpoint = 'pre_backup_taken' BEGIN INSERT INTO seen
+		SELECT 'backups ' || count(*) FROM backups WHERE trigger = 'pre_restore' AND id = NEW.snapshot_backup_id; END`)
+	seed(t, w.db, `CREATE TRIGGER ended AFTER UPDATE OF status ON job_runs
+		WHEN NEW.kind = 'restore' AND NEW.status = 'succeeded' BEGIN INSERT INTO seen
+		SELECT 'build ' || world_game_build FROM instances WHERE id = 'inst-a'; END`)
+
+	if final := runRestoreJob(t, w.rt, w.admin, backupID); final.Status != "succeeded" {
+		t.Fatalf("restore = %+v", final)
+	}
+	var seen string
+	if err := w.db.Reader.QueryRowContext(t.Context(), `SELECT group_concat(line) FROM seen`).Scan(&seen); err != nil {
+		t.Fatal(err)
+	}
+	if seen != "backups 1,build 90" {
+		t.Errorf("recorded along the way = %q, want the backup, then the build", seen)
+	}
+}
+
+// TestRestoreWorksWhenTheReplacedWorldsCannotBeDeleted asserts a restore that put the worlds in place succeeds
+// and names what it could not delete, and that the next one, also a queued one, is refused until that is gone.
+func TestRestoreWorksWhenTheReplacedWorldsCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	w := newBackupWorld(t, "stopped")
+	backupID := takeBackup(t, w.rt, w.admin)
+	want := worldFiles(t, w.db)
+	corruptTheWorld(t, w.db)
+	root := worldsDirOf(t, w.db)
+	if err := os.MkdirAll(filepath.Join(root, "worlds_local", "locked", "inside"), 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, "worlds_local", "locked"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(root, "worlds_local.old")
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(left, "locked"), 0o775) })
+
+	final := runRestoreJob(t, w.rt, w.admin, backupID)
+	if final.Status != "succeeded" || !strings.Contains(deref(final.Message), "worlds_local.old") {
+		t.Errorf("restore = %s %q %q, want success naming what is left",
+			final.Status, deref(final.Message), deref(final.Error))
+	}
+	if got := worldFiles(t, w.db); !equalFiles(got, want) {
+		t.Errorf("world after restore = %v, want the archived one", keysOf(got))
+	}
+
+	if rec := postRestore(t, w.rt, w.admin, backupID); rec.Code != http.StatusConflict {
+		t.Errorf("the next restore = %d %s, want 409", rec.Code, rec.Body)
+	}
+	inst, err := w.db.InstanceByID(t.Context(), seededInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := w.db.BackupByID(t.Context(), seededInstanceID, backupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := w.rt.instances.ctl.Restorer.Submit(t.Context(), inst, b, w.admin.ID, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	final = waitJob(t, w.rt, w.admin, job.ID)
+	if final.Status != "failed" || !strings.Contains(deref(final.Error), "worlds_local.old is in the way") {
+		t.Errorf("a restore queued anyway = %s %q, want a refusal naming the folder", final.Status, deref(final.Error))
+	}
+	if got := stateOf(t, w.db); got != "stopped" {
+		t.Errorf("state after the refusal = %q, want stopped", got)
+	}
+	if err := errors.Join(os.Chmod(filepath.Join(left, "locked"), 0o775), os.RemoveAll(left)); err != nil {
+		t.Fatal(err)
+	}
+	if final = runRestoreJob(t, w.rt, w.admin, backupID); final.Status != "succeeded" {
+		t.Errorf("restore once the folder is gone = %s %q", final.Status, deref(final.Error))
+	}
+}
+
+// TestAFolderInTheWayStopsNoServer asserts a restore, a rollback with a world and a load of a world from disk
+// that a kept folder rules out are refused at once: a running server keeps running and nothing changes.
+func TestAFolderInTheWayStopsNoServer(t *testing.T) {
+	t.Parallel()
+	w, dataDir, _ := unreadableWorld(t, "stopped")
+	installGame(t, instance.ServerDir(dataDir), newerGame)
+	writeWorldDir(t, filepath.Join(worldsDirOf(t, w.db), "worlds_local", "Other"), 3, "another world")
+	saved := setupTestSave(t, w.rt, w.db, w.admin, "saved")
+	backupID := takeBackup(t, w.rt, w.admin)
+	if err := w.fake.Start(t.Context(), w.containerID); err != nil {
+		t.Fatal(err)
+	}
+	seed(t, w.db, `UPDATE instances SET state = 'running' WHERE id = 'inst-a'`)
+	stop := map[string]any{"stop": true, "start": true}
+
+	for _, tt := range []struct {
+		what, folder string
+		post         func() *httptest.ResponseRecorder
+	}{
+		{"a restore", "worlds_local.old", func() *httptest.ResponseRecorder {
+			return postRestoreBody(t, w.rt, w.admin, backupID, stop)
+		}},
+		{"a rollback", "worlds_local.old", func() *httptest.ResponseRecorder {
+			return rollback(t, w.rt, w.admin, saved.ID, "", map[string]any{"world": true, "world_backup_id": backupID})
+		}},
+		{"a load from disk", "worlds_local/World.old", func() *httptest.ResponseRecorder {
+			return postTo(t, &w, "/worlds/Other/restore", stop)
+		}},
+	} {
+		kept := filepath.Join(worldsDirOf(t, w.db), tt.folder)
+		if err := os.MkdirAll(kept, 0o775); err != nil {
+			t.Fatal(err)
+		}
+		before := filesUnder(t, dataDir)
+		rec := tt.post()
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), tt.folder+" is in the way") {
+			t.Errorf("%s = %d %s, want 409 naming the folder", tt.what, rec.Code, rec.Body)
+		}
+		wantUntouched(t, tt.what, &w, "running", dataDir, before, "stop_and_restore", "setup_rollback")
+		if err := os.Remove(kept); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

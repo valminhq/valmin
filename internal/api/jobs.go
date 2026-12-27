@@ -57,6 +57,16 @@ type jobView struct {
 	// SnapshotBackupID is the backup the job took of the world before changing it. Restoring it
 	// undoes the job's change to the world.
 	SnapshotBackupID *string `json:"snapshot_backup_id,omitempty"`
+	// ParentJobID is the job this one was a step of. The history may no longer hold it.
+	ParentJobID *string `json:"parent_job_id,omitempty"`
+	// Cancellable is true while the job can still be cancelled. Only GET /jobs/{id} says it.
+	Cancellable bool `json:"cancellable,omitempty"`
+}
+
+// jobEntryView is a job in a nested history, with the jobs it ran on the same server, oldest first.
+type jobEntryView struct {
+	jobView
+	Steps []jobView `json:"steps,omitempty"`
 }
 
 // jobChange is one package a mod job installs, updates, removes, enables or disables. The
@@ -128,7 +138,7 @@ func toJobView(j *store.Job) jobView {
 		JobID: j.ID, Kind: j.Kind, Status: j.Status, InstanceID: j.InstanceID,
 		Progress: j.Progress, Message: j.Message, ErrorCode: j.ErrorCode, Error: j.Error, Clean: j.Clean,
 		CreatedAt: j.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		Scheduled: j.Scheduled, Changes: jobChanges(j), SnapshotBackupID: j.SnapshotBackupID,
+		Scheduled: j.Scheduled, Changes: jobChanges(j), SnapshotBackupID: j.SnapshotBackupID, ParentJobID: j.ParentID,
 	}
 	if j.StartedAt != nil {
 		s := j.StartedAt.UTC().Format("2006-01-02T15:04:05Z")
@@ -164,6 +174,31 @@ func jobViewsNamed(ctx context.Context, db *store.DB, rows []store.Job) ([]jobVi
 		}
 	}
 	return views, nil
+}
+
+// jobEntries renders rows, jobs of an instance, each with the steps it ran there.
+func jobEntries(ctx context.Context, db *store.DB, instanceID string, rows []store.Job) ([]jobEntryView, error) {
+	ids := make([]string, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].ID
+	}
+	steps, err := db.StepsOfJobs(ctx, instanceID, ids)
+	if err != nil {
+		return nil, err
+	}
+	views, err := jobViewsNamed(ctx, db, slices.Concat(rows, steps))
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]jobEntryView, len(rows))
+	for i := range entries {
+		entries[i].jobView = views[i]
+	}
+	for i := len(rows); i < len(views); i++ {
+		entry := &entries[slices.Index(ids, *views[i].ParentJobID)]
+		entry.Steps = append(entry.Steps, views[i])
+	}
+	return entries, nil
 }
 
 // jobInstanceID is 09 §4.1's job-topic rule read back out of the row: a global job
@@ -211,7 +246,7 @@ var cancelActions = map[jobs.Kind]authz.Action{
 	jobs.KindSetupSave:        authz.SetupsManage,
 	jobs.KindSetupRestore:     authz.SetupsManage,
 	jobs.KindSetupDelete:      authz.SetupsManage,
-	jobs.KindSetupRollback:    authz.SetupsManage,
+	jobs.KindSetupRollback:    authz.ModsManage,
 	jobs.KindWorldTool:        authz.WorldTools,
 	jobs.KindChain:            authz.InstanceStop,
 	jobs.KindUpdateTest:       authz.InstanceUpdate,
@@ -261,6 +296,7 @@ func (j *Jobs) get(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.New(errcode.Internal).Wrap(err))
 		return
 	}
+	views[0].Cancellable = j.Engine.Cancellable(job)
 	JSON(w, r, http.StatusOK, views[0])
 }
 

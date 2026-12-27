@@ -29,12 +29,17 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Rename a server or change its password           | [Change server settings](usage.md#change-server-settings)                                           |
 | Set memory and CPU limits                        | [Resource limits](usage.md#resource-limits)                                                         |
 | Update Valheim                                   | [Update the game](usage.md#update-the-game)                                                         |
+| Stay on this game version for now                | [Skip a game version](usage.md#skip-a-game-version)                                                 |
+| Pass over one release of a mod                   | [Skip a mod version](usage.md#skip-a-mod-version)                                                   |
+| Fix a world the installed game cannot open       | [The world was saved by a newer game](troubleshooting.md#the-world-was-saved-by-a-newer-game)       |
+| Start a server on such a world anyway            | [Start anyway](troubleshooting.md#start-a-server-on-a-world-its-game-cannot-read)                   |
 | Try an update before changing a server           | [Test an update on a copy](usage.md#test-an-update-on-a-copy)                                       |
 | Update a server unattended, tested on a copy     | [Update the game on a schedule](operations.md#update-the-game-on-a-schedule)                        |
 | Delete a server                                  | [Delete a server](usage.md#delete-a-server)                                                         |
 | Read the console or send commands                | [Send server commands](usage.md#send-server-commands)                                               |
 | Search or download a server's whole log          | [Search and copy the console log](usage.md#search-and-copy-the-console-log)                         |
 | Find out why a mod did not load or keeps failing | [When a mod does not load](usage.md#when-a-mod-does-not-load)                                       |
+| Find out what changed before a failed start      | [What changed before a failed start](usage.md#find-out-what-changed-before-a-failed-start)          |
 | Install, update, lock or downgrade mods          | [Manage mods](usage.md#manage-mods)                                                                 |
 | Reach the panel from the internet by name        | [Public domain](installation.md#public-domain), [on another router port](installation.md#public-domain-on-another-router-port) |
 | Choose or change the panel's address             | [Choose the panel address](installation.md#choose-the-panel-address), [Change the address later](installation.md#change-the-address-later) |
@@ -43,6 +48,7 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Read what a mod update changes                   | [Read what changed in a mod](usage.md#read-what-changed-in-a-mod)                                   |
 | Know what a mod update does to its config files  | [Config files a mod ships](usage.md#config-files-a-mod-ships)                                       |
 | Give players the mod list they need              | [Tell players which mods they need](usage.md#tell-players-which-mods-they-need)                     |
+| Label many mods for players at once              | [Tell players which mods they need](usage.md#tell-players-which-mods-they-need)                     |
 | Edit mod settings                                | [Edit mod configuration](usage.md#edit-mod-configuration)                                           |
 | Keep mod passwords and tokens from viewers       | [The settings form](usage.md#the-settings-form)                                                     |
 | Edit a mod's YAML or JSON files in subfolders    | [Edit as raw text](usage.md#edit-as-raw-text)                                                       |
@@ -52,11 +58,14 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Move a world or backup to another server         | [Import a world](usage.md#import-a-world)                                                           |
 | Keep backups off the host                        | [Remote backups](remote-backups.md)                                                                 |
 | Find out when a backup holds a broken world      | [World check](operations.md#world-check)                                                            |
+| Keep one backup, or older ones, for longer       | [Backup settings](operations.md#backup-settings)                                                    |
 | See what happened between two backups            | [Compare two backups](operations.md#compare-two-backups)                                            |
 | Undo a bad mod or config change                  | [Save and restore a setup](usage.md#save-and-restore-a-setup)                                       |
 | Undo a setup restore                             | [Recover a saved setup](operations.md#recover-a-saved-setup)                                        |
 | Roll back mods and the world in one step         | [Save and restore a setup](usage.md#save-and-restore-a-setup)                                       |
 | Roll back a mod update                           | [Undo a mod update](usage.md#undo-a-mod-update)                                                     |
+| Undo a rollback                                  | [Save and restore a setup](usage.md#save-and-restore-a-setup)                                       |
+| Go back to the game from before an update        | [Save and restore a setup](usage.md#save-and-restore-a-setup)                                       |
 | Save a setup without copying mod packages        | [Recover a saved setup](operations.md#recover-a-saved-setup)                                        |
 | Share a server's setup with another panel        | [Share a server as a template](usage.md#share-a-server-as-a-template)                               |
 | See how two servers differ                       | [Compare two servers](usage.md#compare-two-servers)                                                 |
@@ -74,6 +83,9 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | Test a schedule without waiting for its time     | [Schedule maintenance](operations.md#schedule-maintenance)                                          |
 | Stop servers nobody is playing on                | [Stop a server when nobody plays](operations.md#stop-a-server-when-nobody-plays)                    |
 | Be told about, or restart, a hung server         | [Restart a hung server](operations.md#restart-a-hung-server)                                        |
+| Be told when a server stops saving its world     | [Notice a world that is not saved](operations.md#notice-a-world-that-is-not-saved)                  |
+| Be told when a server starts an empty world      | [Notice a world that was not loaded](operations.md#notice-a-world-that-was-not-loaded)              |
+| Bring a world from before 1.0 to Valheim 1.0     | [A world from before Valheim 1.0](troubleshooting.md#a-world-from-before-valheim-10)                |
 | Reset or upgrade the world with mods             | [Reset or upgrade the world with mods](operations.md#reset-or-upgrade-the-world-with-mods)          |
 | Shut everything down before a power outage       | [Stop every server before a power cut](operations.md#stop-every-server-before-a-power-cut)          |
 | Get alerts in Discord or elsewhere               | [Get notified](usage.md#get-notified)                                                               |
@@ -84,7 +96,10 @@ For home WiFi, use the [LAN setup](installation.md#local-wifi-or-lan) and
 | See who changed what                             | [Read the audit log](usage.md#read-the-audit-log)                                                   |
 | Check the panel's health or report a bug         | [Check the diagnostics page](troubleshooting.md#check-the-diagnostics-page)                         |
 | Back up the whole panel or upgrade it            | [Back up the whole installation](operations.md#back-up-the-whole-installation)                      |
+| Know when a newer Valmin is out                  | [Update the panel or game](operations.md#update-the-panel-or-game)                                  |
 | Move the panel to a new host                     | [Move to a new host](operations.md#move-to-a-new-host)                                              |
+| Keep a version and its game                      | [Keep a version](usage.md#keep-a-version)                                                           |
+| Keep or delete older game versions               | [Older game versions](operations.md#older-game-versions)                                            |
 | Free disk space taken by old builds and mods     | [Reclaim cache space](operations.md#reclaim-cache-space)                                            |
 | Free disk space a deleted server left behind     | [Delete what a deleted server left](operations.md#delete-what-a-deleted-server-left)                |
 | Set my time zone, theme or change my password    | [Your account](usage.md#your-account)                                                               |

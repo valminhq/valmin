@@ -1,7 +1,7 @@
 <script lang="ts">
 	import SourceBadge from '#lib/components/source-badge.svelte';
 	import { latestCall } from '#lib/latest.js';
-	import { conflictText } from '#lib/mod-catalogue.js';
+	import { conflictText, leftVersionsText } from '#lib/mod-catalogue.js';
 	import {
 		mods,
 		sourceLabel,
@@ -56,6 +56,12 @@
 
 	const actionable = $derived(preview?.rows.filter((r) => r.change && !r.skip) ?? []);
 	const skipped = $derived(preview?.rows.filter((r) => r.skip) ?? []);
+	/** The installed versions the chosen rows lower. */
+	const lowered = $derived(
+		actionable
+			.filter((r) => r.selected && r.change === 'downgrade')
+			.map((r) => ({ full_name: r.full_name, version: r.installed_version }))
+	);
 
 	$effect(() => {
 		if (!open) {
@@ -169,6 +175,9 @@
 								{#if row.source}
 									<SourceBadge source={row.source} />
 								{/if}
+								{#if row.skipped}
+									<Badge variant="warning-outline">skipped version</Badge>
+								{/if}
 							</li>
 						{/each}
 					{/key}
@@ -192,8 +201,16 @@
 				<p class="text-sm text-muted-foreground">
 					Also changes {added.length === 1 ? 'a dependency' : `${added.length} dependencies`}:
 					{added
-						.map((n) => `${n.full_name} ${n.version} (${sourceLabel[n.source] ?? n.source})`)
+						.map(
+							(n) =>
+								`${n.full_name} ${n.version} (${sourceLabel[n.source] ?? n.source}${n.skipped ? ', a skipped version' : ''})`
+						)
 						.join(', ')}.
+				</p>
+			{/if}
+			{#if lowered.length > 0}
+				<p class="text-sm text-muted-foreground" data-testid="code-skips">
+					{leftVersionsText(lowered)}
 				</p>
 			{/if}
 			{#if preview.problems.length > 0 || preview.conflicts.length > 0}

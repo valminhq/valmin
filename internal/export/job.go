@@ -66,8 +66,8 @@ type Exporter struct {
 	KeyFile      string
 	Keeper       *crypto.Keeper
 	RcloneConfig string
-	// FreeSpace reports the data root's free bytes; an export stops before they fall below
-	// FreeSpaceFloor.
+	// FreeSpace reports the data root's free bytes that no job has reserved; an export does not
+	// start below FreeSpaceFloor, and stops before they fall below it.
 	FreeSpace      func() (uint64, error)
 	FreeSpaceFloor uint64
 }
@@ -89,6 +89,9 @@ func (e *Exporter) Job(mode Mode, unlocked []string) jobs.Runner {
 }
 
 func (e *Exporter) run(ctx context.Context, jh *jobs.Handle, mode Mode, unlocked []string) (string, error) {
+	if err := e.mayContinue(ctx, jh); err != nil {
+		return "", err
+	}
 	dir := Dir(e.Root)
 	if err := fsutil.MkdirAllExact(dir); err != nil {
 		return "", fmt.Errorf("create %s: %w", dir, err)

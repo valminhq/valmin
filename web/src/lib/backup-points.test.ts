@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { Backup } from '#lib/api/backups.js';
 import {
 	backupAge,
-	missingRestore,
 	pickTwo,
+	playedOn,
 	recoveryPoints,
-	removalNote
+	removalNote,
+	worldCheckNote
 } from '#lib/backup-points.js';
 import { formatInstant } from '#lib/format.js';
 import { backup } from '#lib/testing/daemon.js';
@@ -23,6 +24,28 @@ function archive(id: string, createdAt: string, consistent: boolean): Backup {
 		world_bytes: null
 	});
 }
+
+describe('worldCheckNote', () => {
+	it.each([
+		['passed', null, 'Checked'],
+		['attention', 'safety copy', 'Needs a look'],
+		['unchecked', 'safety copy', 'Not checked: safety copy'],
+		['unchecked', null, 'Not checked']
+	] as const)('reads %s because %s as %s', (world_check, world_unchecked, want) => {
+		expect(worldCheckNote({ world_check, world_unchecked })).toBe(want);
+	});
+});
+
+describe('playedOn', () => {
+	it.each([
+		['1.0.32', 42, 'Valheim 1.0.32 (world 42)'],
+		['1.0.32', null, 'Valheim 1.0.32'],
+		[null, 42, 'World version 42'],
+		[null, null, '']
+	] as const)('reads game %s and world %s as "%s"', (game_version, world_version, want) => {
+		expect(playedOn({ game_version, world_version })).toBe(want);
+	});
+});
 
 describe('recoveryPoints', () => {
 	const cases: {
@@ -150,12 +173,5 @@ describe('pickTwo', () => {
 		[['a'], { id: 'a', on: true }, ['a']]
 	])('%j then %j gives %j', (picks, change, want) => {
 		expect(pickTwo(picks, change)).toEqual(want);
-	});
-});
-
-describe('missingRestore', () => {
-	it('points to older pages while there are more', () => {
-		expect(missingRestore(true)).toMatch(/Load more/);
-		expect(missingRestore(false)).toMatch(/no longer kept/);
 	});
 });

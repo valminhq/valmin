@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/valminhq/valmin/internal/mods/fsutil"
 )
@@ -102,7 +103,7 @@ func extractEntry(tr *tar.Reader, hdr *tar.Header, root, prefix string) error {
 		}
 		return nil
 	case tar.TypeReg:
-		return writeExtracted(tr, dest, hdr.Size)
+		return writeExtracted(tr, dest, hdr.Size, hdr.ModTime)
 	default:
 		return fmt.Errorf("%w: %q is neither a file nor a directory", ErrUnsafeEntry, hdr.Name)
 	}
@@ -150,8 +151,9 @@ func safeJoin(root, rel string) (string, error) {
 
 // writeExtracted writes one entry, copying exactly the size its header declared: fewer bytes is
 // a truncated stream, and the bound is what stops a hostile archive from writing more than it
-// admitted to.
-func writeExtracted(src io.Reader, dest string, size int64) error {
+// admitted to. The file is dated modified, since the game picks between two copies of a world by
+// date; an entry without a date leaves it dated now.
+func writeExtracted(src io.Reader, dest string, size int64, modified time.Time) error {
 	if err := fsutil.MkdirAllExact(filepath.Dir(dest)); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(dest), err)
 	}
@@ -168,6 +170,12 @@ func writeExtracted(src io.Reader, dest string, size int64) error {
 	if err := f.Chmod(fsutil.FileMode); err != nil {
 		return fmt.Errorf("set mode on %s: %w", dest, err)
 	}
+	// A tar header without a date reads as the Unix epoch.
+	if modified.Unix() > 0 {
+		if err := os.Chtimes(dest, modified, modified); err != nil {
+			return fmt.Errorf("date %s: %w", dest, err)
+		}
+	}
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("flush %s: %w", dest, err)
 	}
@@ -177,9 +185,12 @@ func writeExtracted(src io.Reader, dest string, size int64) error {
 	return nil
 }
 
-// MarkStaged records that the tree staged beside live holds a complete world. Call it only
-// once the staging is verified: it is the claim recovery acts on.
+// MarkStaged flushes the tree staged beside live and records that it holds a complete world. Call it
+// only once the staging is verified: it is the claim recovery acts on.
 func MarkStaged(live string) error {
+	if err := fsutil.SyncFS(live + StagedSuffix); err != nil {
+		return fmt.Errorf("mark the staged world complete: %w", err)
+	}
 	if err := os.WriteFile(stagedComplete(live), nil, fsutil.FileMode); err != nil {
 		return fmt.Errorf("mark the staged world complete: %w", err)
 	}
@@ -199,15 +210,21 @@ func DiscardStaged(live string) error {
 	return nil
 }
 
-// stagedIsComplete reports whether the tree staged beside live says it holds a complete world.
-func stagedIsComplete(live string) bool {
+// StagedIsComplete reports whether the tree staged beside live says it holds a complete world.
+func StagedIsComplete(live string) bool {
 	_, err := os.Stat(stagedComplete(live))
 	return err == nil
 }
 
+// ErrSupersededLeft reports a swap that published its tree and could not delete the one it replaced, which
+// is still beside it under SupersededSuffix.
+var ErrSupersededLeft = errors.New("the replaced files could not be deleted")
+
 // Swap publishes the staged world: live is set aside as `.old`, `.new` becomes live, and `.old`
 // is removed (12 §9.4). Two renames rather than a copy, so at no point is there a partly
 // written world under the name the server loads.
+//
+// When `.new` cannot become live, the tree set aside is put back.
 //
 // A missing live directory is not an error: a restore into an instance that never had a world
 // has nothing to set aside.
@@ -217,13 +234,19 @@ func Swap(live string) error { return SwapKeeping(live, nil) }
 // reports true into the published one, before the superseded tree is removed. An entry the
 // published tree already holds is left as published. A nil keep carries nothing.
 func SwapKeeping(live string, keep func(name string) bool) error {
+	setAside := false
 	if _, err := os.Stat(live); err == nil {
 		if err := os.Rename(live, live+SupersededSuffix); err != nil {
 			return fmt.Errorf("set the current world aside: %w", err)
 		}
+		setAside = true
 	}
 	if err := os.Rename(live+StagedSuffix, live); err != nil {
-		return fmt.Errorf("publish the restored world: %w", err)
+		err = fmt.Errorf("publish the restored world: %w", err)
+		if setAside {
+			err = errors.Join(err, putBack(live))
+		}
+		return err
 	}
 	if err := fsutil.SyncDir(filepath.Dir(live)); err != nil {
 		return err
@@ -237,7 +260,7 @@ func SwapKeeping(live string, keep func(name string) bool) error {
 		return err
 	}
 	if err := os.RemoveAll(live + SupersededSuffix); err != nil {
-		return fmt.Errorf("remove the superseded world: %w", err)
+		return fmt.Errorf("%w: %w", ErrSupersededLeft, err)
 	}
 	return nil
 }
@@ -268,6 +291,28 @@ func carryOver(old, live string, keep func(name string) bool) error {
 		}
 	}
 	return nil
+}
+
+// FinishSwap completes a swap with SwapKeeping that has been decided on, from any state it was cut in. It is
+// safe to repeat, and like Swap returns ErrSupersededLeft when only the replaced tree is left. It changes nothing
+// when the staged tree is not marked complete.
+func FinishSwap(live string, keep func(name string) bool) error {
+	if exists(live + StagedSuffix) {
+		if !StagedIsComplete(live) {
+			return fmt.Errorf("%s is not complete", filepath.Base(live)+StagedSuffix)
+		}
+		return SwapKeeping(live, keep)
+	}
+	if !exists(live) {
+		return fmt.Errorf("neither %s nor its replacement is there", filepath.Base(live))
+	}
+	if err := carryOver(live+SupersededSuffix, live, keep); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(live + SupersededSuffix); err != nil {
+		return fmt.Errorf("%w: %w", ErrSupersededLeft, err)
+	}
+	return DiscardStaged(live)
 }
 
 // RecoverSwap resolves whatever state an interrupted restore left the three directories in,
@@ -315,7 +360,7 @@ func RecoverSwapKeeping(live string, keep func(name string) bool) (string, error
 		}
 		return "discarded a restore that had not started swapping", nil
 
-	case exists(staged) && stagedIsComplete(live):
+	case exists(staged) && StagedIsComplete(live):
 		return publishStaged(live, keep)
 
 	case exists(staged):
@@ -323,8 +368,8 @@ func RecoverSwapKeeping(live string, keep func(name string) bool) (string, error
 
 	default:
 		// The first rename landed and the staged world is gone. Put back what was displaced.
-		if err := os.Rename(old, live); err != nil {
-			return "", fmt.Errorf("put the previous world back: %w", err)
+		if err := putBack(live); err != nil {
+			return "", err
 		}
 		return "reversed a restore that lost its staged world", nil
 	}
@@ -361,10 +406,18 @@ func discardUnfinishedStaging(live string) (string, error) {
 	if !exists(old) {
 		return "discarded a staging that never finished", nil
 	}
-	if err := os.Rename(old, live); err != nil {
-		return "", fmt.Errorf("put the previous world back: %w", err)
+	if err := putBack(live); err != nil {
+		return "", err
 	}
 	return "discarded a staging that never finished and put the previous world back", nil
+}
+
+// putBack renames the superseded tree to live again.
+func putBack(live string) error {
+	if err := os.Rename(live+SupersededSuffix, live); err != nil {
+		return fmt.Errorf("put the previous world back: %w", err)
+	}
+	return fsutil.SyncDir(filepath.Dir(live))
 }
 
 func exists(dir string) bool {

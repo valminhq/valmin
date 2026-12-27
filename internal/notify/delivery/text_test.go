@@ -11,6 +11,26 @@ import (
 	"github.com/valminhq/valmin/internal/store"
 )
 
+// TestAJoinCodeWithoutAnAddressCarriesANote asserts the note of a started server's join code
+// appears only while the server logged the code without an address.
+func TestAJoinCodeWithoutAnAddressCarriesANote(t *testing.T) {
+	for _, tc := range []struct {
+		join instance.JoinSession
+		want string
+	}{
+		{instance.JoinSession{}, ""},
+		{instance.JoinSession{Code: "111111"}, "111111"},
+		{
+			instance.JoinSession{Code: "111111", AddressMissing: true},
+			"111111 (may not work: if friends cannot join, restart the server)",
+		},
+	} {
+		if got := joinCodeText(tc.join); got != tc.want {
+			t.Errorf("joinCodeText(%+v) = %q, want %q", tc.join, got, tc.want)
+		}
+	}
+}
+
 // TestStoredValuesAreFormattedForAReader asserts the raw condition values a notification turns
 // into words, and that a value it cannot read passes through rather than vanishing.
 func TestStoredValuesAreFormattedForAReader(t *testing.T) {
@@ -118,6 +138,33 @@ func TestAnAlertEdgeReadsAsASentenceWithNextSteps(t *testing.T) {
 			}},
 			edge: store.EdgeOpened, headline: "Mod updates are available",
 			fields: map[string]string{"Updates": "1", "Mods": "Jotunn 2.30.2 → 2.30.3"},
+			advice: true,
+		},
+		{
+			name: "overdue save names the last one",
+			condition: store.AlertCondition{Kind: "save_overdue", InstanceID: &instanceID, Detail: map[string]string{
+				"Last": "2026-10-17T14:02:00Z", "Started": "2026-10-17T09:00:00Z",
+			}},
+			edge: store.EdgeOpened, headline: "No finished world save seen for too long",
+			fields: map[string]string{"Last finished save": "17 Oct 2026, 14:02 UTC"},
+			advice: true,
+		},
+		{
+			name: "overdue save on a server that never saved names its start",
+			condition: store.AlertCondition{Kind: "save_overdue", InstanceID: &instanceID, Detail: map[string]string{
+				"Started": "2026-10-17T09:00:00Z",
+			}},
+			edge: store.EdgeOpened, headline: "No finished world save seen for too long",
+			fields: map[string]string{"Last finished save": "None since the server started, 17 Oct 2026, 09:00 UTC"},
+			advice: true,
+		},
+		{
+			name: "a world that was not loaded",
+			condition: store.AlertCondition{Kind: "world_not_loaded", InstanceID: &instanceID, Detail: map[string]string{
+				"Since": "2026-12-26T14:02:00Z",
+			}},
+			edge: store.EdgeOpened, headline: "The server started a new world instead of the saved one",
+			fields: map[string]string{"New world since": "26 Dec 2026, 14:02 UTC"},
 			advice: true,
 		},
 		{
@@ -231,7 +278,8 @@ func TestALinkPointsAtTheServerOrThePanel(t *testing.T) {
 }
 
 // TestUpdateTestStatusSaysWhatWasChecked asserts an update test's result sentence names what was
-// checked: the mods on a modded server, the world loading on a server without mods.
+// checked: the mods on a modded server, the copy being ready on a server without mods. A test that
+// proves nothing says so instead.
 func TestUpdateTestStatusSaysWhatWasChecked(t *testing.T) {
 	clean := &control.TestVerdict{Load: &instance.PluginLoad{Declared: -1, Complete: true}}
 	for _, tc := range []struct {
@@ -242,7 +290,22 @@ func TestUpdateTestStatusSaysWhatWasChecked(t *testing.T) {
 		{"mods loaded", clean, "Every mod loaded."},
 		{
 			"no mods", &control.TestVerdict{NoMods: true},
-			"The copy started and its world loaded; the server has no mods to check.",
+			"The copy started and reported ready; the server has no mods to check.",
+		},
+		{
+			"needs a look", &control.TestVerdict{Load: clean.Load, Doubt: control.DoubtNotSaved},
+			"The test needs a look: the copy did not confirm that it saved its world when it stopped.",
+		},
+		{
+			"failed", &control.TestVerdict{Load: clean.Load, NotSeen: []string{"A-Mod"}},
+			"Not every mod loaded: the loader said nothing about A-Mod.",
+		},
+		{
+			"a new world", &control.TestVerdict{
+				Load: clean.Load, NotSeen: []string{"A-Mod"}, Doubt: control.DoubtNewWorld,
+			},
+			"The test failed: the copy started a new world instead of loading the server's; " +
+				"the loader said nothing about A-Mod.",
 		},
 	} {
 		if got := updateTestStatus(&control.UpdateTestResult{Verdict: tc.verdict}); got != tc.want {

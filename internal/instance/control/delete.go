@@ -26,6 +26,8 @@ type Deleter struct {
 	// StopTimeout bounds the graceful stop of a container that is still running, which an
 	// instance in error can have.
 	StopTimeout time.Duration
+	// Recovery settles an unfinished rollback before the worlds are kept.
+	Recovery *Recovery
 }
 
 // Run deletes input's instance. It is idempotent so recovery can submit another delete after
@@ -49,6 +51,11 @@ func (d *Deleter) Run(input *DeleteSubmission) jobs.Runner {
 					Status: jobs.StatusFailed, ErrorCode: errcode.Internal.String(),
 					Error: fmt.Sprintf("remove container: %v", err),
 				}
+			}
+		}
+		if keepWorlds {
+			if err := d.Recovery.SettleRollback(ctx, input.Instance); err != nil {
+				jh.Log("warning: every folder of the worlds is kept as it is: " + err.Error())
 			}
 		}
 		jh.Progress(ctx, 60, "removing files")
@@ -111,6 +118,8 @@ func (d *Deleter) deleteInstanceFiles(instanceID, dataDir string, keepWorlds boo
 		filepath.Join(dir, "logs"),
 		instance.UpdateStaging(dir),
 		instance.ParkedModsDir(dir),
+		instance.RollbackDir(dir),
+		fsutil.Discarded(instance.RollbackDir(dir)),
 	} {
 		if err := d.removeInstanceFiles(path); err != nil {
 			return fmt.Errorf("remove %s: %w", path, err)

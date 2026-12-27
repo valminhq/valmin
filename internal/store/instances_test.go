@@ -342,6 +342,27 @@ func TestCreateInstanceStoresTheBackupPolicy(t *testing.T) {
 	}
 }
 
+// TestCreateInstanceStoresTheWatchdog asserts the watchdog a create names lands on the row, and
+// that one naming none keeps the column default.
+func TestCreateInstanceStoresTheWatchdog(t *testing.T) {
+	t.Parallel()
+	for watchdog, want := range map[string]string{"": "off", "alert": "alert"} {
+		db := open(t)
+		row := newInstance(NewID(), 2456)
+		row.Watchdog = watchdog
+		if err := db.CreateInstance(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		inst, err := db.InstanceByID(t.Context(), row.ID)
+		if err != nil || inst == nil {
+			t.Fatalf("reload: %v", err)
+		}
+		if inst.Watchdog != want {
+			t.Errorf("created with watchdog %q: row has %q, want %q", watchdog, inst.Watchdog, want)
+		}
+	}
+}
+
 // TestCreateInstanceRejectsADuplicateName is the caller's own choice, so it is reported
 // distinctly from a base_port collision (a panel-allocated value, never the caller's).
 func TestCreateInstanceRejectsADuplicateName(t *testing.T) {
@@ -551,7 +572,8 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	sourceID := seedInstance(t, db, NewID(), 2456)
 	exec(t, db.Writer,
 		`UPDATE instances SET state = 'running', public = TRUE, crossplay = TRUE,
-			backup_on_restart = TRUE, watchdog = 'restart', setup_before_update = 'light' WHERE id = ?`,
+			backup_on_restart = TRUE, watchdog = 'restart', setup_before_update = 'light',
+			backup_keep_daily = 3, backup_keep_weekly = 9, game_builds_kept = 5 WHERE id = ?`,
 		sourceID)
 
 	clone := func(n *NewInstance) error {
@@ -587,6 +609,9 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	if got.Public || got.Crossplay {
 		t.Errorf("public = %v, crossplay = %v, want both off", got.Public, got.Crossplay)
 	}
+	if got.BackupKeepDaily != 3 || got.BackupKeepWeekly != 9 {
+		t.Errorf("keeps %d days and %d weeks, want the source's 3 and 9", got.BackupKeepDaily, got.BackupKeepWeekly)
+	}
 	if got.CPULimit == nil || *got.CPULimit != cpu {
 		t.Errorf("cpu_limit = %v, want %v", got.CPULimit, cpu)
 	}
@@ -596,6 +621,9 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 	if got.BackupOnRestart || got.Watchdog != "off" || got.SetupBeforeUpdate != "off" {
 		t.Errorf("a test copy has backup_on_restart %v, watchdog %q and setup_before_update %q, "+
 			"want off for all: it is thrown away", got.BackupOnRestart, got.Watchdog, got.SetupBeforeUpdate)
+	}
+	if got.GameBuildsKept != 0 {
+		t.Errorf("a test copy keeps %d older game builds, want none", got.GameBuildsKept)
 	}
 
 	exec(t, db.Writer, `UPDATE instances SET state = 'stopped' WHERE id = ?`, sourceID)
@@ -610,20 +638,23 @@ func TestCloneInstanceForUpdateTest(t *testing.T) {
 		t.Errorf("an ordinary clone has backup_on_restart %v, watchdog %q and setup_before_update %q, "+
 			"want the source's (true, restart, light)", kept.BackupOnRestart, kept.Watchdog, kept.SetupBeforeUpdate)
 	}
+	if kept.GameBuildsKept != 5 {
+		t.Errorf("an ordinary clone keeps %d older game builds, want the source's 5", kept.GameBuildsKept)
+	}
 }
 
 func TestTxMarkTestPassedIsReadBack(t *testing.T) {
 	t.Parallel()
 	db := open(t)
 	id := seedInstance(t, db, NewID(), 2456)
-	passed := func() bool {
+	read := func() (passed bool, doubt string) {
 		inst, err := db.InstanceByID(t.Context(), id)
 		if err != nil || inst == nil {
 			t.Fatalf("read instance: %v", err)
 		}
-		return inst.TestPassed
+		return inst.TestPassed, inst.TestDoubt
 	}
-	if passed() {
+	if passed, doubt := read(); passed || doubt != "" {
 		t.Fatal("a new instance reads as having a passed test")
 	}
 
@@ -632,13 +663,19 @@ func TestTxMarkTestPassedIsReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := TxMarkTestPassed(t.Context(), tx, id); err != nil {
+	if err := TxMarkTestPassed(t.Context(), tx, id, "not_ready"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if !passed() {
-		t.Error("the passed test was not recorded")
+	if passed, doubt := read(); !passed || doubt != "not_ready" {
+		t.Errorf("passed, doubt = %v, %q; want both recorded", passed, doubt)
+	}
+	if err := db.MarkTestPassed(t.Context(), id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if passed, doubt := read(); !passed || doubt != "" {
+		t.Errorf("passed, doubt = %v, %q; want a clean test", passed, doubt)
 	}
 }

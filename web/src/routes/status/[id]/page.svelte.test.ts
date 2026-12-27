@@ -56,7 +56,12 @@ describe('the public status page', () => {
 		expect(screen.getByRole('heading', { name: 'How to join' })).toBeTruthy();
 		expect(screen.getByText('01234567-89ab-cdef-0123-456789abcdef').tagName).toBe('CODE');
 		expect(screen.getByRole('button', { name: 'Copy profile code' })).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'r2modman' })).toBeTruthy();
+		const r2modman = screen.getByRole('link', { name: 'r2modman' });
+		expect(r2modman.parentElement?.textContent).toMatch(/Gale\s+or\s+r2modman,/);
+		expect(screen.getByRole('link', { name: 'Open in Gale' }).getAttribute('href')).toBe(
+			'gale://profile/import/01234567-89ab-cdef-0123-456789abcdef'
+		);
+		expect(screen.getByText('Needs Gale, with Valheim selected.')).toBeTruthy();
 		expect(screen.getByText('play.example.com:2456').tagName).toBe('CODE');
 		expect(screen.getByRole('button', { name: 'Copy join address' })).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Join with Steam' }).getAttribute('href')).toBe(
@@ -75,6 +80,7 @@ describe('the public status page', () => {
 
 		expect(screen.getByRole('link', { name: 'Gale' })).toBeTruthy();
 		expect(screen.queryByRole('link', { name: 'r2modman' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'Open in Gale' })).toBeTruthy();
 		expect(screen.getByText('123456').tagName).toBe('CODE');
 		expect(screen.queryByRole('link', { name: 'Join with Steam' })).toBeNull();
 	});

@@ -3,7 +3,11 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/valminhq/valmin/internal/store"
 )
 
 // TestPatchSetupBeforeUpdateValues asserts setup_before_update accepts full, light and off,
@@ -79,23 +83,31 @@ func TestSetupBeforeUpdateNeedsSetupsManage(t *testing.T) {
 	}
 }
 
-// TestPatchSetupRetention asserts the automatic setup counts accept 1 to 100 and 0 to 100, refuse
-// anything else with 422 and leave the row unchanged, keep the count a body leaves out, and need
-// setups.manage.
+// TestPatchSetupRetention asserts the automatic setup counts accept 1 to 100 and 0 to 100 and the older
+// game builds 0 to 10, that anything else is a 422 that leaves the row unchanged, that a count the body
+// leaves out stays, and that each needs setups.manage.
 func TestPatchSetupRetention(t *testing.T) {
 	t.Parallel()
+	kept := func(versions, worlds, builds int) store.SetupRetention {
+		return store.SetupRetention{Versions: versions, Worlds: worlds, Builds: builds}
+	}
+	defaults := kept(10, 3, 2)
 	tests := []struct {
-		name                 string
-		body                 map[string]any
-		ok                   bool
-		wantVersions, worlds int
+		name string
+		body map[string]any
+		ok   bool
+		want store.SetupRetention
 	}{
-		{"both", map[string]any{"setup_versions_kept": 20, "setup_worlds_kept": 0}, true, 20, 0},
-		{"versions only", map[string]any{"setup_versions_kept": 100}, true, 100, 3},
-		{"worlds only", map[string]any{"setup_worlds_kept": 5}, true, 10, 5},
-		{"no versions", map[string]any{"setup_versions_kept": 0}, false, 10, 3},
-		{"too many worlds", map[string]any{"setup_worlds_kept": 101}, false, 10, 3},
-		{"negative worlds", map[string]any{"setup_worlds_kept": -1}, false, 10, 3},
+		{"both", map[string]any{"setup_versions_kept": 20, "setup_worlds_kept": 0}, true, kept(20, 0, 2)},
+		{"versions only", map[string]any{"setup_versions_kept": 100}, true, kept(100, 3, 2)},
+		{"worlds only", map[string]any{"setup_worlds_kept": 5}, true, kept(10, 5, 2)},
+		{"builds only", map[string]any{"game_builds_kept": 10}, true, kept(10, 3, 10)},
+		{"no builds", map[string]any{"game_builds_kept": 0}, true, kept(10, 3, 0)},
+		{"no versions", map[string]any{"setup_versions_kept": 0}, false, defaults},
+		{"too many worlds", map[string]any{"setup_worlds_kept": 101}, false, defaults},
+		{"negative worlds", map[string]any{"setup_worlds_kept": -1}, false, defaults},
+		{"too many builds", map[string]any{"game_builds_kept": 11}, false, defaults},
+		{"negative builds", map[string]any{"game_builds_kept": -1}, false, defaults},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,9 +125,11 @@ func TestPatchSetupRetention(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if inst.SetupVersionsKept != tt.wantVersions || inst.SetupWorldsKept != tt.worlds {
-				t.Errorf("kept = %d versions, %d worlds, want %d and %d",
-					inst.SetupVersionsKept, inst.SetupWorldsKept, tt.wantVersions, tt.worlds)
+			got := store.SetupRetention{
+				Versions: inst.SetupVersionsKept, Worlds: inst.SetupWorldsKept, Builds: inst.GameBuildsKept,
+			}
+			if got != tt.want {
+				t.Errorf("kept = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
@@ -127,7 +141,49 @@ func TestPatchSetupRetention(t *testing.T) {
 	}
 	seed(t, db, `UPDATE instance_grants SET role = 'operator', perms = ?
 		WHERE user_id = 'u-member' AND instance_id = 'inst-a'`, string(raw))
-	if rec := patchInstance(t, rt, member, map[string]any{"setup_versions_kept": 1}); rec.Code != http.StatusForbidden {
-		t.Fatalf("member patch = %d, want 403 (%s)", rec.Code, rec.Body)
+	for _, field := range []string{"setup_versions_kept", "setup_worlds_kept", "game_builds_kept"} {
+		if rec := patchInstance(t, rt, member, map[string]any{field: 1}); rec.Code != http.StatusForbidden {
+			t.Errorf("member patch of %s = %d, want 403 (%s)", field, rec.Code, rec.Body)
+		}
+	}
+}
+
+// TestPatchSetupRetentionAppliesAllCountsTogether asserts a save that raises the older game builds kept and
+// lowers the automatic setups keeps the setup of the older build, and that lowering the builds alone lets
+// it go at once.
+func TestPatchSetupRetentionAppliesAllCountsTogether(t *testing.T) {
+	t.Parallel()
+	rt, db, admin, _ := world(t)
+	seed(t, db, `UPDATE instances SET game_builds_kept = 0, game_build_id = '20' WHERE id = 'inst-a'`)
+	seed(t, db, `INSERT INTO instance_builds (instance_id, build_id, left_at) VALUES ('inst-a', '10', ?)`, store.Now())
+	for i, build := range []string{"10", "20"} {
+		if err := db.SaveSetup(t.Context(), &store.SavedSetup{
+			ID: "on-" + build, InstanceID: "inst-a", Name: build, SnapshotJSON: "{}", GameBuildID: build,
+			Automatic: true, CreatedAt: time.Date(2026, 1, 1, i, 0, 0, 0, time.UTC),
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		body map[string]any
+		want []string
+	}{
+		{map[string]any{"game_builds_kept": 2, "setup_versions_kept": 1}, []string{"on-20", "on-10"}},
+		{map[string]any{"game_builds_kept": 0}, []string{"on-20"}},
+	} {
+		if rec := patchInstance(t, rt, admin, tt.body); rec.Code != http.StatusOK {
+			t.Fatalf("patch %v = %d (%s)", tt.body, rec.Code, rec.Body)
+		}
+		setups, err := db.ListSetups(t.Context(), "inst-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0, len(setups))
+		for i := range setups {
+			got = append(got, setups[i].ID)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("setups after %v = %v, want %v", tt.body, got, tt.want)
+		}
 	}
 }

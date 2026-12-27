@@ -27,12 +27,24 @@ export interface Backup {
 	prunes_next: boolean;
 	/** Size of the world inside the archive; null when it was never measured. */
 	world_bytes: number | null;
+	/** The save version of the world inside; null when it is not known. */
+	world_version: number | null;
+	/** The version of the game the world was last played with, such as 1.0.32; null when it is not
+	 * known. */
+	game_version: string | null;
+	/** Whether the installed game reads that world; null when that is not known. */
+	fits_game: boolean | null;
 	/** What the world check asks the operator to look at; empty when nothing. The daemon writes
 	 * the messages, so the SPA holds no knowledge of world files. */
 	world_attention: WorldAttention[];
+	world_check: WorldCheck;
+	/** Why nobody read the world files, in a few words; null when they were read. */
+	world_unchecked: string | null;
 	/** True while a saved setup links the archive, which keeps it out of retention and blocks
 	 * deleting it. */
 	kept_for_setup: boolean;
+	/** The operator keeps it: retention passes it over and it cannot be deleted. */
+	kept: boolean;
 	/** The setups linking it, sent only to someone who may manage setups. */
 	linked_setups?: { id: string; name: string }[];
 	/** Whether the archive was taken with the mods installed now; null when it recorded none. */
@@ -54,6 +66,10 @@ export interface BackupList extends Page<Backup> {
 	removed_by_next_consistent: BackupRemoval[];
 	removed_by_next_best_effort: BackupRemoval[];
 }
+
+/** What the world check says about an archive: nothing to look at, findings nobody acknowledged
+ * yet, or world files nobody read. */
+export type WorldCheck = 'passed' | 'attention' | 'unchecked';
 
 /** One finding of the world check. A finding flags an archive; it never refuses one. */
 export interface WorldAttention {
@@ -111,6 +127,9 @@ export const backups = {
 		api.post<Job>(`/instances/${instanceId}/backups/${backupId}/restore`, around),
 	remove: (instanceId: string, backupId: string) =>
 		api.del<void>(`/instances/${instanceId}/backups/${backupId}`),
+	/** Keeps an archive out of retention and deletion, or stops keeping it. */
+	keep: (instanceId: string, backupId: string, kept: boolean) =>
+		api.patch<void>(`/instances/${instanceId}/backups/${backupId}`, { kept }),
 	/** Accepts a flagged archive's world after the operator has checked it. */
 	acknowledge: (instanceId: string, backupId: string) =>
 		api.post<void>(`/instances/${instanceId}/backups/${backupId}/acknowledge`),

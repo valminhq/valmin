@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CopyableCode from '#lib/components/copyable-code.svelte';
+	import OpenInGale from '#lib/components/open-in-gale.svelte';
 
 	/** One server's published status, as the unauthenticated route serves it. Fetched with a
 	 * plain request rather than through the API client: this route is not under `/api/v1`, it
@@ -182,7 +183,7 @@
 									target="_blank"
 									rel="noopener noreferrer">Gale</a
 								>{#if status.modpack_registry !== 'hexium'}
-									or
+									&nbsp;or
 									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 									<a
 										class="underline underline-offset-4"
@@ -197,6 +198,7 @@
 									look="wrap"
 									ariaLabel="Copy profile code"
 								/>
+								<OpenInGale code={status.modpack_code} />
 							</div>
 						</div>
 					{/if}

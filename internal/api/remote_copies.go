@@ -96,7 +96,7 @@ func (h *RemoteBackups) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	audit := &store.AuditEntry{
 		UserID: u.ID, InstanceID: id, Action: store.AuditInstancesBackupsRemoteCopy,
-		Detail: store.AuditDetail(map[string]string{"backup_id": b.ID}), IP: clientIP(r.Context()),
+		Detail: store.AuditDetail(map[string]string{auditBackup: b.ID}), IP: clientIP(r.Context()),
 	}
 	c, err := h.DB.QueueRemoteCopy(r.Context(), id, b.ID, audit)
 	if err != nil {

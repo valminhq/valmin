@@ -2,11 +2,14 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/valminhq/valmin/internal/instance"
 	"github.com/valminhq/valmin/internal/jobs"
@@ -130,27 +133,27 @@ func TestApplyReport(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload UpdateApplyPayload
-		running bool
+		applied appliedUpdate
 		want    string
 	}{
 		{
 			"both, server running",
 			UpdateApplyPayload{BuildID: "123", Mods: make([]manager.UpdateTarget, 2)},
-			true,
-			"applied game build 123 and 2 mod updates; the server is running",
+			appliedUpdate{running: true, gameUpdate: "Game updated from 1 to 2."},
+			"Game updated from 1 to 2. 2 mods updated. The server is running.",
 		},
 		{
 			"mods only, server stopped",
 			UpdateApplyPayload{Mods: make([]manager.UpdateTarget, 1)},
-			false,
-			"applied 1 mod updates; the server is stopped",
+			appliedUpdate{},
+			"1 mod updated. The server is stopped.",
 		},
-		{"nothing", UpdateApplyPayload{}, false, "no changes were needed; the server is stopped"},
+		{"nothing", UpdateApplyPayload{}, appliedUpdate{}, "No changes were needed. The server is stopped."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := applyReport(&tt.payload, tt.running); got != tt.want {
+			if got := applyReport(&tt.payload, &tt.applied); got != tt.want {
 				t.Errorf("applyReport = %q, want %q", got, tt.want)
 			}
 		})
@@ -189,6 +192,8 @@ func TestVerdictProblems(t *testing.T) {
 		},
 		{"a package not named", TestVerdict{Load: done(1), NotSeen: []string{"A-Mod"}}, 1},
 		{"count not kept", TestVerdict{Load: &instance.PluginLoad{Declared: 3, Complete: true}}, 1},
+		{"every mod loaded, but a doubt", TestVerdict{Load: done(2), Doubt: DoubtNotSaved}, 1},
+		{"no mods, but a doubt", TestVerdict{NoMods: true, Doubt: DoubtNotReady}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,6 +212,7 @@ func TestApplyDecision(t *testing.T) {
 	none, one, three := 0, 1, 3
 	clean := &TestVerdict{Load: &instance.PluginLoad{Declared: 0, Complete: true}}
 	unfinished := &TestVerdict{Load: &instance.PluginLoad{Declared: 2}}
+	doubted := &TestVerdict{Load: clean.Load, Doubt: DoubtNotReady}
 	tests := []struct {
 		name    string
 		verdict *TestVerdict
@@ -222,6 +228,7 @@ func TestApplyDecision(t *testing.T) {
 		{"server busy", clean, instance.StateStopping, &none, false},
 		{"loader not finished", unfinished, instance.StateStopped, nil, false},
 		{"mods not checked", nil, instance.StateStopped, nil, false},
+		{"needs a look", doubted, instance.StateStopped, nil, false},
 		{"no mods and stopped", &TestVerdict{NoMods: true}, instance.StateStopped, nil, true},
 		{"no mods, players on", &TestVerdict{NoMods: true}, instance.StateRunning, &one, false},
 	}
@@ -322,46 +329,210 @@ func inJob(t *testing.T, w *world, fn func(ctx context.Context, jh *jobs.Handle)
 	return <-got
 }
 
-// TestAwaitCopy asserts a copy of a server without mods fails unless it logs that its world
-// loaded, and a copy of a modded server is left to its loader verdict unless the update removed
-// its mod framework.
+// TestAwaitCopyEndsWithACancel asserts a cancel ends the wait for a ready copy's log to say which world it opened.
+func TestAwaitCopyEndsWithACancel(t *testing.T) {
+	w, _ := chainWorld(t, instance.StateRunning)
+	w.c.UpdateTester.WorldWait = 5 * time.Second
+	var cancelled bool
+	var took time.Duration
+	log := jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+		time.AfterFunc(300*time.Millisecond, func() {
+			if err := w.c.Chainer.Engine.Cancel(ctx, jh.ID()); err != nil {
+				t.Error(err)
+			}
+		})
+		start := time.Now()
+		_, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, copied{world: true})
+		took = time.Since(start)
+		cancelled = failed != nil && errors.Is(failed, jobs.ErrCancelRequested)
+		return nil
+	})
+	if !cancelled || took >= w.c.UpdateTester.WorldWait || !strings.Contains(log, "the copy is ready") {
+		t.Errorf("cancelled: %v after %v, want it to end the wait of a ready copy\n%s", cancelled, took, log)
+	}
+}
+
+// TestAwaitCopyBlamesOnlyACrashOnTheCopy asserts a copy that crashes while its log is read for its world failed to
+// boot, so it is kept, and that a container that cannot be read is no failure of the copy.
+func TestAwaitCopyBlamesOnlyACrashOnTheCopy(t *testing.T) {
+	for name, tt := range map[string]struct {
+		happens func(w *world, id string) error
+		boot    bool
+	}{
+		"a crash": {func(w *world, id string) error {
+			return w.fake.Stop(context.Background(), id, "", 0)
+		}, true},
+		"a failed read": {func(w *world, id string) error {
+			return w.fake.ForceRemove(context.Background(), id)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := chainWorld(t, instance.StateRunning)
+			w.c.UpdateTester.WorldWait = 5 * time.Second
+			inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.AfterFunc(300*time.Millisecond, func() {
+				if err := tt.happens(w, *inst.ContainerID); err != nil {
+					t.Error(err)
+				}
+			})
+			var failed *phaseError
+			log := jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+				_, failed = w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, copied{world: true})
+				return nil
+			})
+			if failed == nil || failed.boot != tt.boot || !strings.Contains(log, "the copy is ready") {
+				t.Errorf("awaitCopy = %+v, want a failure of a ready copy with boot %v\n%s", failed, tt.boot, log)
+			}
+		})
+	}
+}
+
+// TestAwaitCopyWhileThePanelShutsDown asserts a new world is noticed when the readers of the logs have stopped,
+// which a job that is still running outlives.
+func TestAwaitCopyWhileThePanelShutsDown(t *testing.T) {
+	w := newWorld(t)
+	w.fake.OnStart = func(c *runtime.FakeContainer) { c.Stdout(missingWorldLine + "Game server connected\n") }
+	seedInstance(t, w, string(instance.StateRunning))
+	w.c.UpdateTester.Streams.Shutdown()
+	var doubt TestDoubt
+	if err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+		got, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, copied{world: true})
+		if doubt = got; failed != nil {
+			return failed
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if doubt != DoubtNewWorld {
+		t.Errorf("awaitCopy = %q, want %q", doubt, DoubtNewWorld)
+	}
+}
+
+// TestAwaitCopy asserts a copy that runs but is late is doubted rather than failed, with or without
+// mods, as is one that started a new world instead of the one it got, and that one that stopped or
+// lost its mod framework fails.
 func TestAwaitCopy(t *testing.T) {
+	const ready = "Game server connected\n"
+	logs := func(lines string) func(*runtime.FakeContainer) {
+		return func(c *runtime.FakeContainer) { c.Stdout(lines) }
+	}
 	for _, tc := range []struct {
 		name          string
-		ready         bool
-		serverModded  bool
+		start         func(*runtime.FakeContainer)
+		got           copied
 		copyKeepsMods bool
+		doubt         TestDoubt
 		ok            bool
 	}{
-		{"no mods, ready", true, false, false, true},
-		{"no mods, never ready", false, false, false, false},
-		{"modded, never ready, framework kept", false, true, true, true},
-		{"modded, ready, framework removed", true, true, false, false},
+		{"no mods, ready", logs(ready), copied{}, false, "", true},
+		{"no mods, never ready", nil, copied{}, false, DoubtNotReady, true},
+		{"modded, ready", logs(ready), copied{framework: true}, true, "", true},
+		{"modded, never ready", nil, copied{framework: true}, true, DoubtNotReady, true},
+		{"modded, framework removed", logs(ready), copied{framework: true}, false, "", false},
+		{"exited", func(c *runtime.FakeContainer) { c.Exit(1) }, copied{}, false, "", false},
+		{"ready after more than a server's timeout", func(c *runtime.FakeContainer) {
+			time.AfterFunc(450*time.Millisecond, func() { c.Stdout(ready) })
+		}, copied{}, false, "", true},
+		{"its world loaded", logs("ZDOMan.LoadChunks done [22ms]\n" + ready), copied{world: true}, false, "", true},
+		{"nothing about its world", logs(ready), copied{world: true}, false, "", true},
+		{"a new world", logs(missingWorldLine + ready), copied{world: true}, false, DoubtNewWorld, true},
+		{"a new world, late", logs(missingWorldLine), copied{world: true}, false, DoubtNewWorld, true},
+		{"a new world, said after it was ready", func(c *runtime.FakeContainer) {
+			c.Stdout(ready)
+			time.AfterFunc(100*time.Millisecond, func() { c.Stdout(missingWorldLine) })
+		}, copied{world: true}, false, DoubtNewWorld, true},
+		{"a new world, as on the server", logs(missingWorldLine + ready), copied{}, false, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
-			if tc.ready {
-				w.fake.OnStart = func(c *runtime.FakeContainer) { c.Stdout("Game server connected\n") }
-			}
+			w.c.UpdateTester.ReadyTimeout = 300 * time.Millisecond
+			w.c.UpdateTester.WorldWait = time.Second
+			w.fake.OnStart = tc.start
 			seedInstance(t, w, string(instance.StateRunning))
 			if tc.copyKeepsMods {
-				doorstop := filepath.Join(instance.DataDir(w.cfg.Data.HostRoot, seededInstanceID),
-					"server", "doorstop_libs", "libdoorstop_x64.so")
-				if err := os.MkdirAll(filepath.Dir(doorstop), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(doorstop, nil, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				writeDoorstop(t, instance.DataDir(w.cfg.Data.HostRoot, seededInstanceID))
 			}
+			var doubt TestDoubt
 			err := inJob(t, w, func(ctx context.Context, jh *jobs.Handle) error {
-				if failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.serverModded); failed != nil {
+				got, failed := w.c.UpdateTester.awaitCopy(ctx, jh, seededInstanceID, tc.got)
+				if doubt = got; failed != nil {
 					return failed
 				}
 				return nil
 			})
-			if (err == nil) != tc.ok {
-				t.Errorf("awaitCopy = %v, want ok %v", err, tc.ok)
+			if (err == nil) != tc.ok || doubt != tc.doubt {
+				t.Errorf("awaitCopy = %q, %v; want %q, ok %v", doubt, err, tc.doubt, tc.ok)
+			}
+		})
+	}
+}
+
+// TestAnApplySavesOneSetupForTheGameAndTheMods asserts an apply that changes both saves one setup named after
+// both, with the game update, and that an apply of either alone leaves naming it to that update.
+func TestAnApplySavesOneSetupForTheGameAndTheMods(t *testing.T) {
+	mods := []manager.UpdateTarget{
+		{FullName: "Ns-A", Source: "thunderstore", FromVersion: "1.0.0", Version: "2.0.0"},
+		{FullName: "Ns-B", Source: "thunderstore", FromVersion: "1.0.0", Version: "2.0.0"},
+	}
+	for _, tt := range []struct {
+		name      string
+		payload   UpdateApplyPayload
+		setupName string
+	}{
+		{"game and mods", UpdateApplyPayload{BuildID: newBuild, Mods: mods}, "Before updating the game and 2 mods"},
+		{"game and one mod", UpdateApplyPayload{BuildID: newBuild, Mods: mods[:1]}, "Before updating the game and Ns-A"},
+		{"game", UpdateApplyPayload{BuildID: newBuild}, "Before updating the game"},
+		{"mods", UpdateApplyPayload{Mods: mods}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			seedUpdatable(t, w)
+			w.c.UpdateTester.Installer = &manager.Installer{
+				DB: w.db, Engine: w.c.Chainer.Engine, DataRoot: w.cfg.Data.Root,
+			}
+			inst, err := w.c.Chainer.fresh(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range w.c.UpdateTester.applySteps(inst, &tt.payload, &ChainSubmission{}, false, &appliedUpdate{}) {
+				jobLog(t, w, func(ctx context.Context, jh *jobs.Handle) error {
+					// The mod update cannot succeed here; what it was asked to do is what counts.
+					_ = step.run(ctx, jh)
+					return nil
+				})
+				seed(t, w.db, `UPDATE instances SET state = 'stopped'`)
+			}
+
+			setups, err := w.db.ListSetups(t.Context(), seededInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := make([]string, 0, len(setups))
+			for i := range setups {
+				names = append(names, setups[i].Name)
+			}
+			if got := strings.Join(names, ", "); got != tt.setupName {
+				t.Errorf("the game update saved %q, want %q", got, tt.setupName)
+			}
+			if len(tt.payload.Mods) == 0 {
+				return
+			}
+			var raw string
+			if err := w.db.Reader.QueryRowContext(t.Context(), `SELECT payload FROM job_runs WHERE kind = ?`,
+				jobs.KindModInstall.String()).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			var install manager.InstallPayload
+			if err := json.Unmarshal([]byte(raw), &install); err != nil {
+				t.Fatal(err)
+			}
+			if install.SetupSaved != (tt.payload.BuildID != "") || !install.Backup ||
+				len(install.Updates) != len(tt.payload.Mods) {
+				t.Errorf("mod update = %+v; want it to save a setup: %v", install, tt.payload.BuildID == "")
 			}
 		})
 	}

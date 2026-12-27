@@ -125,7 +125,7 @@ panel-image:
 # Stands in for game.steamcmd_image in provisioning's integration tests (08 §3.2), never
 # the real SteamCMD, which would need Steam egress and a ~1 GB download.
 steamcmd-stub-image:
-	docker build -t $(STEAMCMD) docker/steamcmd-stub
+	docker build -t $(STEAMCMD) --build-context builds=internal/gameversion/testdata docker/steamcmd-stub
 
 # The race detector over the boundaries where a data race costs world data rather than a
 # flake: the archive writer and its swap, the job engine's locks and leases, and the config
@@ -137,13 +137,14 @@ race:
 # is the bounded run, not a replacement for the table tests beside it.
 FUZZ_TIME ?= 30s
 
-# The .cfg document and the template code decoder are pure functions over bytes, which is what
-# fuzzing needs. The archive and recovery boundaries are covered by `make race` and by their
+# The .cfg document, the template code decoder and the build version reader are pure functions over
+# bytes, which is what fuzzing needs. The archive and recovery boundaries are covered by `make race` and by their
 # own integration tests: both of those take a filesystem, not an input string.
 fuzz:
 	$(GO) test -run '^$$' -fuzz FuzzParseRoundTrip -fuzztime $(FUZZ_TIME) ./internal/mods/config
 	$(GO) test -run '^$$' -fuzz FuzzSetKeepsEveryOtherByte -fuzztime $(FUZZ_TIME) ./internal/mods/config
 	$(GO) test -run '^$$' -fuzz FuzzDecode -fuzztime $(FUZZ_TIME) ./internal/sharecode
+	$(GO) test -run '^$$' -fuzz FuzzParse -fuzztime $(FUZZ_TIME) -fuzzminimizetime 10x ./internal/gameversion
 
 # What this build depends on, from the module graph and the lockfile it actually used. It
 # travels inside the release archive, so the checksums cover it and an operator auditing a

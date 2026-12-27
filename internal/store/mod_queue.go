@@ -42,14 +42,19 @@ const queueModInstallSQL = `
 	ON CONFLICT (instance_id, full_name) DO UPDATE SET
 		action = excluded.action, version = excluded.version, source = excluded.source,
 		remove_orphans = excluded.remove_orphans, remove_configs = excluded.remove_configs,
-		requested_by = excluded.requested_by`
+		requested_by = excluded.requested_by,
+		created_at = CASE WHEN EXISTS (
+			SELECT 1 FROM update_skips s
+			WHERE s.instance_id = excluded.instance_id AND s.created_at >= queued_mod_installs.created_at
+		) THEN excluded.created_at ELSE queued_mod_installs.created_at END`
 
 // queueModUpdateSQL is queueModInstallSQL that leaves a queued uninstall, enable or disable alone.
 const queueModUpdateSQL = queueModInstallSQL + `
 	WHERE queued_mod_installs.action = 'install'`
 
 // QueueModInstall records q, replacing any change queued for the same package. The replacement
-// keeps the package's place in the queue.
+// keeps the package's place in the queue, unless the server skipped an update since: then it goes last, as a
+// change asked for in spite of the skip.
 func (db *DB) QueueModInstall(ctx context.Context, q *QueuedModInstall) error {
 	return queueModInstall(ctx, db.Writer, queueModInstallSQL, q)
 }
@@ -131,6 +136,20 @@ func (db *DB) UnqueueModToggle(ctx context.Context, instanceID, fullName string)
 		WHERE instance_id = ? AND full_name = ? AND action IN ('enable', 'disable')`, instanceID, fullName,
 	); err != nil {
 		return fmt.Errorf("unqueue toggle of %s on instance %s: %w", fullName, instanceID, err)
+	}
+	return nil
+}
+
+// TxUnqueueInstalls removes the queued install of each named package inside the caller's transaction, leaving any
+// other queued change.
+func TxUnqueueInstalls(ctx context.Context, tx *sql.Tx, instanceID string, fullNames []string) error {
+	for _, name := range fullNames {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM queued_mod_installs
+			WHERE instance_id = ? AND full_name = ? AND action = 'install'`, instanceID, name,
+		); err != nil {
+			return fmt.Errorf("unqueue the install of %s on instance %s: %w", name, instanceID, err)
+		}
 	}
 	return nil
 }

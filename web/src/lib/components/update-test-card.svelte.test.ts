@@ -3,7 +3,7 @@ import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { actions, type Instance, type UpdateTest } from '#lib/api/instances.js';
 import { session } from '#lib/state/session.svelte.js';
-import { instance, job, permissions, updateStatus } from '#lib/testing/daemon.js';
+import { envelope, instance, job, permissions, updateStatus } from '#lib/testing/daemon.js';
 import { useDaemon } from '#lib/testing/use-daemon.js';
 import { click, text } from '#lib/testing/interact.js';
 import UpdateTestCard from './update-test-card.svelte';
@@ -28,9 +28,13 @@ function report(overrides: Partial<UpdateTest> = {}): UpdateTest {
 		game_newer: true,
 		applicable: true,
 		apply_blocker: null,
+		result: 'passed',
+		problems: [],
+		new_world: false,
 		mod_changes: [{ full_name: 'Author-Mod', from: '1.0.0', to: '1.1.0', source: 'thunderstore' }],
 		failed: [],
 		not_seen: [],
+		crashed: [],
 		plugin_load: {
 			observed_at: '2026-09-24T09:00:00Z',
 			declared: 3,
@@ -63,7 +67,67 @@ beforeEach(() => {
 	daemon.on('GET', '/instances/inst-a/jobs', () => Response.json({ items: [], next_cursor: null }));
 });
 
+/** Opens the choices of a new test and answers the button that starts it. */
+async function choose() {
+	await click(await screen.findByRole('button', { name: 'Test on a copy' }));
+	return screen.getByRole<HTMLButtonElement>('button', { name: 'Start the test' });
+}
+
 describe('the update test card', () => {
+	it('names a mod the update makes crash, with its error', async () => {
+		await open(
+			admin,
+			report({
+				result: 'failed',
+				problems: ['1 newly crashed while loading: Boom'],
+				crashed: [
+					{ name: 'Boom', version: '2.0', load_error: 'BoomException: x', before: 'loaded' },
+					{ name: 'Old', version: '1.0', load_error: 'IOException: y', before: 'crashed' }
+				]
+			})
+		);
+
+		const result = within(await screen.findByTestId('boot-result'));
+		const alert = result.getByRole('alert');
+		expect(text(alert)).toContain('1 mod crashed while loading on the copy');
+		expect(text(alert)).toContain(
+			'Boom 2.0 BoomException: x It did not crash this way when inst-a last started.'
+		);
+		expect(text(alert)).not.toContain('Old');
+		expect(result.getByText(/as on inst-a now:\s+Old\./)).toBeTruthy();
+		expect(result.queryByText(/none failed/)).toBeNull();
+	});
+
+	it('does not claim a crash is new when there is no earlier start to compare', async () => {
+		await open(
+			admin,
+			report({
+				result: 'needs_look',
+				problems: ['1 crashed while loading'],
+				crashed: [{ name: 'Boom', version: '2.0', load_error: 'x', before: 'unknown' }]
+			})
+		);
+
+		const result = within(await screen.findByTestId('boot-result'));
+		expect(result.getByText('This test needs a look')).toBeTruthy();
+		expect(result.getByText(/crashed while loading on the copy/)).toBeTruthy();
+		expect(result.queryByText(/It did not crash this way/)).toBeNull();
+	});
+
+	it('passes a test whose only crash is on the server too', async () => {
+		await open(
+			admin,
+			report({
+				crashed: [{ name: 'Old', version: '1.0', load_error: 'y', before: 'crashed' }]
+			})
+		);
+
+		const result = within(await screen.findByTestId('boot-result'));
+		expect(result.queryByRole('alert')).toBeNull();
+		expect(result.getByText(/none failed/)).toBeTruthy();
+		expect(result.getByText(/Crashed while loading, as on/)).toBeTruthy();
+	});
+
 	it('offers a test of both the game build and the mods on a modded server', async () => {
 		daemon.on('POST', '/instances/inst-a/update-test', () =>
 			Response.json(job({ kind: 'update_test' }), { status: 202 })
@@ -71,7 +135,9 @@ describe('the update test card', () => {
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
 		await open(admin, null);
 
-		await click(await screen.findByRole('button', { name: 'Test on a copy' }));
+		expect(await screen.findByRole('button', { name: 'Test on a copy' })).toBeTruthy();
+		expect(screen.queryByRole('checkbox'), 'its choices are folded away').toBeNull();
+		await click(await choose());
 
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
@@ -82,15 +148,82 @@ describe('the update test card', () => {
 		});
 	});
 
+	it('keeps the choices open when the test is refused', async () => {
+		const answer = Promise.withResolvers<Response>();
+		daemon.on('POST', '/instances/inst-a/update-test', () => answer.promise);
+		await open(admin, null);
+		const start = await choose();
+		await click(screen.getByLabelText('New game build'));
+		await click(start);
+		await click(start);
+		expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1);
+		expect(start.disabled, 'so that it keeps the focus').toBe(false);
+		answer.resolve(envelope(409, 'invalid_state', 'There is nothing to test.'));
+		expect(await screen.findByText('There is nothing to test.')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Start the test' })).toBe(start);
+		expect(start.getAttribute('aria-disabled')).toBe('false');
+		expect(screen.getByLabelText<HTMLInputElement>('New game build').checked).toBe(false);
+	});
+
 	it('does not offer the game build when the server already has the newest one', async () => {
 		daemon.on('GET', '/instances/inst-a/update-status', () =>
 			Response.json(updateStatus({ update_available: false }))
 		);
 		await open(admin, null);
 
-		const game = (await screen.findByLabelText(/Install the new game build/)) as HTMLInputElement;
+		await choose();
+		const game = (await screen.findByLabelText(/New game build/)) as HTMLInputElement;
 		await vi.waitFor(() => expect(game.checked).toBe(false));
 		expect(screen.getByText(/already has the newest public build/)).toBeTruthy();
+	});
+
+	it('leaves a skipped game build out of the test', async () => {
+		daemon.on('GET', '/instances/inst-a/update-status', () =>
+			Response.json(updateStatus({ update_available: false, update_skipped: true }))
+		);
+		daemon.on('POST', '/instances/inst-a/update-test', () =>
+			Response.json(job({ kind: 'update_test' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
+		await open(admin, null);
+
+		await choose();
+		expect(await screen.findByText('This server skips it.')).toBeTruthy();
+		expect(screen.queryByText(/already has the newest/)).toBeNull();
+		await click(screen.getByRole('button', { name: 'Start the test' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
+		);
+		expect(daemon.requests('POST', '/instances/inst-a/update-test')[0].body).toEqual({
+			game: false,
+			mods: true
+		});
+	});
+
+	it('tests only the mods when the new build cannot read the world', async () => {
+		daemon.on('GET', '/instances/inst-a/update-status', () =>
+			Response.json(updateStatus({ update_available: true, world_fits_branch: false }))
+		);
+		daemon.on('POST', '/instances/inst-a/update-test', () =>
+			Response.json(job({ kind: 'update_test' }), { status: 202 })
+		);
+		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
+		await open(admin, null);
+
+		await choose();
+		const game = (await screen.findByLabelText(/New game build/)) as HTMLInputElement;
+		await vi.waitFor(() => expect(game.disabled).toBe(true));
+		expect(game.checked).toBe(false);
+		expect(screen.getByText("It cannot read this server's world.")).toBeTruthy();
+
+		await click(screen.getByRole('button', { name: 'Start the test' }));
+		await vi.waitFor(() =>
+			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
+		);
+		expect(daemon.requests('POST', '/instances/inst-a/update-test')[0].body).toEqual({
+			game: false,
+			mods: true
+		});
 	});
 
 	it('offers a server without mods a test of the game build alone', async () => {
@@ -100,8 +233,8 @@ describe('the update test card', () => {
 		daemon.on('GET', '/jobs/job-1', () => Response.json(job({ kind: 'update_test' })));
 		await open(admin, null, instance({ modded: false }));
 
-		const start = await screen.findByRole('button', { name: 'Test on a copy' });
-		expect(screen.queryByLabelText('Install the pending mod updates')).toBeNull();
+		const start = await choose();
+		expect(screen.queryByLabelText('Pending mod updates')).toBeNull();
 		await click(start);
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/update-test')).toHaveLength(1)
@@ -117,9 +250,9 @@ describe('the update test card', () => {
 		await open(admin, report(vanilla), instance({ modded: false }));
 
 		const result = await screen.findByTestId('boot-result');
-		expect(text(result).trim()).toBe('No mods to check: the copy started and its world loaded.');
+		expect(text(result).trim()).toBe('No mods to check: the copy started and reported ready.');
 		expect(text(document.getElementById('update-test'))).toContain(
-			'Made by a schedule. A scheduled game update replaces it on its next run, or, after a failed test, once a newer game build or mod release is out. A scheduled update test waits until you apply or discard it.'
+			'Made by a schedule. A scheduled game update replaces it on its next run, or, after a failed test, once a newer game build or mod release is out or you skip an update. A scheduled update test waits until you apply or discard it.'
 		);
 	});
 
@@ -130,11 +263,51 @@ describe('the update test card', () => {
 				plugin_load: null,
 				modded: false,
 				applicable: false,
-				apply_blocker: 'it is starting'
+				apply_blocker: 'it is starting',
+				result: null
 			}),
 			instance({ modded: false })
 		);
 		expect(text(await screen.findByTestId('boot-result')).trim()).toBe('');
+	});
+
+	it.each([
+		['running', 'Join the copy and check its world before you apply the update.'],
+		['stopped', 'Start the copy, join it and check its world before you apply the update.']
+	] as const)('lists what an unproven test leaves open on a %s copy', async (state, advice) => {
+		await open(
+			admin,
+			report({
+				copy_state: state,
+				result: 'needs_look',
+				problems: ['the copy had not reported that it was ready when it was checked']
+			})
+		);
+
+		const result = await screen.findByTestId('boot-result');
+		expect(text(result)).toContain('This test needs a look');
+		expect(within(result).getAllByRole('listitem').map(text)).toEqual([
+			'the copy had not reported that it was ready when it was checked'
+		]);
+		expect(text(result)).toContain(advice);
+	});
+
+	it.each([
+		['a copy that started a new world', true],
+		['any other failed test', false]
+	])('warns of a new world only on %s', async (_name, new_world) => {
+		await open(admin, report({ result: 'failed', problems: ['x'], new_world }));
+		const result = text(await screen.findByTestId('boot-result'));
+		expect(result.includes('The copy started a new world')).toBe(new_world);
+	});
+
+	it('claims nothing about a copy without mods that is not proven', async () => {
+		await open(
+			admin,
+			report({ plugin_load: null, modded: false, result: 'needs_look', problems: ['x'] }),
+			instance({ modded: false })
+		);
+		expect(text(await screen.findByTestId('boot-result'))).not.toContain('No mods to check');
 	});
 
 	it('says nothing about a schedule on a copy made by hand', async () => {
@@ -239,7 +412,9 @@ describe('the update test card', () => {
 		const dialog = await screen.findByRole('dialog');
 		expect(text(dialog)).toContain('The server is stopped, with its world saved.');
 		expect(text(dialog)).toContain('The server is started again.');
-		expect(text(dialog)).toContain('the game build and 1 mod update.');
+		expect(text(dialog)).toContain(
+			"The world, mods and settings are saved, then the copy's changes are installed: the game build and 1 mod update."
+		);
 		expect(text(dialog)).toContain('The copy is deleted.');
 		expect(daemon.requests('POST', '/instances/inst-a/update-test/apply')).toHaveLength(0);
 
@@ -249,6 +424,39 @@ describe('the update test card', () => {
 		await click(within(dialog).getByRole('button', { name: 'Apply' }));
 		await vi.waitFor(() =>
 			expect(daemon.requests('POST', '/instances/inst-a/update-test/apply')).toHaveLength(1)
+		);
+	});
+
+	it.each([
+		{ held: false, game: true, warned: true },
+		{ held: true, game: true, warned: false },
+		{ held: false, game: false, warned: false }
+	])('warns of losing the only copy of the game: $warned', async ({ held, game, warned }) => {
+		const previews = () => daemon.requests('GET', '/instances/inst-a/update-preview');
+		daemon.on('GET', '/instances/inst-a/update-preview', () =>
+			Response.json({ kept: [], removed: [], removed_known: held })
+		);
+		await open(admin, report({ copy_state: 'stopped', game_newer: game }));
+		await click(await screen.findByRole('button', { name: 'Apply to inst-a' }));
+		const dialog = await screen.findByRole('dialog');
+		await vi.waitFor(() => expect(previews()).toHaveLength(game ? 1 : 0));
+		if (warned) {
+			await within(dialog).findByTestId('last-copy');
+			return;
+		}
+		await tick();
+		expect(within(dialog).queryByTestId('last-copy')).toBeNull();
+	});
+
+	it('repeats what speaks against the test before it is applied', async () => {
+		await open(
+			admin,
+			report({ copy_state: 'stopped', result: 'failed', problems: ['1 failed: Broken'] })
+		);
+
+		await click(await screen.findByRole('button', { name: 'Apply to inst-a' }));
+		expect(text(await screen.findByRole('dialog'))).toContain(
+			'The test did not pass: 1 failed: Broken.'
 		);
 	});
 
@@ -321,7 +529,8 @@ describe('the update test card', () => {
 		daemon.on('GET', '/instances/inst-a/update-test', () => Response.json({ test: null }));
 		session.permissions = permissions('inst-a', admin);
 		const view = render(UpdateTestCard, { instance: instance({ modded: true }) });
-		const game = (await screen.findByLabelText(/Install the new game build/)) as HTMLInputElement;
+		await choose();
+		const game = (await screen.findByLabelText(/New game build/)) as HTMLInputElement;
 		await vi.waitFor(() =>
 			expect(daemon.requests('GET', '/instances/inst-a/update-test')).toHaveLength(1)
 		);

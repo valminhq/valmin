@@ -14,7 +14,7 @@
   "rule_kinds": {
     "backup_attention": {
       "template": "**Backup:** {backup}\n**Found:** {findings}\n**What to do:** {what_to_do}",
-      "headline": "The newest backup's world needs a look",
+      "headline": "A backup's world needs a look",
       "accent": "#D83C3E",
       "condition": true,
       "host_wide": false
@@ -159,6 +159,13 @@
       "condition": true,
       "host_wide": false
     },
+    "save_overdue": {
+      "template": "**Last finished save:** {last_save}\n**What to do:** {what_to_do}",
+      "headline": "No finished world save seen for too long",
+      "accent": "#D83C3E",
+      "condition": true,
+      "host_wide": false
+    },
     "server_started": {
       "template": "**Server name:** {server_name}\n**World:** {world}\n**Join code:** {join_code}\n**Port:** {port}\n**Started:** {time}",
       "headline": "Server started",
@@ -206,6 +213,13 @@
       "headline": "Update test finished",
       "accent": "#5865F2",
       "condition": false,
+      "host_wide": false
+    },
+    "world_not_loaded": {
+      "template": "**New world since:** {since}\n**What to do:** {what_to_do}",
+      "headline": "The server started a new world instead of the saved one",
+      "accent": "#D83C3E",
+      "condition": true,
       "host_wide": false
     }
   }
